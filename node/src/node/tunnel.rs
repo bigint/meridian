@@ -136,7 +136,7 @@ async fn create(
     want: &str,
     shutdown: &CancellationToken,
 ) -> Result<String, DockerError> {
-    engine.pull(image, shutdown).await?;
+    engine.pull(image, None, shutdown).await?;
     engine.ensure_network(NETWORK, None).await?;
     let name = format!("{NAME}-{}", want.get(..12).unwrap_or(want));
     let spec = Spec {

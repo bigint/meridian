@@ -29,7 +29,10 @@ export const fieldLabels: Record<string, string> = {
   max_retries: "Max retries",
   volume_path: "Volume",
   memory_mib: "Memory limit",
-  cpu_millicores: "CPU limit"
+  cpu_millicores: "CPU limit",
+  watch_paths: "Watch paths",
+  username: "Username",
+  password: "Password"
 };
 
 // nameFor turns a repository's name into a service name: lower case

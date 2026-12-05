@@ -3,8 +3,10 @@
 
 use std::time::Duration;
 
+use bollard::auth::DockerCredentials;
 use bollard::query_parameters::{CreateImageOptions, InspectImageOptions, RemoveImageOptions};
 use futures_util::StreamExt as _;
+use meridian_proto::node::RegistryAuth;
 use tokio_util::sync::CancellationToken;
 
 use super::{DockerError, Engine, api, short, status};
@@ -51,10 +53,13 @@ impl Engine {
     /// first, reading Docker's progress to its end: the first error in it
     /// fails the pull. A reference by digest that is already here isn't
     /// pulled: a digest names one content only, and Docker would still ask
-    /// the registry, so a rollback or a redeploy would need it up.
+    /// the registry, so a rollback or a redeploy would need it up. `auth`
+    /// signs in to a private registry; the Engine API never reads the
+    /// host's own `docker login`.
     pub async fn pull(
         &self,
         reference: &str,
+        auth: Option<&RegistryAuth>,
         shutdown: &CancellationToken,
     ) -> Result<(), DockerError> {
         let action = || format!("pull {reference}");
@@ -68,8 +73,13 @@ impl Engine {
             tag: Some(image.digest.unwrap_or(image.tag).to_owned()),
             ..Default::default()
         };
+        let credentials = auth.map(|auth| DockerCredentials {
+            username: Some(auth.username.clone()),
+            password: Some(auth.password.clone()),
+            ..Default::default()
+        });
         let pulling = async {
-            let mut progress = self.docker.create_image(Some(options), None, None);
+            let mut progress = self.docker.create_image(Some(options), None, credentials);
             while let Some(step) = progress.next().await {
                 step.map_err(|err| api(action(), err))?;
             }

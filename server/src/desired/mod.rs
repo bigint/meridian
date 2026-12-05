@@ -35,7 +35,7 @@ use crate::cloudflare;
 use crate::join::{self, JoinError, json_line};
 use crate::placement::PlacementError;
 use crate::servers::Server;
-use crate::service::VariablesError;
+use crate::service::{CredentialsError, VariablesError};
 use crate::store::{self, Store};
 
 pub use self::report::{NOT_PLACED, SWEEP_EVERY, node_fetching, ran_on, record, sweep};
@@ -49,6 +49,8 @@ pub enum DesiredError {
     Settings(i64),
     #[error("desired state")]
     Variables(#[from] VariablesError),
+    #[error("desired state")]
+    Credentials(#[from] CredentialsError),
     #[error("desired state")]
     Join(#[from] JoinError),
     #[error("desired state")]

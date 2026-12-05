@@ -18,6 +18,10 @@ export const staged = (
     [differ(a.source.repo, b.source.repo), "repository"],
     [differ(a.source.branch, b.source.branch), "branch"],
     [differ(a.source.root_dir, b.source.root_dir), "root directory"],
+    [
+      (a.watch_paths ?? []).join("\n") !== (b.watch_paths ?? []).join("\n"),
+      "watch paths"
+    ],
     [differ(a.source.image, b.source.image), "image"],
     [a.auto_deploy !== b.auto_deploy, "auto-deploy"],
     [

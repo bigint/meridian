@@ -71,6 +71,7 @@ pub fn settings_out(settings: &Settings) -> Result<ServiceSettings, Unknown> {
         one_node: settings.one_node,
         memory_mib: settings.memory_mib,
         cpu_millicores: settings.cpu_millicores,
+        watch_paths: settings.watch_paths.clone(),
     })
 }
 
@@ -96,6 +97,7 @@ pub fn settings_in(settings: ServiceSettings) -> Settings {
         one_node: settings.one_node,
         memory_mib: settings.memory_mib,
         cpu_millicores: settings.cpu_millicores,
+        watch_paths: settings.watch_paths,
     }
 }
 
@@ -121,6 +123,7 @@ pub fn changes(old: &Settings, new: &Settings) -> usize {
         old.one_node != new.one_node,
         old.memory_mib != new.memory_mib,
         old.cpu_millicores != new.cpu_millicores,
+        old.watch_paths != new.watch_paths,
     ]
     .into_iter()
     .filter(|&differ| differ)

@@ -22,7 +22,7 @@ use crate::ingest;
 use crate::join::{self, JoinError};
 use crate::placement::Targets;
 use crate::servers::{self, Role, Server};
-use crate::service::{self, Names, Service};
+use crate::service::{self, CredentialsError, KIND_IMAGE, Names, Service};
 use crate::store::{self, Store};
 use crate::vault::Vault;
 
@@ -313,6 +313,17 @@ async fn unit(
     };
     let domains = service::domains(&mut *conn, svc.id).await?;
     let settings = &d.settings;
+    // An image someone else built may be private; one built here never is.
+    let registry_auth = if settings.source.kind == KIND_IMAGE {
+        service::credentials(&mut *conn, vault, svc.id)
+            .await
+            .map_err(|err| match err {
+                CredentialsError::Store(err) => DesiredError::Store(err),
+                err => err.into(),
+            })?
+    } else {
+        None
+    };
     let private_domain = node::private_domain(&svc.name, &svc.project_name);
     let names = Names {
         service: svc.name.clone(),
@@ -358,6 +369,7 @@ async fn unit(
         volume: settings.volume_path.clone(),
         memory_mib: fits(settings.memory_mib)?,
         cpu_millicores: fits(settings.cpu_millicores)?,
+        registry_auth,
         fingerprint: String::new(),
     };
     unit.fingerprint = unit.compute_fingerprint();

@@ -4,7 +4,14 @@ import { Tile } from "./parts";
 
 export type Draft =
   | { kind: "repo"; name: string; repo: string; branch: string; root: string }
-  | { kind: "image"; name: string; image: string };
+  | {
+      kind: "image";
+      name: string;
+      image: string;
+      port: string;
+      // The private registry's username; blank for a public image.
+      username: string;
+    };
 
 // "What will be created": the service as the form stands, beside the form.
 export const ServiceSummary = ({
@@ -51,18 +58,35 @@ export const ServiceSummary = ({
             ? "Built by Meridian from the repository"
             : "None. The server pulls the image."}
         </dd>
+        <dt>Port</dt>
+        <dd>
+          <span className="font-mono">
+            {draft.kind === "image" ? draft.port || "8080" : "8080"}
+          </span>
+          , set as PORT. The domains' requests and health checks go there.
+        </dd>
+        {draft.kind === "image" && (
+          <>
+            <dt>Registry</dt>
+            <dd>
+              {draft.username
+                ? `Signed in as ${draft.username}`
+                : "Pulled without signing in"}
+            </dd>
+          </>
+        )}
         <dt>Domain</dt>
         <dd className="text-ink-muted">
           None. Add one after the first deploy.
         </dd>
         <dt>Variables</dt>
         <dd>None yet. Set them on the service before it needs them.</dd>
-        {draft.kind === "repo" && (
-          <>
-            <dt>Auto-deploy</dt>
-            <dd>On for pushes to {draft.branch}</dd>
-          </>
-        )}
+        <dt>Auto-deploy</dt>
+        <dd>
+          {draft.kind === "repo"
+            ? `On for pushes to ${draft.branch}`
+            : "Off. Settings → Source turns it on, to deploy when the tag moves."}
+        </dd>
       </Facts>
       {draft.kind === "repo" && sharing.length > 0 && (
         <Alert tone="info" live={false}>

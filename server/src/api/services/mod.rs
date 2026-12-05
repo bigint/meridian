@@ -12,6 +12,8 @@
 //! - `POST /api/services/{id}/auto-deploy` (setServiceAutoDeploy)
 //! - `GET /api/services/{id}/variables` (getServiceVariables), `PUT`
 //!   (putServiceVariables)
+//! - `PUT /api/services/{id}/registry` (putServiceRegistry), `DELETE`
+//!   (deleteServiceRegistry)
 //! - `GET /api/services/{id}/deployments` (listServiceDeployments)
 //! - `GET /api/deployments/{id}/build-log` (getBuildLog)
 
@@ -19,10 +21,12 @@ pub mod convert;
 mod deploy;
 mod draft;
 mod history;
+mod registry;
 mod service;
 mod variables;
 
 use axum::http::StatusCode;
+use meridian_proto::node::RegistryAuth;
 use meridian_proto::runtime::report;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -31,6 +35,8 @@ use super::{ApiError, AppState};
 use crate::deployments::{self, DeployError, Head, Status};
 use crate::githost::GitError;
 use crate::placement;
+use crate::registry::{self as registries, RegistryError, RegistryErrorKind};
+use crate::service::{CredentialsError, KIND_IMAGE, Source, credentials};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -46,6 +52,10 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(
             variables::get_service_variables,
             variables::put_service_variables
+        ))
+        .routes(routes!(
+            registry::put_service_registry,
+            registry::delete_service_registry
         ))
         .routes(routes!(history::list_service_deployments))
         .routes(routes!(deploy::set_service_auto_deploy))
@@ -103,6 +113,48 @@ async fn head(state: &AppState, repo: &str, branch: &str) -> Result<Head, GitErr
         sha: commit.sha,
         message: commit.message,
     })
+}
+
+/// A registry that couldn't say which image a tag names, as the API
+/// answers it: 409 for an image that isn't there or credentials it
+/// refused, which a person can fix, else 503.
+fn registry_failure(err: RegistryError) -> ApiError {
+    match err.kind {
+        RegistryErrorKind::NotFound | RegistryErrorKind::Denied => {
+            ApiError::message(StatusCode::CONFLICT, err.message)
+        }
+        RegistryErrorKind::Other => ApiError::unavailable(err.message),
+    }
+}
+
+/// `image` pinned to the digest its tag names now, signed in with `auth`.
+async fn pin_with(
+    state: &AppState,
+    image: &str,
+    auth: Option<&RegistryAuth>,
+) -> Result<String, ApiError> {
+    registries::pin(&state.http, image, auth)
+        .await
+        .map_err(|err| {
+            tracing::warn!(image, error = %err, "pin an image");
+            registry_failure(err)
+        })
+}
+
+/// For an image `source` of service `id`: its image pinned to the digest
+/// its tag names now, signed in with the service's registry credentials
+/// (see `deployments::Request::image`). Empty for a repository source.
+async fn pin(state: &AppState, id: i64, source: &Source) -> Result<String, ApiError> {
+    if source.kind != KIND_IMAGE {
+        return Ok(String::new());
+    }
+    let auth = credentials(state.store.read(), state.vault.as_ref(), id)
+        .await
+        .map_err(|err| match err {
+            CredentialsError::NoVault(_) => ApiError::message(StatusCode::CONFLICT, MSG_NO_VAULT),
+            err => ApiError::internal(err),
+        })?;
+    pin_with(state, &source.image, auth.as_ref()).await
 }
 
 /// After a deployment was made: for one that is deploying, a service with a

@@ -1,5 +1,7 @@
 //! Noticing pushes: every repository service's branch head, read each
-//! minute, answered as a push when it moved.
+//! minute, answered as a push when it moved; and every image service's
+//! tag, pinned to the digest it names each minute, answered as a push when
+//! that changed.
 
 use std::time::Duration;
 
@@ -7,77 +9,170 @@ use meridian_proto::runtime::report;
 
 use crate::api::AppState;
 use crate::deployments::{self, DeployError, Kind, Request};
-use crate::githost::{Commit, GitError};
-use crate::service::{self, KIND_REPO, Service};
+use crate::githost::GitError;
+use crate::registry::{self, RegistryError};
+use crate::service::{self, CredentialsError, KIND_IMAGE, KIND_REPO, Service};
 use crate::store;
 
-/// How often each branch head is polled.
+/// How often each branch head, and each image's tag, is polled.
 pub const POLL_INTERVAL: Duration = Duration::from_mins(1);
 
 #[derive(Debug, thiserror::Error)]
 enum PollError {
     #[error(transparent)]
     Git(#[from] GitError),
+    #[error(transparent)]
+    Registry(#[from] RegistryError),
+    #[error("poll")]
+    Credentials(#[from] CredentialsError),
     #[error("poll")]
     Store(#[from] sqlx::Error),
     #[error("poll")]
     Deploy(#[from] DeployError),
 }
 
-/// Reads the branch head of every service with auto-deploy on, and answers
-/// it as a push when it moved. A paused service only records the head, for
-/// when auto-deploy is turned back on. A service that can't be read is
-/// logged and skipped; the rest go on.
+/// Reads the branch head, or the image's digest, of every service with
+/// auto-deploy on, and answers it as a push when it moved. A paused service
+/// only records it, for when auto-deploy is turned back on. A service that
+/// can't be read is logged and skipped; the rest go on.
 pub async fn poll(state: &AppState) -> Result<(), sqlx::Error> {
     for svc in service::auto_deploying(state.store.read()).await? {
-        if let Err(err) = poll_one(state, &svc).await {
-            tracing::warn!(service = svc.id, error = report(&err), "poll GitHub");
+        let polled = if svc.settings.source.kind == KIND_IMAGE {
+            poll_image(state, &svc).await
+        } else {
+            poll_repo(state, &svc).await
+        };
+        if let Err(err) = polled {
+            tracing::warn!(service = svc.id, error = report(&err), "poll for pushes");
         }
     }
     Ok(())
 }
 
-async fn poll_one(state: &AppState, svc: &Service) -> Result<(), PollError> {
+async fn poll_repo(state: &AppState, svc: &Service) -> Result<(), PollError> {
     let source = &svc.settings.source;
     let head = state.git.head(&source.repo, &source.branch).await?;
     if head.sha.is_empty() || svc.last_head.as_deref() == Some(head.sha.as_str()) {
         return Ok(());
     }
-    consider(state, svc, &head).await
+    let wanted = !deployments::skip_ci(&head.message) && watched(state, svc, &head.sha).await;
+    let seen = Seen {
+        head: &head.sha,
+        sha: &head.sha,
+        message: &head.message,
+        image: "",
+        wanted,
+    };
+    consider(state, svc, &seen).await
+}
+
+/// Whether the push from the service's last head to `sha` changed a file
+/// its watch paths name. True when it has none, when there is no last
+/// head to compare with, when it wouldn't deploy anyway, and when GitHub
+/// can't say: a push that may matter deploys.
+async fn watched(state: &AppState, svc: &Service, sha: &str) -> bool {
+    let patterns = svc.settings.watch_patterns();
+    let Some(last) = svc.last_head.as_deref() else {
+        return true;
+    };
+    if patterns.is_empty() || svc.auto_deploy_paused_at.is_some() {
+        return true;
+    }
+    let repo = &svc.settings.source.repo;
+    match state.git.changed_files(repo, last, sha).await {
+        Ok(Some(files)) => {
+            let watched = service::watches(&patterns, &files);
+            if !watched {
+                tracing::info!(
+                    service = svc.id,
+                    sha,
+                    "a push changed no file the service watches: it doesn't deploy"
+                );
+            }
+            watched
+        }
+        Ok(None) => true,
+        Err(err) => {
+            tracing::warn!(
+                service = svc.id,
+                error = report(&err),
+                "read the files a push changed"
+            );
+            true
+        }
+    }
+}
+
+/// An image service's tag, pinned to the digest it names now. An image by
+/// digest never moves, so it is never asked about.
+async fn poll_image(state: &AppState, svc: &Service) -> Result<(), PollError> {
+    let image = &svc.settings.source.image;
+    if image.contains('@') {
+        return Ok(());
+    }
+    let auth = service::credentials(state.store.read(), state.vault.as_ref(), svc.id).await?;
+    let pinned = registry::pin(&state.http, image, auth.as_ref()).await?;
+    if svc.last_head.as_deref() == Some(pinned.as_str()) {
+        return Ok(());
+    }
+    let seen = Seen {
+        head: &pinned,
+        sha: "",
+        message: "",
+        image: &pinned,
+        wanted: true,
+    };
+    consider(state, svc, &seen).await
+}
+
+/// What a poll saw of a service's source move to.
+struct Seen<'a> {
+    /// What becomes the service's last head: the commit, or the image
+    /// pinned.
+    head: &'a str,
+    /// The commit, for a repository service.
+    sha: &'a str,
+    message: &'a str,
+    /// The image pinned, for an image service.
+    image: &'a str,
+    /// Whether it deploys with auto-deploy on: not a commit that asks to
+    /// skip, or that changes no file the service watches.
+    wanted: bool,
 }
 
 /// One service's answer to a new head. The head is always recorded; it
-/// deploys only with auto-deploy on and not paused, unless the commit asks
-/// to skip. The service is read again in the write transaction: GitHub took
-/// a while to answer, and meanwhile a rollback may have paused auto-deploy,
-/// or the source moved to another branch, whose head this isn't.
-async fn consider(state: &AppState, polled: &Service, head: &Commit) -> Result<(), PollError> {
-    let sha = head.sha.as_str();
+/// deploys only with auto-deploy on and not paused, when it is wanted. The
+/// service is read again in the write transaction: GitHub or the registry
+/// took a while to answer, and meanwhile a rollback may have paused
+/// auto-deploy, or the source moved to another branch or image, whose head
+/// this isn't.
+async fn consider(state: &AppState, polled: &Service, seen: &Seen<'_>) -> Result<(), PollError> {
     let now = store::now();
     let mut tx = state.store.write().await?;
     let Some(svc) = service::get(&mut *tx, polled.id).await? else {
         return Ok(());
     };
-    let settings = &svc.settings;
-    if settings.source.kind != KIND_REPO
-        || !settings.source.same_branch(&polled.settings.source)
-        || svc.last_head.as_deref() == Some(sha)
-    {
+    let (source, was) = (&svc.settings.source, &polled.settings.source);
+    let same = source.kind == was.kind
+        && if source.kind == KIND_REPO {
+            source.same_branch(was)
+        } else {
+            source.image == was.image
+        };
+    if !same || svc.last_head.as_deref() == Some(seen.head) {
         return Ok(());
     }
-    if !settings.auto_deploy
-        || svc.auto_deploy_paused_at.is_some()
-        || deployments::skip_ci(&head.message)
-    {
-        service::set_head(&mut *tx, svc.id, sha, now).await?;
+    if !svc.settings.auto_deploy || svc.auto_deploy_paused_at.is_some() || !seen.wanted {
+        service::set_head(&mut *tx, svc.id, seen.head, now).await?;
         tx.commit().await?;
         return Ok(());
     }
     let request = Request {
         service_id: svc.id,
         kind: Kind::Push,
-        sha,
-        message: &head.message,
+        sha: seen.sha,
+        message: seen.message,
+        image: seen.image,
         actor: None,
     };
     match deployments::queue_tx(&mut tx, state.vault.as_ref(), &request, now).await {
@@ -86,11 +181,11 @@ async fn consider(state: &AppState, polled: &Service, head: &Commit) -> Result<(
         // recorded, so the next push tries again, not every poll. Nothing
         // was written before the variables failed to open.
         Err(DeployError::NoVault) => {
-            service::set_head(&mut *tx, svc.id, sha, now).await?;
+            service::set_head(&mut *tx, svc.id, seen.head, now).await?;
             tx.commit().await?;
             tracing::warn!(
                 service = svc.id,
-                sha,
+                head = seen.head,
                 "a push can't deploy: the service's variables need MERIDIAN_SECRETS_KEY"
             );
             return Ok(());

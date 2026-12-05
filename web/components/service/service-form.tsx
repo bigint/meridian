@@ -201,7 +201,11 @@ export const RepoForm = ({
   );
 };
 
-// ImageForm adds a service that runs an image as it is.
+// The port a service listens on when the form doesn't say.
+const DEFAULT_PORT = "8080";
+
+// ImageForm adds a service that runs an image as it is: the image, the
+// port it listens on, and, for a private registry, what pulling it takes.
 export const ImageForm = ({
   projectId,
   summary
@@ -214,6 +218,8 @@ export const ImageForm = ({
   const launching = projectId === undefined;
   const [image, setImage] = useState("");
   const [name, setName] = useState("");
+  const [port, setPort] = useState(DEFAULT_PORT);
+  const [username, setUsername] = useState("");
   return (
     <form onSubmit={onSubmit((fields) => create.mutate(fields))}>
       <input type="hidden" name="kind" value="image" />
@@ -221,7 +227,7 @@ export const ImageForm = ({
         heading={launching ? "Deploy a Docker image" : "Image"}
         icon="image"
         note="Docker Hub, GHCR or any registry the servers can reach"
-        aside={summary({ kind: "image", name, image })}
+        aside={summary({ kind: "image", name, image, port, username })}
         footer="No build: the server pulls the image itself."
         action={
           <Submit
@@ -232,28 +238,79 @@ export const ImageForm = ({
         }
       >
         <ProblemsOf problems={problems} />
-        <Field
-          label="Image"
-          hint="With a tag or a digest, such as nginx:1.27 or ghcr.io/acme/tool:2.1."
-          name="image"
-          errors={problems.errors}
-        >
-          <input
-            type="text"
-            id="image"
+        <Fields layout="columns">
+          <Field
+            label="Image"
+            hint="With a tag or a digest, such as ghcr.io/acme/api:1.4 or nginx:1.27."
             name="image"
-            required
-            placeholder="nginx:1.27"
-            value={image}
-            onChange={(e) => setImage(e.target.value)}
-          />
-        </Field>
+            errors={problems.errors}
+          >
+            <input
+              type="text"
+              id="image"
+              name="image"
+              className="font-mono"
+              required
+              placeholder="ghcr.io/acme/api:1.4"
+              value={image}
+              onChange={(e) => setImage(e.target.value)}
+            />
+          </Field>
+          <Field
+            label="Port"
+            hint="The port the image listens on, such as 80 for nginx. Meridian sets PORT to it."
+            name="port"
+            errors={problems.errors}
+          >
+            <input
+              type="number"
+              id="port"
+              name="port"
+              className="font-mono"
+              min={1}
+              max={65535}
+              required
+              value={port}
+              onChange={(e) => setPort(e.target.value)}
+            />
+          </Field>
+        </Fields>
+        <Fields layout="columns">
+          <Field
+            label="Registry username"
+            hint="Only for a private image. Blank pulls it without signing in."
+            name="username"
+            errors={problems.errors}
+          >
+            <input
+              type="text"
+              id="username"
+              name="registry_username"
+              autoComplete="off"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+          </Field>
+          <Field
+            label="Registry password or token"
+            hint="Kept sealed, and never shown again. For GHCR, a token that can read packages."
+            name="password"
+            errors={problems.errors}
+          >
+            <input
+              type="password"
+              id="password"
+              name="registry_password"
+              autoComplete="new-password"
+            />
+          </Field>
+        </Fields>
         <NameField
           errors={problems.errors}
           value={name}
           onChange={setName}
           launching={launching}
-          placeholder="nginx"
+          placeholder="api"
         />
       </Layout>
     </form>

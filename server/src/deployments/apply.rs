@@ -50,8 +50,8 @@ async fn stage(
 }
 
 /// Whether applying the service's staged changes builds a branch head, and
-/// from which source, so the caller can read that head from GitHub for
-/// [`apply`].
+/// from which source, so the caller can read that head from GitHub, or pin
+/// an image service's image, for [`apply`].
 pub async fn build_source(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
@@ -70,13 +70,15 @@ pub async fn build_source(
 /// `None`. Otherwise it deploys as [`redeploy`] does, with the new settings
 /// and variables: a variable change alone builds the newest commit again,
 /// since a build sees the variables. When the staged repository or branch
-/// is no longer `source`'s, [`DeployError::SourceChanged`].
+/// is no longer `source`'s, [`DeployError::SourceChanged`]. An image
+/// service deploys `image`, the staged image pinned (see [`Request::image`]).
 pub async fn apply(
     store: &Store,
     vault: Option<&Vault>,
     service_id: i64,
     actor: i64,
     head: Option<(&Source, &Head)>,
+    image: &str,
     now: OffsetDateTime,
 ) -> Result<Deployment, DeployError> {
     let mut tx = store.write().await?;
@@ -106,6 +108,7 @@ pub async fn apply(
             actor,
             build: staged.build,
             head,
+            image,
         },
         now,
     )
@@ -120,12 +123,14 @@ pub async fn apply(
 /// the active one, and runs its image again when it was built as the
 /// service is set; otherwise it builds that deployment's commit again, so a
 /// push still building, or changed variables, aren't left out. With no such
-/// deployment it builds the last head.
+/// deployment it builds the last head. An image service deploys `image`,
+/// its image pinned just now (see [`Request::image`]).
 pub async fn redeploy(
     store: &Store,
     vault: Option<&Vault>,
     service_id: i64,
     actor: i64,
+    image: &str,
     now: OffsetDateTime,
 ) -> Result<Deployment, DeployError> {
     let mut tx = store.write().await?;
@@ -141,6 +146,7 @@ pub async fn redeploy(
             actor,
             build: false,
             head: None,
+            image,
         },
         now,
     )
@@ -181,6 +187,7 @@ pub async fn deploy_latest(
             actor,
             build: true,
             head: Some(head),
+            image: "",
         },
         now,
     )
@@ -199,6 +206,8 @@ struct Redeploy<'a> {
     build: bool,
     /// The commit to build; `None` is the service's last head.
     head: Option<&'a Head>,
+    /// An image service's image, pinned (see [`Request::image`]).
+    image: &'a str,
 }
 
 /// Deploys `svc`'s settings as stored. A repository service builds the
@@ -208,7 +217,7 @@ struct Redeploy<'a> {
 /// past the active one, or the active one. That one's
 /// image runs again when it was built as the service is set now; else its
 /// commit is built again. An image service always takes its settings'
-/// image.
+/// image, pinned to the digest its tag names now.
 async fn redeploy_tx(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
@@ -221,6 +230,7 @@ async fn redeploy_tx(
         actor,
         build,
         head,
+        image,
     } = how;
     let active = row::active(&mut *conn, svc.id).await?;
     let is_repo = svc.settings.source.kind == KIND_REPO;
@@ -239,7 +249,12 @@ async fn redeploy_tx(
             .or_else(|| active.clone().filter(current));
     }
     let Some(running) = built_as_set(conn, vault, svc, newest.as_ref()).await? else {
-        let last = svc.last_head.as_deref().unwrap_or_default();
+        // An image service's last head is an image, not a commit.
+        let last = if is_repo {
+            svc.last_head.as_deref().unwrap_or_default()
+        } else {
+            ""
+        };
         let (sha, message, branch_head) = match (head, &newest) {
             (Some(head), _) if is_repo => (head.sha.as_str(), head.message.as_str(), true),
             // A commit on its way or running is built again as the service
@@ -262,6 +277,7 @@ async fn redeploy_tx(
             kind,
             sha,
             message,
+            image,
             actor: Some(actor),
         };
         return enqueue(conn, vault, &request, branch_head, now).await;

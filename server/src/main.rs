@@ -56,6 +56,7 @@ mod listen;
 mod live;
 mod middleware;
 mod placement;
+mod registry;
 mod scheduler;
 mod servers;
 mod service;

@@ -1,0 +1,119 @@
+"use client";
+
+import { ConfirmButton } from "@/components/confirm-button";
+import { CardFoot, SettingsCard } from "@/components/settings/layout";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action";
+import type { components } from "@/lib/api/schema";
+import { removeRegistry, saveRegistry } from "../../../changes";
+import { Pair } from "../section-form";
+
+type Service = components["schemas"]["ServiceDetail"];
+
+// Registry: what an image service's private registry takes to pull its
+// image. Unlike the staged settings it applies at once, as access to the
+// image, not part of what runs. The password is never shown again.
+export const Registry = ({ service }: { service: Service }) => {
+  const save = useAction({
+    run: (form: FormData) => saveRegistry(service.id, form),
+    done: () => ({
+      notice: "Saved. The next pull of the image signs in with them."
+    })
+  });
+  const remove = useAction({
+    run: () => removeRegistry(service.id),
+    alert: true,
+    done: () => ({ notice: "Registry credentials removed." })
+  });
+  const state = problemsOf(save.error);
+  const username = service.registry_username;
+  return (
+    <SettingsCard
+      id="registry"
+      title="Private registry"
+      end={username ? `Signed in as ${username}` : "Pulled without signing in"}
+    >
+      <form
+        onSubmit={onSubmit((fields, form) =>
+          save.mutate(fields, { onSuccess: () => clear(form, "password") })
+        )}
+        className="flex flex-col"
+      >
+        <div className="flex flex-col gap-4 p-4">
+          {state.error && (
+            <Alert tone="bad">
+              <p>{state.error}</p>
+            </Alert>
+          )}
+          <Pair>
+            <Field
+              label="Username"
+              name="username"
+              htmlFor="registry-username"
+              errors={state.errors}
+            >
+              <input
+                type="text"
+                id="registry-username"
+                name="username"
+                autoComplete="off"
+                spellCheck={false}
+                required
+                defaultValue={username ?? ""}
+              />
+            </Field>
+            <Field
+              label="Password or token"
+              hint={
+                username
+                  ? "Kept sealed. Enter it again to change the credentials."
+                  : "Kept sealed, and never shown again. For GHCR, a token that can read packages."
+              }
+              name="password"
+              htmlFor="registry-password"
+              errors={state.errors}
+            >
+              <input
+                type="password"
+                id="registry-password"
+                name="password"
+                autoComplete="new-password"
+                required
+              />
+            </Field>
+          </Pair>
+        </div>
+        <CardFoot
+          action={
+            <>
+              {username && (
+                <ConfirmButton
+                  message="Remove the registry credentials?"
+                  detail="The image is pulled without signing in from the next deploy on."
+                  variant="plain-danger"
+                  size="small"
+                  disabled={remove.isPending}
+                  onConfirm={() => remove.mutate()}
+                >
+                  Remove
+                </ConfirmButton>
+              )}
+              <Button
+                type="submit"
+                variant="primary"
+                size="small"
+                disabled={save.isPending}
+              >
+                Save
+              </Button>
+            </>
+          }
+        >
+          Applies at once, not with the next deploy.
+        </CardFoot>
+      </form>
+    </SettingsCard>
+  );
+};

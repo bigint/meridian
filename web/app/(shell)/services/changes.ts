@@ -14,7 +14,7 @@ const at = (id: number) => ({ params: { path: { id } } });
 // The fields each Settings section edits. A section's form sends only its
 // own, so saving one section never undoes what another one staged.
 const sections = {
-  source: ["branch", "root_dir", "image", "auto_deploy"],
+  source: ["branch", "root_dir", "watch_paths", "image", "auto_deploy"],
   build: ["dockerfile_path", "build_command", "start_command"],
   networking: ["port"],
   deploy: [
@@ -71,9 +71,15 @@ const edited = (
       } else {
         next.source.branch = text("branch") ?? next.source.branch;
         next.source.root_dir = text("root_dir") ?? next.source.root_dir;
-        // An unticked box isn't sent at all.
-        next.auto_deploy = form.has("auto_deploy");
+        // One pattern a line; blank lines are dropped.
+        next.watch_paths =
+          text("watch_paths")
+            ?.split("\n")
+            .map((line) => line.trim())
+            .filter(Boolean) ?? next.watch_paths;
       }
+      // An unticked box isn't sent at all.
+      next.auto_deploy = form.has("auto_deploy");
       return next;
     case "build":
       next.source.dockerfile_path =
@@ -206,6 +212,28 @@ export const saveVariables = (id: number, form: FormData): Promise<void> => {
   return done(
     api.PUT("/api/services/{id}/variables", { ...at(id), body: { vars } })
   );
+};
+
+// saveRegistry keeps the credentials service id's private registry takes.
+// They apply at once: the next pull signs in with them.
+export const saveRegistry = async (id: number, form: FormData) => {
+  const username = field(form, "username").trim();
+  const password = field(form, "password");
+  const missing: Record<string, string[]> = {};
+  if (username === "") missing.username = ["is required"];
+  if (password === "") missing.password = ["is required"];
+  if (Object.keys(missing).length > 0) throw new Invalid(missing);
+  await done(
+    api.PUT("/api/services/{id}/registry", {
+      ...at(id),
+      body: { username, password }
+    })
+  );
+};
+
+// removeRegistry forgets service id's registry credentials, at once.
+export const removeRegistry = (id: number): Promise<void> => {
+  return done(api.DELETE("/api/services/{id}/registry", at(id)));
 };
 
 // deleteService deletes service id; Meridian removes it from its server.

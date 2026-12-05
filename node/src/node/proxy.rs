@@ -128,7 +128,7 @@ impl Proxy<'_> {
                 self.wait_ready(shutdown).await
             }
             None => {
-                self.engine.pull(self.image, shutdown).await?;
+                self.engine.pull(self.image, None, shutdown).await?;
                 self.create(self.spec(), shutdown).await
             }
         }
@@ -150,7 +150,7 @@ impl Proxy<'_> {
         if proxy.auto_remove {
             return Ok(());
         }
-        self.engine.pull(self.image, shutdown).await?;
+        self.engine.pull(self.image, None, shutdown).await?;
         let spec = self.spec();
         if proxy.image_id == self.engine.image_id(self.image).await?
             && proxy.labels.get(HASH_LABEL) == spec.labels.get(HASH_LABEL)

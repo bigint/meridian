@@ -50,6 +50,9 @@ pub enum Binding<'a> {
     /// The variables a deployment runs with, as one JSON object: AAD
     /// `for/service/<id>/deployment`.
     Deployment { service: i64 },
+    /// The password an image service's registry takes: AAD
+    /// `for/service/<id>/registry`.
+    Registry { service: i64 },
     /// The Cloudflare tunnel's connector token: AAD `for/tunnel/1/token`.
     TunnelToken,
     /// The account's check that the key is the records' own: AAD
@@ -64,6 +67,7 @@ impl fmt::Display for Binding<'_> {
             Self::Global(secret) => write!(f, "global/{}", secret.name()),
             Self::Variable { service, name } => write!(f, "for/service/{service}/variable/{name}"),
             Self::Deployment { service } => write!(f, "for/service/{service}/deployment"),
+            Self::Registry { service } => write!(f, "for/service/{service}/registry"),
             Self::TunnelToken => f.write_str("for/tunnel/1/token"),
             Self::KeyCheck => f.write_str("for/account/1/key-check"),
         }

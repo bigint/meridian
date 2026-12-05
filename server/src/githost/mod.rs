@@ -1,6 +1,6 @@
 //! A service's source repository on GitHub, read through its API, never by
-//! cloning: a branch's newest commit, a tarball of a commit, and the
-//! repositories and branches there are to pick from.
+//! cloning: a branch's newest commit, the files a push changed, a tarball
+//! of a commit, and the repositories and branches there are to pick from.
 //!
 //! One client per process, so a hold after GitHub says "too many requests"
 //! applies to every service on that token, and answers are cached by ETag.
@@ -148,6 +148,9 @@ pub struct Commit {
 
 /// The most pages a listing reads: 100 entries a page.
 const MAX_PAGES: usize = 10;
+/// The most changed files GitHub lists in a comparison: one that lists
+/// this many may have left some out.
+const MAX_COMPARED_FILES: usize = 300;
 
 impl GitHub {
     pub fn new(config: GitHubConfig) -> Self {
@@ -206,6 +209,45 @@ impl GitHub {
             sha: branch.commit.sha,
             message: branch.commit.commit.message,
         })
+    }
+
+    /// The files changed between commits `base` and `head` of `repo`
+    /// (`owner/name`), paths from its root, a renamed file under both its
+    /// names; `None` when there are more than GitHub lists.
+    pub async fn changed_files(
+        &self,
+        repo: &str,
+        base: &str,
+        head: &str,
+    ) -> Result<Option<Vec<String>>, GitError> {
+        #[derive(Deserialize)]
+        struct Comparison {
+            #[serde(default)]
+            files: Vec<File>,
+        }
+        #[derive(Deserialize)]
+        struct File {
+            filename: String,
+            #[serde(default)]
+            previous_filename: Option<String>,
+        }
+        let (owner, name) = split_repo(repo)?;
+        let mut url =
+            self.endpoint(&["repos", owner, name, "compare", &format!("{base}...{head}")])?;
+        // The files are on the first page whatever its size; one commit a
+        // page keeps the answer small.
+        url.query_pairs_mut().append_pair("per_page", "1");
+        let (comparison, _): (Comparison, _) = self.get_json(url).await?;
+        if comparison.files.len() >= MAX_COMPARED_FILES {
+            return Ok(None);
+        }
+        Ok(Some(
+            comparison
+                .files
+                .into_iter()
+                .flat_map(|f| std::iter::once(f.filename).chain(f.previous_filename))
+                .collect(),
+        ))
     }
 
     /// The repositories the token can read, by name, at most 1,000.

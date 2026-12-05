@@ -8,6 +8,7 @@ use super::row::{self, Deployment, New};
 use super::variables::snapshot;
 use super::{DeployError, Kind, Status, first_line, short};
 use crate::events::{self, Event, Subject, SubjectType};
+use crate::registry;
 use crate::service::{self, KIND_IMAGE};
 use crate::store::Store;
 use crate::vault::Vault;
@@ -20,6 +21,10 @@ pub struct Request<'a> {
     /// The commit, for a repository service; empty for an image service.
     pub sha: &'a str,
     pub message: &'a str,
+    /// For an image service, its image pinned to the digest its tag names,
+    /// as `registry::pin` read it just now, outside the transaction; empty
+    /// for a repository service.
+    pub image: &'a str,
     /// Who asked; `None` is Meridian itself, for a push.
     pub actor: Option<i64>,
 }
@@ -41,8 +46,11 @@ pub async fn queue(
 /// cancels the service's other queued ones. A repository service's
 /// deployment is queued for a builder, and its commit, the branch's head as
 /// just read, becomes the service's last head; an image service's goes
-/// straight to deploying, with the settings' image. Pass a write
-/// transaction.
+/// straight to deploying, with the request's pinned image, which becomes
+/// its last head, so every node runs the same image and a rollback runs it
+/// again. A pinned image that isn't the settings' image pinned, since they
+/// changed after it was read, is [`DeployError::SourceChanged`]. Pass a
+/// write transaction.
 pub async fn queue_tx(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
@@ -52,10 +60,11 @@ pub async fn queue_tx(
     enqueue(conn, vault, request, true, now).await
 }
 
-/// [`queue_tx`], which keeps the commit as the service's last head only
-/// when it is the `branch_head`. A build of a commit some deployment already
-/// has leaves the last head alone: it may be older than the branch's, and
-/// the poller would take the branch's as a new push.
+/// [`queue_tx`], which keeps the commit, or the pinned image, as the
+/// service's last head only when it is the `branch_head`. A build of a
+/// commit some deployment already has leaves the last head alone: it may be
+/// older than the branch's, and the poller would take the branch's as a new
+/// push.
 pub(super) async fn enqueue(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
@@ -68,10 +77,13 @@ pub(super) async fn enqueue(
         .ok_or(DeployError::NotFound)?;
     let variables = snapshot(conn, vault, svc.id).await?;
     let source = &svc.settings.source;
-    let (image, status) = if source.kind == KIND_IMAGE {
-        (source.image.as_str(), Status::Deploying)
+    let (image, status, head) = if source.kind == KIND_IMAGE {
+        if !registry::pins(&source.image, request.image) {
+            return Err(DeployError::SourceChanged);
+        }
+        (request.image, Status::Deploying, request.image)
     } else {
-        ("", Status::Queued)
+        ("", Status::Queued, request.sha)
     };
     let deployment = row::create(
         conn,
@@ -90,11 +102,11 @@ pub(super) async fn enqueue(
     )
     .await?;
     row::cancel_queued(&mut *conn, svc.id, deployment.id, now).await?;
+    if branch_head && !head.is_empty() {
+        service::set_head(&mut *conn, svc.id, head, now).await?;
+    }
     let mut summary = format!("Queued a deployment of {}", svc.name);
     if !request.sha.is_empty() {
-        if branch_head {
-            service::set_head(&mut *conn, svc.id, request.sha, now).await?;
-        }
         summary = format!("{summary} at {}", short(request.sha));
     }
     let mut details = events::summary(summary);

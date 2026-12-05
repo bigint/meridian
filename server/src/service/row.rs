@@ -22,7 +22,9 @@ pub struct Service {
     /// It is kept after the volume is removed, so the node its data is on
     /// is remembered; a service that never had a volume has none.
     pub server_id: Option<i64>,
-    /// The branch head Meridian last saw, for a repository service.
+    /// The branch head Meridian last saw, for a repository service; for an
+    /// image service, its image pinned to the digest Meridian last saw its
+    /// tag name.
     pub last_head: Option<String>,
     /// Set while a rollback holds pushes back.
     pub auto_deploy_paused_at: Option<OffsetDateTime>,
@@ -43,14 +45,14 @@ pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Service>, sq
     .await
 }
 
-/// The repository services with auto-deploy on, paused or not, in id order:
-/// the ones whose branch heads are polled.
+/// The services with auto-deploy on, paused or not, in id order: the ones
+/// whose branch heads, or images' tags, are polled.
 pub async fn auto_deploying(db: impl PgExecutor<'_>) -> Result<Vec<Service>, sqlx::Error> {
     sqlx::query_as::<_, Service>(
         r#"SELECT services.id, project_id, projects.name AS project_name, services.name,
              settings, draft, server_id, last_head, auto_deploy_paused_at, variables_changed_at
            FROM services JOIN projects ON projects.id = services.project_id
-           WHERE settings @> '{"source": {"kind": "repo"}, "auto_deploy": true}'
+           WHERE settings @> '{"auto_deploy": true}'
            ORDER BY services.id"#,
     )
     .fetch_all(db)
@@ -81,7 +83,7 @@ pub async fn domains(db: impl PgExecutor<'_>, service_id: i64) -> Result<Vec<Str
     .await
 }
 
-/// Records the branch head Meridian last saw.
+/// Records the branch head, or the pinned image, Meridian last saw.
 pub async fn set_head(
     db: impl PgExecutor<'_>,
     id: i64,

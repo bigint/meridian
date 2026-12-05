@@ -8,9 +8,11 @@ import { useAction } from "@/lib/api/action";
 import { resumeAutoDeploy } from "../../../changes";
 import { useService, useServiceCrumbs } from "../../frame";
 import { Branch, Pair, SectionForm } from "../section-form";
+import { Registry } from "./registry";
 
 // A service's settings · Source: where its code or image comes from.
-// Saving stages it for the next deploy.
+// Saving stages it for the next deploy. An image service's private
+// registry credentials apply at once, in a card of their own.
 export const ServiceSourceView = () => {
   const service = useService();
   useServiceCrumbs(
@@ -25,16 +27,78 @@ export const ServiceSourceView = () => {
   const paused = service.auto_deploy_paused && s.auto_deploy;
   const resume = useAction({
     run: () => resumeAutoDeploy(service.id),
-    done: () => ({ notice: "Auto-deploy is on. The next push deploys." }),
+    done: () => ({
+      notice: repo
+        ? "Auto-deploy is on. The next push deploys."
+        : "Auto-deploy is on. The next time the tag moves, it deploys."
+    }),
     alert: true
   });
+  // What a push is: a commit on the branch, or the image's tag moved to
+  // another image.
+  const pushes = repo ? (
+    <>
+      pushes to <span className="font-mono">{s.source.branch}</span>
+    </>
+  ) : (
+    <>
+      new images pushed as <span className="font-mono">{s.source.image}</span>
+    </>
+  );
+  const autoDeploy = (
+    <>
+      <Check>
+        <input
+          type="checkbox"
+          name="auto_deploy"
+          value="1"
+          defaultChecked={s.auto_deploy}
+        />
+        <span className="flex flex-col gap-0.5">
+          <span>
+            {repo ? "Deploy on every push" : "Deploy when the tag moves"}
+          </span>
+          <span className="text-xs text-ink-muted">
+            {paused ? (
+              <>
+                Paused since a rollback: {pushes} don&apos;t deploy until you
+                turn it back on.
+              </>
+            ) : repo ? (
+              <>
+                Pushes to <span className="font-mono">{s.source.branch}</span>{" "}
+                start a deploy.
+              </>
+            ) : (
+              <>
+                Meridian checks the registry each minute, and deploys {pushes}.
+                An image by digest never moves.
+              </>
+            )}
+          </span>
+        </span>
+      </Check>
+      {paused && (
+        <div>
+          <Button
+            type="button"
+            size="small"
+            disabled={resume.isPending}
+            onClick={() => resume.mutate()}
+          >
+            Turn back on
+          </Button>
+        </div>
+      )}
+    </>
+  );
   return (
     <SettingsTab title="Source">
       <SectionForm
         service={service}
         section="source"
         title="Source"
-        meta="Where the code comes from"
+        meta={repo ? "Where the code comes from" : "The image that runs"}
       >
         {(state) =>
           repo ? (
@@ -74,64 +138,48 @@ export const ServiceSourceView = () => {
                   />
                 </Field>
               </Pair>
-              <Check>
-                <input
-                  type="checkbox"
-                  name="auto_deploy"
-                  value="1"
-                  defaultChecked={s.auto_deploy}
+              <Field
+                label="Watch paths"
+                hint="A push deploys only when it changes a file one of these matches: gitignore patterns, one a line, ! before one to leave its files out. Blank watches every file under the root directory."
+                name="watch_paths"
+                className="max-w-160"
+                errors={state.errors}
+              >
+                <textarea
+                  id="watch_paths"
+                  name="watch_paths"
+                  className="font-mono"
+                  rows={3}
+                  spellCheck={false}
+                  placeholder={"apps/web/**\npackages/shared/**\n!**/*.md"}
+                  defaultValue={(s.watch_paths ?? []).join("\n")}
                 />
-                <span className="flex flex-col gap-0.5">
-                  <span>Deploy on every push</span>
-                  <span className="text-xs text-ink-muted">
-                    {paused ? (
-                      <>
-                        Paused since a rollback: pushes to{" "}
-                        <span className="font-mono">{s.source.branch}</span>{" "}
-                        don&apos;t deploy until you turn it back on.
-                      </>
-                    ) : (
-                      <>
-                        Pushes to{" "}
-                        <span className="font-mono">{s.source.branch}</span>{" "}
-                        start a deploy.
-                      </>
-                    )}
-                  </span>
-                </span>
-              </Check>
-              {paused && (
-                <div>
-                  <Button
-                    type="button"
-                    size="small"
-                    disabled={resume.isPending}
-                    onClick={() => resume.mutate()}
-                  >
-                    Turn back on
-                  </Button>
-                </div>
-              )}
+              </Field>
+              {autoDeploy}
             </>
           ) : (
-            <Field
-              label="Image"
-              hint="With a tag or a digest, such as nginx:1.27."
-              name="image"
-              errors={state.errors}
-            >
-              <input
-                type="text"
-                id="image"
+            <>
+              <Field
+                label="Image"
+                hint="With a tag or a digest, such as nginx:1.27. Each deploy runs the image the tag names then, by its digest, on every node."
                 name="image"
-                className="font-mono"
-                required
-                defaultValue={s.source.image}
-              />
-            </Field>
+                errors={state.errors}
+              >
+                <input
+                  type="text"
+                  id="image"
+                  name="image"
+                  className="font-mono"
+                  required
+                  defaultValue={s.source.image}
+                />
+              </Field>
+              {autoDeploy}
+            </>
           )
         }
       </SectionForm>
+      {!repo && <Registry service={service} />}
     </SettingsTab>
   );
 };

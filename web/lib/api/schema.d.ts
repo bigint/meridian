@@ -718,6 +718,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/services/{id}/registry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Keep the credentials the service's image registry takes; they apply at once */
+        put: operations["putServiceRegistry"];
+        post?: never;
+        /** Forget the credentials the service's image registry takes; at once */
+        delete: operations["deleteServiceRegistry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/services/{id}/deployments": {
         parameters: {
             query?: never;
@@ -1795,6 +1813,14 @@ export interface components {
         RecentDeploymentList: {
             deployments: components["schemas"]["RecentDeployment"][];
         };
+        RegistryCredentials: {
+            username: string;
+            /**
+             * @description The password, or a token, such as a GitHub token that can read
+             *     packages for GHCR.
+             */
+            password: string;
+        };
         RetentionInput: {
             event_days: number;
             metrics_days: number;
@@ -1865,6 +1891,11 @@ export interface components {
             /** @description The domains it is served on, in the order they were added. */
             domains: string[];
             /**
+             * @description The username its image's registry is signed in to with, for an
+             *     image from a private registry; the password is never answered.
+             */
+            registry_username: string | null;
+            /**
              * @description The nodes it runs on, in id order: every node its project may use,
              *     or the one node a service on one node is pinned to. Empty before
              *     its first deployment, or with no node to run on.
@@ -1874,6 +1905,12 @@ export interface components {
         ServiceInput: {
             name: string;
             source: components["schemas"]["ServiceSource"];
+            /**
+             * @description The port it listens on, which Meridian sets PORT to; 8080 when
+             *     left out.
+             */
+            port?: number | null;
+            registry?: components["schemas"]["RegistryCredentials"] | null;
         };
         ServiceRestart: {
             /** @enum {string} */
@@ -1922,6 +1959,12 @@ export interface components {
              *     core (500 is half a core); 0 for no limit.
              */
             cpu_millicores: number;
+            /**
+             * @description For a repository service: gitignore-style patterns, `!` before one
+             *     to exclude, of the files a push must change to deploy. None is
+             *     every file under the root directory.
+             */
+            watch_paths?: string[];
         };
         ServiceSource: {
             /** @enum {string} */
@@ -3393,7 +3436,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The branch isn't there, or the token can't read it. */
+            /** @description The branch isn't there, or the token can't read it; the image isn't there, or its registry refused; or registry credentials need MERIDIAN_SECRETS_KEY. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3402,7 +3445,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The form has problems, by field: name, repo, branch, root_dir, dockerfile_path or image. */
+            /** @description The form has problems, by field: name, repo, branch, root_dir, dockerfile_path, image, port, username or password. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3411,7 +3454,7 @@ export interface operations {
                     "application/json": components["schemas"]["FormErrors"];
                 };
             };
-            /** @description GitHub isn't connected or didn't answer. */
+            /** @description GitHub, or the image's registry, isn't connected or didn't answer. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3550,7 +3593,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path, health_timeout, max_retries, volume_path, memory_mib or cpu_millicores. */
+            /** @description The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path, health_timeout, max_retries, volume_path, memory_mib, cpu_millicores or watch_paths. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3610,7 +3653,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description GitHub isn't connected or didn't answer. */
+            /** @description GitHub, or the image's registry, isn't connected or didn't answer. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3663,6 +3706,15 @@ export interface operations {
             };
             /** @description Too many deploys; try again in a minute. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The image's registry didn't answer. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3823,6 +3875,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+        };
+    };
+    putServiceRegistry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistryCredentials"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Unreadable"];
+            401: components["responses"]["NotSignedIn"];
+            /** @description No such service. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Credentials need MERIDIAN_SECRETS_KEY, which isn't set. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The form has problems, by field: username or password. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+        };
+    };
+    deleteServiceRegistry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Unreadable"];
+            401: components["responses"]["NotSignedIn"];
+            /** @description No such service. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };

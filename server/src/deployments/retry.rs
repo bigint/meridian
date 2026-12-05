@@ -50,6 +50,7 @@ pub async fn retry(
         kind: Kind::Redeploy,
         sha: &old.commit_sha,
         message: &old.commit_message,
+        image: "",
         actor: Some(actor),
     };
     let deployment = enqueue(&mut tx, vault, &request, false, now).await?;

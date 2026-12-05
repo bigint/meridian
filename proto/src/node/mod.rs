@@ -164,7 +164,8 @@ pub struct Unit {
     pub project: i64,
     pub service: i64,
     pub deployment: i64,
-    /// The image to run: `repo:tag`, with `@sha256:…` when built here.
+    /// The image to run: `repo:tag@sha256:…`, built here or pinned by
+    /// Meridian to the digest its tag named when it was deployed.
     pub image: String,
     /// The command, in place of the image's; empty keeps the image's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -196,8 +197,29 @@ pub struct Unit {
     /// The most CPU its container may use, in thousandths of a core; 0 for
     /// no limit.
     pub cpu_millicores: u32,
+    /// What the image's registry takes to pull it, for an image from a
+    /// private registry; none for a public image or one built here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry_auth: Option<RegistryAuth>,
     /// [`Unit::compute_fingerprint`], which Meridian fills in.
     pub fingerprint: String,
+}
+
+/// A registry's username and password, or token, to pull an image with.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegistryAuth {
+    pub username: String,
+    /// A secret, never logged.
+    pub password: String,
+}
+
+impl fmt::Debug for RegistryAuth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RegistryAuth")
+            .field("username", &self.username)
+            .field("password", &"<redacted>")
+            .finish()
+    }
 }
 
 impl fmt::Debug for Unit {
@@ -219,6 +241,7 @@ impl fmt::Debug for Unit {
             .field("volume", &self.volume)
             .field("memory_mib", &self.memory_mib)
             .field("cpu_millicores", &self.cpu_millicores)
+            .field("registry_auth", &self.registry_auth)
             .field("fingerprint", &self.fingerprint)
             .finish()
     }

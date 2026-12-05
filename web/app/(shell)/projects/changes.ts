@@ -4,8 +4,7 @@ import type { components } from "@/lib/api/schema";
 
 // The changes the Projects pages make through the API.
 
-type Source = components["schemas"]["ServiceSource"];
-type Input = { name: string; source: Source };
+type Input = components["schemas"]["ServiceInput"];
 
 // createProject makes an empty project.
 export const createProject = (form: FormData) => {
@@ -47,13 +46,20 @@ export const deleteProject = (id: number): Promise<void> => {
   return done(api.DELETE("/api/projects/{id}", { params: { path: { id } } }));
 };
 
-// inputOf reads the new-service form: a GitHub repo or an image.
+// inputOf reads the new-service form: a GitHub repo, or an image with
+// the port it listens on and, for a private registry, its credentials.
 const inputOf = (form: FormData): Input => {
   const name = field(form, "name").trim();
   if (field(form, "kind") === "image") {
+    const port = field(form, "port").trim();
+    if (!/^\d+$/.test(port)) throw new Invalid({ port: ["is not a number"] });
+    const username = field(form, "registry_username").trim();
+    const password = field(form, "registry_password");
     return {
       name,
-      source: { kind: "image", image: field(form, "image").trim() }
+      source: { kind: "image", image: field(form, "image").trim() },
+      port: Number(port),
+      registry: username || password ? { username, password } : null
     };
   }
   return {
@@ -70,11 +76,11 @@ const inputOf = (form: FormData): Input => {
 
 // addService makes the service in project projectId, which queues its
 // first deployment.
-const addService = (projectId: number, { name, source }: Input) => {
+const addService = (projectId: number, input: Input) => {
   return data(
     api.POST("/api/projects/{id}/services", {
       params: { path: { id: projectId } },
-      body: { name, source }
+      body: input
     })
   );
 };

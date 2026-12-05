@@ -31,6 +31,7 @@ const sectionNames: Record<Section, string[]> = {
     "repository",
     "branch",
     "root directory",
+    "watch paths",
     "image",
     "auto-deploy"
   ],
@@ -51,7 +52,7 @@ const sectionNames: Record<Section, string[]> = {
 // whole of the settings, so an error can name a field of another section:
 // those are listed above the form, by these names.
 const sectionFields: Record<Section, string[]> = {
-  source: ["branch", "root_dir", "image"],
+  source: ["branch", "root_dir", "watch_paths", "image"],
   build: ["dockerfile_path"],
   networking: ["port"],
   deploy: [
@@ -71,6 +72,7 @@ const sectionValues: Record<Section, (s: Settings) => unknown[]> = {
     s.source.kind,
     s.source.branch,
     s.source.root_dir,
+    s.watch_paths,
     s.source.image,
     s.auto_deploy
   ],

@@ -126,7 +126,13 @@ impl Deployer<'_> {
         engine.ensure_network(NETWORK, None).await?;
         self.proxy.ensure(self.shutdown).await?;
 
-        engine.pull(&target.reference, self.shutdown).await?;
+        engine
+            .pull(
+                &target.reference,
+                unit.registry_auth.as_ref(),
+                self.shutdown,
+            )
+            .await?;
         tracing::info!(unit = %unit.key, "image {} is here", target.reference);
         let image_id = engine.image_id(&target.reference).await?;
         if let Some(volume) = target.volume() {

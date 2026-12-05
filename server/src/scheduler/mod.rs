@@ -1,5 +1,6 @@
 //! Meridian's recurring work, in the server's own process: deleting expired
-//! sessions every hour, polling GitHub for pushes every minute, settling
+//! sessions every hour, polling GitHub and image registries for pushes
+//! every minute, settling
 //! deployments no node's report moves every 15 seconds, and failing builds
 //! whose builder went quiet every minute, after giving builds claimed before
 //! a restart back to the queue.
@@ -42,13 +43,13 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
         }
     });
 
-    every(group, "poll GitHub", github::POLL_INTERVAL, {
+    every(group, "poll for pushes", github::POLL_INTERVAL, {
         let state = state.clone();
         move || {
             let state = state.clone();
             async move {
                 if let Err(err) = github::poll(&state).await {
-                    tracing::warn!(error = report(&err), "poll GitHub");
+                    tracing::warn!(error = report(&err), "poll for pushes");
                 }
             }
         }

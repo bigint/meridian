@@ -2,13 +2,18 @@
 //! settings are stored as JSON in `services.settings` (and `draft`), and each
 //! deployment keeps a copy in `deployments.settings`.
 
+mod credentials;
 mod row;
 mod variables;
+mod watch;
 
 use serde::{Deserialize, Serialize};
 
 use crate::form::FieldErrors;
 
+pub use self::credentials::{
+    CredentialsError, clear_credentials, credentials, registry_username, set_credentials,
+};
 pub use self::row::{
     Service, auto_deploying, deleted_with_volume, domains, get, pause_auto_deploy,
     remember_deleted, set_head, set_settings, with_ids,
@@ -17,12 +22,15 @@ pub use self::variables::{
     Names, VariablesError, env, open_deployment_variables, open_variable,
     seal_deployment_variables, seal_variable,
 };
+pub use self::watch::watches;
 
 /// The default port a service listens on.
 pub const DEFAULT_PORT: i64 = 8080;
 
-/// The longest Dockerfile path or branch name kept, in bytes.
+/// The longest Dockerfile path, branch name or watch path kept, in bytes.
 const MAX_PATH: usize = 255;
+/// The most watch paths a service keeps.
+const MAX_WATCH_PATHS: usize = 100;
 
 /// How long a new container has to pass its health check, in seconds, unless
 /// the service says otherwise: enough for most apps to start. One that runs
@@ -80,6 +88,11 @@ pub struct Settings {
     /// core; 0 for no limit.
     #[serde(default)]
     pub cpu_millicores: i64,
+    /// For a repository service: gitignore-style patterns of the files a
+    /// push must change to deploy (see `watch`). Empty is every file under
+    /// `root_dir`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub watch_paths: Vec<String>,
 }
 
 /// The health check timeout of settings stored before there was one.
@@ -188,13 +201,15 @@ impl Settings {
             one_node: false,
             memory_mib: 0,
             cpu_millicores: 0,
+            watch_paths: Vec::new(),
         }
     }
 
     /// What, if anything, is wrong with these settings, keyed by the name
     /// of the setting's field in the API (`repo`, `branch`, `root_dir`,
     /// `dockerfile_path`, `image`, `port`, `health_path`, `health_timeout`,
-    /// `max_retries`, `volume_path`, `memory_mib`, `cpu_millicores`).
+    /// `max_retries`, `volume_path`, `memory_mib`, `cpu_millicores`,
+    /// `watch_paths`).
     /// The source's kind and the restart policy are the API's words,
     /// checked as it reads them.
     pub fn validate(&self) -> Result<(), FieldErrors> {
@@ -260,6 +275,9 @@ impl Settings {
                 "must be between 0.01 and 1000 cores, or 0",
             );
         }
+        if let Err(message) = check_watch_paths(&self.watch_paths) {
+            bad.add("watch_paths", message);
+        }
         bad.into_result()
     }
 
@@ -309,6 +327,26 @@ fn check_volume_path(path: &str) -> Result<(), &'static str> {
     }
     if path.split('/').all(|part| part.is_empty() || part == ".") {
         return Err("can't be /");
+    }
+    Ok(())
+}
+
+/// What is wrong with a service's watch paths, if anything: at most
+/// [`MAX_WATCH_PATHS`], none blank, trimmed, or longer than [`MAX_PATH`].
+fn check_watch_paths(paths: &[String]) -> Result<(), &'static str> {
+    if paths.len() > MAX_WATCH_PATHS {
+        return Err("are at most 100");
+    }
+    for path in paths {
+        if path.trim().is_empty() || path.trim() == "!" {
+            return Err("can't be blank");
+        }
+        if path.trim() != path {
+            return Err("have no leading or trailing spaces");
+        }
+        if path.len() > MAX_PATH {
+            return Err("are at most 255 characters each");
+        }
     }
     Ok(())
 }

@@ -4,10 +4,12 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use meridian_proto::node::RegistryAuth;
 use sqlx::types::Json as Stored;
 
 use super::convert::{changes, deployment_with_actor, settings_out, source_in};
-use super::{MSG_BAD_NAME, deployed, head, is_foreign_key, is_unique};
+use super::registry::{credentials_error, credentials_in};
+use super::{MSG_BAD_NAME, MSG_NO_VAULT, deployed, head, is_foreign_key, is_unique, pin_with};
 use crate::api::github::github_failure;
 use crate::api::model::{
     ErrorBody, FormErrors, IdParams, NamedRef, ServiceCreated, ServiceDetail, ServiceInput,
@@ -17,7 +19,7 @@ use crate::deployments::{self, Kind, Request};
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
 use crate::placement::Targets;
-use crate::service::{self, KIND_REPO, Settings, valid_name};
+use crate::service::{self, KIND_IMAGE, Settings, valid_name};
 use crate::store;
 
 /// Make a service and queue its first deployment
@@ -30,9 +32,9 @@ use crate::store;
     responses(
         (status = 201, description = "Made.", body = ServiceCreated),
         (status = 404, description = "No such project.", body = ErrorBody),
-        (status = 422, description = "The form has problems, by field: name, repo, branch, root_dir, dockerfile_path or image.", body = FormErrors),
-        (status = 409, description = "The branch isn't there, or the token can't read it.", body = ErrorBody),
-        (status = 503, description = "GitHub isn't connected or didn't answer.", body = ErrorBody),
+        (status = 422, description = "The form has problems, by field: name, repo, branch, root_dir, dockerfile_path, image, port, username or password.", body = FormErrors),
+        (status = 409, description = "The branch isn't there, or the token can't read it; the image isn't there, or its registry refused; or registry credentials need MERIDIAN_SECRETS_KEY.", body = ErrorBody),
+        (status = 503, description = "GitHub, or the image's registry, isn't connected or didn't answer.", body = ErrorBody),
     )
 )]
 pub(super) async fn create_service(
@@ -52,24 +54,24 @@ pub(super) async fn create_service(
     let source = source_in(input.source);
     let mut settings = Settings::defaults(&source.kind);
     settings.source = source;
+    if let Some(port) = input.port {
+        settings.port = port;
+    }
     let mut invalid = settings.validate().err().unwrap_or_default();
     if !valid_name(&name) {
         invalid.add("name", MSG_BAD_NAME);
     }
     invalid.into_result()?;
-
-    let head = if settings.source.kind == KIND_REPO {
-        let source = &settings.source;
-        match head(&state, &source.repo, &source.branch).await {
-            Ok(head) => head,
-            Err(err) => {
-                tracing::warn!(repo = source.repo, error = %err, "read a branch head");
-                return Err(github_failure(err));
-            }
-        }
-    } else {
-        deployments::Head::default()
+    // Credentials only mean something to an image someone else built.
+    let auth = match input.registry {
+        Some(registry) if settings.source.kind == KIND_IMAGE => Some(credentials_in(registry)?),
+        _ => None,
     };
+    let vault = match (&auth, state.vault.as_ref()) {
+        (Some(_), None) => return Err(ApiError::message(StatusCode::CONFLICT, MSG_NO_VAULT)),
+        (_, vault) => vault,
+    };
+    let (head, image) = first(&state, &settings, auth.as_ref()).await?;
 
     let now = store::now();
     let mut tx = state.store.write().await?;
@@ -95,6 +97,11 @@ pub(super) async fn create_service(
         Err(err) if is_foreign_key(&err) => return Err(ApiError::not_found("project")),
         Err(err) => return Err(err.into()),
     };
+    if let (Some(auth), Some(vault)) = (&auth, vault) {
+        service::set_credentials(&mut *tx, vault, service_id, auth, now)
+            .await
+            .map_err(credentials_error)?;
+    }
     events::record(
         &mut *tx,
         Event {
@@ -115,6 +122,7 @@ pub(super) async fn create_service(
         kind: Kind::Manual,
         sha: &head.sha,
         message: &head.message,
+        image: &image,
         actor: Some(user.id),
     };
     let d = deployments::queue_tx(&mut tx, state.vault.as_ref(), &request, now)
@@ -127,6 +135,29 @@ pub(super) async fn create_service(
         deployment_id: d.id,
     };
     Ok((StatusCode::CREATED, Json(created)).into_response())
+}
+
+/// What a new service's first deployment runs: a repository's branch head,
+/// or an image pinned to the digest its tag names now. Both are read before
+/// anything is made: a branch, or an image, that isn't there, or that
+/// GitHub or the registry refuses, makes no service.
+async fn first(
+    state: &AppState,
+    settings: &Settings,
+    auth: Option<&RegistryAuth>,
+) -> Result<(deployments::Head, String), ApiError> {
+    let source = &settings.source;
+    if source.kind == KIND_IMAGE {
+        let image = pin_with(state, &source.image, auth).await?;
+        return Ok((deployments::Head::default(), image));
+    }
+    match head(state, &source.repo, &source.branch).await {
+        Ok(head) => Ok((head, String::new())),
+        Err(err) => {
+            tracing::warn!(repo = source.repo, error = %err, "read a branch head");
+            Err(github_failure(err))
+        }
+    }
 }
 
 /// A service's settings, its draft, and what runs
@@ -150,6 +181,7 @@ pub(super) async fn get_service(
         .ok_or_else(|| ApiError::not_found("service"))?;
     let settings = settings_out(&svc.settings).map_err(ApiError::internal)?;
     let domains = service::domains(&mut *conn, svc.id).await?;
+    let registry_username = service::registry_username(&mut *conn, svc.id).await?;
     let variables_count =
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM variables WHERE service_id = $1")
             .bind(svc.id)
@@ -199,6 +231,7 @@ pub(super) async fn get_service(
         auto_deploy_paused: svc.auto_deploy_paused_at.is_some(),
         domain: domains.first().cloned(),
         domains,
+        registry_username,
         nodes,
     }))
 }

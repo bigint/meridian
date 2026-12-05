@@ -1,0 +1,97 @@
+//! The credentials an image service's private registry takes, kept in
+//! `registry_credentials` with the password sealed for the service. They
+//! apply at once, not with the next deploy: they are access to the image,
+//! not part of what runs. The API shows the username, never the password.
+
+use meridian_proto::node::RegistryAuth;
+use sqlx::PgExecutor;
+use time::OffsetDateTime;
+
+use crate::vault::{Binding, Vault, VaultError};
+
+#[derive(Debug, thiserror::Error)]
+pub enum CredentialsError {
+    #[error("service {0}: its registry credentials need MERIDIAN_SECRETS_KEY")]
+    NoVault(i64),
+    #[error("service {service}: registry credentials")]
+    Vault {
+        service: i64,
+        #[source]
+        source: VaultError,
+    },
+    #[error("registry credentials")]
+    Store(#[from] sqlx::Error),
+}
+
+/// The service's registry credentials, opened; `None` when it has none.
+pub async fn credentials(
+    db: impl PgExecutor<'_>,
+    vault: Option<&Vault>,
+    service: i64,
+) -> Result<Option<RegistryAuth>, CredentialsError> {
+    let Some((username, sealed)) = sqlx::query_as::<_, (String, Vec<u8>)>(
+        "SELECT username, password FROM registry_credentials WHERE service_id = $1",
+    )
+    .bind(service)
+    .fetch_optional(db)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let vault = vault.ok_or(CredentialsError::NoVault(service))?;
+    let password = vault
+        .open_str(Binding::Registry { service }, &sealed)
+        .map_err(|source| CredentialsError::Vault { service, source })?;
+    Ok(Some(RegistryAuth { username, password }))
+}
+
+/// The username of the service's registry credentials, without opening
+/// the password; `None` when it has none.
+pub async fn registry_username(
+    db: impl PgExecutor<'_>,
+    service: i64,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT username FROM registry_credentials WHERE service_id = $1",
+    )
+    .bind(service)
+    .fetch_optional(db)
+    .await
+}
+
+/// Keeps `auth` as the service's registry credentials, replacing any kept
+/// before. Pass a write transaction.
+pub async fn set_credentials(
+    db: impl PgExecutor<'_>,
+    vault: &Vault,
+    service: i64,
+    auth: &RegistryAuth,
+    now: OffsetDateTime,
+) -> Result<(), CredentialsError> {
+    let sealed = vault
+        .seal_str(Binding::Registry { service }, &auth.password)
+        .map_err(|source| CredentialsError::Vault { service, source })?;
+    sqlx::query(
+        "INSERT INTO registry_credentials (service_id, username, password, updated_at)
+           VALUES ($1, $2, $3, $4)
+         ON CONFLICT (service_id) DO UPDATE SET username = excluded.username,
+           password = excluded.password, updated_at = excluded.updated_at",
+    )
+    .bind(service)
+    .bind(&auth.username)
+    .bind(sealed)
+    .bind(now)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Forgets the service's registry credentials. Returns whether it had
+/// some. Pass a write transaction.
+pub async fn clear_credentials(db: impl PgExecutor<'_>, service: i64) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query("DELETE FROM registry_credentials WHERE service_id = $1")
+        .bind(service)
+        .execute(db)
+        .await?;
+    Ok(done.rows_affected() > 0)
+}

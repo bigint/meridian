@@ -19,7 +19,7 @@ use crate::{service, store};
     responses(
         (status = 204, description = "Staged."),
         (status = 404, description = "No such service.", body = ErrorBody),
-        (status = 422, description = "The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path, health_timeout, max_retries, volume_path, memory_mib or cpu_millicores.", body = FormErrors),
+        (status = 422, description = "The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path, health_timeout, max_retries, volume_path, memory_mib, cpu_millicores or watch_paths.", body = FormErrors),
     )
 )]
 pub(super) async fn update_service_draft(

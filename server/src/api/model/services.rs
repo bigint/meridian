@@ -53,7 +53,7 @@ pub struct ServiceRestart {
 }
 
 // A service's settings, and its draft. Blank commands, health path and
-// volume path are left out of answers.
+// volume path, and no watch paths, are left out of answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ServiceSettings {
     pub source: ServiceSource,
@@ -93,6 +93,11 @@ pub struct ServiceSettings {
     /// core (500 is half a core); 0 for no limit.
     #[schema(value_type = isize)]
     pub cpu_millicores: i64,
+    /// For a repository service: gitignore-style patterns, `!` before one
+    /// to exclude, of the files a push must change to deploy. None is
+    /// every file under the root directory.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub watch_paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -108,13 +113,32 @@ pub struct ServiceSummary {
     pub domain: Option<String>,
 }
 
-// A missing name reads as blank, which the handler refuses.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+// A missing name reads as blank, which the handler refuses. No `Debug`:
+// the registry's password is a secret.
+#[derive(Clone, Deserialize, ToSchema)]
 pub struct ServiceInput {
     #[serde(default)]
     #[schema(required)]
     pub name: String,
     pub source: ServiceSource,
+    /// The port it listens on, which Meridian sets PORT to; 8080 when
+    /// left out.
+    #[serde(default)]
+    #[schema(value_type = Option<isize>)]
+    pub port: Option<i64>,
+    /// For an image from a private registry, what it takes to pull it.
+    #[serde(default)]
+    pub registry: Option<RegistryCredentials>,
+}
+
+// What a private registry takes to pull an image service's image. No
+// `Debug`: the password is a secret, never answered.
+#[derive(Clone, Deserialize, ToSchema)]
+pub struct RegistryCredentials {
+    pub username: String,
+    /// The password, or a token, such as a GitHub token that can read
+    /// packages for GHCR.
+    pub password: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
@@ -147,6 +171,10 @@ pub struct ServiceDetail {
     pub domain: Option<String>,
     /// The domains it is served on, in the order they were added.
     pub domains: Vec<String>,
+    /// The username its image's registry is signed in to with, for an
+    /// image from a private registry; the password is never answered.
+    #[schema(required)]
+    pub registry_username: Option<String>,
     /// The nodes it runs on, in id order: every node its project may use,
     /// or the one node a service on one node is pinned to. Empty before
     /// its first deployment, or with no node to run on.

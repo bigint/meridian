@@ -1312,19 +1312,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: The branch isn't there, or the token can't read it.
+          description: The branch isn't there, or the token can't read it; the image isn't there, or its registry refused; or registry credentials need MERIDIAN_SECRETS_KEY.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: 'The form has problems, by field: name, repo, branch, root_dir, dockerfile_path or image.'
+          description: 'The form has problems, by field: name, repo, branch, root_dir, dockerfile_path, image, port, username or password.'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/FormErrors'
         '503':
-          description: GitHub isn't connected or didn't answer.
+          description: GitHub, or the image's registry, isn't connected or didn't answer.
           content:
             application/json:
               schema:
@@ -1442,7 +1442,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: 'The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path, health_timeout, max_retries, volume_path, memory_mib or cpu_millicores.'
+          description: 'The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path, health_timeout, max_retries, volume_path, memory_mib, cpu_millicores or watch_paths.'
           content:
             application/json:
               schema:
@@ -1490,7 +1490,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: GitHub isn't connected or didn't answer.
+          description: GitHub, or the image's registry, isn't connected or didn't answer.
           content:
             application/json:
               schema:
@@ -1533,6 +1533,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '429':
           description: Too many deploys; try again in a minute.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The image's registry didn't answer.
           content:
             application/json:
               schema:
@@ -1664,6 +1670,75 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FormErrors'
+  /api/services/{id}/registry:
+    put:
+      tags:
+      - Services
+      summary: Keep the credentials the service's image registry takes; they apply at once
+      operationId: putServiceRegistry
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistryCredentials'
+        required: true
+      responses:
+        '204':
+          description: Saved.
+        '400':
+          $ref: '#/components/responses/Unreadable'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '404':
+          description: No such service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Credentials need MERIDIAN_SECRETS_KEY, which isn't set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'The form has problems, by field: username or password.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormErrors'
+    delete:
+      tags:
+      - Services
+      summary: Forget the credentials the service's image registry takes; at once
+      operationId: deleteServiceRegistry
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '204':
+          description: Forgotten.
+        '400':
+          $ref: '#/components/responses/Unreadable'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '404':
+          description: No such service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/services/{id}/deployments:
     get:
       tags:
@@ -4078,6 +4153,19 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RecentDeployment'
+    RegistryCredentials:
+      type: object
+      required:
+      - username
+      - password
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          description: |-
+            The password, or a token, such as a GitHub token that can read
+            packages for GHCR.
     RetentionInput:
       type: object
       required:
@@ -4236,6 +4324,7 @@ components:
       - auto_deploy_paused
       - domain
       - domains
+      - registry_username
       - nodes
       properties:
         id:
@@ -4276,6 +4365,13 @@ components:
           items:
             type: string
           description: The domains it is served on, in the order they were added.
+        registry_username:
+          type:
+          - string
+          - 'null'
+          description: |-
+            The username its image's registry is signed in to with, for an
+            image from a private registry; the password is never answered.
         nodes:
           type: array
           items:
@@ -4294,6 +4390,18 @@ components:
           type: string
         source:
           $ref: '#/components/schemas/ServiceSource'
+        port:
+          type:
+          - integer
+          - 'null'
+          description: |-
+            The port it listens on, which Meridian sets PORT to; 8080 when
+            left out.
+        registry:
+          oneOf:
+          - $ref: '#/components/schemas/RegistryCredentials'
+            description: For an image from a private registry, what it takes to pull it.
+          - type: 'null'
     ServiceRestart:
       type: object
       required:
@@ -4367,6 +4475,14 @@ components:
           description: |-
             The most CPU each of its containers may use, in thousandths of a
             core (500 is half a core); 0 for no limit.
+        watch_paths:
+          type: array
+          items:
+            type: string
+          description: |-
+            For a repository service: gitignore-style patterns, `!` before one
+            to exclude, of the files a push must change to deploy. None is
+            every file under the root directory.
     ServiceSource:
       type: object
       required:

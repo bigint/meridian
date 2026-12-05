@@ -1,7 +1,9 @@
 //! GitHub as Meridian uses it. Pushes are noticed by polling each
 //! repository service's branch head every minute (a scheduler task) and
-//! queueing a deployment for a new commit, unless it says `[skip ci]` or
-//! auto-deploy is paused. The token kept in Settings is sealed as the global
+//! queueing a deployment for a new commit, unless it says `[skip ci]`,
+//! changes no file the service's watch paths name, or auto-deploy is
+//! paused. The same poll pins each image service's tag to its digest, and
+//! deploys when that moved. The token kept in Settings is sealed as the global
 //! secret `github_token`, and wins over `GITHUB_PAT`.
 //!
 //! Interface others use (the integrations endpoints, owned by

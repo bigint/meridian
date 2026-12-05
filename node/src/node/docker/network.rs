@@ -1,5 +1,6 @@
 //! The bridge network units share.
 
+use std::collections::HashMap;
 use std::net::Ipv4Addr;
 
 use bollard::models::{
@@ -12,8 +13,10 @@ use super::{DockerError, Engine, api, short, status};
 impl Engine {
     /// Makes bridge network `name` unless it exists, and returns its IPv4
     /// gateway: the bridge's own address on the host, none when Docker
-    /// gives it none. With a subnet the network is made on it, and one
-    /// already on another subnet is an error: Docker can't move a network.
+    /// gives it none. The bridge is named `name` too, so the mesh's
+    /// firewall can match what comes in on it. With a subnet the network is
+    /// made on it, and one already on another subnet, or on a bridge named
+    /// otherwise, is an error: Docker can't move or rename a network.
     pub async fn ensure_network(
         &self,
         name: &str,
@@ -25,11 +28,22 @@ impl Engine {
             .await;
         match found {
             Ok(network) => {
+                let bridge = network
+                    .options
+                    .as_ref()
+                    .and_then(|options| options.get(BRIDGE_NAME))
+                    .cloned();
                 let configs = configs(network);
                 let gateway = gateway(&configs);
                 let Some(want) = subnet else {
                     return Ok(gateway);
                 };
+                if bridge.as_deref() != Some(name) {
+                    return Err(DockerError::NetworkBridge {
+                        name: name.to_owned(),
+                        have: bridge.unwrap_or_else(|| "named by Docker".to_owned()),
+                    });
+                }
                 let have: Vec<String> = configs
                     .into_iter()
                     .filter_map(|config| config.subnet)
@@ -49,6 +63,7 @@ impl Engine {
         let request = NetworkCreateRequest {
             name: name.to_owned(),
             driver: Some("bridge".to_owned()),
+            options: Some(HashMap::from([(BRIDGE_NAME.to_owned(), name.to_owned())])),
             ipam: subnet.map(|subnet| Ipam {
                 config: Some(vec![IpamConfig {
                     subnet: Some(subnet.to_owned()),
@@ -85,6 +100,9 @@ impl Engine {
             .map_err(|err| api(format!("connect {} to {name}", short(id)), err))
     }
 }
+
+/// The network option that names its bridge on the host.
+const BRIDGE_NAME: &str = "com.docker.network.bridge.name";
 
 /// A network's address pools, as its IPAM says.
 fn configs(network: NetworkInspect) -> Vec<IpamConfig> {

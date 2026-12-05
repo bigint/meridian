@@ -18,6 +18,7 @@ use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
 use crate::mesh::{BUILD_BRIDGE, CONTAINER_RANGE, INTERFACE, SERVER_RANGE};
+use crate::node::proxy::NETWORK;
 
 /// Let containers on one server reach those on another through `wg0`.
 /// Docker's own rules would drop forwarded traffic between a bridge and
@@ -29,7 +30,10 @@ const CONTAINER_RULES: [[&str; 6]; 3] = [
 ];
 
 /// A chain of Meridian's, jumped to first from `from` in `table`, holding
-/// `rules` in this order and nothing else.
+/// `rules` in this order and nothing else. Order matters: the first rule a
+/// packet matches decides it. Each rule is written as `iptables -S` lists
+/// it, its matches in iptables' own order and spelling, so the listing can
+/// be checked against them line for line.
 struct Chain {
     table: &'static str,
     from: &'static str,
@@ -86,7 +90,7 @@ const CHAINS: [Chain; 4] = [
 /// drop, in the raw table, any packet for a container's address that didn't
 /// come in on its bridge, before `DOCKER-USER` sees it; accepting the
 /// mesh's packets first ends the raw chain ahead of those drops.
-const MESH_IN_RULE: [&str; 6] = ["-i", INTERFACE, "-d", CONTAINER_RANGE, "-j", "ACCEPT"];
+const MESH_IN_RULE: [&str; 6] = ["-d", CONTAINER_RANGE, "-i", INTERFACE, "-j", "ACCEPT"];
 
 /// Keeps builds off every private address. A build's `RUN` steps run in
 /// buildkitd's network, on [`BUILD_BRIDGE`], with whatever code the
@@ -100,11 +104,11 @@ const MESH_IN_RULE: [&str; 6] = ["-i", INTERFACE, "-d", CONTAINER_RANGE, "-j", "
 /// meridian-builder pushes the image from the host, which never passes
 /// here, and buildkitd asks public resolvers, never the LAN's.
 const BUILD_TO_PRIVATE_RULES: [[&str; 6]; 5] = [
-    ["-i", BUILD_BRIDGE, "-d", "10.0.0.0/8", "-j", "DROP"],
-    ["-i", BUILD_BRIDGE, "-d", "172.16.0.0/12", "-j", "DROP"],
-    ["-i", BUILD_BRIDGE, "-d", "192.168.0.0/16", "-j", "DROP"],
-    ["-i", BUILD_BRIDGE, "-d", "100.64.0.0/10", "-j", "DROP"],
-    ["-i", BUILD_BRIDGE, "-d", "169.254.0.0/16", "-j", "DROP"],
+    ["-d", "10.0.0.0/8", "-i", BUILD_BRIDGE, "-j", "DROP"],
+    ["-d", "172.16.0.0/12", "-i", BUILD_BRIDGE, "-j", "DROP"],
+    ["-d", "192.168.0.0/16", "-i", BUILD_BRIDGE, "-j", "DROP"],
+    ["-d", "100.64.0.0/10", "-i", BUILD_BRIDGE, "-j", "DROP"],
+    ["-d", "169.254.0.0/16", "-i", BUILD_BRIDGE, "-j", "DROP"],
 ];
 
 /// And off the builder itself, on any of its addresses, its public one and
@@ -124,15 +128,15 @@ const BUILD_TO_HOST_RULE: [&str; 4] = ["-i", BUILD_BRIDGE, "-j", "DROP"];
 /// containers leaves from its mesh address, so their replies don't come
 /// here anyway.
 const MESH_TO_GATEWAY_RULE: [&str; 11] = [
-    "-i",
-    INTERFACE,
     "-d",
     CONTAINER_RANGE,
+    "-i",
+    INTERFACE,
     "-m",
     "conntrack",
     "!",
     "--ctstate",
-    "ESTABLISHED,RELATED",
+    "RELATED,ESTABLISHED",
     "-j",
     "DROP",
 ];
@@ -142,17 +146,18 @@ const MESH_TO_GATEWAY_RULE: [&str; 11] = [
 /// resolver. A host firewall such as ufw drops whatever comes to the host
 /// unasked, and Docker's rules let only forwarded traffic past it. The
 /// only container address on the host is that gateway, and the mesh's
-/// containers aren't the resolver's to answer.
-const DNS_RULES: [[&str; 13]; 2] = [
+/// containers aren't the resolver's to answer. Matched by the bridge the
+/// packet came in on, which Docker names for the network, not by its
+/// source: anything on the LAN can forge a container's address.
+const DNS_RULES: [[&str; 12]; 2] = [
     [
-        "!",
-        "-i",
-        INTERFACE,
-        "-s",
-        CONTAINER_RANGE,
         "-d",
         CONTAINER_RANGE,
+        "-i",
+        NETWORK,
         "-p",
+        "udp",
+        "-m",
         "udp",
         "--dport",
         "53",
@@ -160,14 +165,13 @@ const DNS_RULES: [[&str; 13]; 2] = [
         "ACCEPT",
     ],
     [
-        "!",
-        "-i",
-        INTERFACE,
-        "-s",
-        CONTAINER_RANGE,
         "-d",
         CONTAINER_RANGE,
+        "-i",
+        NETWORK,
         "-p",
+        "tcp",
+        "-m",
         "tcp",
         "--dport",
         "53",
@@ -196,7 +200,7 @@ const CONTAINERS_TO_SERVERS_RULE: [&str; 11] = [
     "conntrack",
     "!",
     "--ctstate",
-    "ESTABLISHED,RELATED",
+    "RELATED,ESTABLISHED",
     "-j",
     "DROP",
 ];
@@ -264,8 +268,8 @@ pub(super) async fn ensure_rules(shutdown: &CancellationToken) -> Result<(), Fir
 }
 
 /// Makes `chain` unless it is there, fills it again unless it holds just
-/// its rules, and moves the jump to it to the top of its `from` chain
-/// unless it is the first rule there.
+/// its rules in order, and moves the jump to it to the top of its `from`
+/// chain unless it is the first rule there.
 async fn ensure_chain(chain: &Chain, shutdown: &CancellationToken) -> Result<(), FirewallError> {
     let Chain {
         table,
@@ -296,25 +300,16 @@ async fn ensure_chain(chain: &Chain, shutdown: &CancellationToken) -> Result<(),
     Ok(())
 }
 
-/// Whether `chain` holds each of its rules and no other: as many rules as
-/// it has, each of them there.
+/// Whether `chain` holds its rules in their order and no other: its
+/// listing is theirs, line for line.
 async fn holds_just(chain: &Chain, shutdown: &CancellationToken) -> Result<bool, FirewallError> {
     let listed = iptables(&["-t", chain.table, "-S", chain.name], shutdown).await?;
-    if listed
-        .lines()
-        .filter(|line| line.starts_with("-A "))
-        .count()
-        != chain.rules.len()
-    {
-        return Ok(false);
-    }
-    for rule in chain.rules {
-        let check = [&["-t", chain.table, "-C", chain.name], *rule].concat();
-        if !present(&check, shutdown).await? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    let have = listed.lines().filter(|line| line.starts_with("-A "));
+    let want = chain
+        .rules
+        .iter()
+        .map(|rule| format!("-A {} {}", chain.name, rule.join(" ")));
+    Ok(have.eq(want))
 }
 
 /// Makes the chain `name` in `table` unless it is there.

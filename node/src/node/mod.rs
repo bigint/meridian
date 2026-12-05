@@ -15,7 +15,7 @@ mod api;
 mod deploy;
 mod dns;
 mod docker;
-mod proxy;
+pub mod proxy;
 mod reconcile;
 mod reports;
 mod state;

@@ -627,7 +627,9 @@ run_on_every_server() {
   write_client_env
   subnet="$(setting MERIDIAN_SUBNET)"
   if [ -n "$subnet" ] && ! docker network inspect meridian >/dev/null 2>&1; then
-    docker network create --subnet "$subnet" meridian >/dev/null
+    # Its bridge is named for it, as meridian-node makes it: the mesh's
+    # firewall lets in DNS from that bridge alone.
+    docker network create --subnet "$subnet" -o com.docker.network.bridge.name=meridian meridian >/dev/null
   fi
   # The proxy started before the network existed on a first install.
   if has_role control && has_role node && docker network inspect meridian >/dev/null 2>&1; then

@@ -139,8 +139,9 @@ const jsonOf = (row: Row): string => {
 export const DETAIL_ID = "row-detail";
 
 // The picked row: every field, with a button to filter by the ones the
-// explorer filters on, and its JSON. Nothing until a line is clicked; Close or Escape shuts it. Enter on a
-// row moves focus here (DETAIL_ID).
+// explorer filters on, an http row's route, and Copy JSON. Nothing until a
+// line is clicked; Close or Escape shuts it. Enter on a row moves focus here
+// (DETAIL_ID).
 export const RowDetail = ({
   row,
   ...rest
@@ -248,12 +249,6 @@ const Detail = ({
           servedBy={text(row, "server_id")}
         />
       )}
-      <div className="flex flex-col gap-2 px-4 pt-3 pb-4">
-        <span className="text-xs font-medium text-ink-muted">JSON</span>
-        <pre className="max-h-75 overflow-auto rounded-card border border-line bg-surface px-3 py-2.5 text-xs/4.5 whitespace-pre text-ink">
-          {json}
-        </pre>
-      </div>
     </aside>
   );
 };

@@ -61,10 +61,32 @@ const cloudflareStop = (code: string): Stop => {
   };
 };
 
-// The stops a request made, from its X-Meridian-Trace (`lhr>blr>sgp;ray=…`,
-// the first hop Cloudflare's when there is a ray); for a request stored
-// before traces, the Cloudflare location its CF-Ray ends in, then the server
-// that served it. The last node is always the server that served it.
+// A trace's parts, as the proxy writes them: lowercase letters, digits and
+// dashes, and the ray, Cloudflare's hex id, last.
+const HOP = /^[a-z0-9-]{1,32}$/;
+const RAY = /^[0-9a-f]{16,64}$/i;
+
+// An X-Meridian-Trace, `cf-lhr::edge-blr-01::edge-sin-01::<ray>`: the
+// Cloudflare location, when the request came through Cloudflare, and the
+// nodes it passed, the last the one that served it. null when it isn't one,
+// as for a row stored before traces.
+const parseTrace = (
+  trace: string
+): { cloudflare: string | null; nodes: string[] } | null => {
+  const parts = trace.split("::");
+  if (RAY.test(parts.at(-1) ?? "")) parts.pop();
+  const first = parts[0] ?? "";
+  const cloudflare = first.startsWith("cf-") ? first.slice(3) : null;
+  if (cloudflare !== null) parts.shift();
+  if (cloudflare === null && parts.length === 0) return null;
+  if (cloudflare !== null && !HOP.test(cloudflare)) return null;
+  if (!parts.every((part) => HOP.test(part))) return null;
+  return { cloudflare, nodes: parts };
+};
+
+// The stops a request made, from its trace; for a request stored without
+// one, the Cloudflare location its CF-Ray ends in, then the server that
+// served it. The last node is always the server that served it.
 const stopsOf = (
   trace: string,
   cfRay: string,
@@ -72,19 +94,15 @@ const stopsOf = (
   servers: Server[]
 ): Stop[] => {
   const served = servers.find((s) => s.id === servedBy);
-  const [path = "", ...params] = trace.split(";");
-  const ray = params.some((p) => p.startsWith("ray="));
-  const hops = path.split(">").filter(Boolean);
-  if (hops.length === 0) {
-    const code = cfRay.split("-").at(-1) ?? "";
-    const stops = cfRay.includes("-") && code ? [cloudflareStop(code)] : [];
+  const parsed = parseTrace(trace);
+  const code = cfRay.includes("-") ? (cfRay.split("-").at(-1) ?? "") : "";
+  const cloudflare = parsed ? parsed.cloudflare : code || null;
+  const nodes = parsed?.nodes ?? [];
+  const stops: Stop[] = cloudflare ? [cloudflareStop(cloudflare)] : [];
+  if (nodes.length === 0) {
     if (served) stops.push(nodeStop(hopOf(served), served));
     return stops;
   }
-  const stops: Stop[] = [];
-  const [first, ...rest] = hops;
-  const nodes = ray && first ? rest : hops;
-  if (ray && first) stops.push(cloudflareStop(first));
   nodes.forEach((hop, i) => {
     const server =
       i === nodes.length - 1 && served
@@ -150,7 +168,7 @@ export const RouteMap = ({
   const unit = view ? view.width / px : 1;
   const label = stops.map((s) => s.name).join(" to ");
   return (
-    <section className="flex flex-col gap-2 px-4 pt-3" aria-label="Route">
+    <section className="flex flex-col gap-2 px-4 pt-3 pb-4" aria-label="Route">
       <span className="text-xs font-medium text-ink-muted">Route</span>
       {view && (
         <div

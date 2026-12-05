@@ -50,7 +50,7 @@ pub struct AccessLine {
     /// proxy.
     pub cf_ray: String,
     /// The request's `X-Meridian-Trace` as this proxy set it: where it went
-    /// up to this node, such as `lhr>blr;ray=8f2a1b3c4d5e6f70`.
+    /// up to this node, such as `cf-lhr::edge-blr-01::8f2a1b3c4d5e6f70`.
     #[serde(default)]
     pub trace: String,
 }

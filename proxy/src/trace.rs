@@ -1,8 +1,10 @@
 //! `X-Meridian-Trace`: where a request went on its way to the copy that
-//! served it, such as `lhr>blr>sgp;ray=8f2a1b3c4d5e6f70`. The first hop is
-//! the Cloudflare location that took the visitor's connection, from
-//! `CF-Ray`; then the region of each node's proxy it passed, the last one
-//! the node that served it; then the ray, Cloudflare's id for the request.
+//! served it, its parts joined by `::`, such as
+//! `cf-lhr::edge-blr-01::edge-sin-01::8f2a1b3c4d5e6f70`. First the Cloudflare
+//! location that took the visitor's connection, from `CF-Ray`, as `cf-` and
+//! its code; then the region of each node's proxy it passed, the last one the
+//! node that served it; last the ray, Cloudflare's id for the request. A
+//! request that came past no Cloudflare has neither, only its nodes.
 //!
 //! The proxy sets it on the request it sends on, for the app and for another
 //! node's proxy to add itself to, and on the response, which the proxy that
@@ -17,12 +19,16 @@ use http::{HeaderName, HeaderValue};
 
 pub const X_MERIDIAN_TRACE: HeaderName = HeaderName::from_static("x-meridian-trace");
 
-/// The most hops a trace taken from a peer may have.
-const MAX_HOPS: usize = 8;
+/// What joins a trace's parts.
+const SEPARATOR: &str = "::";
+/// What the Cloudflare location's part starts with.
+const CLOUDFLARE: &str = "cf-";
+/// The most nodes a trace taken from a peer may have.
+const MAX_NODES: usize = 8;
 /// The longest hop, region or Cloudflare location.
 const MAX_HOP: usize = 32;
-/// The longest ray.
-const MAX_RAY: usize = 64;
+/// A ray's length: Cloudflare's are 16 hex digits.
+const RAYS: std::ops::RangeInclusive<usize> = 16..=64;
 
 /// This node's region, as meridian-node last set it: its own hop in every
 /// trace. Empty until set, when the proxy adds no hop of its own.
@@ -51,24 +57,22 @@ impl Region {
 /// A trace so far.
 #[derive(Debug, Default)]
 pub struct Trace {
-    hops: Vec<String>,
+    /// The Cloudflare location's code, lowercase; empty past no Cloudflare.
+    cloudflare: String,
+    nodes: Vec<String>,
     ray: String,
 }
 
 impl Trace {
-    /// The trace Cloudflare starts, from its `CF-Ray`, `<ray>-<location>`:
-    /// the location the only hop.
+    /// The trace Cloudflare starts, from its `CF-Ray`, `<ray>-<location>`.
     pub fn from_cf_ray(value: &str) -> Self {
         let Some((ray, location)) = value.trim().rsplit_once('-') else {
             return Self::default();
         };
-        let location = hop(location);
         Self {
-            hops: (!location.is_empty())
-                .then_some(location)
-                .into_iter()
-                .collect(),
-            ray: if valid_ray(ray) {
+            cloudflare: hop(location),
+            nodes: Vec::new(),
+            ray: if is_ray(ray) {
                 ray.to_ascii_lowercase()
             } else {
                 String::new()
@@ -78,49 +82,59 @@ impl Trace {
 
     /// The trace another node's proxy sent; empty when it isn't one.
     pub fn parse(value: &str) -> Self {
-        let (hops, ray) = match value.trim().split_once(';') {
-            Some((hops, rest)) => (hops, rest.trim().strip_prefix("ray=").unwrap_or_default()),
-            None => (value.trim(), ""),
+        let mut parts: Vec<&str> = value.trim().split(SEPARATOR).collect();
+        let ray = match parts.last() {
+            Some(last) if is_ray(last) => parts.pop().unwrap_or_default(),
+            _ => "",
         };
-        let hops: Vec<String> = hops
-            .split('>')
-            .filter(|hop| !hop.is_empty())
-            .map(str::to_owned)
-            .collect();
-        if hops.len() > MAX_HOPS || !hops.iter().all(|h| valid_hop(h)) || !valid_ray(ray) {
+        let cloudflare = match parts
+            .first()
+            .and_then(|first| first.strip_prefix(CLOUDFLARE))
+        {
+            Some(location) => {
+                parts.remove(0);
+                location
+            }
+            None => "",
+        };
+        let valid = parts.len() <= MAX_NODES
+            && parts.iter().all(|node| is_hop(node))
+            && (cloudflare.is_empty() || is_hop(cloudflare));
+        if !valid {
             return Self::default();
         }
         Self {
-            hops,
+            cloudflare: cloudflare.to_owned(),
+            nodes: parts.into_iter().map(str::to_owned).collect(),
             ray: ray.to_owned(),
         }
     }
 
-    /// This trace with `region` as its next hop; as it is when `region` is
+    /// This trace with `region` as its next node; as it is when `region` is
     /// empty.
     #[must_use]
     pub fn then(mut self, region: &str) -> Self {
         if !region.is_empty() {
-            self.hops.push(region.to_owned());
+            self.nodes.push(region.to_owned());
         }
         self
     }
 
-    /// The header's value: `<hop>>…;ray=<ray>`, without the ray when there
-    /// is none; `None` for an empty trace.
+    /// The header's value: `cf-<location>::<node>::…::<ray>`, each part
+    /// there when known; `None` for an empty trace.
     pub fn header(&self) -> Option<HeaderValue> {
-        let mut value = self.hops.join(">");
-        if !self.ray.is_empty() {
-            if !value.is_empty() {
-                value.push(';');
-            }
-            value.push_str("ray=");
-            value.push_str(&self.ray);
-        }
-        if value.is_empty() {
+        let cloudflare =
+            (!self.cloudflare.is_empty()).then(|| format!("{CLOUDFLARE}{}", self.cloudflare));
+        let parts: Vec<&str> = cloudflare
+            .as_deref()
+            .into_iter()
+            .chain(self.nodes.iter().map(String::as_str))
+            .chain((!self.ray.is_empty()).then_some(self.ray.as_str()))
+            .collect();
+        if parts.is_empty() {
             return None;
         }
-        HeaderValue::from_str(&value).ok()
+        HeaderValue::from_str(&parts.join(SEPARATOR)).ok()
     }
 }
 
@@ -135,14 +149,14 @@ fn hop(raw: &str) -> String {
         .collect()
 }
 
-fn valid_hop(hop: &str) -> bool {
+fn is_hop(hop: &str) -> bool {
     (1..=MAX_HOP).contains(&hop.len())
         && hop
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// Whether `ray` is a ray, hex digits, or empty.
-fn valid_ray(ray: &str) -> bool {
-    ray.len() <= MAX_RAY && ray.chars().all(|c| c.is_ascii_hexdigit())
+/// Whether `ray` is a ray: hex digits, never a dash, unlike a node's name.
+fn is_ray(ray: &str) -> bool {
+    RAYS.contains(&ray.len()) && ray.chars().all(|c| c.is_ascii_hexdigit())
 }

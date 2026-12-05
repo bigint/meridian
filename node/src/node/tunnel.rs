@@ -3,13 +3,17 @@
 //! configuration, which sends every request to the proxy's tunnel listener on
 //! whichever node it reached.
 
+use std::collections::HashMap;
+use std::time::Duration;
+
 use meridian_proto::container::CONNECTOR_NAME as NAME;
 use meridian_proto::node::Tunnel;
 use meridian_proto::runtime::report;
 use meridian_proto::sha256_hex;
+use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
-use super::docker::{Details, DockerError, Engine, ImageRef, Restart, Spec, State};
+use super::docker::{DockerError, Engine, ImageRef, Restart, Spec, State, Summary};
 use super::proxy::{NETWORK, STOP_TIMEOUT};
 
 /// The connector run without `MERIDIAN_CLOUDFLARED_IMAGE`, by digest: it
@@ -22,6 +26,15 @@ const HASH_LABEL: &str = "meridian.tunnel.hash";
 /// networks drop, and cloudflared keeps retrying QUIC rather than falling
 /// back.
 const COMMAND: [&str; 5] = ["tunnel", "--no-autoupdate", "--protocol", "http2", "run"];
+/// What cloudflared logs each time Cloudflare's edge takes one of its
+/// connections: from then on it serves.
+const REGISTERED: &str = "Registered tunnel connection";
+/// How many of a connector's last log lines are searched for [`REGISTERED`].
+const LOG_TAIL: u32 = 1000;
+/// How long a pass waits for a new connector to connect before it leaves
+/// the old one serving, for a later pass to replace.
+const REGISTER_TIMEOUT: Duration = Duration::from_secs(20);
+const REGISTER_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Debug, thiserror::Error)]
 pub enum TunnelError {
@@ -29,99 +42,180 @@ pub enum TunnelError {
     Docker(#[from] DockerError),
     #[error("a container named {NAME} that meridian-node didn't make is in the way")]
     InTheWay,
+    #[error("the new connector hasn't connected to Cloudflare yet, so the old one keeps serving")]
+    NotRegistered,
+    #[error("interrupted")]
+    Cancelled,
 }
 
 /// Runs the connector `tunnel` asks for, from `image`, or removes meridian-node's
-/// connector when there is no tunnel. The caller makes the proxy run first,
+/// connectors when there is no tunnel. The caller makes the proxy run first,
 /// so the connector always has somewhere to send Cloudflare's requests.
+///
+/// A new token or image is make-before-break: the new connector starts
+/// beside the old one, and the old one is stopped only once the new one has
+/// connected to Cloudflare. Every node replaces its connector within a few
+/// seconds of the others when the token changes, and a stopping cloudflared
+/// leaves the edge at once, so stopping first would leave the tunnel with no
+/// connector at all. Each connector's container is named for its hash and
+/// carries the network alias [`NAME`], which the proxy trusts.
 pub async fn apply(
     engine: &Engine,
     image: &str,
     tunnel: Option<&Tunnel>,
     shutdown: &CancellationToken,
 ) -> Result<(), TunnelError> {
-    let existing = engine.inspect(NAME).await?;
+    let ours: Vec<Summary> = engine
+        .list_labelled(HASH_LABEL)
+        .await?
+        .into_iter()
+        .filter(|container| made_by_meridian(&container.labels))
+        .collect();
     let Some(tunnel) = tunnel else {
-        if let Some(container) = existing.filter(made_by_meridian) {
-            drop_connector(engine, &container).await?;
-            tracing::info!("tunnel connector removed");
+        for container in &ours {
+            drop_connector(engine, container).await?;
+            tracing::info!("tunnel connector {} removed", container.name);
         }
         return Ok(());
     };
+    // Its name is the alias the proxy trusts.
+    if let Some(named) = engine.inspect(NAME).await?
+        && !made_by_meridian(&named.labels)
+    {
+        return Err(TunnelError::InTheWay);
+    }
 
     let want = hash(image, &tunnel.token);
-    if let Some(container) = &existing
-        && container.labels.get(HASH_LABEL) == Some(&want)
-    {
-        if matches!(container.state, State::Created | State::Exited) {
+    let (current, stale): (Vec<Summary>, Vec<Summary>) = ours
+        .into_iter()
+        .partition(|container| container.labels.get(HASH_LABEL) == Some(&want));
+    let now = || OffsetDateTime::now_utc().unix_timestamp();
+    let (id, since) = match current.first() {
+        Some(container) if matches!(container.state, State::Created | State::Exited) => {
+            let since = now();
             engine.start(&container.id).await?;
+            (container.id.clone(), since)
         }
+        // Up since an earlier pass: whatever it logged counts.
+        Some(container) => (container.id.clone(), 0),
+        None => {
+            let since = now();
+            (create(engine, image, tunnel, &want, shutdown).await?, since)
+        }
+    };
+    if stale.is_empty() {
         return Ok(());
     }
-    engine.pull(image, shutdown).await?;
-    if let Some(container) = &existing {
-        if !made_by_meridian(container) {
-            return Err(TunnelError::InTheWay);
-        }
-        drop_connector(engine, container).await?;
+    // Only one this pass started is waited for; a later pass looks once.
+    let patience = if since == 0 {
+        Duration::ZERO
+    } else {
+        REGISTER_TIMEOUT
+    };
+    if !registered(engine, &id, since, patience, shutdown).await? {
+        return Err(TunnelError::NotRegistered);
     }
+    for container in &stale {
+        drop_connector(engine, container).await?;
+        tracing::info!("tunnel connector {} replaced", container.name);
+    }
+    Ok(())
+}
+
+/// Whether a container's labels say meridian-node made it.
+fn made_by_meridian(labels: &HashMap<String, String>) -> bool {
+    labels.get(HASH_LABEL).is_some_and(|hash| !hash.is_empty())
+}
+
+/// Makes and starts the connector `tunnel` asks for, from `image`, whose
+/// hash is `want`, and gives its id.
+async fn create(
+    engine: &Engine,
+    image: &str,
+    tunnel: &Tunnel,
+    want: &str,
+    shutdown: &CancellationToken,
+) -> Result<String, DockerError> {
+    engine.pull(image, shutdown).await?;
     engine.ensure_network(NETWORK, None).await?;
+    let name = format!("{NAME}-{}", want.get(..12).unwrap_or(want));
     let spec = Spec {
         image: ImageRef::parse(image).pinned(),
         cmd: COMMAND.map(str::to_owned).to_vec(),
         env: vec![format!("TUNNEL_TOKEN={}", tunnel.token)],
-        labels: [(HASH_LABEL.to_owned(), want)].into(),
+        labels: [(HASH_LABEL.to_owned(), want.to_owned())].into(),
         binds: Vec::new(),
         network: NETWORK.to_owned(),
+        aliases: vec![NAME.to_owned()],
         dns: Vec::new(),
         restart: Restart::Always,
         cap_drop: Vec::new(),
         stop_timeout: None,
     };
-    let id = engine.create(NAME, spec).await?;
+    let id = engine.create(&name, spec).await?;
     engine.start(&id).await?;
-    tracing::info!("tunnel connector started ({image})");
-    // The replaced connector's image, unless the new one runs it too.
-    if let Some(container) = &existing
-        && let Err(err) = engine.remove_image(&container.image_id).await
-    {
-        tracing::warn!("{}", report(&err));
+    tracing::info!("tunnel connector {name} started ({image})");
+    Ok(id)
+}
+
+/// Whether connector `id` has connected to Cloudflare since second `since`,
+/// asking again for up to `wait`.
+async fn registered(
+    engine: &Engine,
+    id: &str,
+    since: i64,
+    wait: Duration,
+    shutdown: &CancellationToken,
+) -> Result<bool, TunnelError> {
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        if engine.logged(id, since, LOG_TAIL, REGISTERED).await? {
+            return Ok(true);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Ok(false);
+        }
+        let pause = tokio::time::sleep(REGISTER_INTERVAL);
+        if shutdown.run_until_cancelled(pause).await.is_none() {
+            return Err(TunnelError::Cancelled);
+        }
     }
-    Ok(())
 }
 
 /// Takes this node out of the tunnel: stops meridian-node's running
-/// connector, which ends its connections to Cloudflare and finishes the
+/// connectors, which ends their connections to Cloudflare and finishes the
 /// requests in flight, so Cloudflare sends this node's share of requests
-/// to the other nodes' connectors meanwhile. Returns the connector's id, to
-/// start it again; none when none was running. One left stopped is started
-/// again by the next [`apply`].
-pub async fn pause(engine: &Engine) -> Result<Option<String>, DockerError> {
-    let Some(container) = engine.inspect(NAME).await?.filter(made_by_meridian) else {
-        return Ok(None);
-    };
-    if !matches!(container.state, State::Running | State::Restarting) {
-        return Ok(None);
+/// to the other nodes' connectors meanwhile. Returns the stopped
+/// connectors' ids, to start them again. One left stopped is started again
+/// by the next [`apply`].
+pub async fn pause(engine: &Engine) -> Result<Vec<String>, DockerError> {
+    let mut stopped = Vec::new();
+    for container in engine.list_labelled(HASH_LABEL).await? {
+        if !made_by_meridian(&container.labels)
+            || !matches!(container.state, State::Running | State::Restarting)
+        {
+            continue;
+        }
+        engine.stop(&container.id, STOP_TIMEOUT).await?;
+        stopped.push(container.id);
     }
-    engine.stop(&container.id, STOP_TIMEOUT).await?;
-    tracing::info!("tunnel connector stopped: this server takes no traffic until it is back");
-    Ok(Some(container.id))
+    if !stopped.is_empty() {
+        tracing::info!("tunnel connector stopped: this server takes no traffic until it is back");
+    }
+    Ok(stopped)
 }
 
-/// Whether meridian-node made `container`: only such a connector is its to
-/// stop or remove.
-fn made_by_meridian(container: &Details) -> bool {
-    container
-        .labels
-        .get(HASH_LABEL)
-        .is_some_and(|hash| !hash.is_empty())
-}
-
-async fn drop_connector(engine: &Engine, container: &Details) -> Result<(), DockerError> {
+/// Stops and removes a connector, then its image unless another container
+/// still runs it.
+async fn drop_connector(engine: &Engine, container: &Summary) -> Result<(), DockerError> {
     if matches!(container.state, State::Running | State::Restarting) {
         engine.stop(&container.id, STOP_TIMEOUT).await?;
     }
-    engine.remove(&container.id).await
+    engine.remove(&container.id).await?;
+    if let Err(err) = engine.remove_image(&container.image_id).await {
+        tracing::warn!("{}", report(&err));
+    }
+    Ok(())
 }
 
 /// The first 16 bytes, in hex, of the SHA-256 of the connector's image,

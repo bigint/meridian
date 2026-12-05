@@ -46,7 +46,8 @@ impl Trust {
     }
 }
 
-/// The connector's addresses, looked up by its container name.
+/// The connectors' addresses, looked up by their network alias: two while
+/// meridian-node replaces one.
 #[derive(Debug, Default)]
 pub struct Connector {
     resolved: Mutex<Resolved>,

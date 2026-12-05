@@ -16,9 +16,12 @@ pub const VERSION_LABEL: &str = "meridian.version";
 
 /// The name of the proxy's container on every server.
 pub const PROXY_NAME: &str = "meridian-proxy";
-/// The name of the Cloudflare Tunnel connector's container: meridian-node
-/// runs it on the proxy's network, and the proxy trusts its tunnel listener
-/// only from the addresses Docker's DNS gives for this name.
+/// The network alias of the Cloudflare Tunnel connector's containers:
+/// meridian-node runs them on the proxy's network, each named this plus a
+/// hash of what it runs (two at once while one replaces the other), and the
+/// proxy trusts its tunnel listener only from the addresses Docker's DNS
+/// gives for this name. A container named this that meridian-node didn't
+/// make keeps it from running a connector.
 pub const CONNECTOR_NAME: &str = "cloudflared";
 
 /// What every service's app name starts with; anything else on a server is

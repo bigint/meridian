@@ -5,14 +5,16 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::Duration;
 
+use bollard::container::LogOutput;
 use bollard::models::{
     ContainerCreateBody, ContainerUpdateBody, EndpointSettings, HealthStatusEnum, HostConfig,
     HostConfigLogConfig, NetworkingConfig, RestartPolicy, RestartPolicyNameEnum,
 };
 use bollard::query_parameters::{
-    CreateContainerOptions, InspectContainerOptions, ListContainersOptions, RemoveContainerOptions,
-    RenameContainerOptions, StopContainerOptions,
+    CreateContainerOptions, InspectContainerOptions, ListContainersOptions, LogsOptionsBuilder,
+    RemoveContainerOptions, RenameContainerOptions, StopContainerOptions,
 };
+use futures_util::StreamExt as _;
 
 use super::{CALL_TIMEOUT, DockerError, Engine, api, short, status};
 
@@ -162,6 +164,9 @@ pub struct Spec {
     /// It publishes no port on the host: what reaches it comes over
     /// `network`, the tunnel connector and the mesh included.
     pub network: String,
+    /// More names Docker's DNS gives its address for on `network`, beside
+    /// its own; several containers may share one.
+    pub aliases: Vec<String>,
     /// The DNS servers Docker's own resolver in the container asks for
     /// every name it doesn't know itself; empty keeps the host's.
     pub dns: Vec<IpAddr>,
@@ -304,7 +309,10 @@ impl Engine {
             networking_config: Some(NetworkingConfig {
                 endpoints_config: Some(HashMap::from([(
                     spec.network,
-                    EndpointSettings::default(),
+                    EndpointSettings {
+                        aliases: (!spec.aliases.is_empty()).then_some(spec.aliases),
+                        ..Default::default()
+                    },
                 )])),
             }),
             ..Default::default()
@@ -392,6 +400,37 @@ impl Engine {
             Err(err) if status(&err) == Some(404) => Ok(()),
             Err(err) => Err(api(format!("remove {}", short(id)), err)),
         }
+    }
+
+    /// Whether a line a container wrote, to stdout or stderr, holds
+    /// `needle`: of its last `tail` lines, those from second `since` (Unix
+    /// time; 0 for all) on.
+    pub async fn logged(
+        &self,
+        id: &str,
+        since: i64,
+        tail: u32,
+        needle: &str,
+    ) -> Result<bool, DockerError> {
+        let options = LogsOptionsBuilder::new()
+            .stdout(true)
+            .stderr(true)
+            .since(i32::try_from(since).unwrap_or(0))
+            .tail(&tail.to_string())
+            .build();
+        // Each stream in one buffer: a line may span Docker's frames.
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut chunks = self.docker.logs(id, Some(options));
+        while let Some(chunk) = chunks.next().await {
+            match chunk.map_err(|e| api(format!("logs {}", short(id)), e))? {
+                LogOutput::StdErr { message } => err.extend_from_slice(&message),
+                LogOutput::StdOut { message }
+                | LogOutput::StdIn { message }
+                | LogOutput::Console { message } => out.extend_from_slice(&message),
+            }
+        }
+        let holds = |bytes: &[u8]| String::from_utf8_lossy(bytes).contains(needle);
+        Ok(holds(&out) || holds(&err))
     }
 
     pub async fn rename(&self, id: &str, to: &str) -> Result<(), DockerError> {

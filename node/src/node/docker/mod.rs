@@ -14,7 +14,7 @@ use bollard::Docker;
 use bollard::errors::Error as BollardError;
 use meridian_proto::duration::format_duration;
 
-pub use self::container::{Details, Health, Restart, Spec, State, Summary};
+pub use self::container::{Health, Restart, Spec, State, Summary};
 pub use self::image::ImageRef;
 
 /// How long Docker has to answer a call before it fails. A pull's stream

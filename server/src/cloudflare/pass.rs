@@ -161,8 +161,11 @@ impl<'a> Pass<'a> {
     /// whose agent token was revoked) had can't connect again, and keeps the
     /// new token for the nodes' desired state. Every connector up now runs
     /// the old token and keeps its connections, so the tunnel keeps serving
-    /// while each node replaces its connector; they are kept as stale, for
-    /// [`Pass::retire`] to hang up the ones left, the removed node's among
+    /// while each node replaces its connector: meridian-node starts the one
+    /// with the new token beside the old one and stops the old one only once
+    /// the new one has connected, so no node's swap leaves a gap, whether or
+    /// not the removed node is still up. The old ones are kept as stale, for
+    /// [`Pass::retire`] to hang up those left, the removed node's among
     /// them. A pass that fails part way starts over: until the token is
     /// kept, no node has the secret it set.
     async fn rotate(&self, tunnel_id: &str) -> Result<(), CloudflareError> {
@@ -205,8 +208,9 @@ impl<'a> Pass<'a> {
     /// no node needs them: when each node whose meridian-node fetches its
     /// desired state (and so has the new token) runs a connector with the
     /// new one, or, past [`STALE_FOR`], as soon as any connector does. Until
-    /// then they keep serving, so a new token never leaves the tunnel with
-    /// no connector. A hung-up connector can't connect again: its token no
+    /// then they keep serving, and each node stops its own only once its new
+    /// one has connected, so a new token never leaves the tunnel with no
+    /// connector. A hung-up connector can't connect again: its token no
     /// longer works.
     async fn retire(
         &mut self,

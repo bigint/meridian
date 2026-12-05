@@ -156,14 +156,16 @@ impl Proxy<'_> {
             return Ok(());
         }
         tracing::info!("replacing {PROXY_NAME} with {}", self.image);
-        let connector = tunnel::pause(self.engine).await?;
+        let connectors = tunnel::pause(self.engine).await?;
         if proxy.state == State::Running {
             self.engine.stop(&proxy.id, PROXY_STOP_TIMEOUT).await?;
         }
         self.engine.remove(&proxy.id).await?;
         self.create(spec, shutdown).await?;
-        if let Some(id) = connector {
-            self.engine.start(&id).await?;
+        for id in &connectors {
+            self.engine.start(id).await?;
+        }
+        if !connectors.is_empty() {
             tracing::info!("tunnel connector started again");
         }
         // Unless the new proxy runs it too.
@@ -202,6 +204,7 @@ impl Proxy<'_> {
                 "meridian_proxy_run:/run/meridian-proxy".to_owned(),
             ],
             network: NETWORK.to_owned(),
+            aliases: Vec::new(),
             dns: Vec::new(),
             restart: Restart::UnlessStopped,
             cap_drop: Vec::new(),

@@ -1,10 +1,11 @@
 //! One pass of `meridian-node`: fetch the desired state, then make the host
-//! match it, in an order where each step has what it needs: the mesh, the
-//! units' network and the private DNS on it, with the private names it
-//! answers, the proxy with its remote routes and mesh peers, the tunnel
-//! connector, each unit that changed, each unit to remove, the volumes of
-//! deleted services, the proxy's remote routes again, and last where each
-//! unit is served, for the reports and the private DNS.
+//! match it, in an order where each step has what it needs: the units'
+//! network and the private DNS on it, the mesh, whose firewall lets the
+//! private DNS's questions in from that network's bridge, the private names
+//! the DNS answers, the proxy with its remote routes and mesh peers, the
+//! tunnel connector, each unit that changed, each unit to remove, the
+//! volumes of deleted services, the proxy's remote routes again, and last
+//! where each unit is served, for the reports and the private DNS.
 //!
 //! While Meridian can't be reached, the node keeps serving what it last
 //! asked for, after a restart or a reboot too: the mesh, the private DNS,
@@ -53,6 +54,8 @@ pub enum PassError {
     Network(#[source] DockerError),
     #[error(transparent)]
     State(#[from] StateError),
+    #[error("proxy upgrade")]
+    ProxyUpgrade(#[from] ProxyError),
     #[error("interrupted")]
     Cancelled,
 }
@@ -85,8 +88,9 @@ pub struct Node {
     pub(super) reports_paused_until: Option<tokio::time::Instant>,
     /// A report failed this pass: send no more in it.
     pub(super) reports_held: bool,
-    /// The mesh the last successful apply set up, and when.
-    mesh_applied: Option<(node::Mesh, tokio::time::Instant)>,
+    /// The mesh the last successful apply set up, with the bridge its
+    /// firewall let the private DNS's questions in from, and when.
+    mesh_applied: Option<(node::Mesh, Option<String>, tokio::time::Instant)>,
     /// The remote routes the proxy last took from this process.
     routes_applied: Option<BTreeMap<String, Vec<String>>>,
     /// The mesh peers the proxy last took from this process.
@@ -97,6 +101,10 @@ pub struct Node {
     /// new containers are made with as their DNS server; none on a server
     /// that runs no units on the mesh.
     gateway: Option<Ipv4Addr>,
+    /// The units' network's bridge on the host while the private DNS
+    /// listens on its gateway, as Docker has it: the mesh's firewall lets
+    /// the DNS's questions in from it.
+    dns_bridge: Option<String>,
     /// Deleted services whose volume this process found gone or deleted,
     /// so it isn't looked for again.
     pub(super) volumes_dropped: BTreeSet<i64>,
@@ -132,6 +140,7 @@ impl Node {
             mesh: Mesh::new(config.mesh_key, shutdown.clone()),
             dns: Dns::new(shutdown.clone()),
             gateway: None,
+            dns_bridge: None,
             volumes_dropped: BTreeSet::new(),
             volumes_kept: HashMap::new(),
             proxy_image: config.proxy_image,
@@ -169,16 +178,55 @@ impl Node {
     /// their private DNS and the node is in the tunnel before the first
     /// fetch, which may take a while to fail while Meridian can't be
     /// reached. Then brings the proxy to the configured image before any
-    /// deploy. A failed upgrade is only logged: before the old proxy stops
-    /// it changes nothing, and after, a proxy runs again and the tunnel
-    /// connector with it.
+    /// deploy, [`Node::upgrade_proxy`]; a failed upgrade is only logged.
     pub async fn start(&mut self) {
         if self.keep_serving().await.is_err() {
             return;
         }
-        if let Err(err) = self.proxy().upgrade(&self.shutdown).await {
-            tracing::warn!("proxy upgrade: {}", report(&err));
+        if let Err(err) = self.upgrade_proxy().await {
+            tracing::warn!("{}", report(&err));
         }
+    }
+
+    /// Replaces the proxy with one from the configured image when
+    /// [`Proxy::outdated`] says so. This node's tunnel connectors stop
+    /// first, so Cloudflare sends its requests to the other nodes until a
+    /// proxy answers again, and are noted in the state, [`State::paused`],
+    /// before they do. They start again behind whichever proxy answers
+    /// then, the new one or one from the old image; when none does, or the
+    /// upgrade was cut short, [`Node::keep_serving`] starts them once one
+    /// does, while Meridian can't be reached too.
+    async fn upgrade_proxy(&mut self) -> Result<(), PassError> {
+        let Some(old) = self.proxy().outdated(&self.shutdown).await? else {
+            return Ok(());
+        };
+        let running = tunnel::ours(&self.engine)
+            .await
+            .map_err(ProxyError::from)?
+            .into_iter()
+            .filter(|connector| {
+                matches!(
+                    connector.state,
+                    ContainerState::Running | ContainerState::Restarting
+                )
+            })
+            .map(|connector| connector.id);
+        for id in running {
+            if !self.state.paused.contains(&id) {
+                self.state.paused.push(id);
+            }
+        }
+        self.store.save(&self.state).await?;
+        let upgraded = match tunnel::pause(&self.engine).await {
+            Ok(_) => self.proxy().upgrade(&old, &self.shutdown).await,
+            Err(err) => Err(err.into()),
+        };
+        self.check_cancelled()?;
+        if self.keep_proxy().await? {
+            self.resume_paused().await;
+        }
+        self.store.save(&self.state).await?;
+        Ok(upgraded?)
     }
 
     /// Sends what Meridian hasn't taken yet, fetches the desired state,
@@ -284,22 +332,28 @@ impl Node {
     /// mesh, applied again every [`MESH_REAPPLY`], the private DNS with its
     /// names, which every unit's container resolves every name through,
     /// the proxy with its remote routes and mesh peers, and the tunnel
-    /// connector. No unit is deployed or removed: their containers keep
+    /// connectors a proxy upgrade stopped. The proxy and those connectors
+    /// need nothing saved: they are kept too when what was saved couldn't
+    /// be read. No unit is deployed or removed: their containers keep
     /// running on their own. Each step that fails is only logged, so the
     /// others still run; only an interruption stops them.
     async fn keep_serving(&mut self) -> Result<(), PassError> {
-        let Some(offline) = self.offline.clone() else {
-            return Ok(());
-        };
-        let joined = self.join_mesh(&offline.mesh).await;
-        self.logged(joined)?;
-        let network = self.serve_network(&offline.mesh).await;
-        self.logged(network)?;
-        let serving = self.serving().await;
-        self.refresh(&offline, serving.as_ref()).await;
-        let stopped = self.keep_proxy().await?;
-        self.push_routes(&offline).await?;
-        tunnel::resume(&self.engine, &stopped).await;
+        let offline = self.offline.clone();
+        if let Some(offline) = &offline {
+            let network = self.serve_network(&offline.mesh).await;
+            self.logged(network)?;
+            let joined = self.join_mesh(&offline.mesh).await;
+            self.logged(joined)?;
+            let serving = self.serving().await;
+            self.refresh(offline, serving.as_ref()).await;
+        }
+        let answers = self.keep_proxy().await?;
+        if let Some(offline) = &offline {
+            self.push_routes(offline).await?;
+        }
+        if answers {
+            self.resume_paused().await;
+        }
         let saved = self.store.save(&self.state).await;
         self.logged(saved.map_err(PassError::from))
     }
@@ -314,37 +368,49 @@ impl Node {
         Ok(())
     }
 
-    /// Makes the proxy run on a node in the tunnel or that runs units, and
-    /// gives meridian-node's tunnel connectors left stopped, such as by a
-    /// proxy upgrade that failed or was interrupted, to start again. None
-    /// when the proxy won't run: a connector with no proxy behind it would
-    /// only fail this node's share of Cloudflare's requests.
-    async fn keep_proxy(&self) -> Result<Vec<String>, PassError> {
+    /// Makes the proxy run and answer on a node in the tunnel or that runs
+    /// units; whether it does.
+    async fn keep_proxy(&self) -> Result<bool, PassError> {
         let connectors = match tunnel::ours(&self.engine).await {
             Ok(connectors) => connectors,
             Err(err) => {
                 tracing::warn!("tunnel: {}", report(&err));
-                return Ok(Vec::new());
+                return Ok(false);
             }
         };
         if connectors.is_empty() && self.state.units.is_empty() {
-            return Ok(Vec::new());
+            return Ok(false);
         }
         if let Err(err) = self.proxy().ensure(&self.shutdown).await {
             self.check_cancelled()?;
             tracing::warn!("proxy: {}", report(&err));
-            return Ok(Vec::new());
+            return Ok(false);
         }
-        Ok(connectors
-            .into_iter()
-            .filter(|connector| {
-                matches!(
-                    connector.state,
-                    ContainerState::Created | ContainerState::Exited
-                )
-            })
-            .map(|connector| connector.id)
-            .collect())
+        Ok(true)
+    }
+
+    /// Starts again the tunnel connectors a proxy upgrade stopped,
+    /// [`State::paused`], for a proxy that answers, and forgets each one
+    /// that runs again or is gone. Only those: a connector Meridian meant
+    /// to remove, left stopped when that failed, stays stopped. The caller
+    /// saves the state.
+    async fn resume_paused(&mut self) {
+        if self.state.paused.is_empty() {
+            return;
+        }
+        tunnel::resume(&self.engine, &self.state.paused).await;
+        match tunnel::ours(&self.engine).await {
+            Ok(connectors) => self.state.paused.retain(|id| {
+                connectors.iter().any(|connector| {
+                    connector.id == *id
+                        && matches!(
+                            connector.state,
+                            ContainerState::Created | ContainerState::Exited
+                        )
+                })
+            }),
+            Err(err) => tracing::warn!("tunnel: {}", report(&err)),
+        }
     }
 
     /// Runs the tunnel connector `desired` asks for, or removes it. The
@@ -352,7 +418,8 @@ impl Node {
     /// connector starts: on a new node, whose own copies take a while to
     /// pull and start, every request Cloudflare sends it then reaches a
     /// copy on another node. A connector that won't start holds back no
-    /// unit: it is tried again next pass.
+    /// unit: it is tried again next pass. From then on, `desired` decides
+    /// which connectors run, not what a proxy upgrade stopped.
     async fn tunnel(&mut self, desired: &Desired, offline: &Offline) -> Result<(), PassError> {
         if desired.tunnel.is_some() {
             if let Err(err) = self.proxy().ensure(&self.shutdown).await {
@@ -361,6 +428,10 @@ impl Node {
                 return Ok(());
             }
             self.push_routes(offline).await?;
+        }
+        if !self.state.paused.is_empty() {
+            self.state.paused.clear();
+            self.store.save(&self.state).await?;
         }
         let applied = tunnel::apply(
             &self.engine,
@@ -425,35 +496,38 @@ impl Node {
         })
     }
 
-    /// Puts the server on the mesh, [`Node::join_mesh`], then makes sure the
-    /// units' network is on its subnet with the private DNS on it,
-    /// [`Node::serve_network`]. Units wait for both.
+    /// Makes sure the units' network is on the server's subnet with the
+    /// private DNS on it, [`Node::serve_network`], then puts the server on
+    /// the mesh, [`Node::join_mesh`], whose firewall lets the DNS's
+    /// questions in from that network's bridge. Units wait for both.
     async fn apply_mesh(&mut self, mesh: &node::Mesh) -> Result<(), PassError> {
-        self.join_mesh(mesh).await?;
-        self.serve_network(mesh).await
+        self.serve_network(mesh).await?;
+        self.join_mesh(mesh).await
     }
 
-    /// Puts the server on the mesh when the mesh changed, and again every
-    /// [`MESH_REAPPLY`]. Applying an unchanged mesh again only logs a
-    /// failure: it still stands as it was.
+    /// Puts the server on the mesh when the mesh or the private DNS's
+    /// bridge changed, and again every [`MESH_REAPPLY`]. Applying them
+    /// unchanged again only logs a failure: they still stand as they were.
     async fn join_mesh(&mut self, mesh: &node::Mesh) -> Result<(), PassError> {
         if mesh.address.is_empty() {
             return Ok(());
         }
+        let bridge = self.dns_bridge.clone();
         match &self.mesh_applied {
-            Some((applied, at)) if applied == mesh => {
+            Some((applied, applied_bridge, at)) if applied == mesh && *applied_bridge == bridge => {
                 if at.elapsed() >= MESH_REAPPLY {
-                    if let Err(err) = self.mesh.apply(mesh).await {
+                    if let Err(err) = self.mesh.apply(mesh, bridge.as_deref()).await {
                         self.check_cancelled()?;
                         tracing::warn!("mesh: {}", report(&err));
                     } else {
-                        self.mesh_applied = Some((mesh.clone(), tokio::time::Instant::now()));
+                        self.mesh_applied =
+                            Some((mesh.clone(), bridge, tokio::time::Instant::now()));
                     }
                 }
             }
             _ => {
-                self.mesh.apply(mesh).await?;
-                self.mesh_applied = Some((mesh.clone(), tokio::time::Instant::now()));
+                self.mesh.apply(mesh, bridge.as_deref()).await?;
+                self.mesh_applied = Some((mesh.clone(), bridge, tokio::time::Instant::now()));
                 tracing::info!(
                     "on the mesh as {} with {} peer(s)",
                     mesh.address,
@@ -464,21 +538,25 @@ impl Node {
         Ok(())
     }
 
-    /// Makes sure the units' network is on this server's subnet of `mesh`
-    /// and the private DNS listens on its gateway; with no address or
-    /// subnet on the mesh, stops the private DNS. The private DNS that
-    /// won't start is only logged, and tried again next pass.
+    /// Makes sure the units' network is on this server's subnet of `mesh`,
+    /// made there before anything joins it, and the private DNS listens on
+    /// its gateway; with no address or subnet on the mesh, stops the
+    /// private DNS. The private DNS that won't start is only logged, and
+    /// tried again next pass.
     async fn serve_network(&mut self, mesh: &node::Mesh) -> Result<(), PassError> {
         if mesh.address.is_empty() || mesh.subnet.is_empty() {
             self.gateway = None;
+            self.dns_bridge = None;
             self.dns.stop();
             return Ok(());
         }
-        self.gateway = self
+        let network = self
             .engine
             .ensure_network(NETWORK, Some(&mesh.subnet))
             .await
             .map_err(PassError::Network)?;
+        self.gateway = network.gateway;
+        self.dns_bridge = network.bridge.filter(|_| network.gateway.is_some());
         if let Some(gateway) = self.gateway {
             self.dns.serve(gateway, &mesh.subnet).await;
         } else {

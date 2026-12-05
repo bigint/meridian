@@ -38,10 +38,6 @@ pub enum DockerError {
         have: String,
         want: String,
     },
-    #[error(
-        "network {name}'s bridge is {have}, not {name}: remove it, with its containers, to rename it"
-    )]
-    NetworkBridge { name: String, have: String },
     #[error("volume {name} is in use by a container")]
     VolumeInUse { name: String },
     #[error("{action}: no answer within {}", format_duration(*after))]

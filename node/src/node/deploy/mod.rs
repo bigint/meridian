@@ -33,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 pub use self::remove::remove;
 pub use self::spec::Target;
 use super::docker::{DockerError, Engine, Health, Restart, State, Summary, short};
-use super::proxy::{NETWORK, Proxy, ProxyError, STOP_TIMEOUT, SwitchError};
+use super::proxy::{Proxy, ProxyError, STOP_TIMEOUT, SwitchError};
 
 /// How long a container without domains must stay up after starting.
 const SETTLE: Duration = Duration::from_secs(5);
@@ -117,11 +117,11 @@ struct Previous {
 }
 
 impl Deployer<'_> {
-    /// Readies what `unit`'s container needs: the network, the proxy, the
-    /// image and its volume. Gives the image's id.
+    /// Readies what `unit`'s container needs: the proxy, the image and its
+    /// volume. The network is the pass's to make, on this node's subnet,
+    /// before any deploy. Gives the image's id.
     async fn prepare(&self, unit: &Unit, target: &Target<'_>) -> Result<String, DeployError> {
         let engine = self.engine;
-        engine.ensure_network(NETWORK, None).await?;
         self.proxy.ensure(self.shutdown).await?;
         engine
             .pull(

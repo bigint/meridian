@@ -94,10 +94,12 @@ pub enum ApplyError {
 }
 
 /// Makes `wg0` match `mesh`, starting the userspace device in `userspace`
-/// when the kernel can't make one.
+/// when the kernel can't make one, and the firewall with it, letting in
+/// the private DNS from `dns_bridge`.
 pub(super) async fn apply(
     key: &PrivateKey,
     mesh: &node::Mesh,
+    dns_bridge: Option<&str>,
     userspace: &mut Option<Userspace>,
     shutdown: &CancellationToken,
 ) -> Result<(), ApplyError> {
@@ -120,7 +122,7 @@ pub(super) async fn apply(
     link.set_address(handle, wanted.address).await?;
     link.set_up(handle).await?;
     link.sync_routes(handle, &wanted.routes).await?;
-    firewall::ensure_rules(shutdown).await?;
+    firewall::ensure_rules(dns_bridge, shutdown).await?;
     Ok(())
 }
 

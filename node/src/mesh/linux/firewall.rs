@@ -5,8 +5,8 @@
 //! node's private DNS past a host firewall such as ufw, added with the
 //! `iptables` binary when missing.
 //!
-//! The rules that must run before Docker's own, or ufw's, sit in chains of
-//! Meridian's, each jumped to first from the chain the others write to.
+//! The rules, which must run before Docker's own, or ufw's, sit in chains
+//! of Meridian's, each jumped to first from the chain the others write to.
 //! Docker inserts at the top of those chains whenever it makes a network,
 //! so every pass puts the jump back on top when it isn't.
 
@@ -18,15 +18,14 @@ use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
 use crate::mesh::{BUILD_BRIDGE, CONTAINER_RANGE, INTERFACE, SERVER_RANGE};
-use crate::node::proxy::NETWORK;
 
 /// Let containers on one server reach those on another through `wg0`.
 /// Docker's own rules would drop forwarded traffic between a bridge and
 /// another interface; `DOCKER-USER` runs first.
 const CONTAINER_RULES: [[&str; 6]; 3] = [
     ["-s", CONTAINER_RANGE, "-d", CONTAINER_RANGE, "-j", "ACCEPT"],
-    ["-i", INTERFACE, "-d", CONTAINER_RANGE, "-j", "ACCEPT"],
-    ["-o", INTERFACE, "-s", CONTAINER_RANGE, "-j", "ACCEPT"],
+    ["-d", CONTAINER_RANGE, "-i", INTERFACE, "-j", "ACCEPT"],
+    ["-s", CONTAINER_RANGE, "-o", INTERFACE, "-j", "ACCEPT"],
 ];
 
 /// A chain of Meridian's, jumped to first from `from` in `table`, holding
@@ -34,57 +33,74 @@ const CONTAINER_RULES: [[&str; 6]; 3] = [
 /// packet matches decides it. Each rule is written as `iptables -S` lists
 /// it, its matches in iptables' own order and spelling, so the listing can
 /// be checked against them line for line.
-struct Chain {
+struct Chain<'a> {
     table: &'static str,
     from: &'static str,
     name: &'static str,
-    rules: &'static [&'static [&'static str]],
+    rules: Vec<Vec<&'a str>>,
 }
 
-/// The raw table's rules, matched before conntrack and Docker's NAT and
-/// filter rules see a packet, so on its original destination; the mangle
-/// table's, matched once conntrack knows the packet's connection but still
-/// on its original destination; the nat table's, matched before Docker's
-/// masquerade; and the filter table's for what comes to the host itself,
-/// matched before ufw's.
-const CHAINS: [Chain; 4] = [
-    Chain {
-        table: "raw",
-        from: "PREROUTING",
-        name: "MERIDIAN-PREROUTING",
-        rules: &[
-            &MESH_IN_RULE,
-            &BUILD_TO_PRIVATE_RULES[0],
-            &BUILD_TO_PRIVATE_RULES[1],
-            &BUILD_TO_PRIVATE_RULES[2],
-            &BUILD_TO_PRIVATE_RULES[3],
-            &BUILD_TO_PRIVATE_RULES[4],
-        ],
-    },
-    Chain {
-        table: "mangle",
-        from: "PREROUTING",
-        name: "MERIDIAN-PREROUTING",
-        rules: &[&CONTAINERS_TO_SERVERS_RULE],
-    },
-    Chain {
-        table: "nat",
-        from: "POSTROUTING",
-        name: "MERIDIAN-POSTROUTING",
-        rules: &[&KEEP_ADDRESS_RULE],
-    },
-    Chain {
-        table: "filter",
-        from: "INPUT",
-        name: "MERIDIAN-INPUT",
-        rules: &[
-            &BUILD_TO_HOST_RULE,
-            &MESH_TO_GATEWAY_RULE,
-            &DNS_RULES[0],
-            &DNS_RULES[1],
-        ],
-    },
-];
+/// Meridian's chains: the raw table's, matched before conntrack and
+/// Docker's NAT and filter rules see a packet, so on its original
+/// destination; the mangle table's, matched once conntrack knows the
+/// packet's connection but still on its original destination; the nat
+/// table's, matched before Docker's masquerade; the filter table's for
+/// what is forwarded, matched before Docker's own in `DOCKER-USER`, which
+/// keeps Docker's rules there as they are; and the filter table's for what
+/// comes to the host itself, matched before ufw's, which let in the private
+/// DNS from `dns_bridge` when it serves one.
+fn chains(dns_bridge: Option<&str>) -> [Chain<'_>; 5] {
+    let rules = |rules: &[&[&'static str]]| -> Vec<Vec<&'static str>> {
+        rules.iter().map(|rule| rule.to_vec()).collect()
+    };
+    let mut input = rules(&[&BUILD_TO_HOST_RULE, &MESH_TO_GATEWAY_RULE]);
+    if let Some(bridge) = dns_bridge {
+        input.extend(["udp", "tcp"].map(|protocol| dns_rule(bridge, protocol)));
+    }
+    [
+        Chain {
+            table: "raw",
+            from: "PREROUTING",
+            name: "MERIDIAN-PREROUTING",
+            rules: rules(&[
+                &MESH_IN_RULE,
+                &BUILD_TO_PRIVATE_RULES[0],
+                &BUILD_TO_PRIVATE_RULES[1],
+                &BUILD_TO_PRIVATE_RULES[2],
+                &BUILD_TO_PRIVATE_RULES[3],
+                &BUILD_TO_PRIVATE_RULES[4],
+            ]),
+        },
+        Chain {
+            table: "mangle",
+            from: "PREROUTING",
+            name: "MERIDIAN-PREROUTING",
+            rules: rules(&[&CONTAINERS_TO_SERVERS_RULE]),
+        },
+        Chain {
+            table: "nat",
+            from: "POSTROUTING",
+            name: "MERIDIAN-POSTROUTING",
+            rules: rules(&[&KEEP_ADDRESS_RULE]),
+        },
+        Chain {
+            table: "filter",
+            from: "DOCKER-USER",
+            name: "MERIDIAN-FORWARD",
+            rules: rules(&[
+                &CONTAINER_RULES[0],
+                &CONTAINER_RULES[1],
+                &CONTAINER_RULES[2],
+            ]),
+        },
+        Chain {
+            table: "filter",
+            from: "INPUT",
+            name: "MERIDIAN-INPUT",
+            rules: input,
+        },
+    ]
+}
 
 /// Lets the mesh reach containers by their address. Docker 28 and later
 /// drop, in the raw table, any packet for a container's address that didn't
@@ -141,44 +157,31 @@ const MESH_TO_GATEWAY_RULE: [&str; 11] = [
     "DROP",
 ];
 
-/// Lets this node's containers ask its private DNS, on the `meridian`
-/// bridge's gateway, port 53 (`crate::node::dns`): every unit's only
-/// resolver. A host firewall such as ufw drops whatever comes to the host
-/// unasked, and Docker's rules let only forwarded traffic past it. The
-/// only container address on the host is that gateway, and the mesh's
-/// containers aren't the resolver's to answer. Matched by the bridge the
-/// packet came in on, which Docker names for the network, not by its
-/// source: anything on the LAN can forge a container's address.
-const DNS_RULES: [[&str; 12]; 2] = [
-    [
+/// Lets this node's containers ask its private DNS over `protocol`, on the
+/// gateway of the units' network, whose bridge is `bridge`, port 53
+/// (`crate::node::dns`): every unit's only resolver. A host firewall such
+/// as ufw drops whatever comes to the host unasked, and Docker's rules let
+/// only forwarded traffic past it. The only container address on the host
+/// is that gateway, and the mesh's containers aren't the resolver's to
+/// answer. Matched by the bridge the packet came in on, as Docker has it
+/// for the network, not by its source: anything on the LAN can forge a
+/// container's address.
+fn dns_rule<'a>(bridge: &'a str, protocol: &'static str) -> Vec<&'a str> {
+    vec![
         "-d",
         CONTAINER_RANGE,
         "-i",
-        NETWORK,
+        bridge,
         "-p",
-        "udp",
+        protocol,
         "-m",
-        "udp",
+        protocol,
         "--dport",
         "53",
         "-j",
         "ACCEPT",
-    ],
-    [
-        "-d",
-        CONTAINER_RANGE,
-        "-i",
-        NETWORK,
-        "-p",
-        "tcp",
-        "-m",
-        "tcp",
-        "--dport",
-        "53",
-        "-j",
-        "ACCEPT",
-    ],
-];
+    ]
+}
 
 /// Keeps containers off every server's mesh address: the builder's
 /// registry (no auth, every service's image), and every host's own daemons
@@ -251,18 +254,17 @@ pub enum FirewallError {
     Cancelled { args: String },
 }
 
-/// Makes each of Meridian's chains with its rules, jumped to first, and
-/// adds each `DOCKER-USER` rule, whatever is missing.
-pub(super) async fn ensure_rules(shutdown: &CancellationToken) -> Result<(), FirewallError> {
-    for chain in &CHAINS {
-        ensure_chain(chain, shutdown).await?;
-    }
+/// Makes each of Meridian's chains with its rules, jumped to first,
+/// whatever is missing or out of order, with the private DNS let in from
+/// `dns_bridge` when it serves one. `DOCKER-USER` is made first when Docker
+/// hasn't made it yet: Docker keeps one that is there.
+pub(super) async fn ensure_rules(
+    dns_bridge: Option<&str>,
+    shutdown: &CancellationToken,
+) -> Result<(), FirewallError> {
     new_chain("filter", "DOCKER-USER", shutdown).await?;
-    for rule in CONTAINER_RULES {
-        let with = |action| [&[action, "DOCKER-USER"], &rule[..]].concat();
-        if !present(&with("-C"), shutdown).await? {
-            iptables(&with("-I"), shutdown).await?;
-        }
+    for chain in &chains(dns_bridge) {
+        ensure_chain(chain, shutdown).await?;
     }
     Ok(())
 }
@@ -270,12 +272,15 @@ pub(super) async fn ensure_rules(shutdown: &CancellationToken) -> Result<(), Fir
 /// Makes `chain` unless it is there, fills it again unless it holds just
 /// its rules in order, and moves the jump to it to the top of its `from`
 /// chain unless it is the first rule there.
-async fn ensure_chain(chain: &Chain, shutdown: &CancellationToken) -> Result<(), FirewallError> {
+async fn ensure_chain(
+    chain: &Chain<'_>,
+    shutdown: &CancellationToken,
+) -> Result<(), FirewallError> {
     let Chain {
         table,
         from,
         name,
-        rules,
+        ref rules,
     } = *chain;
     new_chain(table, name, shutdown).await?;
     if !holds_just(chain, shutdown).await? {
@@ -284,7 +289,7 @@ async fn ensure_chain(chain: &Chain, shutdown: &CancellationToken) -> Result<(),
         // no longer has.
         iptables(&["-t", table, "-F", name], shutdown).await?;
         for rule in rules {
-            iptables(&[&["-t", table, "-A", name], *rule].concat(), shutdown).await?;
+            iptables(&[&["-t", table, "-A", name], &rule[..]].concat(), shutdown).await?;
         }
     }
     let listed = iptables(&["-t", table, "-S", from], shutdown).await?;
@@ -302,7 +307,10 @@ async fn ensure_chain(chain: &Chain, shutdown: &CancellationToken) -> Result<(),
 
 /// Whether `chain` holds its rules in their order and no other: its
 /// listing is theirs, line for line.
-async fn holds_just(chain: &Chain, shutdown: &CancellationToken) -> Result<bool, FirewallError> {
+async fn holds_just(
+    chain: &Chain<'_>,
+    shutdown: &CancellationToken,
+) -> Result<bool, FirewallError> {
     let listed = iptables(&["-t", chain.table, "-S", chain.name], shutdown).await?;
     let have = listed.lines().filter(|line| line.starts_with("-A "));
     let want = chain

@@ -110,16 +110,22 @@ impl Mesh {
     }
 
     /// Makes [`INTERFACE`] match `mesh`: its key, address, MTU and peers,
-    /// the routes to the peers' container subnets, and the firewall rules.
+    /// the routes to the peers' container subnets, and the firewall rules,
+    /// which let this node's containers ask its private DNS when it serves
+    /// one on the units' network, whose bridge on the host is `dns_bridge`.
     /// Applying the same mesh again only restores what the host lost: peers
     /// that stay keep their sessions, and only departed ones are removed.
     #[cfg(target_os = "linux")]
-    pub async fn apply(&mut self, mesh: &node::Mesh) -> Result<(), MeshError> {
+    pub async fn apply(
+        &mut self,
+        mesh: &node::Mesh,
+        dns_bridge: Option<&str>,
+    ) -> Result<(), MeshError> {
         let path = self.key_path.clone();
         let key = tokio::task::spawn_blocking(move || key::PrivateKey::load_or_create(&path))
             .await
             .map_err(MeshError::KeyTask)??;
-        linux::apply(&key, mesh, &mut self.userspace, &self.shutdown).await?;
+        linux::apply(&key, mesh, dns_bridge, &mut self.userspace, &self.shutdown).await?;
         Ok(())
     }
 
@@ -131,8 +137,12 @@ impl Mesh {
         clippy::unused_async_trait_impl,
         reason = "the same signature as Linux's, which awaits netlink and iptables"
     )]
-    pub async fn apply(&mut self, mesh: &node::Mesh) -> Result<(), MeshError> {
-        let _ = (mesh, &self.key_path, &self.shutdown);
+    pub async fn apply(
+        &mut self,
+        mesh: &node::Mesh,
+        dns_bridge: Option<&str>,
+    ) -> Result<(), MeshError> {
+        let _ = (mesh, dns_bridge, &self.key_path, &self.shutdown);
         Err(MeshError::NeedsLinux)
     }
 }

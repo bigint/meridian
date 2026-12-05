@@ -62,6 +62,12 @@ pub struct State {
     /// Whether Meridian has [`State::proxy`].
     #[serde(default)]
     pub proxy_sent: bool,
+    /// The tunnel connectors a proxy upgrade stopped, by id, to start again
+    /// once a proxy answers: noted before they stop, so none stays out of
+    /// the tunnel when the upgrade fails or meridian-node stops halfway.
+    /// Meridian's word on the tunnel replaces them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paused: Vec<String>,
 }
 
 /// What this server keeps serving while Meridian can't be reached, after a

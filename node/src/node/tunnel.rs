@@ -14,7 +14,7 @@ use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
 use super::docker::{DockerError, Engine, ImageRef, Limits, Restart, Spec, State, Summary};
-use super::proxy::{NETWORK, STOP_TIMEOUT};
+use super::proxy::NETWORK;
 
 /// The connector run without `MERIDIAN_CLOUDFLARED_IMAGE`, by digest: it
 /// holds the tunnel's token.
@@ -35,6 +35,10 @@ const LOG_TAIL: u32 = 1000;
 /// the old one serving, for a later pass to replace.
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(20);
 const REGISTER_INTERVAL: Duration = Duration::from_secs(1);
+/// How long a connector has to stop before Docker kills it: longer than
+/// cloudflared's own 30 s grace period for the requests in flight, so it
+/// finishes draining them rather than being killed as it does.
+const STOP_TIMEOUT: Duration = Duration::from_secs(35);
 
 #[derive(Debug, thiserror::Error)]
 pub enum TunnelError {
@@ -65,12 +69,7 @@ pub async fn apply(
     tunnel: Option<&Tunnel>,
     shutdown: &CancellationToken,
 ) -> Result<(), TunnelError> {
-    let ours: Vec<Summary> = engine
-        .list_labelled(HASH_LABEL)
-        .await?
-        .into_iter()
-        .filter(|container| made_by_meridian(&container.labels))
-        .collect();
+    let ours = ours(engine).await?;
     let Some(tunnel) = tunnel else {
         for container in &ours {
             drop_connector(engine, container).await?;
@@ -120,6 +119,16 @@ pub async fn apply(
         tracing::info!("tunnel connector {} replaced", container.name);
     }
     Ok(())
+}
+
+/// meridian-node's connectors on this host, whatever their state.
+pub async fn ours(engine: &Engine) -> Result<Vec<Summary>, DockerError> {
+    Ok(engine
+        .list_labelled(HASH_LABEL)
+        .await?
+        .into_iter()
+        .filter(|container| made_by_meridian(&container.labels))
+        .collect())
 }
 
 /// Whether a container's labels say meridian-node made it.
@@ -187,23 +196,40 @@ async fn registered(
 /// connectors, which ends their connections to Cloudflare and finishes the
 /// requests in flight, so Cloudflare sends this node's share of requests
 /// to the other nodes' connectors meanwhile. Returns the stopped
-/// connectors' ids, to start them again. One left stopped is started again
-/// by the next [`apply`].
+/// connectors' ids, for [`resume`]. When one won't stop, those it stopped
+/// are started again, so the node isn't left half out of the tunnel.
 pub async fn pause(engine: &Engine) -> Result<Vec<String>, DockerError> {
     let mut stopped = Vec::new();
-    for container in engine.list_labelled(HASH_LABEL).await? {
-        if !made_by_meridian(&container.labels)
-            || !matches!(container.state, State::Running | State::Restarting)
-        {
+    for container in ours(engine).await? {
+        if !matches!(container.state, State::Running | State::Restarting) {
             continue;
         }
-        engine.stop(&container.id, STOP_TIMEOUT).await?;
+        if let Err(err) = engine.stop(&container.id, STOP_TIMEOUT).await {
+            resume(engine, &stopped).await;
+            return Err(err);
+        }
         stopped.push(container.id);
     }
     if !stopped.is_empty() {
         tracing::info!("tunnel connector stopped: this server takes no traffic until it is back");
     }
     Ok(stopped)
+}
+
+/// Puts this node back in the tunnel: starts the connectors `ids`, such as
+/// those [`pause`] stopped. One that won't start is only logged: the next
+/// pass, or the next try while Meridian can't be reached, starts it.
+pub async fn resume(engine: &Engine, ids: &[String]) {
+    let mut started = false;
+    for id in ids {
+        match engine.start(id).await {
+            Ok(()) => started = true,
+            Err(err) => tracing::warn!("tunnel connector: {}", report(&err)),
+        }
+    }
+    if started {
+        tracing::info!("tunnel connector started again");
+    }
 }
 
 /// Stops and removes a connector, then its image unless another container

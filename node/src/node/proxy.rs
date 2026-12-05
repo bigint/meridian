@@ -139,9 +139,12 @@ impl Proxy<'_> {
     /// before the old proxy stops, so a failed pull changes nothing, and the
     /// proxy's volumes keep its routes. This node's tunnel connector stops
     /// first, so Cloudflare sends its requests to the other nodes until the
-    /// new proxy is up; the old proxy's image goes after. A proxy run with
-    /// `--rm` is the installer's, on a control server, and left to it; a
-    /// missing one is left to the first pass. Call it when no deploy is
+    /// new proxy is up; the old proxy's image goes after. When the
+    /// replacement fails, a proxy is made to run again, the old one or a
+    /// new one, and the connector starts again behind it, so the node
+    /// doesn't stay out of the tunnel until Meridian answers. A proxy run
+    /// with `--rm` is the installer's, on a control server, and left to it;
+    /// a missing one is left to the first pass. Call it when no deploy is
     /// running.
     pub async fn upgrade(&self, shutdown: &CancellationToken) -> Result<(), ProxyError> {
         let Some(proxy) = self.engine.inspect(PROXY_NAME).await? else {
@@ -159,22 +162,40 @@ impl Proxy<'_> {
         }
         tracing::info!("replacing {PROXY_NAME} with {}", self.image);
         let connectors = tunnel::pause(self.engine).await?;
-        if proxy.state == State::Running {
-            self.engine.stop(&proxy.id, PROXY_STOP_TIMEOUT).await?;
+        let replaced = self.replace(&proxy.id, proxy.state, spec, shutdown).await;
+        if replaced.is_err()
+            && let Err(err) = self.ensure(shutdown).await
+        {
+            // A connector with no proxy behind it would only fail this
+            // node's share of Cloudflare's requests: it stays stopped until
+            // a pass, or the node while Meridian can't be reached, makes a
+            // proxy run and starts it.
+            tracing::warn!("{}", report(&err));
+            return replaced;
         }
-        self.engine.remove(&proxy.id).await?;
-        self.create(spec, shutdown).await?;
-        for id in &connectors {
-            self.engine.start(id).await?;
-        }
-        if !connectors.is_empty() {
-            tracing::info!("tunnel connector started again");
-        }
+        tunnel::resume(self.engine, &connectors).await;
+        replaced?;
         // Unless the new proxy runs it too.
         if let Err(err) = self.engine.remove_image(&proxy.image_id).await {
             tracing::warn!("{}", report(&err));
         }
         Ok(())
+    }
+
+    /// Stops and removes the proxy `id`, in `state`, and makes one from
+    /// `spec` in its place.
+    async fn replace(
+        &self,
+        id: &str,
+        state: State,
+        spec: Spec,
+        shutdown: &CancellationToken,
+    ) -> Result<(), ProxyError> {
+        if state == State::Running {
+            self.engine.stop(id, PROXY_STOP_TIMEOUT).await?;
+        }
+        self.engine.remove(id).await?;
+        self.create(spec, shutdown).await
     }
 
     async fn create(&self, spec: Spec, shutdown: &CancellationToken) -> Result<(), ProxyError> {

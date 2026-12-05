@@ -1,12 +1,15 @@
 //! The audit trail: one row per change, recorded in the same write
 //! transaction as the change it describes, so the trail never claims a change
-//! that rolled back nor misses one that stuck.
+//! that rolled back nor misses one that stuck. It keeps a year: older events
+//! are trimmed hourly.
 
 use serde_json::{Map, Value};
 use sqlx::PgExecutor;
 use sqlx::types::Json;
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+use crate::store::Store;
 
 /// An event's details: a JSON object that carries at least `summary`, the
 /// sentence the events page shows.
@@ -94,4 +97,33 @@ pub async fn record(db: impl PgExecutor<'_>, event: Event<'_>) -> Result<(), Eve
         source,
     })?;
     Ok(())
+}
+
+/// How long the audit trail keeps an event.
+pub const KEEP_FOR: time::Duration = time::Duration::days(365);
+/// The most events one transaction deletes.
+const TRIM_BATCH: i64 = 1000;
+
+/// Deletes the events older than [`KEEP_FOR`] at `now`, a batch per
+/// transaction. Returns how many went.
+pub async fn trim(store: &Store, now: OffsetDateTime) -> Result<u64, sqlx::Error> {
+    let before = now.saturating_sub(KEEP_FOR);
+    let mut trimmed = 0;
+    loop {
+        let mut tx = store.write().await?;
+        let done = sqlx::query(
+            "DELETE FROM events WHERE id IN (
+               SELECT id FROM events WHERE created_at < $1 ORDER BY created_at, id LIMIT $2
+             )",
+        )
+        .bind(before)
+        .bind(TRIM_BATCH)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        trimmed += done.rows_affected();
+        if done.rows_affected() < TRIM_BATCH.unsigned_abs() {
+            return Ok(trimmed);
+        }
+    }
 }

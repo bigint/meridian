@@ -1,5 +1,5 @@
 //! Meridian's recurring work, in the server's own process: deleting expired
-//! sessions every hour, polling GitHub and image registries for pushes
+//! sessions and trimming old deployments and events every hour, polling GitHub and image registries for pushes
 //! every minute, settling
 //! deployments no node's report moves every 15 seconds, and failing builds
 //! whose builder went quiet every minute, after giving builds claimed before
@@ -23,10 +23,12 @@ use tokio_util::sync::CancellationToken;
 
 use crate::api::AppState;
 use crate::tasks::{Group, Tasks};
-use crate::{buildjobs, desired, github, store};
+use crate::{buildjobs, deployments, desired, events, github, store};
 
 /// How often expired sessions are deleted.
 pub const SESSIONS_EVERY: Duration = Duration::from_hours(1);
+/// How often old deployments and events are trimmed.
+pub const TRIM_EVERY: Duration = Duration::from_hours(1);
 
 /// Starts the scheduled jobs in the "scheduler" group.
 pub fn spawn(state: &AppState, tasks: &mut Tasks) {
@@ -46,6 +48,24 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
         }
     });
 
+    every(group, "trim history", TRIM_EVERY, {
+        let state = state.clone();
+        move || {
+            let store = state.store.clone();
+            async move {
+                match deployments::trim(&store).await {
+                    Ok(0) => {}
+                    Ok(count) => tracing::info!(count, "trimmed old deployments"),
+                    Err(err) => tracing::warn!(error = report(&err), "trim old deployments"),
+                }
+                match events::trim(&store, store::now()).await {
+                    Ok(0) => {}
+                    Ok(count) => tracing::info!(count, "trimmed old events"),
+                    Err(err) => tracing::warn!(error = report(&err), "trim old events"),
+                }
+            }
+        }
+    });
     // Branches and images apart: a registry that is down never holds up a
     // push to a repository.
     every(group, "poll for pushes", github::POLL_INTERVAL, {

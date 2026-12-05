@@ -18,6 +18,7 @@ mod queue;
 mod retry;
 mod rollback;
 mod row;
+mod trim;
 mod variables;
 
 use std::fmt;
@@ -30,6 +31,7 @@ pub use self::cancel::cancel;
 pub use self::queue::{Request, queue, queue_tx};
 pub use self::retry::retry;
 pub use self::rollback::rollback;
+pub use self::trim::trim;
 pub use self::row::{
     Deployment, active, cancel_older_deploying, current, get, oldest_queued, set_status,
     with_build_log,

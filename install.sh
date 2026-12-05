@@ -27,7 +27,12 @@
 #
 # A joined server keeps its roles and mesh port. To change them, delete the
 # server in Meridian, then run a new join line from Servers → Add server
-# with the ones you want: it joins again.
+# with the ones you want: it joins again, as a new server, on its old mesh
+# port unless the line adds --mesh-port. One that is no longer a builder
+# has its BuildKit, registry and builder removed; the images the registry
+# held stay in /var/lib/meridian/registry, and BuildKit's cache in the
+# meridian_buildkit volume, until you remove them. A control server's roles
+# stay as it was installed with.
 #
 # Secrets come in the environment, never as flags, so no other user sees
 # them in the process list:
@@ -661,29 +666,33 @@ revoked() {
 # identity: whether this server keeps the identity it joined with, as every
 # run does but a new join line on a server Meridian deleted, which joins it
 # again (rejoin=yes). A kept identity keeps the roles and mesh port Meridian
-# holds from when it joined; joining again takes the flags as given, so a
-# server that joined with the wrong ones is deleted in Meridian and joined
-# again to fix them.
+# holds from when it joined. Joining again takes the roles as given, and
+# --mesh-port when given: without it, the port it had, which its router may
+# forward to it alone. So a server that joined with the wrong ones is
+# deleted in Meridian and joined again to fix them.
 identity() {
   if joined && [ -n "$token" ] && revoked; then
     rejoin=yes
   fi
+  # 51820 for a server that joined before the port could be chosen.
+  joined_port="$(setting MERIDIAN_MESH_PORT)"
+  [ -n "$joined_port" ] || [ -z "$(setting MERIDIAN_SERVER_ID)" ] || joined_port=$DEFAULT_MESH_PORT
   if [ "$rejoin" = no ]; then
-    again="or delete the server in Meridian and run a new join line from Servers → Add server with the ones you want"
     joined_as="$(setting MERIDIAN_ROLES)"
+    # Join lines name builder and node alone: a control server's roles stay.
+    case ",$joined_as,$role_set," in
+      *,control,*) again="" ;;
+      *) again=", or delete the server in Meridian and run a new join line from Servers → Add server with the ones you want" ;;
+    esac
     if [ -n "$joined_as" ] && [ "$joined_as" != "$role_set" ]; then
-      die "this server joined as $joined_as, and roles are set when a server joins: run this again with --role $joined_as, $again"
+      die "this server joined as $joined_as, and roles are set when a server joins: run this again with --role $joined_as$again"
     fi
-    # 51820 for a server that joined before the port could be chosen.
-    joined_port="$(setting MERIDIAN_MESH_PORT)"
-    [ -n "$joined_port" ] || [ -z "$(setting MERIDIAN_SERVER_ID)" ] || joined_port=$DEFAULT_MESH_PORT
     if [ -n "$joined_port" ]; then
       [ -z "$mesh_port" ] || [ "$mesh_port" = "$joined_port" ] ||
-        die "this server joined with mesh port $joined_port, and the port is set when a server joins: run this again with --mesh-port $joined_port, $again"
-      mesh_port=$joined_port
+        die "this server joined with mesh port $joined_port, and the port is set when a server joins: run this again with --mesh-port $joined_port$again"
     fi
   fi
-  [ -n "$mesh_port" ] || mesh_port=$DEFAULT_MESH_PORT
+  [ -n "$mesh_port" ] || mesh_port="${joined_port:-$DEFAULT_MESH_PORT}"
 }
 
 join() {
@@ -842,6 +851,28 @@ registry_gc() {
   fi
 }
 
+# no_builder: removes the builder's units from a server that is no longer
+# a builder, as one joined again without the role is: its registry would
+# go on taking the old mesh address, which another server may hold now,
+# and its builder on asking Meridian for builds it no longer gets. The
+# images and the cache they kept stay on disk.
+no_builder() {
+  removed=""
+  for gone in meridian-registry-gc.timer meridian-registry-gc.service meridian-builder.service meridian-registry.service meridian-buildkitd.service; do
+    [ -f "/etc/systemd/system/$gone" ] || continue
+    systemctl disable --now "$gone" >/dev/null 2>&1 || true
+    rm -f "/etc/systemd/system/$gone"
+    removed="$removed $gone"
+  done
+  [ -n "$removed" ] || return 0
+  step "Builder"
+  systemctl daemon-reload
+  # Its containers went with their units: --rm.
+  docker network rm meridian-build >/dev/null 2>&1 || true
+  say "This server is no longer a builder: removed$removed."
+  say "The images its registry held stay in $REGISTRY_DIR, and BuildKit's cache in the meridian_buildkit volume, until you remove them."
+}
+
 # --- the run ----------------------------------------------------------------
 
 # Everything runs from here, the last line: a download cut short runs
@@ -907,7 +938,7 @@ main() {
   if has_role control; then control; fi
   join
   run_on_every_server
-  if has_role builder; then builder; fi
+  if has_role builder; then builder; else no_builder; fi
 
   step "Done"
   if has_role control; then

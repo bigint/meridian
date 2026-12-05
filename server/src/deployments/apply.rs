@@ -115,11 +115,12 @@ pub async fn apply(
 }
 
 /// Deploys the service again as it is set now, with its current settings
-/// and variables. A repository service takes its newest deployment, the
-/// newest one on its way or else the active one, and runs its image again
-/// when it was built as the service is set; otherwise it builds that
-/// deployment's commit again, so a push still building, or changed
-/// variables, aren't left out. With no image yet it builds the last head.
+/// and variables. A repository service takes its newest deployment from the
+/// repository and branch it builds now, the newest one on its way or else
+/// the active one, and runs its image again when it was built as the
+/// service is set; otherwise it builds that deployment's commit again, so a
+/// push still building, or changed variables, aren't left out. With no such
+/// deployment it builds the last head.
 pub async fn redeploy(
     store: &Store,
     vault: Option<&Vault>,
@@ -202,8 +203,9 @@ struct Redeploy<'a> {
 
 /// Deploys `svc`'s settings as stored. A repository service builds the
 /// head, or its last head, when asked to or when it has no deployment to go
-/// on. Otherwise it goes on from its newest deployment: the newest one
-/// still on its way past the active one, or the active one. That one's
+/// on. Otherwise it goes on from its newest deployment built from the
+/// repository and branch it builds now: the newest one still on its way
+/// past the active one, or the active one. That one's
 /// image runs again when it was built as the service is set now; else its
 /// commit is built again. An image service always takes its settings'
 /// image.
@@ -224,11 +226,17 @@ async fn redeploy_tx(
     let is_repo = svc.settings.source.kind == KIND_REPO;
     let mut newest = None;
     if is_repo && !build {
+        // Only a deployment built from the repository and branch the
+        // service builds now goes on: another branch's commit would deploy
+        // as this one's, and another repository doesn't have it.
+        let current = |d: &Deployment| {
+            !d.commit_sha.is_empty() && d.settings.source.same_branch(&svc.settings.source)
+        };
         let after = active.as_ref().map_or(0, |d| d.id);
         newest = row::coming(&mut *conn, svc.id, after)
             .await?
-            .or_else(|| active.clone())
-            .filter(|d| !d.commit_sha.is_empty());
+            .filter(current)
+            .or_else(|| active.clone().filter(current));
     }
     let Some(running) = built_as_set(conn, vault, svc, newest.as_ref()).await? else {
         let last = svc.last_head.as_deref().unwrap_or_default();

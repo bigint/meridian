@@ -84,18 +84,28 @@ export const canRollBack = (d: Deployment): boolean => {
 
 // canRetry says whether a deployment's build can be tried again: it failed
 // or was cancelled, it has a commit of a service that builds from a
-// repository, and it is newer than what runs (an older one is code the
-// service already moved past; a rollback goes back).
+// repository, and nothing newer is on its way or live: retrying it then
+// would replace newer code, or undo a rollback (a rollback goes back).
 export const canRetry = (
   d: Deployment,
   repo: boolean,
-  activeId: number | null
+  activeId: number | null,
+  deployments: readonly Deployment[]
 ): boolean => {
+  const newer = deployments.some(
+    (x) =>
+      x.id > d.id &&
+      (x.status === "queued" ||
+        x.status === "building" ||
+        x.status === "deploying" ||
+        x.status === "active")
+  );
   return (
     repo &&
     (d.status === "failed" || d.status === "cancelled") &&
     d.commit_sha !== "" &&
-    (activeId == null || d.id > activeId)
+    (activeId == null || d.id > activeId) &&
+    !newer
   );
 };
 

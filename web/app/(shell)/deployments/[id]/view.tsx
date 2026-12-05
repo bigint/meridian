@@ -183,16 +183,22 @@ export const DeploymentView = () => {
             Cancel
           </ConfirmButton>
         )}
-        {canRetry(d, service.settings.source.kind === "repo", activeId) && (
-          <Button
-            type="button"
-            variant="primary"
-            disabled={busy || retry.isSuccess}
-            onClick={() => retry.mutate()}
-          >
-            Retry
-          </Button>
-        )}
+        {list.data !== undefined &&
+          canRetry(
+            d,
+            service.settings.source.kind === "repo",
+            activeId,
+            deployments
+          ) && (
+            <Button
+              type="button"
+              variant="primary"
+              disabled={busy || retry.isSuccess}
+              onClick={() => retry.mutate()}
+            >
+              Retry
+            </Button>
+          )}
         {isActive && previous?.image_available && (
           <RollbackButton
             service={service}

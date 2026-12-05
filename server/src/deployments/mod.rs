@@ -113,8 +113,9 @@ pub enum DeployError {
     /// A cancel once a deployment is past building.
     #[error("deployments: not cancellable")]
     NotCancellable,
-    /// A retry of a deployment that didn't fail and wasn't cancelled, or
-    /// has no commit of the service's repository to build.
+    /// A retry of a deployment that didn't fail and wasn't cancelled, has
+    /// no commit of the service's repository to build, or has a newer
+    /// deployment on its way or live.
     #[error("deployments: not retryable")]
     NotRetryable,
     /// A build of a branch's newest commit for a service that runs an image.

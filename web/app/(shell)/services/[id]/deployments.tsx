@@ -248,7 +248,7 @@ export const Deployments = ({
                             Cancel
                           </ConfirmButton>
                         )}
-                        {canRetry(d, repo, activeId) && (
+                        {canRetry(d, repo, activeId, deployments) && (
                           <Button
                             type="button"
                             size="small"

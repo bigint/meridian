@@ -12,8 +12,10 @@ use crate::vault::Vault;
 /// Builds a failed or cancelled deployment's commit again, with the
 /// service's settings and variables as they are now. Only a deployment of a
 /// repository service, from the repository it still builds, has a commit to
-/// build ([`DeployError::NotRetryable`]). The service's last head stays as
-/// it is: the commit may be older than the branch's.
+/// build, and only while nothing newer is on its way or live: building it
+/// then would replace newer code, or undo a rollback
+/// ([`DeployError::NotRetryable`]). The service's last head stays as it
+/// is: the commit may be older than the branch's.
 pub async fn retry(
     store: &Store,
     vault: Option<&Vault>,
@@ -34,6 +36,13 @@ pub async fn retry(
         && source.kind == KIND_REPO
         && old.settings.source.repo == source.repo;
     if !retryable {
+        return Err(DeployError::NotRetryable);
+    }
+    let superseded = row::coming(&mut *tx, svc.id, old.id).await?.is_some()
+        || row::active(&mut *tx, svc.id)
+            .await?
+            .is_some_and(|active| active.id > old.id);
+    if superseded {
         return Err(DeployError::NotRetryable);
     }
     let request = Request {

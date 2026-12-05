@@ -136,9 +136,9 @@ impl ClickHouseError {
         matches!(self.root(), Self::Unreachable(_) | Self::Gateway(_))
     }
 
-    /// Whether it says ClickHouse isn't ready or can't be reached: what the
-    /// keeper mends by itself.
-    fn is_unavailable(&self) -> bool {
+    /// Whether it says ClickHouse isn't ready or can't be reached, rather
+    /// than that it refused something: what the keeper mends by itself.
+    pub(crate) fn is_unavailable(&self) -> bool {
         matches!(self.root(), Self::Unavailable) || self.is_down()
     }
 

@@ -158,11 +158,11 @@ async fn pin(state: &AppState, id: i64, source: &Source) -> Result<String, ApiEr
     pin_with(state, &source.image, auth.as_ref()).await
 }
 
-/// After a deployment was made: for one that is deploying, a service with a
-/// volume and nowhere to run is pinned to a node (see `placement::place`),
-/// then pages refresh. The deployment is made whatever placing does: with no
-/// node, or a failure, it waits, and the sweep or the next deployment
-/// places it.
+/// After a deployment was made: for one that is deploying, a service that
+/// runs on one node (with a volume, or set to) and has nowhere to run is
+/// pinned to a node (see `placement::place`), then pages refresh. The
+/// deployment is made whatever placing does: with no node, or a failure, it
+/// waits, and the sweep or the next deployment places it.
 async fn deployed(state: &AppState, d: &deployments::Deployment) {
     if d.status == Status::Deploying
         && let Err(err) = placement::place(&state.store, d.service_id).await

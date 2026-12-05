@@ -62,6 +62,10 @@ impl Client {
         let mut wait = Duration::ZERO;
         // Whether a failed preparing was logged since it was last ready.
         let mut said_unprepared = false;
+        // Whether a failed applying of the saved retention was logged since
+        // one last worked: a read of the settings fails at every ping while
+        // Postgres is down.
+        let mut said_unapplied = false;
         loop {
             tokio::select! {
                 () = cancel.cancelled() => return,
@@ -102,13 +106,17 @@ impl Client {
             let Some(applied) = cancel.run_until_cancelled(self.apply_pending(store)).await else {
                 return;
             };
-            // Going down was logged by whoever found it, and it stays
-            // pending until ClickHouse is back.
-            if let Err(err) = applied
-                && !matches!(&err, RetainError::Apply(e) if e.is_unavailable())
-            {
-                let error = scrub(&report(&err), &conn.password);
-                tracing::warn!(error, "ClickHouse: apply the saved retention");
+            match applied {
+                Ok(()) => said_unapplied = false,
+                // Going down was logged by whoever found it, and it stays
+                // pending until ClickHouse is back.
+                Err(RetainError::Apply(err)) if err.is_unavailable() => {}
+                Err(err) => {
+                    if !std::mem::replace(&mut said_unapplied, true) {
+                        let error = scrub(&report(&err), &conn.password);
+                        tracing::warn!(error, "ClickHouse: apply the saved retention");
+                    }
+                }
             }
             wait = PING_EVERY;
         }

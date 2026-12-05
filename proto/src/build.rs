@@ -10,6 +10,9 @@
 //! - `POST /agent/builds/{id}/log`: raw log text, at most [`MAX_LOG_POST`]
 //!   bytes. An empty post appends nothing and is the builder's heartbeat.
 //!   409 means the build was cancelled or replaced: the builder stops.
+//!   Between the tries of its finish, a builder ignores a 409 to its
+//!   heartbeat: a try whose answer was lost may have finished the build
+//!   already, and only the finish's next try tells.
 //! - `POST /agent/builds/{id}/finish`: a [`BuildResult`]. 200 again when
 //!   that same result was already recorded, so a retry whose first answer
 //!   was lost learns it landed; 409 when the build stopped building some
@@ -80,14 +83,15 @@ pub const MAX_FINISH_BYTES: usize = 64 << 10;
 /// keeps trying its finish: past it, the build has failed anyway.
 pub const BUILDER_QUIET_AFTER: Duration = Duration::from_mins(10);
 
-/// The variables Meridian sets for each deployment on its own: the commit,
-/// and the deployment's id. A build sees them, but they don't key the cache
-/// of a step that mounts the variables as secrets, or no build would ever
-/// reuse one: the id differs every time, and a new commit already reruns
-/// every step that reads the source it changed.
+/// The variable Meridian sets to the commit being built.
 pub const COMMIT_SHA_ARG: &str = "MERIDIAN_GIT_COMMIT_SHA";
+/// The variable Meridian sets to the id of the deployment being built.
 pub const DEPLOYMENT_ID_ARG: &str = "MERIDIAN_DEPLOYMENT_ID";
-/// [`COMMIT_SHA_ARG`] and [`DEPLOYMENT_ID_ARG`].
+/// The variables Meridian sets for each deployment on its own. A build sees
+/// them, but they don't key the cache of a step that mounts the variables
+/// as secrets, or no build would ever reuse one: the id differs every time,
+/// and a new commit already reruns every step that reads the source it
+/// changed.
 pub const PER_DEPLOYMENT_ARGS: [&str; 2] = [COMMIT_SHA_ARG, DEPLOYMENT_ID_ARG];
 
 /// The most of a [`BuildResult::error`] a builder sends and Meridian keeps;

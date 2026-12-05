@@ -26,11 +26,13 @@ const SOURCE_TIMEOUT: Duration = Duration::from_mins(10);
 const MAX_ANSWER_BYTES: usize = 1 << 20;
 /// How long a finish is tried for, at most. The heartbeats between its tries
 /// keep the build alive while Meridian answers them; while it can't be
-/// reached, the build's quiet clock runs from its last post, just before
-/// the finish began, and once that reaches [`build::BUILDER_QUIET_AFTER`]
-/// the build fails and a later result changes nothing. A minute short of
-/// that, so a control plane restarting or upgrading meanwhile still gets
-/// the result.
+/// reached, the build's quiet clock runs from the last post it wrote down,
+/// and once that reaches [`build::BUILDER_QUIET_AFTER`] the build fails and
+/// a later result changes nothing. A minute short of that, so a control
+/// plane restarting or upgrading meanwhile still gets the result: the
+/// minute covers Meridian's `HEAR_EVERY`, the 30 s it may go between
+/// writing heartbeats down, and one [`REQUEST_TIMEOUT`], how long the last
+/// try may run past this.
 pub(super) const FINISH_FOR: Duration =
     build::BUILDER_QUIET_AFTER.saturating_sub(Duration::from_mins(1));
 /// The wait after a finish's first failed try, doubled after each one up to

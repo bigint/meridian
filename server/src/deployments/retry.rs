@@ -14,10 +14,9 @@ use crate::vault::Vault;
 /// repository service, from the repository and branch it still builds, has
 /// a commit to build (one from another branch would deploy that branch's
 /// code under this one's settings), and only while nothing newer is on its
-/// way or live: building it
-/// then would replace newer code, or undo a rollback
-/// ([`DeployError::NotRetryable`]). The service's last head stays as it
-/// is: the commit may be older than the branch's.
+/// way or live: building it then would replace newer code, or undo a
+/// rollback ([`DeployError::NotRetryable`]). The service's last head stays
+/// as it is: the commit may be older than the branch's.
 pub async fn retry(
     store: &Store,
     vault: Option<&Vault>,

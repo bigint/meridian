@@ -21,7 +21,7 @@ use super::model::{
     HistoryUnavailable, PostgresHealth, RetentionInput,
 };
 use super::{ApiError, AppState, JsonBody, SignedIn};
-use crate::clickhouse::{ClickHouseError, Retention};
+use crate::clickhouse::Retention;
 use crate::events::{self, Event};
 use crate::form::FieldErrors;
 use crate::{history, store};
@@ -99,17 +99,12 @@ async fn clickhouse(state: &AppState) -> Result<ClickHouseHealth, ApiError> {
                 .collect();
         }
         // Down meanwhile: the page says so.
-        Err(err) if is_down(&err) || !clickhouse.ready() => {}
+        Err(err) if err.is_unavailable() || !clickhouse.ready() => {}
         Err(err) => {
             tracing::warn!(error = report(&err), "read ClickHouse's tables");
         }
     }
     Ok(out)
-}
-
-/// Down, rather than refusing something.
-fn is_down(err: &ClickHouseError) -> bool {
-    matches!(err.root(), ClickHouseError::Unavailable) || err.is_down()
 }
 
 /// `host[:port]` of ClickHouse's URL, as the page says where it is; the
@@ -223,7 +218,7 @@ async fn update_retention(
     // A connection that is down leaves it pending, and the keeper applies
     // it when ClickHouse comes back.
     if let Err(err) = state.clickhouse.apply_retention(retention).await
-        && !is_down(&err)
+        && !err.is_unavailable()
     {
         tracing::warn!(error = report(&err), "apply retention");
     }

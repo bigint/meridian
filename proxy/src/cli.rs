@@ -95,7 +95,9 @@ pub struct DeployArgs {
     /// the target only has to take a connection.
     #[arg(long)]
     pub health_path: Option<String>,
-    /// How long the target has to answer healthy [default: 30s].
+    /// How long the target has to answer healthy [default: 30s]. The node
+    /// always sends the service's own health check timeout, so the default
+    /// is only for a deploy by hand.
     #[arg(long, value_parser = parse_duration)]
     pub health_timeout: Option<Duration>,
     /// How long the old target has to finish its requests [default: 30s].

@@ -126,8 +126,11 @@ impl Client {
     /// now, as the TTL counts. Tables are partitioned by day, so each is
     /// one cheap `DROP PARTITION`, however many rows it holds. A part's
     /// `max_time` is its newest `ts`, an instant, so no time zone shifts
-    /// which days go. What fails is logged: ClickHouse may refuse a day
-    /// over its `max_partition_size_to_drop`, or a login without the grant.
+    /// which days go. A part ClickHouse knows no times for has a zero
+    /// `max_time`, which would read as long expired, so a day with one is
+    /// never dropped: it is left to its TTL. What fails is logged:
+    /// ClickHouse may refuse a day over its `max_partition_size_to_drop`, or
+    /// a login without the grant.
     async fn drop_expired(&self, conn: &Conn, table: &'static str, days: i64) {
         #[derive(Deserialize)]
         struct Day {
@@ -142,7 +145,8 @@ impl Client {
                 "SELECT partition_id AS id FROM system.parts
                  WHERE database = currentDatabase() AND table = {table:String} AND active
                  GROUP BY partition_id
-                 HAVING max(max_time) < now() - INTERVAL {days:UInt32} DAY",
+                 HAVING min(max_time) > toDateTime(0)
+                    AND max(max_time) < now() - INTERVAL {days:UInt32} DAY",
                 &params,
             )
             .await

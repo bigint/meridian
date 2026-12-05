@@ -25,6 +25,7 @@ import { Truncate } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
 import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
+import { useFollowContainers } from "@/lib/use-live";
 import {
   cancelDeployment,
   redeploy,
@@ -86,6 +87,17 @@ export const DeploymentView = () => {
     ...queries.serviceLogs(serviceId ?? 0),
     enabled: serviceId !== undefined && isActive
   });
+  // It goes active before every server has reported its new containers:
+  // the view follows them as they do.
+  const containers = useQuery({
+    ...queries.serviceLogContainers(serviceId ?? 0),
+    enabled: serviceId !== undefined && isActive
+  });
+  useFollowContainers(
+    queries.serviceLogs(serviceId ?? 0).queryKey,
+    logs.data,
+    containers.data
+  );
   const cancel = useAction({
     run: () => cancelDeployment(id),
     done: () => ({ notice: `Deployment ${id} cancelled.` }),

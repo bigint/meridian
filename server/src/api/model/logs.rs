@@ -68,3 +68,13 @@ pub struct LogView {
     /// How many days ClickHouse keeps logs.
     pub log_days: i64,
 }
+
+// The containers a service's or a project's logs page streams now, the same
+// ones its view would name if it were read again. Unlike the view it hands
+// out no grant, so the page's live refresh reads it freely, and the page
+// reads the view again only when these differ from the ones it streams.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct LogContainers {
+    /// Their placement ids, in the view's order.
+    pub ids: Vec<i64>,
+}

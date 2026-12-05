@@ -101,16 +101,35 @@ export const useLive = (
   return status;
 };
 
-// useRenewView reads a log view again each time when changes, such as when
-// a deploy starts or ends. A view's grant streams the containers it named
-// when it was read, so new ones need a new view; the stream then starts
-// over with its grant. The first when is the one the view was read with.
-export const useRenewView = (queryKey: QueryKey, when: string) => {
+// A set of ids as one string, the same whatever their order.
+const idsKey = (ids: readonly number[]) =>
+  [...ids].sort((a, b) => a - b).join(",");
+
+// useFollowContainers keeps a log view on the containers that run now. A
+// view's grant streams the containers it named when it was read, so once a
+// deploy (or a node) swaps them, the view is read again and its stream
+// starts over with the new grant. current is the ids the view would name if
+// it were read now (serviceLogContainers or projectLogContainers, which the
+// page's live refresh keeps fresh): only when they differ from the view's is
+// it read again, so the toolbar and the lines on screen stay put through
+// every other change.
+export const useFollowContainers = (
+  queryKey: QueryKey,
+  view: { sources: readonly { id: number }[] } | undefined,
+  current: readonly number[] | undefined
+) => {
   const client = useQueryClient();
-  const last = useRef(when);
+  const want = current && idsKey(current);
+  const have = view && idsKey(view.sources.map((s) => s.id));
+  // The last (current, view) pair it read the view again for: while that
+  // read is on its way, and if it comes back no different, it isn't asked
+  // for again.
+  const asked = useRef<string | null>(null);
   useEffect(() => {
-    if (last.current === when) return;
-    last.current = when;
+    if (want === undefined || have === undefined || want === have) return;
+    const pair = `${want}|${have}`;
+    if (asked.current === pair) return;
+    asked.current = pair;
     void client.invalidateQueries({ queryKey, exact: true });
-  }, [client, queryKey, when]);
+  }, [client, queryKey, want, have]);
 };

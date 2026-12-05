@@ -84,7 +84,7 @@ pub use integrations::{
     IntegrationRemoved, IntegrationTunnel, IntegrationValue, Tone, ValueSource,
 };
 pub use jump::{JumpKind, JumpParams, JumpResult, JumpResults};
-pub use logs::{LogPlacement, LogSource, LogStream, LogView};
+pub use logs::{LogContainers, LogPlacement, LogSource, LogStream, LogView};
 pub use map::{GeoPoint, GetMapParams, MapHub, MapPath, MapSite, ServiceCount, WorldMap};
 pub use projects::{LastDeploy, Project, ProjectDetail, ProjectInput, ProjectList, ProjectUpdate};
 pub use servers::{
@@ -154,6 +154,7 @@ pub use tokens::{
         WorldMap,
         LogSource,
         LogView,
+        LogContainers,
         Project,
         LastDeploy,
         ProjectList,

@@ -28,16 +28,14 @@ const path = (id: number) => ({ params: { path: { id } } });
 // A log view hands out a grant for its /live stream. Fetching it again would
 // start the viewer over with an empty book, so it is read once each time the
 // page opens, and the page's live refresh leaves it alone. It is read again
-// only when what it streams changes (useRenewView), when its grant lapsed
-// (useLive), and every 5 s while it has nothing to stream, until a
-// container (or a proxy) reports.
+// only when the containers it streams are no longer the current ones
+// (useFollowContainers, against serviceLogContainers or projectLogContainers),
+// and when its grant lapsed (useLive).
 const stream = {
   staleTime: Infinity,
   gcTime: 0,
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
-  refetchInterval: (query: { state: { data?: LogView } }) =>
-    query.state.data?.sources.length === 0 ? 5_000 : false,
   meta: { stream: true }
 } as const;
 
@@ -129,6 +127,16 @@ export const queries = {
       queryFn: () => data(api.GET("/api/services/{id}/logs", path(serviceId))),
       ...stream
     }),
+  // The containers the service's log view would name now: no grant, so the
+  // page's live refresh keeps it current.
+  serviceLogContainers: (serviceId: number) =>
+    queryOptions({
+      queryKey: ["services", serviceId, "log-containers"],
+      queryFn: () =>
+        data(
+          api.GET("/api/services/{id}/logs/containers", path(serviceId))
+        ).then((r) => r.ids)
+    }),
   placementLogs: (id: number) =>
     queryOptions({
       queryKey: ["placements", id, "logs"],
@@ -141,11 +149,25 @@ export const queries = {
       queryFn: () => data(api.GET("/api/projects/{id}/logs", path(id))),
       ...stream
     }),
+  // The containers the project's log view would name now, as
+  // serviceLogContainers.
+  projectLogContainers: (id: number) =>
+    queryOptions({
+      queryKey: ["projects", id, "log-containers"],
+      queryFn: () =>
+        data(api.GET("/api/projects/{id}/logs/containers", path(id))).then(
+          (r) => r.ids
+        )
+    }),
+  // No read says which proxies run, so the fleet's view is read again every
+  // 5 s while it has none to stream, until one reports.
   traffic: () =>
     queryOptions({
       queryKey: ["traffic"],
       queryFn: () => data(api.GET("/api/traffic")),
-      ...stream
+      ...stream,
+      refetchInterval: (query: { state: { data?: LogView } }) =>
+        query.state.data?.sources.length === 0 ? 5_000 : false
     }),
   buildLog: (deploymentId: number) =>
     queryOptions({

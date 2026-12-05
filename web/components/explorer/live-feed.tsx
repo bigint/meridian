@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
-import { useLive, useRenewView } from "@/lib/use-live";
+import { useFollowContainers, useLive } from "@/lib/use-live";
 
 type LogView = components["schemas"]["LogView"];
 
@@ -43,14 +43,18 @@ export const LiveFeed = ({
     ...queries.projectLogs(projectId),
     enabled: source === "logs"
   });
-  // A deploy starts new containers and drains the old ones: when a
-  // service's newest deployment changes state, the project's view is read
-  // again, so the feed follows the containers that run now. The page's
-  // live refresh keeps the project's services current meanwhile.
-  const project = useQuery(queries.project(projectId));
-  useRenewView(
+  // A deploy starts new containers and retires the old ones, and a server
+  // reports each change in its next snapshot: once the containers the
+  // project's view would name differ from the ones it streams, it is read
+  // again, so the feed follows the containers that run now.
+  const containers = useQuery({
+    ...queries.projectLogContainers(projectId),
+    enabled: source === "logs"
+  });
+  useFollowContainers(
     queries.projectLogs(projectId).queryKey,
-    project.data?.services.map((s) => `${s.id}:${s.status}`).join(",") ?? ""
+    logs.data,
+    containers.data
   );
   const traffic = useQuery({
     ...queries.traffic(),

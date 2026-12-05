@@ -53,27 +53,7 @@ impl Hub {
         else {
             return Ok(None);
         };
-        // A container is current while it runs, or while it is its slot's
-        // newest (by start, then id) and none there runs.
-        let rows = sqlx::query_as::<_, Row>(
-            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-                 p.deployment_id, p.service_id, s.name AS server_name,
-                 COUNT(*) OVER () AS total
-               FROM placements p JOIN servers s ON s.id = p.server_id
-               WHERE p.service_id = $1 AND (p.state = 'running' OR NOT EXISTS (
-                 SELECT 1 FROM placements newer
-                 WHERE newer.server_id = p.server_id AND newer.kind = p.kind
-                   AND newer.service IS NOT DISTINCT FROM p.service AND newer.id != p.id
-                   AND (newer.state = 'running'
-                     OR COALESCE(newer.started_at, '-infinity') > COALESCE(p.started_at, '-infinity')
-                     OR (COALESCE(newer.started_at, '-infinity') = COALESCE(p.started_at, '-infinity')
-                       AND newer.id > p.id))))
-               ORDER BY CASE WHEN p.state = 'running' THEN 0 ELSE 1 END, p.id LIMIT $2",
-        )
-        .bind(service)
-        .bind(placements_limit())
-        .fetch_all(db)
-        .await?;
+        let rows = service_rows(db, service).await?;
         let mut view = self.logs_view(user, &rows).await?;
         view.service = Some(named);
         Ok(Some(view))
@@ -134,32 +114,39 @@ impl Hub {
         user: i64,
         project: i64,
     ) -> Result<Option<LogView>, PagesError> {
+        let Some(rows) = project_rows(self.store().read(), project).await? else {
+            return Ok(None);
+        };
+        Ok(Some(self.logs_view(user, &rows).await?))
+    }
+
+    /// `GET /api/services/{id}/logs/containers`: the ids of the containers
+    /// [`Self::service_logs`] would stream now. `None` for no such service.
+    pub async fn service_log_containers(
+        &self,
+        service: i64,
+    ) -> Result<Option<Vec<i64>>, PagesError> {
         let db = self.store().read();
-        if sqlx::query_scalar::<_, i64>("SELECT id FROM projects WHERE id = $1")
-            .bind(project)
+        if sqlx::query_scalar::<_, i64>("SELECT id FROM services WHERE id = $1")
+            .bind(service)
             .fetch_optional(db)
             .await?
             .is_none()
         {
             return Ok(None);
         }
-        let rows = sqlx::query_as::<_, Row>(
-            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-                 p.deployment_id, p.service_id, s.name AS server_name,
-                 COUNT(*) OVER () AS total
-               FROM placements p
-               JOIN servers s ON s.id = p.server_id
-               JOIN services sv ON sv.id = p.service_id
-               WHERE sv.project_id = $1 AND p.state = 'running'
-               ORDER BY row_number() OVER (PARTITION BY p.service_id ORDER BY p.id),
-                 p.service_id, p.id
-               LIMIT $2",
-        )
-        .bind(project)
-        .bind(placements_limit())
-        .fetch_all(db)
-        .await?;
-        Ok(Some(self.logs_view(user, &rows).await?))
+        let rows = service_rows(db, service).await?;
+        Ok(Some(rows.iter().map(|r| r.id).collect()))
+    }
+
+    /// `GET /api/projects/{id}/logs/containers`: the ids of the containers
+    /// [`Self::project_logs`] would stream now. `None` for no such project.
+    pub async fn project_log_containers(
+        &self,
+        project: i64,
+    ) -> Result<Option<Vec<i64>>, PagesError> {
+        let rows = project_rows(self.store().read(), project).await?;
+        Ok(rows.map(|rows| rows.iter().map(|r| r.id).collect()))
     }
 
     /// `GET /api/traffic`: the proxy on every server, the first
@@ -227,6 +214,63 @@ impl Hub {
             log_days,
         })
     }
+}
+
+/// A service's current containers, running ones first, the first
+/// [`super::MAX_PLACEMENTS`]: the ones its logs page streams. A container is
+/// current while it runs, or while it is its slot's newest (by start, then
+/// id) and none there runs.
+async fn service_rows(db: &PgPool, service: i64) -> Result<Vec<Row>, sqlx::Error> {
+    sqlx::query_as::<_, Row>(
+        "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
+             p.deployment_id, p.service_id, s.name AS server_name,
+             COUNT(*) OVER () AS total
+           FROM placements p JOIN servers s ON s.id = p.server_id
+           WHERE p.service_id = $1 AND (p.state = 'running' OR NOT EXISTS (
+             SELECT 1 FROM placements newer
+             WHERE newer.server_id = p.server_id AND newer.kind = p.kind
+               AND newer.service IS NOT DISTINCT FROM p.service AND newer.id != p.id
+               AND (newer.state = 'running'
+                 OR COALESCE(newer.started_at, '-infinity') > COALESCE(p.started_at, '-infinity')
+                 OR (COALESCE(newer.started_at, '-infinity') = COALESCE(p.started_at, '-infinity')
+                   AND newer.id > p.id))))
+           ORDER BY CASE WHEN p.state = 'running' THEN 0 ELSE 1 END, p.id LIMIT $2",
+    )
+    .bind(service)
+    .bind(placements_limit())
+    .fetch_all(db)
+    .await
+}
+
+/// The running containers of a project's services, at most
+/// [`super::MAX_PLACEMENTS`], every service's first before any service's
+/// second: the ones its logs page streams. `None` for no such project.
+async fn project_rows(db: &PgPool, project: i64) -> Result<Option<Vec<Row>>, sqlx::Error> {
+    if sqlx::query_scalar::<_, i64>("SELECT id FROM projects WHERE id = $1")
+        .bind(project)
+        .fetch_optional(db)
+        .await?
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let rows = sqlx::query_as::<_, Row>(
+        "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
+             p.deployment_id, p.service_id, s.name AS server_name,
+             COUNT(*) OVER () AS total
+           FROM placements p
+           JOIN servers s ON s.id = p.server_id
+           JOIN services sv ON sv.id = p.service_id
+           WHERE sv.project_id = $1 AND p.state = 'running'
+           ORDER BY row_number() OVER (PARTITION BY p.service_id ORDER BY p.id),
+             p.service_id, p.id
+           LIMIT $2",
+    )
+    .bind(project)
+    .bind(placements_limit())
+    .fetch_all(db)
+    .await?;
+    Ok(Some(rows))
 }
 
 /// What the viewer needs about each container it merges: a short name that

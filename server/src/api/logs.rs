@@ -9,8 +9,10 @@
 //! - `["traffic", "fleet"]`: every server's proxy.
 //!
 //! - `GET /api/services/{id}/logs` (serviceLogs)
+//! - `GET /api/services/{id}/logs/containers` (serviceLogContainers)
 //! - `GET /api/placements/{id}/logs` (placementLogs)
 //! - `GET /api/projects/{id}/logs` (projectLogs)
+//! - `GET /api/projects/{id}/logs/containers` (projectLogContainers)
 //! - `GET /api/traffic` (fleetTraffic)
 
 use axum::Json;
@@ -18,14 +20,16 @@ use axum::extract::State;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::model::{ErrorBody, IdParams, LogView};
+use super::model::{ErrorBody, IdParams, LogContainers, LogView};
 use super::{ApiError, AppState, Path, SignedIn};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(service_logs))
+        .routes(routes!(service_log_containers))
         .routes(routes!(placement_logs))
         .routes(routes!(project_logs))
+        .routes(routes!(project_log_containers))
         .routes(routes!(fleet_traffic))
 }
 
@@ -51,6 +55,31 @@ async fn service_logs(
         .await
         .map_err(ApiError::internal)?
         .map(Json)
+        .ok_or_else(|| ApiError::not_found("service"))
+}
+
+/// The containers a service's logs page streams now
+#[utoipa::path(
+    get,
+    path = "/api/services/{id}/logs/containers",
+    operation_id = "serviceLogContainers",
+    params(IdParams),
+    responses(
+        (status = 200, description = "The containers its view would name if read now.", body = LogContainers),
+        (status = 404, description = "No such service.", body = ErrorBody),
+    )
+)]
+async fn service_log_containers(
+    State(state): State<AppState>,
+    _: SignedIn,
+    Path(IdParams { id }): Path<IdParams>,
+) -> Result<Json<LogContainers>, ApiError> {
+    state
+        .live
+        .service_log_containers(id)
+        .await
+        .map_err(ApiError::internal)?
+        .map(|ids| Json(LogContainers { ids }))
         .ok_or_else(|| ApiError::not_found("service"))
 }
 
@@ -101,6 +130,31 @@ async fn project_logs(
         .await
         .map_err(ApiError::internal)?
         .map(Json)
+        .ok_or_else(|| ApiError::not_found("project"))
+}
+
+/// The containers a project's logs page streams now
+#[utoipa::path(
+    get,
+    path = "/api/projects/{id}/logs/containers",
+    operation_id = "projectLogContainers",
+    params(IdParams),
+    responses(
+        (status = 200, description = "The containers its view would name if read now.", body = LogContainers),
+        (status = 404, description = "No such project.", body = ErrorBody),
+    )
+)]
+async fn project_log_containers(
+    State(state): State<AppState>,
+    _: SignedIn,
+    Path(IdParams { id }): Path<IdParams>,
+) -> Result<Json<LogContainers>, ApiError> {
+    state
+        .live
+        .project_log_containers(id)
+        .await
+        .map_err(ApiError::internal)?
+        .map(|ids| Json(LogContainers { ids }))
         .ok_or_else(|| ApiError::not_found("project"))
 }
 

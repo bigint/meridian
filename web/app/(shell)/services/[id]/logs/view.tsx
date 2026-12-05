@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
-import { useRenewView } from "@/lib/use-live";
+import { useFollowContainers } from "@/lib/use-live";
 import { useDeployments, useService, useServiceCrumbs } from "../frame";
 
 // The Logs tab: the service's newest stored lines, then its containers'
@@ -21,14 +21,17 @@ export const ServiceLogsView = () => {
   const list = useDeployments();
   useServiceCrumbs({ label: "Logs" });
   const logs = useQuery(queries.serviceLogs(detail.id));
-  // A deploy starts new containers and drains the old ones: when the
-  // running deployment or the newest one's state changes, the view is
-  // read again, so the stream follows the containers that run now.
-  const newest = list[0];
-  useRenewView(
+  // A deploy starts new containers and retires the old ones, and a server
+  // reports each change in its next snapshot: once the containers the view
+  // would name differ from the ones it streams, it is read again, so the
+  // stream follows the containers that run now.
+  const containers = useQuery(queries.serviceLogContainers(detail.id));
+  useFollowContainers(
     queries.serviceLogs(detail.id).queryKey,
-    `${detail.active?.id}:${newest?.id}:${newest?.status}`
+    logs.data,
+    containers.data
   );
+  const newest = list[0];
   // Deploys that went live, for the volume chart's markers.
   const deploys = useMemo(
     () =>

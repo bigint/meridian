@@ -666,6 +666,36 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/services/{id}/logs/containers:
+    get:
+      tags:
+      - Logs
+      summary: The containers a service's logs page streams now
+      operationId: serviceLogContainers
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: The containers its view would name if read now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogContainers'
+        '400':
+          $ref: '#/components/responses/Unreadable'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '404':
+          description: No such service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/placements/{id}/logs:
     get:
       tags:
@@ -716,6 +746,36 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LogView'
+        '400':
+          $ref: '#/components/responses/Unreadable'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '404':
+          description: No such project.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/projects/{id}/logs/containers:
+    get:
+      tags:
+      - Logs
+      summary: The containers a project's logs page streams now
+      operationId: projectLogContainers
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: The containers its view would name if read now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogContainers'
         '400':
           $ref: '#/components/responses/Unreadable'
         '401':
@@ -3415,6 +3475,17 @@ components:
         refused:
           type: string
           description: Why the agent won't tail it
+    LogContainers:
+      type: object
+      required:
+      - ids
+      properties:
+        ids:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: Their placement ids, in the view's order.
     LogPlacement:
       type: object
       required:

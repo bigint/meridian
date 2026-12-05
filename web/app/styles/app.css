@@ -6,6 +6,9 @@
 @layer theme, base, components, utilities;
 
 @import "tailwindcss";
+/* The toasts' placement and motion (components/toaster.tsx draws their
+   look), served from here: the policy allows no inline style. */
+@import "sonner/dist/styles.css" layer(components);
 
 /* icons:size-4 styles the svg inside a button. */
 @custom-variant icons (& svg);

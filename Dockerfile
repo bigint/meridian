@@ -71,6 +71,7 @@ ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
 RUN corepack enable
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
+COPY web/patches ./patches
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
 RUN pnpm build:standalone

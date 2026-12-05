@@ -1,6 +1,5 @@
 import { cookies } from "next/headers";
 import { CrumbsProvider } from "@/components/crumbs";
-import { FlashMessages } from "@/components/flash";
 import { Sidebar } from "@/components/sidebar";
 import { SkipLink } from "@/components/skip-link";
 import type { Theme } from "@/components/theme-switch";
@@ -37,7 +36,6 @@ const ShellLayout = async ({
             tabIndex={-1}
             className="mx-auto flex w-full max-w-310 min-w-0 flex-col gap-5 px-4 py-5 has-data-wide:mx-0 has-data-wide:max-w-none outline-none lg:px-8"
           >
-            <FlashMessages />
             {children}
           </main>
         </div>

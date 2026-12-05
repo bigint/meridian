@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { Announcer } from "@/components/announcer";
 import { Providers } from "@/components/providers";
+import { Toaster } from "@/components/toaster";
 import { Tooltips } from "@/components/tooltips";
 import { themeFrom } from "@/lib/theme";
 import "./styles/app.css";
@@ -29,6 +30,7 @@ const RootLayout = async ({
         <Providers>{children}</Providers>
         <Announcer />
         <Tooltips />
+        <Toaster />
       </body>
     </html>
   );

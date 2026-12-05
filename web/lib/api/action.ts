@@ -4,7 +4,8 @@ import {
   useQueryClient
 } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { setFlash } from "@/lib/flash";
+import { toast } from "sonner";
+import { truncate } from "@/lib/text";
 import { ApiError } from "./client";
 
 const tryAgain = "Something went wrong. Try again.";
@@ -78,13 +79,16 @@ const leave = (client: QueryClient): void => {
   client.removeQueries({ ...reads, type: "inactive" });
 };
 
-// Where a change goes once it worked, and what it says there. With no to,
-// or a to that is this page, it stays.
+// Where a change goes once it worked, and what it says. With no to, or a to
+// that is this page, it stays.
 type Outcome = { notice?: string; to?: string } | undefined;
 
-// useAction runs a change through the API: on success it leaves its notice
-// and opens the page it names, or refreshes this one; on failure a button
-// (alert: true) shows why at the top of the page, while a form reads its
+// The longest a toast's words run, in characters.
+const toastLength = 500;
+
+// useAction runs a change through the API: on success it toasts its notice
+// (components/toaster.tsx) and opens the page it names, or refreshes this
+// one; on failure a button (alert: true) toasts why, while a form reads its
 // problems from the mutation's error.
 export const useAction = <TData = void, TVariables = void>(options: {
   run: (variables: TVariables) => Promise<TData>;
@@ -102,21 +106,21 @@ export const useAction = <TData = void, TVariables = void>(options: {
     meta: options.signingIn ? { signingIn: true } : undefined,
     onSuccess: async (data, variables) => {
       const { notice, to } = options.done?.(data, variables) ?? {};
+      if (notice) toast.success(truncate(notice, toastLength));
       const here = window.location.pathname + window.location.search;
       if (to && to !== here) {
         leave(client);
-        setFlash({ notice }, new URL(to, window.location.href).pathname);
         router.push(to);
         return;
       }
       await client.invalidateQueries(reads);
-      setFlash({ notice });
     },
     onError: (error) => {
       if (!options.alert) return;
       if (error instanceof ApiError && error.status === 401) return;
       const { error: sentence, errors } = problemsOf(error);
-      setFlash({ alert: sentence ?? Object.values(errors ?? {}).flat()[0] });
+      const why = sentence ?? Object.values(errors ?? {}).flat()[0];
+      if (why) toast.error(truncate(why, toastLength));
     }
   });
 };

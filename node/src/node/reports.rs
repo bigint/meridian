@@ -37,7 +37,6 @@ impl Node {
         &mut self,
         key: &str,
         deployment: i64,
-        fingerprint: &str,
         status: UnitStatus,
         error: &str,
         address: &str,
@@ -47,7 +46,6 @@ impl Node {
             UnitReport {
                 key: key.to_owned(),
                 deployment,
-                fingerprint: fingerprint.to_owned(),
                 status,
                 error: error.to_owned(),
                 address: address.to_owned(),

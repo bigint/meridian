@@ -14,7 +14,7 @@ use meridian_proto::runtime::report;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::{CONTAINERS, DesiredError, contains, key, service_of};
+use super::{CONTAINERS, DesiredError, contains, heard_since, key, node_heard, service_of};
 use crate::auth::keys::derive_key;
 use crate::cloudflare;
 use crate::deployments;
@@ -29,7 +29,7 @@ use crate::vault::Vault;
 /// `server`'s desired state, its revision filled in. `None` when the
 /// server isn't on the mesh, or is deleted: it is told nothing.
 /// `secret_key` is `MERIDIAN_SECRET_KEY`, the root of the mesh's preshared
-/// keys.
+/// keys; `started` is when this process started (see [`super::heard_since`]).
 ///
 /// A unit that can't be built (variables the vault can't open, settings
 /// that don't fit) is left out and kept off the removals, so the node keeps
@@ -39,6 +39,7 @@ pub async fn desired_for(
     vault: Option<&Vault>,
     secret_key: &str,
     server: &Server,
+    started: OffsetDateTime,
 ) -> Result<Option<Desired>, DesiredError> {
     let mesh = match join::mesh(store, server).await {
         Ok(mesh) => mesh,
@@ -57,7 +58,7 @@ pub async fn desired_for(
         desired.tunnel = cloudflare::tunnel_token(&mut *conn, vault)
             .await?
             .map(|token| Tunnel { token });
-        let elsewhere = elsewhere(&mut conn, &targets, server.id, store::now()).await?;
+        let elsewhere = elsewhere(&mut conn, &targets, server.id, store::now(), started).await?;
         desired.routes = elsewhere.routes;
         desired.internal = elsewhere.internal;
         desired.proxy_peers = proxy_peers(&mut conn, server.id).await?;
@@ -159,16 +160,17 @@ async fn proxy_peers(conn: &mut PgConnection, server_id: i64) -> Result<Vec<IpAd
     Ok(peers.into_iter().collect())
 }
 
-/// A unit report as [`elsewhere`] reads it, with its server.
+/// A unit report with a container serving it, as [`elsewhere`] reads it,
+/// with its server.
 #[derive(sqlx::FromRow)]
 struct Reported {
     unit_key: String,
     server_id: i64,
-    status: String,
-    address: Option<String>,
+    address: String,
     proxy_address: Option<String>,
     last_seen_at: Option<OffsetDateTime>,
     interval_seconds: Option<i64>,
+    node_seen_at: Option<OffsetDateTime>,
 }
 
 /// Where the services other nodes serve are: [`Desired::routes`] and
@@ -182,32 +184,38 @@ struct Elsewhere {
 /// for each of the service's domains, and its container's address, for the
 /// service's private name (only an address inside the container range).
 ///
-/// A node a service targets serves it once its unit succeeded there, and
-/// keeps serving while a later deployment of the unit applies or fails:
-/// it holds the old container until the new one is healthy, so it serves
-/// as long as that container runs. A node a service without a volume no
-/// longer targets (a project leaving the node) serves it until it removes
-/// the unit: while its unit, which succeeded there, still runs, so traffic
-/// keeps flowing while it moves. A service whose current deployment has a
-/// volume is served by the node it is pinned to alone: a copy left on the
-/// node it moved from has other data, and is never named. A node gone
-/// stale serves nothing, so traffic stops going to one that died.
+/// A node serves a service while it reports a container serving its unit
+/// (`unit_reports.address`), which meridian-node keeps current: none until
+/// a first deploy there succeeded, when its proxy routes the service; the
+/// old container while a later deployment applies or fails, since the node
+/// holds it until the new one is healthy; and none once that container
+/// died. A node a service without a volume no longer targets (a project
+/// leaving the node) serves it the same way until it removes the unit, so
+/// traffic keeps flowing while it moves. A service whose current deployment
+/// has a volume is served by the node it is pinned to alone: a copy left on
+/// the node it moved from has other data, and is never named.
+/// A node serves nothing once both its snapshot agent and its meridian-node
+/// went quiet, counted from no earlier than when this process `started`
+/// (see [`super::heard_since`]), so traffic stops going to one that died,
+/// but not to one only Meridian's own outage, or a snapshot agent backing
+/// off, kept quiet.
 async fn elsewhere(
     conn: &mut PgConnection,
     targets: &Targets,
     server_id: i64,
     now: OffsetDateTime,
+    started: OffsetDateTime,
 ) -> Result<Elsewhere, sqlx::Error> {
     let mut out = Elsewhere {
         routes: BTreeMap::new(),
         internal: BTreeMap::new(),
     };
     let reported = sqlx::query_as::<_, Reported>(
-        "SELECT unit_reports.unit_key, unit_reports.server_id, unit_reports.status,
-             unit_reports.address, servers.proxy_address, servers.last_seen_at,
-             servers.interval_seconds
+        "SELECT unit_reports.unit_key, unit_reports.server_id, unit_reports.address,
+             servers.proxy_address, servers.last_seen_at, servers.interval_seconds,
+             servers.node_seen_at
            FROM unit_reports JOIN servers ON servers.id = unit_reports.server_id
-           WHERE unit_reports.status IN ('succeeded', 'applying', 'failed')
+           WHERE unit_reports.status <> 'removed' AND unit_reports.address IS NOT NULL
              AND unit_reports.server_id <> $1
              AND servers.deleted_at IS NULL AND servers.node_index IS NOT NULL
            ORDER BY unit_reports.server_id",
@@ -215,46 +223,35 @@ async fn elsewhere(
     .bind(server_id)
     .fetch_all(&mut *conn)
     .await?;
-    if reported.is_empty() {
-        return Ok(out);
-    }
-    let running: HashSet<(i64, i64)> = sqlx::query_as::<_, (i64, i64)>(
-        "SELECT DISTINCT server_id, service_id
-           FROM placements
-           WHERE kind = 'app' AND state = 'running' AND service_id IS NOT NULL",
-    )
-    .fetch_all(&mut *conn)
-    .await?
-    .into_iter()
-    .collect();
     let mut proxies: BTreeMap<i64, BTreeSet<String>> = BTreeMap::new();
     let mut addresses: BTreeMap<i64, BTreeSet<IpAddr>> = BTreeMap::new();
     for r in reported {
         let Some(service) = service_of(&r.unit_key) else {
             continue;
         };
-        let (succeeded, runs) = (
-            r.status == "succeeded",
-            running.contains(&(r.server_id, service)),
-        );
-        let serves = if targets.runs(service, r.server_id) {
-            succeeded || runs
-        } else {
-            !targets.has_volume(service) && succeeded && runs
+        if !targets.runs(service, r.server_id) && targets.has_volume(service) {
+            continue;
+        }
+        let Some(ip) = r
+            .address
+            .parse::<IpAddr>()
+            .ok()
+            .filter(|ip| contains(CONTAINERS, *ip))
+        else {
+            continue;
         };
-        if !serves || ingest::stale_at(r.last_seen_at, r.interval_seconds, now) {
+        let snapshots_stale = ingest::stale_at(
+            heard_since(r.last_seen_at, started),
+            r.interval_seconds,
+            now,
+        );
+        if snapshots_stale && !node_heard(r.node_seen_at, now, started) {
             continue;
         }
         if let Some(proxy) = r.proxy_address {
             proxies.entry(service).or_default().insert(proxy);
         }
-        if let Some(ip) = r
-            .address
-            .and_then(|a| a.parse::<IpAddr>().ok())
-            .filter(|ip| contains(CONTAINERS, *ip))
-        {
-            addresses.entry(service).or_default().insert(ip);
-        }
+        addresses.entry(service).or_default().insert(ip);
     }
     let services: Vec<i64> = proxies.keys().chain(addresses.keys()).copied().collect();
     if services.is_empty() {

@@ -42,9 +42,10 @@ pub const MAX_HEALTH_TIMEOUT: Duration = Duration::from_mins(10);
 /// [`PULL_TIMEOUT`], the proxy's health check, at most
 /// [`MAX_HEALTH_TIMEOUT`], and three minutes for the rest: the switch and
 /// drain (two minutes at most), stopping the old containers (30 seconds
-/// each) and Docker's other calls. Meridian waits this long for a node it
-/// last heard start a unit, and it stays inside the 30 minutes a deployment
-/// may take.
+/// each) and Docker's other calls. Meridian counts a node busy for this
+/// long after it reported starting a unit, and doesn't time a deployment
+/// out while one of its nodes is busy: the node applies its units one at a
+/// time, so it comes to that deployment's after.
 pub const UNIT_TIMEOUT: Duration =
     Duration::from_secs(PULL_TIMEOUT.as_secs() + MAX_HEALTH_TIMEOUT.as_secs() + 3 * 60);
 
@@ -324,8 +325,9 @@ pub fn token_hash(token: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnitReport {
     pub key: String,
+    /// The deployment the unit runs; 0 for a unit removed that the node
+    /// never knew, such as one whose first apply was cut short.
     pub deployment: i64,
-    pub fingerprint: String,
     pub status: UnitStatus,
     /// Why it failed: at most [`MAX_ERROR_BYTES`].
     #[serde(default, skip_serializing_if = "String::is_empty")]

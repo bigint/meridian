@@ -7,7 +7,10 @@
 //!
 //! Each job runs at once and then on its own interval, never overlapping
 //! itself, until shutdown; one that panics is logged and runs again at its
-//! next tick. The scheduler's group is cancelled before HTTP drains, so no
+//! next tick. Settling deployments at once is safe: it counts nodes'
+//! silence and deployments' waits from no earlier than this process's
+//! start (`AppState::started`), so nothing times out before the nodes are
+//! back. The scheduler's group is cancelled before HTTP drains, so no
 //! job starts while requests finish.
 //!
 //! Background: [`spawn`], in the "scheduler" group.
@@ -74,7 +77,7 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
         move || {
             let state = state.clone();
             async move {
-                match desired::sweep(&state.store, store::now()).await {
+                match desired::sweep(&state.store, store::now(), state.started).await {
                     Ok(false) => {}
                     Ok(true) => state.changed(),
                     Err(err) => tracing::warn!(error = report(&err), "settle deployments"),

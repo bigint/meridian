@@ -12,10 +12,9 @@ use meridian_proto::node::{
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::{DesiredError, contains, key, node_seen, service_of};
+use super::{DesiredError, contains, key, node_heard, node_seen, service_of};
 use crate::cloudflare;
 use crate::deployments::{self, Status, truncate};
-use crate::ingest;
 use crate::join::subnet;
 use crate::placement::{self, Fleet, Targets};
 use crate::servers::Server;
@@ -24,7 +23,9 @@ use crate::store::Store;
 
 /// How often [`sweep`] runs.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(15);
-/// How long a deployment may deploy before [`sweep`] fails it.
+/// How long a deployment may deploy, from when its image was ready or this
+/// process started, whichever is later, before [`sweep`] fails it once none
+/// of its nodes is still working through its units.
 const DEPLOY_TIMEOUT: Duration = Duration::from_mins(30);
 /// The error of a deployment [`sweep`] failed for taking too long.
 const TIMED_OUT: &str = "Not every node finished it in 30 minutes.";
@@ -36,17 +37,19 @@ const TIMED_OUT: &str = "Not every node finished it in 30 minutes.";
 /// and the tunnel connectors it runs, by which the Cloudflare reconciler
 /// tells whose each of the tunnel's connectors is, and notes the node as
 /// seen, as a fetch does: a node reports as it
-/// deploys, and fetches only between deploys. It says whether anything
+/// deploys, and fetches only between deploys. `started` is when this
+/// process started (see [`super::heard_since`]). It says whether anything
 /// moved.
 ///
 /// A node's word is kept as it is only for units of services that target
-/// it (see `Units::status`), since a unit that succeeded routes its
-/// service's traffic to the node.
+/// it (see `Units::status`), since a unit with a container serving it
+/// routes its service's traffic to the node.
 pub async fn record(
     store: &Store,
     server: &Server,
     report: &Report,
     now: OffsetDateTime,
+    started: OffsetDateTime,
 ) -> Result<bool, DesiredError> {
     let server_id = server.id;
     let proxy = proxy_address(server, &report.proxy);
@@ -92,19 +95,19 @@ pub async fn record(
         };
         sqlx::query(
             "INSERT INTO unit_reports
-               (server_id, unit_key, deployment_id, fingerprint, status, error, address)
+               (server_id, unit_key, deployment_id, status, error, address, reported_at)
              VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (server_id, unit_key) DO UPDATE SET deployment_id = excluded.deployment_id,
-               fingerprint = excluded.fingerprint, status = excluded.status, error = excluded.error,
-               address = excluded.address",
+               status = excluded.status, error = excluded.error, address = excluded.address,
+               reported_at = excluded.reported_at",
         )
         .bind(server_id)
         .bind(&unit.key)
         .bind(unit.deployment)
-        .bind(&unit.fingerprint)
         .bind(status.as_str())
         .bind(error)
         .bind(address)
+        .bind(now)
         .execute(&mut *tx)
         .await?;
         if placed && matches!(status, UnitStatus::Succeeded | UnitStatus::Failed) {
@@ -112,22 +115,34 @@ pub async fn record(
         }
     }
     for id in settling {
-        moved |= settle(&mut tx, &targets.fleet, id, now).await?;
+        moved |= settle(&mut tx, &targets.fleet, id, now, started, false).await?;
     }
     tx.commit().await?;
     Ok(moved)
 }
 
 /// Settles what no report moves, and says whether anything moved: pins
-/// the services with a volume that have nowhere to run (see
-/// `placement::repin`), fails every deployment still deploying
-/// [`DEPLOY_TIMEOUT`] after its image was ready, and settles the rest
-/// again, so a node gone stale mid-deploy no longer holds one back.
-pub async fn sweep(store: &Store, now: OffsetDateTime) -> Result<bool, DesiredError> {
+/// the services that run on one node (a volume, or `one_node`) and have
+/// nowhere to run (see `placement::repin`), and settles every deployment
+/// still deploying again, so a node gone stale mid-deploy no longer holds
+/// one back, failing each one [`DEPLOY_TIMEOUT`] overdue that no node is
+/// still working toward. A deployment's wait counts from no earlier than
+/// when this process `started` (see [`super::heard_since`]): nodes that
+/// finished it while Meridian was down say so once they reach it again.
+pub async fn sweep(
+    store: &Store,
+    now: OffsetDateTime,
+    started: OffsetDateTime,
+) -> Result<bool, DesiredError> {
     let repinned = placement::repin(store, now).await? > 0;
-    let deploying = sqlx::query_scalar::<_, i64>(
-        "SELECT id FROM deployments WHERE status = 'deploying' ORDER BY id",
+    // A build's image is ready at about its builder's last word; any other
+    // deployment's when it was made.
+    let deploying = sqlx::query_as::<_, (i64, bool)>(
+        "SELECT id, GREATEST(COALESCE(heard_at, started_at, created_at), $1) < $2
+         FROM deployments WHERE status = 'deploying' ORDER BY id",
     )
+    .bind(started)
+    .bind(now - DEPLOY_TIMEOUT)
     .fetch_all(store.read())
     .await?;
     if deploying.is_empty() {
@@ -135,21 +150,9 @@ pub async fn sweep(store: &Store, now: OffsetDateTime) -> Result<bool, DesiredEr
     }
     let mut tx = store.write().await?;
     let fleet = Fleet::load(&mut tx).await?;
-    // A build's image is ready at about its builder's last word; any other
-    // deployment's when it was made.
-    let timed_out = sqlx::query(
-        "UPDATE deployments SET status = 'failed', error = $1, finished_at = $2
-         WHERE status = 'deploying' AND COALESCE(heard_at, started_at, created_at) < $3",
-    )
-    .bind(TIMED_OUT)
-    .bind(now)
-    .bind(now - DEPLOY_TIMEOUT)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    let mut moved = repinned || timed_out > 0;
-    for id in deploying {
-        moved |= settle(&mut tx, &fleet, id, now).await?;
+    let mut moved = repinned;
+    for (id, overdue) in deploying {
+        moved |= settle(&mut tx, &fleet, id, now, started, overdue).await?;
     }
     tx.commit().await?;
     Ok(moved)
@@ -163,15 +166,20 @@ pub async fn sweep(store: &Store, now: OffsetDateTime) -> Result<bool, DesiredEr
 /// one: the service's earlier active deployment is removed, and its earlier
 /// ones still deploying, which never went live, are cancelled. Under a newer
 /// active deployment it never goes live, and is cancelled itself. A target
-/// node counts while its meridian-node is heard from, or, busy applying any
-/// unit, was heard from within one unit's longest apply (see
-/// [`node_counts`]); one that isn't never holds it back, whatever its
-/// snapshots say. [`sweep`] fails one that waits too long. It says whether the deployment moved.
+/// node counts while its meridian-node is heard from, or is busy applying
+/// any unit (see [`node_counts`]); one that isn't never holds it back,
+/// whatever its snapshots say. One `overdue` (see [`sweep`]) fails once no
+/// counted target node that hasn't finished it is busy: a node applies its
+/// units one at a time, so one still busy comes to this one's after.
+/// `started` is when this process started (see [`super::heard_since`]). It
+/// says whether the deployment moved.
 async fn settle(
     conn: &mut PgConnection,
     fleet: &Fleet,
     id: i64,
     now: OffsetDateTime,
+    started: OffsetDateTime,
+    overdue: bool,
 ) -> Result<bool, sqlx::Error> {
     let Some(d) = deployments::get(&mut *conn, id).await? else {
         return Ok(false);
@@ -210,12 +218,17 @@ async fn settle(
         .collect();
     // A node applying any unit holds it back while it is quiet: it applies
     // its units one at a time, so one busy with another service's unit
-    // comes to this one's after.
+    // comes to this one's after. It reports as it starts each unit, and one
+    // unit's apply takes at most UNIT_TIMEOUT, so a unit it started longer
+    // ago than that was cut short: it died, or was restarted and moved on.
     let busy: HashSet<i64> = sqlx::query_scalar::<_, i64>(
         "SELECT DISTINCT server_id FROM unit_reports
-         WHERE status = 'applying' AND server_id = ANY($1)",
+         WHERE status = 'applying' AND server_id = ANY($1)
+           AND GREATEST(reported_at, $2) > $3",
     )
     .bind(&targets[..])
+    .bind(started)
+    .bind(now - UNIT_TIMEOUT)
     .fetch_all(&mut *conn)
     .await?
     .into_iter()
@@ -225,11 +238,18 @@ async fn settle(
         .filter(|id| {
             fleet
                 .node(*id)
-                .is_some_and(|n| node_counts(n, busy.contains(id), now))
+                .is_some_and(|n| node_counts(n, busy.contains(id), now, started))
         })
         .collect();
     if counted.is_empty() || !counted.iter().all(|id| succeeded.contains(id)) {
-        return Ok(false);
+        let working = counted
+            .iter()
+            .any(|id| busy.contains(id) && !succeeded.contains(id));
+        if !overdue || working {
+            return Ok(false);
+        }
+        deployments::set_status(&mut *conn, d.id, Status::Failed, Some(TIMED_OUT), now).await?;
+        return Ok(true);
     }
     // A newer active deployment wins: one service, one active.
     let newer = sqlx::query_scalar::<_, i64>(
@@ -264,30 +284,19 @@ async fn settle(
     Ok(true)
 }
 
-/// Whether `node`'s meridian-node was heard from (`servers.node_seen_at`, a
-/// fetch or a report) within the window a server's silence goes stale after (`ingest::stale_after`, at the snapshot
-/// agent's default interval, since meridian-node polls on its own clock).
+/// Whether a deployment waits for `node`: its meridian-node is heard from
+/// (see [`node_heard`]), or it is `busy`, applying a unit, any unit, it
+/// reported starting within [`UNIT_TIMEOUT`]. A busy meridian-node neither
+/// fetches nor reports while it applies a unit (a pull, a health check, a
+/// drain and a stop that can take minutes), and applies them one at a
+/// time, so a slow unit of another service still holds this deployment
+/// until the node comes to its own. It reports as it starts each unit, so a
+/// live node counts for as long as it works through its units, and one that
+/// died mid-apply holds deployments back for one unit's longest.
 /// `servers.last_seen_at` doesn't count: the snapshot agent sets it, and
 /// it keeps reporting while meridian-node is down.
-fn node_fetching(node: &Server, now: OffsetDateTime) -> bool {
-    node.node_seen_at.is_some() && !ingest::stale_at(node.node_seen_at, None, now)
-}
-
-/// Whether a deployment waits for `node`: [`node_fetching`], or, while it is
-/// `busy` applying a unit, any unit, heard from within [`UNIT_TIMEOUT`]. A
-/// busy meridian-node neither fetches nor reports while it applies a unit (a
-/// pull, a health check, a drain and a stop that can take minutes), and
-/// applies them one at a time, so a slow unit of another service still
-/// holds this deployment until the node comes to its own. It reports as it
-/// starts each unit, which renews the window, so a live node counts for as
-/// long as it works through its units, and one that died mid-apply holds
-/// deployments back for one unit's longest, well within [`sweep`]'s
-/// [`DEPLOY_TIMEOUT`].
-fn node_counts(node: &Server, busy: bool, now: OffsetDateTime) -> bool {
-    match node.node_seen_at {
-        Some(seen) if busy => now - seen < UNIT_TIMEOUT,
-        _ => node_fetching(node, now),
-    }
+fn node_counts(node: &Server, busy: bool, now: OffsetDateTime, started: OffsetDateTime) -> bool {
+    busy || node_heard(node.node_seen_at, now, started)
 }
 
 /// The error a unit Meridian never placed on the node is kept with, whatever

@@ -6,6 +6,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use time::OffsetDateTime;
+
 use crate::auth::Auth;
 use crate::clickhouse;
 use crate::cloudflare::Reconciler;
@@ -13,7 +15,7 @@ use crate::config::Config;
 use crate::githost::{GitHub, GitHubConfig};
 use crate::ingest;
 use crate::live::Hub;
-use crate::store::Store;
+use crate::store::{self, Store};
 use crate::telemetry::BuildLogs;
 use crate::vault::Vault;
 use crate::web::Web;
@@ -52,6 +54,10 @@ pub struct AppState {
     pub build_logs: BuildLogs,
     /// The Next.js server (server-core).
     pub web: Web,
+    /// When this process started serving, its store migrated: no node
+    /// could reach Meridian before, so a node's silence, and a deployment's
+    /// wait, count from no earlier than this (see `desired`).
+    pub started: OffsetDateTime,
 }
 
 impl AppState {
@@ -86,6 +92,7 @@ impl AppState {
             git,
             build_logs,
             web: Web::new(),
+            started: store::now(),
         })
     }
 

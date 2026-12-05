@@ -463,9 +463,12 @@ impl Node {
     }
 
     /// A record for unit `key` that Meridian listed for removal but this
-    /// node has none of, such as one whose state was lost, when a service's
-    /// containers for it are still on the host; none otherwise, and none
-    /// for a service a `wanted` unit still runs, whose containers they are.
+    /// node has none of, such as one whose state was lost, or whose first
+    /// apply was cut short, so removing it takes any of its containers off
+    /// the host and reports it removed, which Meridian waits for: with the
+    /// deployment of its newest container, or 0 when none is left. None
+    /// when its containers can't be looked for, and none for a service a
+    /// `wanted` unit still runs, whose containers they are.
     async fn orphan(&self, key: &str, wanted: &BTreeSet<i64>) -> Option<UnitRecord> {
         let (app, _replica) = key.rsplit_once('-')?;
         let service = meridian_proto::container::service_of_app(app)
@@ -481,13 +484,16 @@ impl Node {
                 return None;
             }
         };
-        let newest = containers.iter().max_by_key(|c| c.created)?;
+        let newest = containers.iter().max_by_key(|c| c.created);
         let deployment = newest
-            .labels
-            .get(meridian_proto::container::DEPLOYMENT_ID_LABEL)
+            .and_then(|c| c.labels.get(meridian_proto::container::DEPLOYMENT_ID_LABEL))
             .and_then(|id| id.parse().ok())
             .unwrap_or_default();
-        tracing::info!(unit = %key, "not in the state, but its containers are on the host");
+        if newest.is_some() {
+            tracing::info!(unit = %key, "not in the state, but its containers are on the host");
+        } else {
+            tracing::info!(unit = %key, "not in the state, and none of its containers are on the host");
+        }
         Some(UnitRecord {
             service,
             deployment,
@@ -593,7 +599,6 @@ impl Node {
         self.record(
             &unit.key,
             unit.deployment,
-            &fingerprint,
             UnitStatus::Applying,
             "",
             &address,
@@ -645,7 +650,6 @@ impl Node {
         self.record(
             &unit.key,
             unit.deployment,
-            &fingerprint,
             outcome.status(),
             &error,
             &address,
@@ -734,16 +738,15 @@ impl Node {
                 moved.push((
                     key.clone(),
                     record.deployment,
-                    record.fingerprint.clone(),
                     record.outcome.status(),
                     record.error.clone(),
                     address,
                 ));
             }
         }
-        for (key, deployment, fingerprint, status, error, address) in moved {
+        for (key, deployment, status, error, address) in moved {
             tracing::info!(unit = %key, "served from {:?}", address);
-            self.record(&key, deployment, &fingerprint, status, &error, &address);
+            self.record(&key, deployment, status, &error, &address);
         }
 
         if self.gateway.is_none() {
@@ -788,14 +791,7 @@ impl Node {
                     tracing::warn!(unit = %key, "{}", report(&err));
                 }
                 self.state.units.remove(key);
-                self.record(
-                    key,
-                    record.deployment,
-                    &record.fingerprint,
-                    UnitStatus::Removed,
-                    "",
-                    "",
-                );
+                self.record(key, record.deployment, UnitStatus::Removed, "", "");
                 self.store.save(&self.state).await?;
                 tracing::info!(unit = %key, "removed");
             }
@@ -809,7 +805,6 @@ impl Node {
                 self.record(
                     key,
                     record.deployment,
-                    &record.fingerprint,
                     UnitStatus::Failed,
                     &error,
                     &record.address,

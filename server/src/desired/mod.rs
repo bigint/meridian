@@ -9,6 +9,10 @@
 //! [`NODE_SEEN_EVERY`]: a deployment waits only for the nodes whose
 //! meridian-node is fetching or reporting, or busy deploying.
 //!
+//! No node reaches Meridian while it is down, and each comes back on its
+//! own clock, so a node's silence, and a deployment's wait, count from no
+//! earlier than when this process started ([`heard_since`]).
+//!
 //! Routes: both in [`routes`], outside `openapi.yaml`. The bodies are
 //! `meridian_proto::node`'s.
 
@@ -32,6 +36,7 @@ use time::OffsetDateTime;
 
 use crate::api::{ApiError, AppState};
 use crate::cloudflare;
+use crate::ingest;
 use crate::join::{self, JoinError, json_line};
 use crate::placement::PlacementError;
 use crate::servers::Server;
@@ -101,6 +106,7 @@ async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response 
         state.vault.as_ref(),
         &state.config.secret_key,
         &server,
+        state.started,
     )
     .await
     {
@@ -154,6 +160,27 @@ fn seen_cutoff(server: &Server, now: OffsetDateTime) -> Option<OffsetDateTime> {
         .then_some(cutoff)
 }
 
+/// When a server last heard from at `seen` is counted as silent from:
+/// never before `started`, when this process started. No node reaches a
+/// Meridian that is down, and each comes back on its own clock (a snapshot
+/// agent only after its backoff, minutes later), so silence while Meridian
+/// was down says nothing of the node. None while it was never heard from.
+fn heard_since(seen: Option<OffsetDateTime>, started: OffsetDateTime) -> Option<OffsetDateTime> {
+    seen.map(|seen| seen.max(started))
+}
+
+/// Whether a meridian-node last heard from at `node_seen_at` (a fetch or a
+/// report) still is: within the window a server's silence goes stale after
+/// (`ingest::stale_after`, at the snapshot agent's default interval, since
+/// meridian-node polls on its own clock), counted from [`heard_since`].
+fn node_heard(
+    node_seen_at: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+    started: OffsetDateTime,
+) -> bool {
+    node_seen_at.is_some() && !ingest::stale_at(heard_since(node_seen_at, started), None, now)
+}
+
 /// Notes in `servers.node_seen_at` that `server`'s meridian-node was heard
 /// from at `now`, unless it was noted less than [`NODE_SEEN_EVERY`] ago.
 /// Pass a write transaction.
@@ -194,7 +221,7 @@ async fn reports(State(state): State<AppState>, headers: HeaderMap, body: Body) 
     else {
         return refuse(StatusCode::BAD_REQUEST, "The report couldn't be read.");
     };
-    match record(&state.store, &server, &report, store::now()).await {
+    match record(&state.store, &server, &report, store::now(), state.started).await {
         Ok(moved) => {
             if moved {
                 state.live.changed();

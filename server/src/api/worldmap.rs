@@ -256,11 +256,12 @@ fn links_json(board: &Board, map: &fleet::WorldMap) -> Vec<MapPath> {
         .collect()
 }
 
-/// A link's stroke width: thicker for more shared apps, up to eight, to two
-/// decimals.
+/// A link's stroke width in screen pixels: 1.5 for one shared app, a little
+/// thicker for each more, up to 3 at eight, to two decimals. A line, never a
+/// band: the count itself is in the tooltip.
 fn link_weight(apps: usize) -> f64 {
-    let shared = f64::from(u8::try_from(apps.min(8)).unwrap_or(8));
-    ((1.4 + shared * 0.6) * 100.0 + 0.5).trunc() / 100.0
+    let shared = f64::from(u8::try_from(apps.clamp(1, 8)).unwrap_or(8));
+    ((1.5 + (shared - 1.0) * (1.5 / 7.0)) * 100.0 + 0.5).trunc() / 100.0
 }
 
 /// Where a site links to: its one server, else the board for its region,

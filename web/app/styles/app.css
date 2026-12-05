@@ -501,6 +501,8 @@
     stroke: var(--color-accent);
     stroke-opacity: 0.75;
     stroke-linecap: round;
+    /* Widths are screen pixels, whatever size the map is drawn at. */
+    vector-effect: non-scaling-stroke;
   }
   [data-map-link] {
     stroke-width: 2;

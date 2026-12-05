@@ -27,8 +27,11 @@ echo "== Rust: toolchain"
 (cd "$root" && rustup toolchain install && cargo fetch --locked)
 
 echo "== Rust: tools"
-# cargo-deny checks the dependency tree.
-command -v cargo-deny >/dev/null 2>&1 || cargo install --locked cargo-deny
+# cargo-deny checks the dependency tree, at the version CI installs: another
+# reads deny.toml its own way. bin/ci checks the two pins agree.
+CARGO_DENY_VERSION=0.22.3
+[ "$(cargo-deny --version 2>/dev/null || true)" = "cargo-deny $CARGO_DENY_VERSION" ] ||
+  cargo install --locked "cargo-deny@$CARGO_DENY_VERSION"
 
 echo "== Web: packages"
 cd "$root/web"

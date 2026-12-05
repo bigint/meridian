@@ -1,6 +1,6 @@
 name: Idea
 description: Something Meridian should do. Read the principles in the README first.
-labels: [ idea ]
+labels: [ enhancement ]
 body:
   - type: textarea
     id: problem

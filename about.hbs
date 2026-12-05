@@ -1,0 +1,13 @@
+Third-party software in this image, and the licences it comes under.
+Meridian itself is under the MIT licence in LICENSE, beside this file.
+{{#each licenses}}
+
+================================================================================
+{{{name}}}, used by:
+{{#each used_by}}
+  {{crate.name}} {{crate.version}}{{#if crate.repository}}, {{crate.repository}}{{/if}}
+{{/each}}
+--------------------------------------------------------------------------------
+
+{{{text}}}
+{{/each}}

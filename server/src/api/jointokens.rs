@@ -12,15 +12,12 @@ use utoipa_axum::routes;
 
 use super::model::{ErrorBody, FormErrors, IdParams, JoinRole, JoinTokenCreated, JoinTokenInput};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
-use crate::config::{Config, DEFAULT_IMAGES};
+use crate::config::{self, Config, REPOSITORY};
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
 use crate::join::{self, JoinError};
 use crate::servers::{self, Role};
 use crate::store;
-
-/// Where the install script comes from, before its tag.
-const INSTALL_SCRIPT: &str = "https://raw.githubusercontent.com/bigint/meridian";
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -88,21 +85,28 @@ pub(super) fn release(config: &Config) -> Option<&str> {
 }
 
 /// The copy-paste command that installs and joins a server: this release's
-/// `install.sh` and images (main's and the latest in development), from
-/// where Meridian's own came from, and Meridian's certificate pin when it
-/// has one. The token goes in the environment, which only root can read,
-/// not in `sh`'s world-readable arguments.
+/// `install.sh`, the copy attached to it, which installs its images by
+/// digest (main's, and the latest images, in development), from the
+/// repository Meridian was built from and the registry its images came
+/// from, and Meridian's certificate pin when it has one. The token goes in
+/// the environment, which only root can read, not in `sh`'s world-readable
+/// arguments.
 fn join_line(config: &Config, roles: &[&str], token: &str) -> String {
     let release = release(config);
     let url = config.url.as_str().trim_end_matches('/');
-    let images = if config.images == DEFAULT_IMAGES {
+    let script = match release {
+        Some(release) => {
+            format!("https://github.com/{REPOSITORY}/releases/download/{release}/install.sh")
+        }
+        None => format!("https://raw.githubusercontent.com/{REPOSITORY}/main/install.sh"),
+    };
+    let images = if config.images == config::default_images() {
         String::new()
     } else {
         format!(" MERIDIAN_IMAGES={}", config.images)
     };
     let mut line = format!(
-        "curl -fsSL {INSTALL_SCRIPT}/{}/install.sh | MERIDIAN_JOIN_TOKEN={token}{images} sh -s -- --role {} --join {url}",
-        release.unwrap_or("main"),
+        "curl -fsSL {script} | MERIDIAN_JOIN_TOKEN={token}{images} sh -s -- --role {} --join {url}",
         roles.join(","),
     );
     if let Some(release) = release {

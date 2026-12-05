@@ -33,7 +33,7 @@ docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' meridian-agent | g
 docker rm -f meridian-agent
 ```
 
-Upgrading to this release recreates every service's containers once, on each node: services without a volume switch over without downtime, and ones with a volume restart briefly.
+An install from before v0.2.0 recreates every service's containers once, on each node, when it upgrades to v0.2.0: services without a volume switch over without downtime, and ones with a volume restart briefly.
 
 ## Principles
 

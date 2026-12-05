@@ -1,10 +1,13 @@
 # The build context for Dockerfile: the Cargo workspace (every crate, since
-# the workspace needs all of its members) and the web app. Everything else
-# stays out.
+# the workspace needs all of its members), the web app, and Meridian's
+# licence with what lists its crates'. Everything else stays out.
 *
 !/Cargo.toml
 !/Cargo.lock
 !/rust-toolchain.toml
+!/about.toml
+!/about.hbs
+!/LICENSE
 !/proto/
 !/proxy/
 !/node/

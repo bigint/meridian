@@ -13,7 +13,9 @@
 # platform with cargo-zigbuild, so a multi-platform build needs no emulation.
 
 FROM --platform=$BUILDPLATFORM ghcr.io/rust-cross/cargo-zigbuild:0.24.1@sha256:3abe26afb5537ea225c223c6790c1bf056271ef51ea52d2c4e343c569c8f129a AS chef
-RUN cargo install --locked cargo-chef@0.1.78
+# cargo-about lists the licences of the crates a binary links.
+RUN cargo install --locked cargo-chef@0.1.78 && \
+    cargo install --locked --features cli cargo-about@0.9.3
 WORKDIR /src
 
 # The dependency recipe changes only when a manifest does, so the
@@ -38,17 +40,25 @@ COPY rust-toolchain.toml ./
 RUN rustup toolchain install && rustup target add "$(cat /triple)"
 COPY --from=plan /src/recipe.json ./
 RUN cargo chef cook --release --locked --zigbuild --target "$(cat /triple)" -p meridian-server --recipe-path recipe.json
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock about.toml about.hbs ./
 COPY proto/ proto/
 COPY proxy/ proxy/
 COPY node/ node/
 COPY server/ server/
-# Only the last step sees the version, so a release reuses the cached
-# dependency build.
+# The licences of the crates the server links, with their texts, which
+# their licences ask to travel with it. Every crate is fetched first, so
+# cargo-about reads them offline.
+RUN cargo fetch --locked \
+ && cargo about generate --frozen --fail --target "$(cat /triple)" -m server/Cargo.toml -o /THIRD_PARTY_LICENSES about.hbs
+# Only the last steps see the version and the repository, so a release
+# reuses the cached dependency build. The repository, owner/name on GitHub,
+# is where the join lines fetch install.sh from, and its owner's GHCR where
+# the images come from by default, so a fork's release is the fork's own.
 ARG VERSION=dev
+ARG REPOSITORY=bigint/meridian
 # The target directory goes in the same step: this layer changes with every
 # commit, so caching the build output in it would only cost upload time.
-RUN MERIDIAN_VERSION="$VERSION" cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-server \
+RUN MERIDIAN_VERSION="$VERSION" MERIDIAN_REPOSITORY="$REPOSITORY" cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-server \
  && cp "target/$(cat /triple)/release/meridian" /meridian \
  && rm -rf target
 
@@ -71,6 +81,7 @@ FROM docker.io/library/node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e44
 
 # Final stage for the app image. Node is one binary.
 FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+LABEL org.opencontainers.image.licenses=MIT
 
 # The release tag, shown in the account menu. Releases pass it as a build arg.
 ARG VERSION=dev
@@ -99,6 +110,8 @@ WORKDIR /meridian
 # Owned by root, so the web user can't change the code it runs.
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=server /meridian /meridian/bin/meridian
+COPY LICENSE /usr/share/doc/meridian/LICENSE
+COPY --from=server /THIRD_PARTY_LICENSES /usr/share/doc/meridian/THIRD_PARTY_LICENSES
 COPY --from=web /src/web/.next/standalone /meridian/web
 
 # Only /tmp and /dev/shm stay writable by every user.

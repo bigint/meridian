@@ -45,9 +45,11 @@
 # So does where Meridian's own images come from, for a fork or a mirror:
 #   MERIDIAN_IMAGES        the registry and owner they are pulled from, such
 #                          as ghcr.io/acme for ghcr.io/acme/meridian-node,
-#                          default ghcr.io/bigint; remembered, so a later run
-#                          without it stays there. A control server's join
-#                          lines carry it to the servers that join.
+#                          default DEFAULT_IMAGES below, the GHCR of the
+#                          repository it was released from; remembered, so
+#                          a later run without it stays there. A control
+#                          server's join lines carry it to the servers
+#                          that join.
 #
 # Everything runs in Docker under systemd, one unit per container,
 # meridian-<what>.service. A control server runs Meridian, Postgres for its
@@ -101,6 +103,17 @@ DEFAULT_IMAGES=ghcr.io/bigint
 # attached to its GitHub release, names its tag; main's takes the latest
 # images.
 DEFAULT_VERSION=latest
+# A release's own copy also names the digest of each of its images, as its
+# release built and signed them, and installs that release by digest, so
+# nothing pushed to the tag since replaces them. Main's names none.
+MERIDIAN_DIGEST=
+PROXY_DIGEST=
+NODE_DIGEST=
+BUILDER_DIGEST=
+# The user meridian-proxy and meridian-builder run as, distroless's nonroot,
+# and its group: neither runs as root. They read the files of the
+# installer's they need through that group.
+UNPRIVILEGED=65532
 # WireGuard's port, where the other servers reach this one, unless
 # --mesh-port says another.
 DEFAULT_MESH_PORT=51820
@@ -439,6 +452,44 @@ pull() {
   done
 }
 
+# image NAME DIGEST: Meridian's image NAME of the release being installed,
+# from where Meridian's images come from; by DIGEST too when that is the
+# release this copy names.
+image() {
+  if [ -n "$2" ] && [ "$version" = "$DEFAULT_VERSION" ]; then
+    printf '%s/%s:%s@%s\n' "$images" "$1" "$version" "$2"
+  else
+    printf '%s/%s:%s\n' "$images" "$1" "$version"
+  fi
+}
+
+# proxy_volumes: makes the proxy's volumes, for its routes and its control
+# socket, and hands them to the user it runs as. A proxy from before it ran
+# as that user left them root's, and stops before they change hands, with
+# meridian-node, which would make it again or send it routes it would
+# write as root; the unit, or meridian-node, then starts the new one. A
+# node's tunnel connectors stop first, as around any replacement of its
+# proxy, and meridian-node starts them again.
+proxy_volumes() {
+  stale=""
+  for volume in meridian_proxy_state meridian_proxy_run; do
+    docker volume create "$volume" >/dev/null
+    dir="$(docker volume inspect -f '{{.Mountpoint}}' "$volume")"
+    [ -z "$(find "$dir" ! -user "$UNPRIVILEGED" -print -quit)" ] || stale="$stale $dir"
+  done
+  [ -n "$stale" ] || return 0
+  systemctl stop meridian-node.service 2>/dev/null || true
+  if has_role control; then
+    systemctl stop meridian-proxy.service 2>/dev/null || true
+  elif docker inspect meridian-proxy >/dev/null 2>&1; then
+    docker ps -q --filter label=meridian.tunnel.hash --filter status=running | xargs -r docker stop >/dev/null
+    docker stop meridian-proxy >/dev/null
+    docker rm meridian-proxy >/dev/null
+  fi
+  # shellcheck disable=SC2086 # a list of paths
+  chown -R "$UNPRIVILEGED:$UNPRIVILEGED" $stale
+}
+
 # --- 3. control -------------------------------------------------------------
 
 # The Postgres Meridian keeps its records in: MERIDIAN_DATABASE_URL's, or one
@@ -594,6 +645,10 @@ control() {
       die "can't make the certificate: $(cat "$TLS_DIR/openssl.err")"
     rm -f "$TLS_DIR/openssl.err"
   fi
+  # The proxy, which doesn't run as root, reads them through its group.
+  chgrp "$UNPRIVILEGED" "$TLS_DIR" "$TLS_DIR/cert.pem" "$TLS_DIR/key.pem"
+  chmod 0750 "$TLS_DIR"
+  chmod 0640 "$TLS_DIR/cert.pem" "$TLS_DIR/key.pem"
   pin="sha256//$(openssl x509 -in "$TLS_DIR/cert.pem" -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64 -A)"
   save MERIDIAN_PIN "$pin"
   [ -n "$(setting MERIDIAN_URL)" ] || save MERIDIAN_URL "https://$public_ip"
@@ -630,6 +685,7 @@ control() {
     proxy_pre_stop="-/bin/sh -c 'ip -4 route show dev wg0 2>/dev/null | grep -q ^10[.]211[.] || exit 0; $DOCKER ps -q --filter label=meridian.tunnel.hash --filter status=running >>$TUNNEL_PAUSED; xargs -r $DOCKER stop <$TUNNEL_PAUSED >/dev/null'"
     proxy_post="-$ATTACH_PROXY" proxy_watch="$proxy_watch $ATTACH_PROXY"
   fi
+  proxy_volumes
   # 80 and 443 are published for Meridian alone: the services meridian-node
   # routes through this proxy are served on its tunnel and mesh listeners
   # only, so they reach visitors through Cloudflare, never past it.
@@ -808,6 +864,8 @@ run_on_every_server() {
     "$ATTACH_PROXY" || true
   fi
   mkdir -p /var/run/wireguard
+  # A node's proxy, which meridian-node makes, mounts them too.
+  proxy_volumes
   # meridian-node also observes the server: it reads the host through /host.
   # It routes services through the proxy's control socket, in the volume
   # both mount.
@@ -828,6 +886,9 @@ builder() {
   mesh_ip="$(setting MERIDIAN_MESH_ADDRESS)"
   mkdir -p "$REGISTRY_DIR"
   touch "$REGISTRY_LOCK"
+  # meridian-builder, which doesn't run as root, opens it through its group.
+  chgrp "$UNPRIVILEGED" "$REGISTRY_LOCK"
+  chmod 0640 "$REGISTRY_LOCK"
   # Builds run on a network of their own, its bridge named for it: they
   # reach the internet, but meridian-node's firewall keeps whatever comes in
   # on that bridge off this server, every private address (the registry,
@@ -838,11 +899,12 @@ builder() {
     docker network create -o com.docker.network.bridge.name=meridian-build meridian-build >/dev/null ||
     die "can't make Docker network meridian-build: docker network ls"
   # BuildKit listens only on its unix socket, which meridian-builder reaches
-  # through the volume they share. meridian-builder has no Docker socket: it
-  # only runs buildctl and railpack, and pushes what BuildKit exports.
+  # through the volume they share, as a member of the socket's group.
+  # meridian-builder has no Docker socket: it only runs buildctl and
+  # railpack, and pushes what BuildKit exports.
   unit buildkitd meridian-buildkitd -- --privileged --network meridian-build --dns 1.1.1.1 --dns 9.9.9.9 \
     -v meridian_buildkit:/var/lib/buildkit -v meridian_buildkit_run:/run/buildkit \
-    "$BUILDKIT_IMAGE" --addr "$BUILDKIT_HOST"
+    "$BUILDKIT_IMAGE" --addr "$BUILDKIT_HOST" --group "$UNPRIVILEGED"
   # The registry listens on the mesh address only, once wg0 has it. It
   # deletes the tags meridian-builder lets go of; its garbage collector, on
   # a timer, frees their disk. It keeps no cache of which layers it holds
@@ -975,10 +1037,10 @@ main() {
     images="$(setting MERIDIAN_IMAGES)"
     if [ -n "$images" ]; then say "Images from $images, as an earlier MERIDIAN_IMAGES chose"; else images=$DEFAULT_IMAGES; fi
   fi
-  MERIDIAN_IMAGE="$images/meridian:$version"
-  PROXY_IMAGE="$images/meridian-proxy:$version"
-  NODE_IMAGE="$images/meridian-node:$version"
-  BUILDER_IMAGE="$images/meridian-builder:$version"
+  MERIDIAN_IMAGE="$(image meridian "$MERIDIAN_DIGEST")"
+  PROXY_IMAGE="$(image meridian-proxy "$PROXY_DIGEST")"
+  NODE_IMAGE="$(image meridian-node "$NODE_DIGEST")"
+  BUILDER_IMAGE="$(image meridian-builder "$BUILDER_DIGEST")"
 
   install_docker
   check_lxc_docker

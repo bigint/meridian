@@ -107,6 +107,8 @@ pub struct Node {
     routes_applied: Option<BTreeMap<String, Vec<String>>>,
     /// The peers the proxy last took from this process.
     peers_applied: Option<Vec<IpAddr>>,
+    /// The region the proxy last took from this process.
+    region_applied: Option<String>,
     /// The private DNS, on a node.
     dns: Dns,
     /// The units' network's gateway, where the private DNS listens, which
@@ -174,6 +176,7 @@ impl Node {
             firewall_applied: None,
             routes_applied: None,
             peers_applied: None,
+            region_applied: None,
         })
     }
 
@@ -871,7 +874,7 @@ impl Node {
     /// the proxy keeps the routes it had, and the next pass tries again.
     async fn push_routes(&mut self, offline: &Offline) -> Result<(), PassError> {
         if let Err(err) = self
-            .apply_routes(&offline.routes, &offline.proxy_peers)
+            .apply_routes(&offline.routes, &offline.proxy_peers, &offline.region)
             .await
         {
             self.check_cancelled()?;
@@ -880,14 +883,15 @@ impl Node {
         Ok(())
     }
 
-    /// Gives the proxy the remote routes and the peers when they changed,
-    /// and notes the proxy's peer listener for the next report. A
+    /// Gives the proxy the remote routes, the peers and the region when
+    /// they changed, and notes the proxy's peer listener for the next report. A
     /// node without a running proxy has nothing to give them to: its first
     /// deploy, or its tunnel connector, makes one.
     async fn apply_routes(
         &mut self,
         routes: &BTreeMap<String, Vec<String>>,
         peers: &[IpAddr],
+        region: &str,
     ) -> Result<(), ProxyError> {
         let Some(proxy) = self
             .engine
@@ -913,6 +917,11 @@ impl Node {
                 "the proxy trusts {} address(es) of other nodes",
                 peers.len()
             );
+        }
+        if self.region_applied.as_deref() != Some(region) {
+            self.proxy().set_region(region).await?;
+            self.region_applied = Some(region.to_owned());
+            tracing::info!(region, "the proxy traces requests through this region");
         }
         if self.routes_applied.as_ref() != Some(routes) {
             self.proxy().set_remote(routes).await?;

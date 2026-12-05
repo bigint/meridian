@@ -91,6 +91,9 @@ pub struct Offline {
     pub subnet: String,
     pub routes: BTreeMap<String, Vec<String>>,
     pub proxy_peers: Vec<IpAddr>,
+    /// The node's region, its hop in each request's `X-Meridian-Trace`.
+    #[serde(default)]
+    pub region: String,
     pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
     /// The private name of each service this node runs a unit of, with its
     /// project, by service.
@@ -110,6 +113,7 @@ impl From<&Desired> for Offline {
             subnet: desired.subnet.clone(),
             routes: desired.routes.clone(),
             proxy_peers: desired.proxy_peers.clone(),
+            region: desired.region.clone(),
             internal: desired.internal.clone(),
             private: desired
                 .units

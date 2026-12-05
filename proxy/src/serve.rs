@@ -54,6 +54,7 @@ use crate::proxy::{Peer, Proxy, upstream_client};
 use crate::remote::Remote;
 use crate::state::{self, StateError};
 use crate::table::Table;
+use crate::trace::Region;
 use crate::trust::{Connector, MeshPeers, Trust};
 use meridian_proto::proxy::SHUTDOWN_GRACE;
 use meridian_proto::runtime::{VERSION, report};
@@ -117,6 +118,8 @@ pub async fn run(
     remote.set(state::load_remote(&remote_path).await?);
     let peers_path = args.state.with_file_name("peers.json");
     let peers = Arc::new(MeshPeers::new(state::load_peers(&peers_path).await?));
+    let region_path = args.state.with_file_name("region.json");
+    let region = Arc::new(Region::new(&state::load_region(&region_path).await?));
 
     let budget = Budget::raise();
     let control = bind_socket(&args.socket).await?;
@@ -125,7 +128,12 @@ pub async fn run(
     let mesh = bind(args.mesh).await?;
 
     let backends = Arc::new(Semaphore::new(budget.backends));
-    let proxy = Proxy::new(Arc::clone(&table), upstream_client(backends), log);
+    let proxy = Proxy::new(
+        Arc::clone(&table),
+        Arc::clone(&region),
+        upstream_client(backends),
+        log,
+    );
     let listening = Listening::new(budget, shutdown.child_token());
     // The tunnel and mesh listeners serve every service.
     let edge = Arc::new(proxy.clone().serving_only(&args.edge_only));
@@ -141,9 +149,11 @@ pub async fn run(
         table,
         remote,
         peers,
+        region,
         state_path: args.state.clone(),
         remote_path,
         peers_path,
+        region_path,
         health: HealthClient::new(),
         changes: Arc::default(),
         services: Arc::default(),

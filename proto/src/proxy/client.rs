@@ -87,6 +87,14 @@ impl ControlClient {
             .map(drop)
     }
 
+    /// Replaces the node's region, its hop in each request's
+    /// `X-Meridian-Trace`; empty for none.
+    pub async fn set_region(&self, region: &str) -> Result<(), ControlError> {
+        self.call(Method::PUT, "/region", Some(region))
+            .await
+            .map(drop)
+    }
+
     /// Makes one call and returns the body of a 2xx answer.
     async fn call<T: Serialize + ?Sized>(
         &self,

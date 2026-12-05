@@ -1,7 +1,7 @@
 //! What a server should run: on a node, its container subnet, the shared
 //! tunnel, the
-//! routes to services other nodes serve, the other nodes' proxy addresses
-//! and where private names have copies on other nodes; a unit for each
+//! routes to services other nodes serve, the other nodes' proxy addresses,
+//! its region and where private names have copies on other nodes; a unit for each
 //! service that targets it (see `placement`); the units it should
 //! remove; and the volumes of deleted services it should delete.
 
@@ -60,6 +60,7 @@ pub async fn desired_for(
         desired.routes = elsewhere.routes;
         desired.internal = elsewhere.internal;
         desired.proxy_peers = proxy_peers(&mut conn, server.id).await?;
+        desired.region = region(server);
         desired.drop_volumes = service::deleted_with_volume(&mut *conn, store::now()).await?;
     }
     let mut placed = HashSet::new();
@@ -95,6 +96,18 @@ pub async fn desired_for(
         .collect();
     desired.revision = desired.compute_revision();
     Ok(Some(desired))
+}
+
+/// `server`'s region, its proxy's hop in each request's trace: its
+/// `region` label, else its name.
+fn region(server: &Server) -> String {
+    server
+        .labels
+        .get("region")
+        .map(|region| region.trim())
+        .filter(|region| !region.is_empty())
+        .unwrap_or(server.name.trim())
+        .to_owned()
 }
 
 /// The addresses the other live nodes' proxies forward from, sorted: each

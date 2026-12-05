@@ -1,5 +1,6 @@
-//! The proxy's state on disk: the services it routes, the remote routes and
-//! the mesh's peers, so a restarted proxy serves what it served before.
+//! The proxy's state on disk: the services it routes, the remote routes,
+//! the mesh's peers and the node's region, so a restarted proxy serves what
+//! it served before.
 //!
 //! Each file is written atomically ([`write_atomic`]), so a crash leaves
 //! either the old file or the new one.
@@ -60,6 +61,16 @@ pub async fn load_peers(path: &Path) -> Result<Peers, StateError> {
 /// Saves `peers` to `path`.
 pub async fn save_peers(path: &Path, peers: &Peers) -> Result<(), StateError> {
     save(path, peers).await
+}
+
+/// The region saved at `path`; empty when the file doesn't exist.
+pub async fn load_region(path: &Path) -> Result<String, StateError> {
+    load(path).await
+}
+
+/// Saves `region` to `path`.
+pub async fn save_region(path: &Path, region: &str) -> Result<(), StateError> {
+    save(path, region).await
 }
 
 async fn load<T: DeserializeOwned + Default>(path: &Path) -> Result<T, StateError> {

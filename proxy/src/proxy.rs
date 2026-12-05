@@ -34,6 +34,7 @@ use crate::access_log::{self, AccessLog};
 use crate::remote::Remote;
 use crate::service::Service;
 use crate::table::{Lease, Table, Target, host_only};
+use crate::trace::{Region, Trace, X_MERIDIAN_TRACE};
 use crate::trust::Trust;
 use crate::upstream::{Capped, Lent, Progress, Saturated, StallBody};
 use meridian_proto::runtime::report;
@@ -123,6 +124,8 @@ pub struct Proxy {
     /// Which peers are a proxy the proxy trusts, a Cloudflare Tunnel
     /// connector or another node's proxy, whose forwarding headers count.
     trust: Arc<Trust>,
+    /// This node's region, its hop in each request's trace.
+    region: Arc<Region>,
     log: AccessLog,
     client: UpstreamClient,
 }
@@ -137,12 +140,18 @@ pub struct Peer {
 
 impl Proxy {
     /// An untrusted plain-HTTP proxy with no remote routes.
-    pub fn new(table: Arc<Table>, client: UpstreamClient, log: AccessLog) -> Self {
+    pub fn new(
+        table: Arc<Table>,
+        region: Arc<Region>,
+        client: UpstreamClient,
+        log: AccessLog,
+    ) -> Self {
         Self {
             table,
             remote: None,
             only: None,
             trust: Arc::new(Trust::Nobody),
+            region,
             log,
             client,
         }
@@ -179,14 +188,15 @@ impl Proxy {
     /// Proxies one request from `peer`.
     pub async fn handle(&self, mut req: Request<Incoming>, peer: Peer) -> Response<ProxyBody> {
         let start = Instant::now();
+        let trace = self.trace(req.headers(), peer);
         // Two Host headers would let the backend read a host other than the
         // one routed by.
         if req.headers().get_all(HOST).iter().nth(1).is_some() {
-            return bad_request();
+            return traced(bad_request(), trace.as_ref());
         }
         let host = request_host(&req).to_owned();
         let Some(mut route) = self.route(&host) else {
-            return not_found();
+            return traced(not_found(), trace.as_ref());
         };
         let line = Self::access_line(&req, &host, peer, &route);
         let client_ip = line.client_ip.clone();
@@ -196,12 +206,20 @@ impl Proxy {
             log: self.log.clone(),
             line,
             start,
+            remote: route.local_at(&route.target).is_none(),
             lease: route.lease.take(),
+            trace: trace.clone(),
         }));
 
         let upgrade = upgrade_protocol(&req);
         let client_upgrade = upgrade.is_some().then(|| hyper::upgrade::on(&mut req));
-        let outgoing = match Self::outgoing(req, &route.target, &host, peer, &client_ip, upgrade) {
+        let to = Upstream {
+            target: &route.target,
+            host: &host,
+            client_ip: &client_ip,
+            trace: trace.as_ref(),
+        };
+        let outgoing = match Self::outgoing(req, &to, peer, upgrade) {
             Ok(outgoing) => outgoing,
             Err(err) => {
                 tracing::warn!(target = route.target, error = %report(&err), "invalid target");
@@ -218,6 +236,18 @@ impl Proxy {
             }
             _ => pending.respond(response),
         }
+    }
+
+    /// The request's trace up to and including this node: started from
+    /// Cloudflare's `CF-Ray` on the tunnel listener, from the trace of the
+    /// node's proxy that sent it on the mesh listener, afresh otherwise.
+    fn trace(&self, headers: &HeaderMap, peer: Peer) -> Option<HeaderValue> {
+        let so_far = match (&*self.trust, peer.trusted) {
+            (Trust::Connector(_), true) => Trace::from_cf_ray(header(headers, &CF_RAY)),
+            (Trust::Mesh(_), true) => Trace::parse(header(headers, &X_MERIDIAN_TRACE)),
+            _ => Trace::default(),
+        };
+        so_far.then(&self.region.get()).header()
     }
 
     /// Where a request for `host` goes: this node's own copy of the
@@ -373,17 +403,22 @@ impl Proxy {
         }
     }
 
-    /// The request to send to `target`: same method, path and body, Host set
-    /// to the routing host, the hop-by-hop headers dropped and the
-    /// forwarding headers set, `X-Real-Ip` to `client_ip`.
+    /// The request to send on as `to` says: same method, path and body,
+    /// Host set to the routing host, the hop-by-hop headers dropped and the
+    /// forwarding headers set, `X-Real-Ip` to the client's address, and the
+    /// trace so far.
     fn outgoing(
         req: Request<Incoming>,
-        target: &str,
-        host: &str,
+        to: &Upstream<'_>,
         peer: Peer,
-        client_ip: &str,
         upgrade: Option<HeaderValue>,
     ) -> Result<Request<Incoming>, http::Error> {
+        let Upstream {
+            target,
+            host,
+            client_ip,
+            trace,
+        } = *to;
         let (mut parts, body) = req.into_parts();
         parts.uri = upstream_uri(&parts.uri, target)?;
         let from_h2 = parts.version == Version::HTTP_2;
@@ -453,6 +488,10 @@ impl Proxy {
         if let Ok(value) = HeaderValue::from_str(client_ip) {
             headers.insert(X_REAL_IP, value);
         }
+        headers.remove(X_MERIDIAN_TRACE);
+        if let Some(trace) = trace {
+            headers.insert(X_MERIDIAN_TRACE, trace.clone());
+        }
 
         Ok(Request::from_parts(parts, body))
     }
@@ -508,6 +547,16 @@ impl Proxy {
             cf_ray,
         }
     }
+}
+
+/// Where [`Proxy::outgoing`] sends a request, and what it tells it.
+#[derive(Clone, Copy)]
+struct Upstream<'a> {
+    target: &'a str,
+    /// The host routed by.
+    host: &'a str,
+    client_ip: &'a str,
+    trace: Option<&'a HeaderValue>,
 }
 
 /// Why a request got no response from its backend.
@@ -612,10 +661,27 @@ struct Pending {
     log: AccessLog,
     line: AccessLine,
     start: Instant,
+    /// Whether the request went to another node's copy, whose proxy
+    /// stamps the response's trace.
+    remote: bool,
     lease: Option<Lease>,
+    trace: Option<HeaderValue>,
 }
 
 impl Pending {
+    /// Sets the response's trace to the request's, unless another node's
+    /// proxy served it and stamped its own, which goes further. An app's
+    /// own trace never stands.
+    fn stamp(&self, headers: &mut HeaderMap) {
+        if self.remote && headers.contains_key(X_MERIDIAN_TRACE) {
+            return;
+        }
+        headers.remove(X_MERIDIAN_TRACE);
+        if let Some(trace) = &self.trace {
+            headers.insert(X_MERIDIAN_TRACE, trace.clone());
+        }
+    }
+
     fn write(mut self, status: u16, bytes: u64) {
         self.line.time = access_log::now();
         self.line.status = status;
@@ -638,6 +704,7 @@ impl Guard {
         if let Some(pending) = &mut self.0 {
             target.clone_into(&mut pending.line.target);
             service.clone_into(&mut pending.line.service);
+            pending.remote = lease.is_none();
             pending.lease = lease;
         }
     }
@@ -645,9 +712,13 @@ impl Guard {
     fn respond(mut self, response: Response<Incoming>) -> Response<ProxyBody> {
         let (mut parts, body) = response.into_parts();
         remove_hop_by_hop(&mut parts.headers);
+        let pending = self.0.take();
+        if let Some(pending) = &pending {
+            pending.stamp(&mut parts.headers);
+        }
         let body = ProxyBody {
             inner: Inner::Upstream(body),
-            pending: self.0.take(),
+            pending,
             status: parts.status.as_u16(),
             bytes: 0,
         };
@@ -655,14 +726,20 @@ impl Guard {
     }
 
     fn respond_empty(mut self, status: StatusCode) -> Response<ProxyBody> {
+        let pending = self.0.take();
+        let mut headers = HeaderMap::new();
+        if let Some(pending) = &pending {
+            pending.stamp(&mut headers);
+        }
         let body = ProxyBody {
             inner: Inner::Fixed(None),
-            pending: self.0.take(),
+            pending,
             status: status.as_u16(),
             bytes: 0,
         };
         let mut response = Response::new(body);
         *response.status_mut() = status;
+        *response.headers_mut() = headers;
         response
     }
 
@@ -675,6 +752,9 @@ impl Guard {
     ) -> Response<ProxyBody> {
         let upstream = hyper::upgrade::on(&mut response);
         let pending = self.0.take();
+        if let Some(pending) = &pending {
+            pending.stamp(response.headers_mut());
+        }
         tokio::spawn(async move {
             let sent = match tokio::try_join!(client, upstream) {
                 Ok((client, upstream)) => {
@@ -800,6 +880,16 @@ impl Drop for ProxyBody {
         };
         self.finish(status);
     }
+}
+
+/// `response` with `trace`, the request's.
+fn traced(mut response: Response<ProxyBody>, trace: Option<&HeaderValue>) -> Response<ProxyBody> {
+    if let Some(trace) = trace {
+        response
+            .headers_mut()
+            .insert(X_MERIDIAN_TRACE, trace.clone());
+    }
+    response
 }
 
 /// 404 for a host the proxy doesn't serve. Not logged: it was never proxied.

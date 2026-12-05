@@ -14,6 +14,7 @@ mod service;
 mod state;
 mod stdout;
 mod table;
+mod trace;
 mod trust;
 mod upstream;
 

@@ -423,6 +423,13 @@ impl Proxy<'_> {
             .await
     }
 
+    /// Replaces the node's region, its hop in each request's
+    /// `X-Meridian-Trace`.
+    pub async fn set_region(&self, region: &str) -> Result<(), ProxyError> {
+        self.control("region", CONTROL_TIMEOUT, self.control.set_region(region))
+            .await
+    }
+
     /// One control call, within `after`.
     async fn control<T>(
         &self,

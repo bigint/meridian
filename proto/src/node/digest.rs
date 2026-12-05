@@ -46,6 +46,9 @@ impl Desired {
         for peer in &self.proxy_peers {
             push_line(&mut input, &["proxy_peer", &peer.to_string()]);
         }
+        if !self.region.is_empty() {
+            push_line(&mut input, &["region", &self.region]);
+        }
         for (project, names) in &self.internal {
             let project = project.to_string();
             for (name, addrs) in names {

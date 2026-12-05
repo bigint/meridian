@@ -132,6 +132,10 @@ pub struct Desired {
     /// only from these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proxy_peers: Vec<IpAddr>,
+    /// This node's region, its proxy's hop in each request's
+    /// `X-Meridian-Trace`: the server's `region` label, else its name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub region: String,
     /// Where each service has a copy running on another node, by project,
     /// then by service name, the first label of its private name,
     /// [`private_domain`]: its containers' addresses there, on those nodes'

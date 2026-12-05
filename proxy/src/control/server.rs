@@ -1,5 +1,5 @@
 //! The control API's server side. Deploys, removes, and changes to the
-//! remote routes and the mesh's peers are serialised, and each is saved
+//! remote routes, the mesh's peers and the region are serialised, and each is saved
 //! before it is answered. A deploy's health check runs outside that: only
 //! deploys and removes of the same service wait for it.
 
@@ -24,6 +24,7 @@ use crate::remote::{Remote, Routes};
 use crate::service::{Service, valid_name};
 use crate::state::{self, StateError};
 use crate::table::{Table, Target, normalize_host};
+use crate::trace::Region;
 use crate::trust::MeshPeers;
 use meridian_proto::duration::{format_duration, parse_duration};
 use meridian_proto::proxy::{DRAIN_TIMEOUT, DeployRequest, ErrorBody, Peers};
@@ -39,9 +40,11 @@ pub struct ControlState {
     pub table: Arc<Table>,
     pub remote: Arc<Remote>,
     pub peers: Arc<MeshPeers>,
+    pub region: Arc<Region>,
     pub state_path: PathBuf,
     pub remote_path: PathBuf,
     pub peers_path: PathBuf,
+    pub region_path: PathBuf,
     pub health: HealthClient,
     /// Serialises the changes to the table, the remote routes and the
     /// peers, with the saves after them. Never held across a health check
@@ -133,6 +136,7 @@ pub fn router(ctx: ControlState) -> Router {
         .route("/services/{name}", put(deploy).delete(remove))
         .route("/remote", get(get_remote).put(set_remote))
         .route("/peers", put(set_peers))
+        .route("/region", put(set_region))
         .with_state(ctx)
 }
 
@@ -340,6 +344,25 @@ async fn set_remote(State(ctx): State<ControlState>, body: Body) -> ApiResult<St
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("routes set but not persisted: {}", report(&err)),
+        )
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn set_region(State(ctx): State<ControlState>, body: Body) -> ApiResult<StatusCode> {
+    let region: String = read_json(body, "invalid region").await?;
+    let guard = ctx.lock().await;
+    ctx.region.set(&region);
+    let (path, region) = (ctx.region_path.clone(), ctx.region.get());
+    persist(
+        guard,
+        async move { state::save_region(&path, &region).await },
+    )
+    .await
+    .map_err(|err| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("region set but not persisted: {}", report(&err)),
         )
     })?;
     Ok(StatusCode::NO_CONTENT)

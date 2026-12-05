@@ -64,6 +64,9 @@ REGISTRY_DIR=/var/lib/meridian/registry
 # takes it alone, so it never runs during a push.
 REGISTRY_LOCK=/var/lib/meridian/registry.lock
 BACKUP_DIR=/var/lib/meridian/backups
+# Attaches a control node's proxy to the units' network, at the address
+# meridian-node gives the proxy it makes.
+ATTACH_PROXY=/usr/local/lib/meridian/attach-proxy
 # Third-party images, by digest. bin/ci checks that node/Dockerfile's
 # buildctl comes from the same BuildKit; bin/dev runs the same Postgres and
 # ClickHouse.
@@ -473,6 +476,45 @@ dump_records() {
   say "Records backed up to $backup"
 }
 
+# write_attach_proxy: writes $ATTACH_PROXY, which attaches meridian-proxy
+# to the meridian network, when there is one, waiting for the container to
+# appear. Each start of the proxy is a new container, and Docker would put
+# it at the lowest free address, one a unit may have left in between; the
+# other nodes route this node's domains to the proxy's address and trust
+# its forwarding headers, so it takes the last host of the network's
+# subnet, as meridian-node makes its proxy at. It reads the subnet from the
+# network, which a first install makes only after the proxy's unit.
+write_attach_proxy() {
+  mkdir -p "$(dirname "$ATTACH_PROXY")"
+  rm -f "$ATTACH_PROXY.tmp"
+  {
+    printf '#!/bin/sh\n# Written by the Meridian installer.\nDOCKER=%s\n' "$DOCKER"
+    cat <<'EOF'
+$DOCKER network inspect meridian >/dev/null 2>&1 || exit 0
+subnet="$($DOCKER network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' meridian | grep -m1 '^[0-9]*\.[0-9]*\.[0-9]*\.[0-9]*/[0-9]*$' || true)"
+set --
+if [ -n "$subnet" ] && [ "${subnet#*/}" -le 30 ]; then
+  len="${subnet#*/}"
+  IFS=.
+  # shellcheck disable=SC2086 # split on the dots
+  set -- ${subnet%/*}
+  unset IFS
+  hosts=$(((1 << (32 - len)) - 1))
+  last=$(((($1 << 24 | $2 << 16 | $3 << 8 | $4) & ~hosts) | (hosts - 1)))
+  set -- --ip "$((last >> 24 & 255)).$((last >> 16 & 255)).$((last >> 8 & 255)).$((last & 255))"
+fi
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  $DOCKER network connect "$@" meridian meridian-proxy 2>/dev/null && exit 0
+  $DOCKER inspect -f '{{json .NetworkSettings.Networks.meridian}}' meridian-proxy 2>/dev/null | grep -q IPAddress && exit 0
+  sleep 1
+done
+exit 1
+EOF
+  } >"$ATTACH_PROXY.tmp"
+  chmod 0700 "$ATTACH_PROXY.tmp"
+  mv "$ATTACH_PROXY.tmp" "$ATTACH_PROXY"
+}
+
 control() {
   step "Meridian: keys and certificate"
   detect_ip
@@ -519,13 +561,13 @@ control() {
   unit server meridian $needs --stop 30 -- --network meridian-control --env-file "$ENV_FILE" "$MERIDIAN_IMAGE"
 
   # A control node's apps live on the meridian network too. Once it exists,
-  # the proxy joins it on every start; the container may take a moment to
-  # appear.
-  proxy_post=""
+  # the proxy joins it on every start, always at the same address.
+  proxy_post="" proxy_watch="$TLS_DIR/cert.pem"
   if has_role node; then
-    proxy_post="-/bin/sh -c '$DOCKER network inspect meridian >/dev/null 2>&1 || exit 0; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do $DOCKER network connect meridian meridian-proxy 2>/dev/null && exit 0; $DOCKER inspect -f \"{{json .NetworkSettings.Networks.meridian}}\" meridian-proxy 2>/dev/null | grep -q IPAddress && exit 0; sleep 1; done; exit 1'"
+    write_attach_proxy
+    proxy_post="-$ATTACH_PROXY" proxy_watch="$proxy_watch $ATTACH_PROXY"
   fi
-  unit proxy meridian-proxy --post "$proxy_post" --stop 35 --watch "$TLS_DIR/cert.pem" -- \
+  unit proxy meridian-proxy --post "$proxy_post" --stop 35 --watch "$proxy_watch" -- \
     --network meridian-control -p 80:80 -p 443:443 \
     -v meridian_proxy_state:/var/lib/meridian-proxy -v meridian_proxy_run:/run/meridian-proxy -v "$TLS_DIR:/etc/meridian/tls:ro" \
     "$PROXY_IMAGE" run --fallback-cert /etc/meridian/tls/cert.pem --fallback-key /etc/meridian/tls/key.pem
@@ -632,8 +674,8 @@ run_on_every_server() {
     docker network create --subnet "$subnet" -o com.docker.network.bridge.name=meridian meridian >/dev/null
   fi
   # The proxy started before the network existed on a first install.
-  if has_role control && has_role node && docker network inspect meridian >/dev/null 2>&1; then
-    docker network connect meridian meridian-proxy 2>/dev/null || true
+  if has_role control && has_role node; then
+    "$ATTACH_PROXY" || true
   fi
   mkdir -p /var/run/wireguard
   # meridian-node also observes the server: it reads the host through /host.

@@ -166,7 +166,11 @@ export const Topbar = ({ theme }: { theme: Theme }) => {
             className="flex cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent py-1 ps-1 pe-2 text-ink-muted hover:bg-raised hover:text-ink aria-expanded:bg-raised aria-expanded:text-ink"
             aria-label={`Account: ${session.user.display_name}`}
           >
-            <Avatar name={session.user.display_name} small />
+            <Avatar
+              name={session.user.display_name}
+              email={session.user.email_address}
+              small
+            />
             <span className="text-sm max-sm:hidden">
               {session.user.display_name}
             </span>
@@ -186,7 +190,10 @@ export const Topbar = ({ theme }: { theme: Theme }) => {
         >
           {session && (
             <div className="flex items-center gap-2 border-line p-3 not-first:border-t">
-              <Avatar name={session.user.display_name} />
+              <Avatar
+                name={session.user.display_name}
+                email={session.user.email_address}
+              />
               <div className="min-w-0">
                 <p className="truncate font-semibold">
                   {session.user.display_name}

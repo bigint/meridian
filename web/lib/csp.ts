@@ -7,7 +7,7 @@ export const contentSecurityPolicy = (nonce: string, dev: boolean): string => {
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     `style-src 'self'${dev ? " 'unsafe-inline'" : ""}`,
-    "img-src 'self' data:",
+    "img-src 'self' data: https://gravatar.com",
     "font-src 'self'",
     "connect-src 'self'",
     "object-src 'none'",

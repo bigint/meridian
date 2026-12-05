@@ -203,7 +203,10 @@ export const AccountCard = ({
             }}
           />
           <div className="flex items-center gap-3">
-            <Avatar name={user.display_name || user.name} />
+            <Avatar
+              name={user.display_name || user.name}
+              email={user.email_address}
+            />
             <div>
               <div className="font-medium">
                 {user.display_name || user.name}

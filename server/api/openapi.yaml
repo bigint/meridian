@@ -1201,12 +1201,8 @@ paths:
     patch:
       tags:
       - Projects
-      summary: Rename a project, or set the nodes it may use
-      description: |-
-        A new name restarts its services with it in their variables. New nodes
-        move its services: every service without a volume runs on each of them,
-        and one with a volume moves to one of them when its node is no longer
-        among them.
+      summary: Rename a project
+      description: A new name restarts its services with it in their variables.
       operationId: updateProject
       parameters:
       - name: id
@@ -1235,7 +1231,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: 'The form has problems, by field: name or node_ids.'
+          description: 'The form has problems, by field: name.'
           content:
             application/json:
               schema:
@@ -1766,6 +1762,48 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/services/{id}/nodes:
+    put:
+      tags:
+      - Services
+      summary: Set the nodes a service runs on
+      description: |-
+        It runs a copy on each of them, at once: copies start on the new ones
+        and stop on the ones left out. A service with a volume runs on one node;
+        moving it starts its data empty on the new one.
+      operationId: putServiceNodes
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceNodesInput'
+        required: true
+      responses:
+        '204':
+          description: Saved.
+        '400':
+          $ref: '#/components/responses/Unreadable'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '404':
+          description: No such service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'The form has problems, by field: node_ids.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormErrors'
   /api/deployments/{id}/rollback:
     post:
       tags:
@@ -3798,7 +3836,6 @@ components:
       - id
       - name
       - created_at
-      - node_ids
       - services
       properties:
         id:
@@ -3809,14 +3846,6 @@ components:
         created_at:
           type: string
           format: date-time
-        node_ids:
-          type: array
-          items:
-            type: string
-            format: uuid
-          description: |-
-            The nodes its services may run on, by server id, in id order; empty
-            for every node.
         services:
           type: array
           items:
@@ -3843,14 +3872,6 @@ components:
         name:
           type: string
           description: Its new name; its services restart with it.
-        node_ids:
-          type: array
-          items:
-            type: string
-            format: uuid
-          description: |-
-            The nodes its services may run on, by server id, each a live node;
-            empty for every node.
     QueryBucket:
       type: object
       required:
@@ -4211,7 +4232,7 @@ components:
           type: boolean
         live_node:
           type: boolean
-          description: 'Whether it can run services now: a node, not deleted. A project''s nodes are chosen among these.'
+          description: 'Whether it can run services now: a node, not deleted. A service''s nodes are chosen among these.'
     ServiceCount:
       type: object
       required:
@@ -4250,6 +4271,7 @@ components:
       - domain
       - domains
       - registry
+      - node_ids
       - nodes
       properties:
         id:
@@ -4295,14 +4317,22 @@ components:
           - $ref: '#/components/schemas/RegistrySignIn'
             description: The credentials its image is pulled with from a private registry.
           - type: 'null'
+        node_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: |-
+            The nodes it is set to run on, by server id, in id order: one by
+            default, which Meridian picks on its first deploy; none before then.
         nodes:
           type: array
           items:
             $ref: '#/components/schemas/NamedRef'
           description: |-
-            The nodes it runs on, in id order: every node its project may use,
-            or the one node a service on one node is pinned to. Empty before
-            its first deployment, or with no node to run on.
+            The nodes it runs on, in id order: the live ones it is set to, or
+            with a volume the first of them alone. Empty before its first
+            deployment, or with no node to run on.
     ServiceInput:
       type: object
       required:
@@ -4325,6 +4355,19 @@ components:
           - $ref: '#/components/schemas/RegistryCredentials'
             description: For an image from a private registry, what it takes to pull it.
           - type: 'null'
+    ServiceNodesInput:
+      type: object
+      required:
+      - node_ids
+      properties:
+        node_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: |-
+            The nodes to run it on, by server id, each a live node: at least
+            one, and one alone for a service with a volume.
     ServiceRestart:
       type: object
       required:
@@ -4347,7 +4390,6 @@ components:
       - health_timeout
       - restart
       - auto_deploy
-      - one_node
       - memory_mib
       - cpu_millicores
       properties:
@@ -4379,15 +4421,7 @@ components:
           description: |-
             Where the service's volume is mounted in its container, an absolute
             path. A service with a volume runs on one node, and a deploy stops
-            it before starting the new one; blank for none, and the service runs
-            on every node or one, as `one_node` says.
-        one_node:
-          type: boolean
-          description: |-
-            Whether it runs on one node of its project, not on every one: for a
-            worker, a bot or a scheduler that must not run twice. Meridian moves
-            it when its node goes away. A service with a volume runs on one node
-            either way.
+            it before starting the new one; blank for none.
         memory_mib:
           type: integer
           description: |-

@@ -68,14 +68,10 @@ pub struct Settings {
     pub restart: Restart,
     pub auto_deploy: bool,
     /// Where the service's volume is mounted in its container: an absolute
-    /// path. Empty for none: the service then runs where `one_node` says;
-    /// with one it runs on one node.
+    /// path. Empty for none; with one the service runs on one node, the
+    /// first it names, where its data lives.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub volume_path: String,
-    /// Whether it runs on one node its project may use, not on every one:
-    /// for a worker, a bot or a scheduler that must not run twice. A service
-    /// with a volume runs on one node either way.
-    pub one_node: bool,
     /// The most memory each of its containers may use, in MiB; 0 for no
     /// limit.
     pub memory_mib: i64,
@@ -187,7 +183,6 @@ impl Settings {
             },
             auto_deploy: kind == KIND_REPO,
             volume_path: String::new(),
-            one_node: false,
             memory_mib: 0,
             cpu_millicores: 0,
             watch_paths: Vec::new(),
@@ -281,13 +276,6 @@ impl Settings {
     /// Whether the service has a volume, so it runs on one node.
     pub fn has_volume(&self) -> bool {
         !self.volume_path.is_empty()
-    }
-
-    /// Whether the service runs on one node, the one it is pinned to (see
-    /// `placement`), not on every node its project may use: it asks to, or
-    /// it has a volume.
-    pub fn on_one_node(&self) -> bool {
-        self.one_node || self.has_volume()
     }
 }
 

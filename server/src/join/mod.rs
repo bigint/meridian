@@ -161,7 +161,7 @@ pub async fn create_token(
 /// Takes a server out: it gives up its node index (which is remembered, for
 /// its machine joining again), its agent tokens stop working, the builds it
 /// claimed fail (its services' running deployments keep serving), and no
-/// project names it among its nodes any more (a project that named only it
+/// service names it among its nodes any more (a service that named only it
 /// may then use every node). Returns the ids of the agent tokens
 /// it revoked, whose open lines the caller hangs up once it commits. Pass
 /// a write transaction.
@@ -189,7 +189,7 @@ pub async fn delete(
     .bind(id)
     .execute(&mut *conn)
     .await?;
-    sqlx::query("DELETE FROM project_nodes WHERE server_id = $1")
+    sqlx::query("DELETE FROM service_nodes WHERE server_id = $1")
         .bind(id)
         .execute(&mut *conn)
         .await?;

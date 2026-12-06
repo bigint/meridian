@@ -81,7 +81,6 @@ const sectionValues: Record<Section, (s: Settings) => unknown[]> = {
     s.health_timeout,
     s.restart,
     s.volume_path,
-    s.one_node,
     s.memory_mib,
     s.cpu_millicores
   ]

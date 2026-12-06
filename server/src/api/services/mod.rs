@@ -10,6 +10,7 @@
 //!   again in a minute."
 //! - `POST /api/deployments/{id}/cancel` (cancelDeployment)
 //! - `POST /api/services/{id}/auto-deploy` (setServiceAutoDeploy)
+//! - `PUT /api/services/{id}/nodes` (putServiceNodes)
 //! - `GET /api/services/{id}/variables` (getServiceVariables), `PUT`
 //!   (putServiceVariables)
 //! - `PUT /api/services/{id}/registry` (putServiceRegistry), `DELETE`
@@ -21,6 +22,7 @@ pub mod convert;
 mod deploy;
 mod draft;
 mod history;
+mod nodes;
 mod registry;
 mod service;
 mod variables;
@@ -60,6 +62,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(history::list_service_deployments))
         .routes(routes!(deploy::set_service_auto_deploy))
+        .routes(routes!(nodes::put_service_nodes))
         .routes(routes!(deploy::rollback_deployment))
         .routes(routes!(deploy::cancel_deployment))
         .routes(routes!(deploy::retry_deployment))
@@ -160,8 +163,8 @@ async fn pin(state: &AppState, id: Uuid, source: &Source) -> Result<String, ApiE
 }
 
 /// After a deployment was made: for one that is deploying, a service that
-/// runs on one node (with a volume, or set to) and has nowhere to run is
-/// pinned to a node (see `placement::place`), then pages refresh. The
+/// has nowhere to run (its first deploy) is placed on a node (see
+/// `placement::place`), then pages refresh. The
 /// deployment is made whatever placing does: with no node, or a failure, it
 /// waits, and the sweep or the next deployment places it.
 async fn deployed(state: &AppState, d: &deployments::Deployment) {

@@ -39,7 +39,6 @@ export const staged = (
       "restart policy"
     ],
     [differ(a.volume_path, b.volume_path), "volume"],
-    [a.one_node !== b.one_node, "nodes"],
     [a.memory_mib !== b.memory_mib, "memory limit"],
     [a.cpu_millicores !== b.cpu_millicores, "CPU limit"]
   ];

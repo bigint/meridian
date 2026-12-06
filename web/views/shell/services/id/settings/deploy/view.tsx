@@ -2,10 +2,12 @@ import { SettingsTab } from "@/components/settings/layout";
 import { Field } from "@/components/ui/field";
 import { useService, useServiceCrumbs } from "../../frame";
 import { Pair, SectionForm } from "../section-form";
+import { NodesCard } from "./nodes-form";
 
-// A service's settings · Deploy: when a new container counts as healthy,
-// where its copies run and what each may use, and the volume that keeps
-// its data. Saving stages it for the next deploy.
+// A service's settings · Deploy: the nodes its copies run on, which apply
+// at once, then when a new container counts as healthy, what each copy may
+// use, and the volume that keeps its data, which stage for the next
+// deploy.
 export const ServiceDeployView = () => {
   const service = useService();
   useServiceCrumbs(
@@ -15,11 +17,18 @@ export const ServiceDeployView = () => {
   const s = service.draft ?? service.settings;
   return (
     <SettingsTab title="Deploy">
+      <NodesCard
+        id={service.id}
+        nodeIds={service.node_ids}
+        hasVolume={Boolean(
+          service.draft?.volume_path || service.settings.volume_path
+        )}
+      />
       <SectionForm
         service={service}
         section="deploy"
         title="Deploy"
-        meta="When a new container counts as healthy, where it runs, what it may use"
+        meta="When a new container counts as healthy, what it may use"
       >
         {(state) => (
           <>
@@ -86,21 +95,6 @@ export const ServiceDeployView = () => {
                 />
               </Field>
             </Pair>
-            <Field
-              label="Runs on"
-              hint="One node suits a worker, a bot or a scheduler that must not run twice; Meridian moves it if its node goes away. A service with a volume runs on one node either way."
-              name="one_node"
-              className="max-w-160"
-            >
-              <select
-                id="one_node"
-                name="one_node"
-                defaultValue={s.one_node ? "one" : "every"}
-              >
-                <option value="every">Every node of its project</option>
-                <option value="one">One node</option>
-              </select>
-            </Field>
             <Field
               label="Volume"
               hint="Where its data is mounted. A service with a volume runs on one node and restarts on deploy."

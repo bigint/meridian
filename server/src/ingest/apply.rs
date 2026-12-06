@@ -206,11 +206,10 @@ async fn claim(
     Ok((server, took_over))
 }
 
-/// Moves what was `old`'s, a rebuilt server, to `new`, its rebuild: the
-/// services pinned to it (`services.server_id`, see `placement`), whose
-/// desired state then deploys the ones with a volume there, and the
-/// projects that name it among their nodes. Every other service already
-/// runs on every node its project may use. Then it removes `old` as the
+/// Moves what was `old`'s, a rebuilt server, to `new`, its rebuild: every
+/// service that names it among its nodes names `new` instead, and desired
+/// state then deploys them there, the ones with a volume included. Then it
+/// removes `old` as the
 /// Servers page does, so it gives up its node index, and
 /// its agent tokens stop working. Its machine has been silent long enough
 /// to reclaim, so it holds no agent line to hang up; one left goes at its
@@ -221,15 +220,9 @@ async fn take_over(
     new: &Server,
     now: OffsetDateTime,
 ) -> Result<(), IngestError> {
-    sqlx::query("UPDATE services SET server_id = $1, updated_at = $2 WHERE server_id = $3")
-        .bind(new.id)
-        .bind(now)
-        .bind(old.id)
-        .execute(&mut *db)
-        .await?;
     sqlx::query(
-        "INSERT INTO project_nodes (project_id, server_id)
-         SELECT project_id, $1 FROM project_nodes WHERE server_id = $2
+        "INSERT INTO service_nodes (service_id, server_id)
+         SELECT service_id, $1 FROM service_nodes WHERE server_id = $2
          ON CONFLICT DO NOTHING",
     )
     .bind(new.id)

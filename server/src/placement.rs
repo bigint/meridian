@@ -1,19 +1,15 @@
-//! Where services run: their target nodes. A service whose current
-//! deployment runs on every node (the default) runs on every node its
-//! project may use; one that runs on one node, because it has a volume or
-//! asks to (`one_node`, for a worker or a bot that must not run twice),
-//! runs on one of them, the node it is pinned to (`services.server_id`). A
-//! project may use the live nodes `project_nodes` names for it, or every
-//! live node when it names none.
+//! Where services run: their target nodes. A service runs on the nodes
+//! `service_nodes` names for it, the live ones: one by default, which
+//! [`place`] picks on its first deploy, or more, picked in its settings, to
+//! run it in several places. A service whose current deployment has a
+//! volume runs on one node, the first it names: its data lives there.
 //!
-//! `services.server_id` is the node a service on one node is pinned to. It
-//! is kept when the service goes back to every node, so the node its data
-//! is on is remembered: a volume added back, or a rollback to a deployment
-//! with one, runs there again while its project may still use it. A service
-//! that never ran on one node has none.
+//! A service that is deploying and names no live node (it never ran, or
+//! every node it named was deleted) is placed on one (see [`pin`]).
 //!
 //! Desired state, settling deployments, the board and the API all read
-//! targets from here; [`place`] and [`repin`] are the only writers of a pin.
+//! targets from here; [`place`], [`repin`] and the service's settings are
+//! the only writers of `service_nodes`.
 
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -35,41 +31,29 @@ pub enum PlacementError {
     Store(#[from] sqlx::Error),
 }
 
-/// The live nodes, and the nodes each project that names some may use.
+/// The live nodes, and the nodes each service names.
 #[derive(Clone, Debug)]
 pub struct Fleet {
     /// Every live node, in id order.
     pub nodes: Vec<Server>,
-    /// The nodes each project names, for the projects that name any.
+    /// The nodes each service names, live or not, for the services that
+    /// name any.
     named: HashMap<Uuid, HashSet<Uuid>>,
 }
 
 impl Fleet {
-    /// Reads the live nodes and every project's named nodes.
+    /// Reads the live nodes and every service's named nodes.
     pub async fn load(conn: &mut PgConnection) -> Result<Self, sqlx::Error> {
         let nodes = servers::live_nodes(&mut *conn).await?;
         let mut named: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
         let rows =
-            sqlx::query_as::<_, (Uuid, Uuid)>("SELECT project_id, server_id FROM project_nodes")
+            sqlx::query_as::<_, (Uuid, Uuid)>("SELECT service_id, server_id FROM service_nodes")
                 .fetch_all(&mut *conn)
                 .await?;
-        for (project, server) in rows {
-            named.entry(project).or_default().insert(server);
+        for (service, server) in rows {
+            named.entry(service).or_default().insert(server);
         }
         Ok(Self { nodes, named })
-    }
-
-    /// The live nodes `project` may use, in id order.
-    pub fn allowed(&self, project: Uuid) -> impl Iterator<Item = &Server> {
-        let named = self.named.get(&project);
-        self.nodes
-            .iter()
-            .filter(move |n| named.is_none_or(|ids| ids.contains(&n.id)))
-    }
-
-    /// Whether `project` may use the live node `node`.
-    pub fn is_allowed(&self, project: Uuid, node: Uuid) -> bool {
-        self.allowed(project).any(|n| n.id == node)
     }
 
     /// The live node with this id.
@@ -77,59 +61,47 @@ impl Fleet {
         self.nodes.iter().find(|n| n.id == id)
     }
 
-    /// The nodes a service of `project` runs on, in id order: every node
-    /// the project may use, or, `on_one_node`, the node it is `pinned` to
-    /// while the project may still use it (none otherwise, until
-    /// [`place`] or [`repin`] pins it again).
-    pub fn targets(&self, project: Uuid, pinned: Option<Uuid>, on_one_node: bool) -> Vec<Uuid> {
-        if on_one_node {
-            pinned
-                .filter(|id| self.is_allowed(project, *id))
-                .into_iter()
-                .collect()
+    /// The nodes `service` runs on, in id order: the live nodes it names,
+    /// or, `with_volume`, the first of them alone.
+    pub fn targets(&self, service: Uuid, with_volume: bool) -> Vec<Uuid> {
+        let Some(named) = self.named.get(&service) else {
+            return Vec::new();
+        };
+        let live = self
+            .nodes
+            .iter()
+            .filter(|n| named.contains(&n.id))
+            .map(|n| n.id);
+        if with_volume {
+            live.take(1).collect()
         } else {
-            self.allowed(project).map(|n| n.id).collect()
+            live.collect()
         }
     }
 }
 
-/// A service as placement reads it, with its current deployment's volume
-/// and where it asks to run.
+/// A service as placement reads it, with its current deployment's volume.
 #[derive(Clone, Debug, sqlx::FromRow)]
 struct Placed {
     id: Uuid,
-    project_id: Uuid,
-    /// The node it is pinned to while it runs on one node, kept after: see
-    /// the module's doc.
-    server_id: Option<Uuid>,
     /// Whether it has a deployment to run: one deploying or active.
     deployed: bool,
     /// Its current deployment's volume path; empty for none.
     volume: String,
-    /// Whether its current deployment asks to run on one node.
-    one_node: bool,
 }
 
 impl Placed {
-    /// Whether it runs on one node: it has a volume, or asks to.
-    fn on_one_node(&self) -> bool {
-        self.one_node || !self.volume.is_empty()
-    }
-
     fn targets(&self, fleet: &Fleet) -> Vec<Uuid> {
         if !self.deployed {
             return Vec::new();
         }
-        fleet.targets(self.project_id, self.server_id, self.on_one_node())
+        fleet.targets(self.id, !self.volume.is_empty())
     }
 
-    /// Whether it runs on one node and has nowhere it may run, while its
-    /// project has a node to pin it to.
+    /// Whether it has a deployment to run and nowhere to run it, while
+    /// there is a node to place it on.
     fn needs_pin(&self, fleet: &Fleet) -> bool {
-        self.deployed
-            && self.on_one_node()
-            && self.targets(fleet).is_empty()
-            && fleet.allowed(self.project_id).next().is_some()
+        self.deployed && self.targets(fleet).is_empty() && !fleet.nodes.is_empty()
     }
 }
 
@@ -138,9 +110,8 @@ impl Placed {
 /// deploying one, else the newest active one.
 async fn placed(conn: &mut PgConnection, only: Option<Uuid>) -> Result<Vec<Placed>, sqlx::Error> {
     sqlx::query_as::<_, Placed>(
-        "SELECT s.id, s.project_id, s.server_id,
-             d.id IS NOT NULL AS deployed, COALESCE(d.settings ->> 'volume_path', '') AS volume,
-             COALESCE((d.settings ->> 'one_node')::boolean, false) AS one_node
+        "SELECT s.id, d.id IS NOT NULL AS deployed,
+             COALESCE(d.settings ->> 'volume_path', '') AS volume
            FROM services s LEFT JOIN LATERAL (
              SELECT x.id, x.settings FROM deployments x
              WHERE x.service_id = s.id AND x.status IN ('deploying', 'active')
@@ -199,7 +170,7 @@ impl Targets {
     }
 
     /// Whether `service`'s current deployment has a volume, so it runs on
-    /// its pinned node alone.
+    /// one node alone.
     pub fn has_volume(&self, service: Uuid) -> bool {
         self.with_volume.contains(&service)
     }
@@ -230,10 +201,9 @@ impl Targets {
 }
 
 /// Makes sure a service that is deploying has somewhere to run, and says
-/// where: its targets. A service whose current deployment runs on one node
-/// and has no node its project may still use is pinned (see [`pin`]); the global
-/// write lock is taken only then. [`PlacementError::NoNode`] when its
-/// project may use no live node at all.
+/// where: its targets. A service that names no live node is placed on one
+/// (see [`pin`]); the global write lock is taken only then.
+/// [`PlacementError::NoNode`] when there is no live node at all.
 pub async fn place(store: &Store, service_id: Uuid) -> Result<Vec<Uuid>, PlacementError> {
     let mut conn = store.read().acquire().await?;
     if let Some(targets) = settled(&mut conn, service_id).await? {
@@ -265,15 +235,14 @@ async fn settled(
         .await?
         .pop()
         .ok_or(PlacementError::NoService)?;
-    if fleet.allowed(svc.project_id).next().is_none() {
+    if fleet.nodes.is_empty() {
         return Err(PlacementError::NoNode);
     }
     Ok((!svc.needs_pin(&fleet)).then(|| svc.targets(&fleet)))
 }
 
-/// Pins every service on one node that has nowhere it may run (its node
-/// was deleted, or its project may no longer use it), and says how many
-/// moved. The global write lock is taken only when one needs it.
+/// Places every deploying or running service that names no live node
+/// (every node it named was deleted), and says how many moved. The global write lock is taken only when one needs it.
 pub async fn repin(store: &Store, now: OffsetDateTime) -> Result<u64, PlacementError> {
     let mut conn = store.read().acquire().await?;
     let fleet = Fleet::load(&mut conn).await?;
@@ -304,12 +273,11 @@ pub async fn repin_tx(conn: &mut PgConnection, now: OffsetDateTime) -> Result<u6
     Ok(moved)
 }
 
-/// Pins `svc` to the node its project may use with the most free memory
-/// at its last snapshot, among those not gone stale when there are any (a
-/// node that never said counts as none free; ties go to the lowest id).
-/// The data of
-/// one with a volume stays on the old node's: it starts empty on the new
-/// one.
+/// Places `svc` on the live node with the most free memory at its last
+/// snapshot, among those not gone stale when there are any (a node that
+/// never said counts as none free; ties go to the lowest id): it names
+/// that node alone from then on. The data of one with a volume stays on
+/// the old node's: it starts empty on the new one.
 async fn pin(
     conn: &mut PgConnection,
     fleet: &Fleet,
@@ -319,14 +287,21 @@ async fn pin(
     // The first of the best: max_by_key keeps the last of equals, so walk
     // from the highest id down.
     let best = fleet
-        .allowed(svc.project_id)
-        .collect::<Vec<_>>()
-        .into_iter()
+        .nodes
+        .iter()
         .rev()
         .max_by_key(|n| (!ingest::stale(n, now), n.memory_free.unwrap_or(0)))
         .ok_or(PlacementError::NoNode)?;
-    sqlx::query("UPDATE services SET server_id = $1, updated_at = $2 WHERE id = $3")
+    sqlx::query("DELETE FROM service_nodes WHERE service_id = $1")
+        .bind(svc.id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("INSERT INTO service_nodes (service_id, server_id) VALUES ($1, $2)")
+        .bind(svc.id)
         .bind(best.id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("UPDATE services SET updated_at = $1 WHERE id = $2")
         .bind(now)
         .bind(svc.id)
         .execute(&mut *conn)

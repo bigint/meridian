@@ -9,10 +9,8 @@ import {
 import { Facts } from "@/components/ui/facts";
 import { shortDate } from "@/lib/time";
 import { NameCard } from "./name-form";
-import { NodesCard } from "./nodes-form";
 
-// A project's settings · General: its name, the nodes it runs on, and what
-// it is.
+// A project's settings · General: its name and what it is.
 export const ProjectGeneralView = () => {
   const project = useProject();
   useProjectCrumbs(
@@ -26,7 +24,6 @@ export const ProjectGeneralView = () => {
         name={project.name}
         services={project.services.map((s) => s.name)}
       />
-      <NodesCard id={project.id} nodeIds={project.node_ids} />
       <SettingsCard id="project" title="Project">
         <CardBody>
           <Facts>

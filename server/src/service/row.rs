@@ -19,10 +19,6 @@ pub struct Service {
     pub settings: Json<Settings>,
     /// What the UI changed and hasn't applied yet.
     pub draft: Option<Json<Settings>>,
-    /// The node a service with a volume is pinned to (see `placement`).
-    /// It is kept after the volume is removed, so the node its data is on
-    /// is remembered; a service that never had a volume has none.
-    pub server_id: Option<Uuid>,
     /// The branch head Meridian last saw, for a repository service; for an
     /// image service, its image pinned to the digest Meridian last saw its
     /// tag name.
@@ -37,7 +33,7 @@ pub struct Service {
 pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Service>, sqlx::Error> {
     sqlx::query_as::<_, Service>(
         "SELECT services.id, project_id, projects.name AS project_name, services.name,
-             settings, draft, server_id, last_head, auto_deploy_paused_at, variables_changed_at
+             settings, draft, last_head, auto_deploy_paused_at, variables_changed_at
            FROM services JOIN projects ON projects.id = services.project_id
            WHERE services.id = $1",
     )
@@ -51,7 +47,7 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Service>, s
 pub async fn auto_deploying(db: impl PgExecutor<'_>) -> Result<Vec<Service>, sqlx::Error> {
     sqlx::query_as::<_, Service>(
         r#"SELECT services.id, project_id, projects.name AS project_name, services.name,
-             settings, draft, server_id, last_head, auto_deploy_paused_at, variables_changed_at
+             settings, draft, last_head, auto_deploy_paused_at, variables_changed_at
            FROM services JOIN projects ON projects.id = services.project_id
            WHERE settings @> '{"auto_deploy": true}'
            ORDER BY services.id"#,
@@ -64,7 +60,7 @@ pub async fn auto_deploying(db: impl PgExecutor<'_>) -> Result<Vec<Service>, sql
 pub async fn with_ids(db: impl PgExecutor<'_>, ids: &[Uuid]) -> Result<Vec<Service>, sqlx::Error> {
     sqlx::query_as::<_, Service>(
         "SELECT services.id, project_id, projects.name AS project_name, services.name,
-             settings, draft, server_id, last_head, auto_deploy_paused_at, variables_changed_at
+             settings, draft, last_head, auto_deploy_paused_at, variables_changed_at
            FROM services JOIN projects ON projects.id = services.project_id
            WHERE services.id = ANY($1) ORDER BY services.id",
     )

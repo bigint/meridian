@@ -171,8 +171,8 @@ impl fmt::Debug for Tunnel {
 }
 
 /// A service's copy on one node, resolved by Meridian: everything
-/// `meridian-node` needs to run it. A service runs a copy on every node its
-/// project may use, or, with a volume or when it asks to, on one node.
+/// `meridian-node` needs to run it. A service runs a copy on every node it
+/// may use, or, with a volume or when it asks to, on one node.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unit {
     /// `svc-<service>-0`.

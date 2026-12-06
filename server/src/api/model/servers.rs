@@ -40,7 +40,7 @@ pub struct ServerSummary {
     pub last_seen_at: Option<OffsetDateTime>,
     pub reporting: bool,
     pub stale: bool,
-    /// Whether it can run services now: a node, not deleted. A project's nodes are chosen among these.
+    /// Whether it can run services now: a node, not deleted. A service's nodes are chosen among these.
     pub live_node: bool,
 }
 

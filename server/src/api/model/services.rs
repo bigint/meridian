@@ -77,15 +77,9 @@ pub struct ServiceSettings {
     pub auto_deploy: bool,
     /// Where the service's volume is mounted in its container, an absolute
     /// path. A service with a volume runs on one node, and a deploy stops
-    /// it before starting the new one; blank for none, and the service runs
-    /// on every node or one, as `one_node` says.
+    /// it before starting the new one; blank for none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub volume_path: String,
-    /// Whether it runs on one node of its project, not on every one: for a
-    /// worker, a bot or a scheduler that must not run twice. Meridian moves
-    /// it when its node goes away. A service with a volume runs on one node
-    /// either way.
-    pub one_node: bool,
     /// The most memory each of its containers may use, in MiB; 0 for no
     /// limit.
     #[schema(value_type = isize)]
@@ -185,10 +179,20 @@ pub struct ServiceDetail {
     /// The credentials its image is pulled with from a private registry.
     #[schema(required)]
     pub registry: Option<RegistrySignIn>,
-    /// The nodes it runs on, in id order: every node its project may use,
-    /// or the one node a service on one node is pinned to. Empty before
-    /// its first deployment, or with no node to run on.
+    /// The nodes it is set to run on, by server id, in id order: one by
+    /// default, which Meridian picks on its first deploy; none before then.
+    pub node_ids: Vec<Uuid>,
+    /// The nodes it runs on, in id order: the live ones it is set to, or
+    /// with a volume the first of them alone. Empty before its first
+    /// deployment, or with no node to run on.
     pub nodes: Vec<NamedRef>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct ServiceNodesInput {
+    /// The nodes to run it on, by server id, each a live node: at least
+    /// one, and one alone for a service with a volume.
+    pub node_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]

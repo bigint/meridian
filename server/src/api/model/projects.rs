@@ -52,11 +52,6 @@ pub struct ProjectUpdate {
     #[serde(default)]
     #[schema(nullable = false)]
     pub name: Option<String>,
-    /// The nodes its services may run on, by server id, each a live node;
-    /// empty for every node.
-    #[serde(default)]
-    #[schema(nullable = false)]
-    pub node_ids: Option<Vec<Uuid>>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -65,8 +60,5 @@ pub struct ProjectDetail {
     pub name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
-    /// The nodes its services may run on, by server id, in id order; empty
-    /// for every node.
-    pub node_ids: Vec<Uuid>,
     pub services: Vec<ServiceSummary>,
 }

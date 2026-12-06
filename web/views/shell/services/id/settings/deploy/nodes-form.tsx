@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Flag } from "@/components/flag";
+import { countryOf } from "@/components/fleet";
 import { FieldErrors } from "@/components/form-errors";
 import { Spinner } from "@/components/pending";
 import { CardBody, CardFoot, SettingsCard } from "@/components/settings/layout";
@@ -8,22 +9,24 @@ import { Button } from "@/components/ui/button";
 import { Check } from "@/components/ui/field";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
-import { setProjectNodes } from "../../../../changes";
+import { setServiceNodes } from "../../../changes";
 
-// NodesCard picks the nodes a project runs on: every node, or only the
-// ticked ones. A service without a volume runs on each of them; one with a
-// volume runs on one.
+// NodesCard picks the nodes a service runs on, a copy on each: one by
+// default, which Meridian picks on its first deploy, or more to run it in
+// several places. A service with a volume runs on one, so it gets a radio
+// instead. Saving applies at once, not on deploy.
 export const NodesCard = ({
   id,
-  nodeIds
+  nodeIds,
+  hasVolume
 }: {
   id: string;
   nodeIds: string[];
+  hasVolume: boolean;
 }) => {
   const servers = useQuery(queries.servers());
-  const [some, setSome] = useState(nodeIds.length > 0);
   const save = useAction({
-    run: (form: FormData) => setProjectNodes(id, form),
+    run: (form: FormData) => setServiceNodes(id, form),
     done: () => ({ notice: "Nodes saved." })
   });
   const { error, errors } = problemsOf(save.error);
@@ -39,47 +42,40 @@ export const NodesCard = ({
           )}
           <fieldset className="flex flex-col gap-2">
             <legend className="sr-only">Runs on</legend>
-            <Check align="center">
-              <input
-                type="radio"
-                name="runs_on"
-                value="all"
-                checked={!some}
-                onChange={() => setSome(false)}
-              />
-              All nodes
-            </Check>
-            <Check align="center">
-              <input
-                type="radio"
-                name="runs_on"
-                value="some"
-                checked={some}
-                onChange={() => setSome(true)}
-              />
-              These nodes
-            </Check>
-            {some &&
-              (servers.data ? (
-                <div className="flex flex-col gap-2 pl-6">
-                  {nodes.length === 0 && (
-                    <p className="text-sm text-ink-muted">No nodes yet.</p>
-                  )}
-                  {nodes.map((n) => (
+            {servers.data ? (
+              <>
+                {nodes.length === 0 && (
+                  <p className="text-sm text-ink-muted">No nodes yet.</p>
+                )}
+                {nodes.map((n) => {
+                  const country = countryOf(n);
+                  const place = [n.labels.city, n.labels.region]
+                    .filter(Boolean)
+                    .join(" · ");
+                  return (
                     <Check key={n.id} align="center">
                       <input
-                        type="checkbox"
+                        type={hasVolume ? "radio" : "checkbox"}
                         name="node"
                         value={n.id}
                         defaultChecked={nodeIds.includes(n.id)}
                       />
-                      <span className="font-mono">{n.name}</span>
+                      <span className="inline-flex min-w-0 items-center gap-2">
+                        {country && <Flag code={country} />}
+                        <span className="font-mono">{n.name}</span>
+                        {place && (
+                          <span className="truncate text-ink-muted">
+                            {place}
+                          </span>
+                        )}
+                      </span>
                     </Check>
-                  ))}
-                </div>
-              ) : (
-                <Spinner />
-              ))}
+                  );
+                })}
+              </>
+            ) : (
+              <Spinner />
+            )}
             <FieldErrors errors={errors} name="node_ids" />
           </fieldset>
         </CardBody>
@@ -96,8 +92,12 @@ export const NodesCard = ({
           }
         >
           <span>
-            A service without a volume runs on every one of them; one with a
-            volume runs on one.
+            {nodeIds.length === 0
+              ? "Meridian picks one on its first deploy. "
+              : "Applies at once. "}
+            {hasVolume
+              ? "With a volume it runs on one node: moving it starts its data empty on the new one."
+              : "It runs a copy on each node ticked."}
           </span>
         </CardFoot>
       </form>

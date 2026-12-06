@@ -1,5 +1,5 @@
-//! Projects: the list, making one, one with its services, renaming one or
-//! setting the nodes it may use, and deleting one.
+//! Projects: the list, making one, one with its services, renaming one,
+//! and deleting one.
 //!
 //! - `GET /api/projects` (listProjects)
 //! - `POST /api/projects` (createProject)
@@ -7,7 +7,7 @@
 //! - `PATCH /api/projects/{id}` (updateProject)
 //! - `DELETE /api/projects/{id}` (deleteProject)
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 use axum::Json;
@@ -28,9 +28,8 @@ use super::services::{MSG_BAD_NAME, is_unique};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::deployments::Status;
 use crate::form::FieldErrors;
-use crate::placement;
 use crate::service::{self, Settings, valid_name};
-use crate::{servers, store};
+use crate::store;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -194,7 +193,6 @@ async fn get_project(
     .bind(project_id)
     .fetch_all(&mut *conn)
     .await?;
-    let node_ids = node_ids(&mut conn, project_id).await?;
     let mut services = Vec::with_capacity(rows.len());
     for (id, name, settings, status, domain) in rows {
         services.push(ServiceSummary {
@@ -209,30 +207,13 @@ async fn get_project(
         id: project_id,
         name: project_name,
         created_at,
-        node_ids,
         services,
     }))
 }
 
-/// The nodes a project names, by server id, in id order.
-async fn node_ids(
-    conn: &mut sqlx::PgConnection,
-    project_id: Uuid,
-) -> Result<Vec<Uuid>, sqlx::Error> {
-    sqlx::query_scalar::<_, Uuid>(
-        "SELECT server_id FROM project_nodes WHERE project_id = $1 ORDER BY server_id",
-    )
-    .bind(project_id)
-    .fetch_all(conn)
-    .await
-}
-
-/// Rename a project, or set the nodes it may use
+/// Rename a project
 ///
-/// A new name restarts its services with it in their variables. New nodes
-/// move its services: every service without a volume runs on each of them,
-/// and one with a volume moves to one of them when its node is no longer
-/// among them.
+/// A new name restarts its services with it in their variables.
 #[utoipa::path(
     patch,
     path = "/api/projects/{id}",
@@ -242,7 +223,7 @@ async fn node_ids(
     responses(
         (status = 204, description = "Saved."),
         (status = 404, description = "No such project.", body = ErrorBody),
-        (status = 422, description = "The form has problems, by field: name or node_ids.", body = FormErrors),
+        (status = 422, description = "The form has problems, by field: name.", body = FormErrors),
     )
 )]
 async fn update_project(
@@ -262,45 +243,12 @@ async fn update_project(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| ApiError::not_found("project"))?;
-    let mut changed = false;
-    if let Some(name) = name.filter(|name| *name != was) {
-        rename(&mut tx, id, name, now).await?;
-        changed = true;
-    }
-    if let Some(mut ids) = input.node_ids {
-        ids.sort_unstable();
-        ids.dedup();
-        let nodes = servers::live_nodes(&mut *tx).await?;
-        let live: HashSet<Uuid> = nodes.iter().map(|n| n.id).collect();
-        if ids.iter().any(|id| !live.contains(id)) {
-            return Err(FieldErrors::one("node_ids", "Pick nodes that are still there.").into());
-        }
-        if node_ids(&mut tx, id).await? != ids {
-            sqlx::query("DELETE FROM project_nodes WHERE project_id = $1")
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query(
-                "INSERT INTO project_nodes (project_id, server_id)
-                 SELECT $1, unnest($2::uuid[])",
-            )
-            .bind(id)
-            .bind(&ids)
-            .execute(&mut *tx)
-            .await?;
-            // Services with a volume on a node it may no longer use move.
-            placement::repin_tx(&mut tx, now)
-                .await
-                .map_err(ApiError::internal)?;
-            changed = true;
-        }
-    }
-    if !changed {
+    let Some(name) = name.filter(|name| *name != was) else {
         return Ok(StatusCode::NO_CONTENT);
-    }
+    };
+    rename(&mut tx, id, name, now).await?;
     tx.commit().await?;
-    // Every service's desired state carries the project's name, and its
-    // nodes decide where they run.
+    // Every service's desired state carries the project's name.
     state.changed();
     Ok(StatusCode::NO_CONTENT)
 }

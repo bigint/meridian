@@ -110,9 +110,8 @@ pub async fn record(
     Ok(moved)
 }
 
-/// Settles what no report moves, and says whether anything moved: pins
-/// the services that run on one node (a volume, or `one_node`) and have
-/// nowhere to run (see `placement::repin`), and settles every deployment
+/// Settles what no report moves, and says whether anything moved: places
+/// the services that have nowhere to run (see `placement::repin`), and settles every deployment
 /// still deploying again, so a node gone stale mid-deploy no longer holds
 /// one back, failing each one [`DEPLOY_TIMEOUT`] overdue that no node is
 /// still working toward. A deployment's wait counts from no earlier than
@@ -179,7 +178,7 @@ async fn settle(
     let Some(svc) = service::get(&mut *conn, d.service_id).await? else {
         return Ok(false);
     };
-    let targets = fleet.targets(svc.project_id, svc.server_id, d.settings.on_one_node());
+    let targets = fleet.targets(svc.id, d.settings.has_volume());
     let reports = sqlx::query_as::<_, (Uuid, String, Option<String>)>(
         "SELECT server_id, status, error FROM unit_reports
          WHERE unit_key = $1 AND deployment_id = $2 AND error IS DISTINCT FROM $3

@@ -570,11 +570,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename a project, or set the nodes it may use
-         * @description A new name restarts its services with it in their variables. New nodes
-         *     move its services: every service without a volume runs on each of them,
-         *     and one with a volume moves to one of them when its node is no longer
-         *     among them.
+         * Rename a project
+         * @description A new name restarts its services with it in their variables.
          */
         patch: operations["updateProject"];
         trace?: never;
@@ -747,6 +744,28 @@ export interface paths {
         put?: never;
         /** Pause or resume deploying on push */
         post: operations["setServiceAutoDeploy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{id}/nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the nodes a service runs on
+         * @description It runs a copy on each of them, at once: copies start on the new ones
+         *     and stop on the ones left out. A service with a volume runs on one node;
+         *     moving it starts its data empty on the new one.
+         */
+        put: operations["putServiceNodes"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1650,11 +1669,6 @@ export interface components {
             name: string;
             /** Format: date-time */
             created_at: string;
-            /**
-             * @description The nodes its services may run on, by server id, in id order; empty
-             *     for every node.
-             */
-            node_ids: string[];
             services: components["schemas"]["ServiceSummary"][];
         };
         ProjectInput: {
@@ -1666,11 +1680,6 @@ export interface components {
         ProjectUpdate: {
             /** @description Its new name; its services restart with it. */
             name?: string;
-            /**
-             * @description The nodes its services may run on, by server id, each a live node;
-             *     empty for every node.
-             */
-            node_ids?: string[];
         };
         QueryBucket: {
             /**
@@ -1840,7 +1849,7 @@ export interface components {
             last_seen_at: string | null;
             reporting: boolean;
             stale: boolean;
-            /** @description Whether it can run services now: a node, not deleted. A project's nodes are chosen among these. */
+            /** @description Whether it can run services now: a node, not deleted. A service's nodes are chosen among these. */
             live_node: boolean;
         };
         ServiceCount: {
@@ -1874,9 +1883,14 @@ export interface components {
             domains: string[];
             registry: components["schemas"]["RegistrySignIn"] | null;
             /**
-             * @description The nodes it runs on, in id order: every node its project may use,
-             *     or the one node a service on one node is pinned to. Empty before
-             *     its first deployment, or with no node to run on.
+             * @description The nodes it is set to run on, by server id, in id order: one by
+             *     default, which Meridian picks on its first deploy; none before then.
+             */
+            node_ids: string[];
+            /**
+             * @description The nodes it runs on, in id order: the live ones it is set to, or
+             *     with a volume the first of them alone. Empty before its first
+             *     deployment, or with no node to run on.
              */
             nodes: components["schemas"]["NamedRef"][];
         };
@@ -1889,6 +1903,13 @@ export interface components {
              */
             port?: number | null;
             registry?: components["schemas"]["RegistryCredentials"] | null;
+        };
+        ServiceNodesInput: {
+            /**
+             * @description The nodes to run it on, by server id, each a live node: at least
+             *     one, and one alone for a service with a volume.
+             */
+            node_ids: string[];
         };
         ServiceRestart: {
             /** @enum {string} */
@@ -1916,17 +1937,9 @@ export interface components {
             /**
              * @description Where the service's volume is mounted in its container, an absolute
              *     path. A service with a volume runs on one node, and a deploy stops
-             *     it before starting the new one; blank for none, and the service runs
-             *     on every node or one, as `one_node` says.
+             *     it before starting the new one; blank for none.
              */
             volume_path?: string;
-            /**
-             * @description Whether it runs on one node of its project, not on every one: for a
-             *     worker, a bot or a scheduler that must not run twice. Meridian moves
-             *     it when its node goes away. A service with a volume runs on one node
-             *     either way.
-             */
-            one_node: boolean;
             /**
              * @description The most memory each of its containers may use, in MiB; 0 for no
              *     limit.
@@ -3341,7 +3354,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The form has problems, by field: name or node_ids. */
+            /** @description The form has problems, by field: name. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3978,6 +3991,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    putServiceNodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceNodesInput"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Unreadable"];
+            401: components["responses"]["NotSignedIn"];
+            /** @description No such service. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The form has problems, by field: node_ids. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
                 };
             };
         };

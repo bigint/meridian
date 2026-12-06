@@ -91,7 +91,8 @@ pub use servers::{
 pub use services::{
     AutoDeployInput, DomainInput, DraftInput, RegistryCredentials, RegistrySignIn,
     RemoveServiceDomainParams, RestartPolicy, ServiceCreated, ServiceDetail, ServiceInput,
-    ServiceRestart, ServiceSettings, ServiceSource, ServiceSummary, SourceKind, Variables,
+    ServiceNodesInput, ServiceRestart, ServiceSettings, ServiceSource, ServiceSummary, SourceKind,
+    Variables,
 };
 pub use session::{FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User};
 pub use settings::{HubLocation, HubLocationRequest, Settings, UserSettingsRequest};

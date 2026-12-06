@@ -23,7 +23,6 @@ const sections = {
     "restart_policy",
     "max_retries",
     "volume_path",
-    "one_node",
     "memory_mib",
     "cpus"
   ]
@@ -110,9 +109,6 @@ const edited = (
         }
         next.health_timeout = timeout;
       }
-      if (form.has("one_node")) {
-        next.one_node = field(form, "one_node") === "one";
-      }
       if (form.has("memory_mib")) {
         const memory = limit(field(form, "memory_mib"));
         if (Number.isNaN(memory)) return { memory_mib: ["is not a number"] };
@@ -186,6 +182,21 @@ export const rollback = (id: string) => {
 // cancelDeployment stops a queued or building deployment.
 export const cancelDeployment = (id: string): Promise<void> => {
   return done(api.POST("/api/deployments/{id}/cancel", at(id)));
+};
+
+// setServiceNodes runs service id on the nodes ticked in the form, at once:
+// copies start on the new ones and stop on the ones left out.
+export const setServiceNodes = (id: string, form: FormData): Promise<void> => {
+  const nodeIds = form.getAll("node").map(String);
+  if (nodeIds.length === 0) {
+    throw new Invalid({ node_ids: ["Pick at least one node."] });
+  }
+  return done(
+    api.PUT("/api/services/{id}/nodes", {
+      ...at(id),
+      body: { node_ids: nodeIds }
+    })
+  );
 };
 
 // resumeAutoDeploy turns deploying on push back on after a rollback.

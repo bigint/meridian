@@ -10,7 +10,9 @@ use uuid::Uuid;
 
 use super::convert::{changes, deployment_with_actor, settings_out, source_in};
 use super::registry::{credentials_error, credentials_in};
-use super::{MSG_BAD_NAME, MSG_NO_VAULT, deployed, head, is_foreign_key, is_unique, pin_with};
+use super::{
+    MSG_BAD_NAME, MSG_NO_VAULT, deployed, head, is_foreign_key, is_unique, nodes, pin_with,
+};
 use crate::api::github::github_failure;
 use crate::api::model::{
     ErrorBody, FormErrors, IdParams, NamedRef, RegistrySignIn, ServiceCreated, ServiceDetail,
@@ -200,6 +202,7 @@ pub(super) async fn get_service(
         Some(d) => Some(deployment_with_actor(&mut *conn, &d).await?),
         None => None,
     };
+    let node_ids = nodes::named(&mut conn, svc.id).await?;
     let targets = Targets::of_service(&mut conn, svc.id).await?;
     let nodes = targets
         .of(svc.id)
@@ -227,6 +230,7 @@ pub(super) async fn get_service(
         domain: domains.first().cloned(),
         domains,
         registry,
+        node_ids,
         nodes,
     }))
 }

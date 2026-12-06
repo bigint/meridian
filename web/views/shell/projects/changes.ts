@@ -24,22 +24,6 @@ export const renameProject = (id: string, form: FormData): Promise<void> => {
   );
 };
 
-// setProjectNodes limits project id to the nodes ticked in the form, or
-// lets it use every node when the form says "all". Its services follow.
-export const setProjectNodes = (id: string, form: FormData): Promise<void> => {
-  const nodeIds =
-    field(form, "runs_on") === "all" ? [] : form.getAll("node").map(String);
-  if (field(form, "runs_on") !== "all" && nodeIds.length === 0) {
-    throw new Invalid({ node_ids: ["Pick at least one node."] });
-  }
-  return done(
-    api.PATCH("/api/projects/{id}", {
-      params: { path: { id } },
-      body: { node_ids: nodeIds }
-    })
-  );
-};
-
 // deleteProject deletes project id and its services; Meridian removes them
 // from their servers.
 export const deleteProject = (id: string): Promise<void> => {

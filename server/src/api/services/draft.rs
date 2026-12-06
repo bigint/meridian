@@ -6,8 +6,10 @@ use sqlx::types::Json as Stored;
 use uuid::Uuid;
 
 use super::convert::{changes, settings_in};
+use super::nodes::{self, MSG_VOLUME_ONE_NODE};
 use crate::api::model::{DraftInput, ErrorBody, FormErrors, IdParams};
 use crate::api::{ApiError, AppState, JsonBody, Path};
+use crate::form::FieldErrors;
 use crate::{service, store};
 
 /// Stage settings; nothing deploys until they are applied
@@ -34,6 +36,10 @@ pub(super) async fn update_service_draft(
     let svc = service::get(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
+    // A volume lives on one node: a service on more must drop to one first.
+    if next.has_volume() && nodes::named(&mut tx, id).await?.len() > 1 {
+        return Err(FieldErrors::one("volume_path", MSG_VOLUME_ONE_NODE).into());
+    }
     // A draft equal to the settings is no draft.
     let draft = (changes(&svc.settings, &next) > 0).then_some(Stored(&next));
     set_draft(&mut tx, svc.id, draft).await?;

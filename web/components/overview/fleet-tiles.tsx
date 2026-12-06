@@ -9,7 +9,7 @@ import {
 import { StatTile } from "@/components/charts/stat-tile";
 import { SummaryTiles } from "@/components/charts/summary-tiles";
 import { windowOf } from "@/components/service/window";
-import { fleetNow, type RecentDeployment, tag, week } from "./figures";
+import { fleetNow, type RecentDeployment, week } from "./figures";
 import { useFleetHour } from "./fleet-now";
 
 // The fleet's headline figures over the range, and the week's deploys.
@@ -39,16 +39,7 @@ export const FleetTiles = ({
       {deploys && (
         <StatTile
           label="Deploys, 7 days"
-          value={`${deploys.succeeded} / ${deploys.finished}`}
-          delta={{
-            text: `${deploys.failed.length} failed`,
-            tone: deploys.failed.length ? "bad" : "flat"
-          }}
-          note={
-            deploys.failed.length
-              ? `failed: ${deploys.failed.slice(0, 3).map(tag).join(", ")}${deploys.failed.length > 3 ? ", …" : ""}`
-              : "failed: none"
-          }
+          value={String(deploys.perDay.reduce((a, b) => a + b, 0))}
           spark={deploys.perDay}
           tone="3"
         />

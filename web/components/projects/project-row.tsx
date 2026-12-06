@@ -7,7 +7,7 @@ import type { ServiceSummary } from "./data";
 type Project = components["schemas"]["Project"];
 type Last = components["schemas"]["LastDeploy"];
 
-// One project as the projects list shows it, as a card or a table row.
+// One project as the projects list shows it, as a card.
 // services is undefined until the project's own read answers.
 export type ProjectRow = {
   project: Project;
@@ -16,11 +16,9 @@ export type ProjectRow = {
   // The project's services couldn't be read.
   unread: boolean;
   newest: Last | undefined;
-  // When its newest deploy began, ms; 0 for none.
-  at: number;
 };
 
-// What a project's newest deployment says, for its card and table row.
+// What a project's newest deployment says, for its card.
 export const lastDeploy = (d: Last | undefined) => {
   if (!d) return undefined;
   const look = deploymentLook(d.status);

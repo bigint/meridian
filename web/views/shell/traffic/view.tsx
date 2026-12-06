@@ -10,11 +10,7 @@ import { useServiceFilter } from "@/components/traffic/filter";
 import { RequestsView } from "@/components/traffic/requests-view";
 import { type Series, shortenedMessages } from "@/components/traffic/series";
 import { Tiles } from "@/components/traffic/summary";
-import {
-  TopCountries,
-  TopPaths,
-  TopStatuses
-} from "@/components/traffic/top-lists";
+import { TopCountries, TopStatuses } from "@/components/traffic/top-lists";
 import { Tabs } from "@/components/ui/tabs";
 import { queries } from "@/lib/api/queries";
 import { useSearchParams } from "@/lib/navigation";
@@ -110,20 +106,14 @@ export const TrafficView = ({ tab }: { tab: TrafficTab }) => {
       <TrafficTabs tab={tab} />
 
       {tab === "live" ? (
-        <>
-          <div className="flex flex-wrap items-center gap-3">
-            <RangePicker value={range} onChange={setRange} />
-          </div>
-          <RequestsView
-            key={`${serviceId}:${range}`}
-            view={view}
-            error={live.error}
-            onRetry={() => void live.refetch()}
-            names={names}
-            serviceId={serviceId}
-            range={range}
-          />
-        </>
+        <RequestsView
+          key={serviceId}
+          view={view}
+          error={live.error}
+          onRetry={() => void live.refetch()}
+          names={names}
+          serviceId={serviceId}
+        />
       ) : (
         <Overview
           range={range}
@@ -176,9 +166,6 @@ const Overview = ({
     }),
     enabled: !serviceId
   });
-  const paths = useQuery(
-    queries.historyTop({ ...scope, range, by: "path", limit: 10 })
-  );
   const countries = useQuery(
     queries.historyTop({ ...scope, range, by: "country", limit: 8 })
   );
@@ -225,7 +212,6 @@ const Overview = ({
             range={range}
           />
         )}
-        <TopPaths read={paths} range={range} />
         <TopCountries read={countries} total={total ?? null} range={range} />
         <TopStatuses read={statuses} total={total ?? null} range={range} />
       </div>

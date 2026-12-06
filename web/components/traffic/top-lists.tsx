@@ -5,7 +5,6 @@ import { Meter } from "@/components/charts/meter";
 import { Flag } from "@/components/flag";
 import { Badge } from "@/components/page";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
-import { NoValue } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
 import { countryName } from "@/lib/country";
 import { Panel } from "./panel";
@@ -13,69 +12,7 @@ import { statusTone } from "./requests";
 import { windowLabel } from "./series";
 
 type Top = components["schemas"]["HistoryTop"];
-type Row = Top["rows"][number];
 type TopRead = UseQueryResult<Top>;
-
-// The share of requests that were server errors, in the badge tone it
-// deserves: quiet below 1%, warning from 1%, bad from 2%.
-const Errors = ({ row }: { row: Row }) => {
-  if (row.requests === 0) return <NoValue />;
-  const share = (row.errors / row.requests) * 100;
-  const text = formatValue(share, "percent");
-  if (share >= 2) return <Badge tone="bad">{text}</Badge>;
-  if (share >= 1) return <Badge tone="warn">{text}</Badge>;
-  return <>{text}</>;
-};
-
-export const TopPaths = ({ read, range }: { read: TopRead; range: string }) => {
-  return (
-    <Panel
-      title="Top paths"
-      note={`by requests · ${windowLabel(range, read.data?.warnings)}`}
-      warnings={read.data?.warnings}
-    >
-      <HistoryState query={read}>
-        {(top) => (
-          <TableWrap>
-            <Table>
-              <thead>
-                <tr>
-                  <th scope="col">Path</th>
-                  <th scope="col" className="text-end">
-                    Requests
-                  </th>
-                  <th scope="col" className="text-end">
-                    p95
-                  </th>
-                  <th scope="col" className="text-end">
-                    Errors
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {top.rows.length === 0 && (
-                  <EmptyRow columns={4}>No requests in this range.</EmptyRow>
-                )}
-                {top.rows.map((r) => (
-                  <tr key={r.key}>
-                    <td className="font-mono">{r.key === "" ? "/" : r.key}</td>
-                    <td className="text-end">
-                      {formatValue(r.requests, "count")}
-                    </td>
-                    <td className="text-end">{formatValue(r.p95, "ms")}</td>
-                    <td className="text-end">
-                      <Errors row={r} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          </TableWrap>
-        )}
-      </HistoryState>
-    </Panel>
-  );
-};
 
 // The share column: a meter and the percentage.
 const Share = ({ value, total }: { value: number; total: number }) => {

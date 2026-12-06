@@ -268,13 +268,11 @@ pub enum SeriesBy {
     Replica,
     StatusClass,
     Country,
-    Path,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TopBy {
-    Path,
     Country,
     Status,
     ClientIp,

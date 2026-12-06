@@ -356,6 +356,11 @@ export const nearestCloudflareLocation = (
   return best;
 };
 
+// How a Cloudflare location reads wherever it shows: "cf-" and its code in
+// lowercase, `LHR` → "cf-lhr".
+export const cloudflareName = (code: string): string =>
+  `cf-${code.toLowerCase()}`;
+
 // The location code a CF-Ray ends in, `8f1a…-LHR` → "LHR"; "" for a ray
 // without one.
 export const rayLocation = (ray: string): string => {

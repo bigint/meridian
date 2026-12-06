@@ -424,7 +424,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The busiest paths, countries, statuses or clients over a range */
+        /** The busiest countries, statuses or clients over a range */
         get: operations["historyTop"];
         put?: never;
         post?: never;
@@ -2928,7 +2928,7 @@ export interface operations {
                 /** @description Comma list: cpu, cpu_percent, memory, memory_percent, network_rx, network_tx, disk_read, disk_write, load1, disk_used, requests, errors_4xx, errors_5xx, error_rate, p50, p95, p99, egress */
                 metrics: string;
                 range?: "1h" | "6h" | "24h" | "7d" | "30d";
-                by?: "service" | "server" | "replica" | "status_class" | "country" | "path";
+                by?: "service" | "server" | "replica" | "status_class" | "country";
             };
             header?: never;
             path?: never;
@@ -2985,7 +2985,7 @@ export interface operations {
                 /** @description The server, project, service or deployment; not for fleet. */
                 id?: string;
                 range?: "1h" | "6h" | "24h" | "7d" | "30d";
-                by: "path" | "country" | "status" | "client_ip";
+                by: "country" | "status" | "client_ip";
                 limit?: number;
             };
             header?: never;

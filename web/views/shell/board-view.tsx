@@ -120,10 +120,6 @@ export const BoardView = ({ path }: { path: string }) => {
     }),
     enabled: on.enabled && read.data?.view === "servers"
   });
-  const top = useQuery({
-    ...queries.historyTop({ scope: "fleet", by: "path", range, limit: 50 }),
-    ...on
-  });
   const byService = useQuery({
     ...queries.historySeries({
       scope: "fleet",
@@ -337,7 +333,6 @@ export const BoardView = ({ path }: { path: string }) => {
                 range={range}
                 summary={data}
                 series={series.data}
-                top={top.data?.rows}
                 deployments={recent.data?.deployments}
               />
             )}

@@ -29,7 +29,6 @@ export type Request = {
   // The proxy's name live ("svc-<id>-web"), the service's name stored.
   service: string;
   serviceId: string | null;
-  country: string;
   ray: string;
   // Logged by a node that passed the request on, and no row of the node
   // that served it has come yet.
@@ -92,7 +91,6 @@ export const parseRequest = (
     took: num(o.duration) / 1e6,
     service,
     serviceId: serviceId(service),
-    country: str(o.country),
     ray: str(o.cf_ray),
     forwarded: service === "remote"
   };
@@ -112,7 +110,6 @@ export const storedRequest = (row: QueryResult["rows"][number]): Incoming => {
     took: num(row.duration_us) / 1000,
     service: str(row.service),
     serviceId: sid,
-    country: str(row.country),
     ray: str(row.cf_ray),
     forwarded: false,
     cursor: id || undefined

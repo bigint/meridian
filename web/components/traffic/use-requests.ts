@@ -1,6 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RANGE_MS, type Range } from "@/components/charts/format";
 import { queries } from "@/lib/api/queries";
 import type { Batch, LiveStatus, LogView } from "./live-feed";
 import {
@@ -11,13 +10,12 @@ import {
   type Request,
   storedRequest
 } from "./requests";
-import type { Warning } from "./series";
 
 // Stored rows a page.
 const PAGE = 100;
 
 // Where the next stored page starts: older than a cursor, or before a time
-// (Unix seconds). null once the pages reach the range's start.
+// (Unix seconds). null once the pages reach the oldest request kept.
 type Next = { before?: string; to: number } | null;
 
 // What reading stored requests last said.
@@ -27,7 +25,6 @@ export type Stored = {
   // The first page has been asked for.
   started: boolean;
   error: unknown;
-  warnings: Warning[];
 };
 
 // Where stored pages go on from once the oldest rows were let go: older
@@ -44,16 +41,14 @@ const resumeFrom = (rows: Request[]): Next => {
 
 // useRequests is the requests list and how it fills: the proxy's live lines
 // at the top as they come (held back while paused), the stored ones paged in
-// below, back to the range's start. Narrowed to a service, only its rows
+// below, back to the oldest ClickHouse keeps. Narrowed to a service, only its rows
 // count toward the rows the list keeps.
 export const useRequests = ({
   view,
-  serviceId,
-  range
+  serviceId
 }: {
   view: LogView | undefined;
   serviceId: string | null;
-  range: Range;
 }) => {
   const client = useQueryClient();
   const [rows, setRows] = useState<Request[]>([]);
@@ -65,13 +60,8 @@ export const useRequests = ({
     next: null,
     loading: false,
     started: false,
-    error: null,
-    warnings: []
+    error: null
   });
-  // The range's start, fixed when the view opens.
-  const [from] = useState(
-    () => Math.floor(Date.now() / 1000) - RANGE_MS[range] / 1000
-  );
   // Lines already taken (a stream can repeat itself), the next row id, the
   // rows now (for the handlers), and what waits while paused.
   const seen = useRef(new Set<string>());
@@ -167,7 +157,8 @@ export const useRequests = ({
         ...queries.runQuery(null, {
           source: "http",
           service: serviceId ?? undefined,
-          from,
+          // From the start: the API reads back only as far as it keeps.
+          from: 0,
           to: Math.min(next.to, Math.floor(Date.now() / 1000)),
           before: next.before,
           limit: PAGE,
@@ -179,16 +170,7 @@ export const useRequests = ({
       });
       take(result.rows.map(storedRequest));
       setNext(result.before ? { before: result.before, to: next.to } : null);
-      setStored((s) => ({
-        ...s,
-        loading: false,
-        warnings: [
-          ...s.warnings,
-          ...result.warnings.filter(
-            (w) => !s.warnings.some((had) => had.message === w.message)
-          )
-        ]
-      }));
+      setStored((s) => ({ ...s, loading: false }));
     } catch (error) {
       // Trying again asks for the same page.
       setStored((s) => ({
@@ -200,7 +182,7 @@ export const useRequests = ({
     } finally {
       busy.current = false;
     }
-  }, [client, from, serviceId, take, setNext]);
+  }, [client, serviceId, take, setNext]);
 
   // The first stored page loads with the view.
   const first = useRef(false);

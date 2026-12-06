@@ -820,7 +820,6 @@ paths:
           - replica
           - status_class
           - country
-          - path
       responses:
         '200':
           description: The series. Times are Unix seconds.
@@ -888,7 +887,7 @@ paths:
     get:
       tags:
       - History
-      summary: The busiest paths, countries, statuses or clients over a range
+      summary: The busiest countries, statuses or clients over a range
       operationId: historyTop
       parameters:
       - name: scope
@@ -927,7 +926,6 @@ paths:
         schema:
           type: string
           enum:
-          - path
           - country
           - status
           - client_ip

@@ -17,14 +17,8 @@ const CLASSES: {
   { label: "5xx", tone: "bad", test: (s) => s >= 500 }
 ];
 
-// The range's responses by status class, and the path behind most 5xx.
-export const StatusCodes = ({
-  rows,
-  paths
-}: {
-  rows: TopRow[];
-  paths: TopRow[] | undefined;
-}) => {
+// The range's responses by status class.
+export const StatusCodes = ({ rows }: { rows: TopRow[] }) => {
   const total = rows.reduce((sum, r) => sum + r.requests, 0);
   const parts = CLASSES.map((c) => ({
     label: c.label,
@@ -33,11 +27,6 @@ export const StatusCodes = ({
       .filter((r) => c.test(Number(r.key)))
       .reduce((sum, r) => sum + r.requests, 0)
   }));
-  const fivexx = parts[3]?.value ?? 0;
-  // The path that answered most of the 5xx, when one did.
-  const worst = [...(paths ?? [])].sort((a, b) => b.errors - a.errors)[0];
-  const mostly =
-    worst && fivexx > 0 && worst.errors * 2 > fivexx ? worst.key || "/" : null;
   if (total === 0) {
     return (
       <p className="p-4 text-xs text-ink-muted">No requests in this range.</p>
@@ -56,12 +45,6 @@ export const StatusCodes = ({
               <dd>
                 {formatValue(p.value, "count")} ·{" "}
                 {formatValue((p.value / total) * 100, "percent")}
-                {p.label === "5xx" && mostly && (
-                  <>
-                    {" "}
-                    · mostly <span className="font-mono">{mostly}</span>
-                  </>
-                )}
               </dd>
             </div>
           ))}

@@ -6,7 +6,6 @@ import {
   type Range
 } from "@/components/charts/format";
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";
-import type { components } from "@/lib/api/schema";
 import {
   fleetNow,
   type HistorySeries,
@@ -21,19 +20,16 @@ import {
 } from "./figures";
 import { useFleetHour } from "./fleet-now";
 
-type TopRow = components["schemas"]["HistoryTopRow"];
 // The fleet's headline figures over the range, and the week's deploys.
 export const FleetTiles = ({
   range,
   summary,
   series,
-  top,
   deployments
 }: {
   range: Range;
   summary: HistorySummary;
   series: HistorySeries | undefined;
-  top: TopRow[] | undefined;
   deployments: RecentDeployment[] | undefined;
 }) => {
   const now = Date.now();
@@ -45,22 +41,7 @@ export const FleetTiles = ({
   const perMin = (v: number | null | undefined) =>
     v == null ? null : v / minutes;
 
-  // The path that served most of the 5xx: named only when it holds at least
-  // half of the range's 5xx (requests times the rate), so the note never
-  // claims more than the top rows show.
-  const total5xx =
-    requests?.value != null && errors?.value != null
-      ? (requests.value * errors.value) / 100
-      : null;
-  const worst = top
-    ?.filter((r) => r.errors > 0)
-    .sort((a, b) => b.errors - a.errors)[0];
-  const errorNote =
-    errors?.value === 0
-      ? "no 5xx in this range"
-      : worst && total5xx && worst.errors >= total5xx / 2
-        ? `most 5xx on ${worst.key}`
-        : undefined;
+  const errorNote = errors?.value === 0 ? "no 5xx in this range" : undefined;
   const p50 = last(values(line(series, "p50")));
   const p99 = last(values(line(series, "p99")));
   // CPU and memory now, from the same read as the sidebar's.

@@ -4,7 +4,11 @@ import { Flag } from "@/components/flag";
 import { countryOf } from "@/components/fleet";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
-import { cloudflareLocation, rayLocation } from "@/lib/cloudflare-locations";
+import {
+  cloudflareLocation,
+  cloudflareName,
+  rayLocation
+} from "@/lib/cloudflare-locations";
 import { countryName } from "@/lib/country";
 
 type Server = components["schemas"]["ServerSummary"];
@@ -58,7 +62,7 @@ const cloudflareStop = (code: string): Stop => {
   const place = cloudflareLocation(code);
   return {
     kind: "cloudflare",
-    name: `cf-${code.toLowerCase()}`,
+    name: cloudflareName(code),
     detail: place
       ? [place.city, countryName(place.country)].filter(Boolean).join(", ")
       : "",

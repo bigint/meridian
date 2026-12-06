@@ -9,7 +9,6 @@ import { queries } from "@/lib/api/queries";
 import { DiskChart, MetricCharts, ReplicaCharts } from "./metric-charts";
 import { METRICS } from "./metric-series";
 import { MetricTiles } from "./metric-tiles";
-import { BusiestPaths } from "./paths";
 import { StatusCodes } from "./status-codes";
 import { type Window, WindowNote, windowOf } from "./window";
 
@@ -60,13 +59,9 @@ export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
       by: "replica"
     })
   );
-  const paths = useQuery(
-    queries.historyTop({ ...scope, by: "path", limit: 5 })
-  );
   const statuses = useQuery(
     queries.historyTop({ ...scope, by: "status", limit: 50 })
   );
-  const pathsWindow = windowOf(range, paths.data);
   const statusWindow = windowOf(range, statuses.data);
 
   return (
@@ -104,15 +99,6 @@ export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
       </div>
       <ChartGrid label="Requests">
         <Panel
-          title="Busiest paths"
-          meta={`by requests · ${pathsWindow.label}`}
-          window={pathsWindow}
-        >
-          <HistoryState query={paths}>
-            {(data) => <BusiestPaths rows={data.rows} />}
-          </HistoryState>
-        </Panel>
-        <Panel
           title="Status codes"
           meta={
             statuses.data
@@ -125,9 +111,7 @@ export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
           window={statusWindow}
         >
           <HistoryState query={statuses}>
-            {(data) => (
-              <StatusCodes rows={data.rows} paths={paths.data?.rows} />
-            )}
+            {(data) => <StatusCodes rows={data.rows} />}
           </HistoryState>
         </Panel>
       </ChartGrid>

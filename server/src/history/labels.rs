@@ -76,8 +76,7 @@ impl Labeler {
 
     /// How a group of a series grouped `by` reads: a service's or server's
     /// name, a replica (`<server id>/<replica>`), "Other" past the top ten,
-    /// an empty country as "Unknown", an empty path as "/", and anything else
-    /// as it is.
+    /// an empty country as "Unknown", and anything else as it is.
     pub async fn label(&mut self, by: &str, group: &str) -> Result<String, sqlx::Error> {
         if group == OTHER {
             return Ok("Other".to_owned());
@@ -91,7 +90,6 @@ impl Labeler {
                 self.replica(id(server), replica).await
             }
             "country" if group.is_empty() => Ok("Unknown".to_owned()),
-            "path" if group.is_empty() => Ok("/".to_owned()),
             _ => Ok(group.to_owned()),
         }
     }

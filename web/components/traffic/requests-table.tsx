@@ -1,5 +1,5 @@
 import { memo, useRef } from "react";
-import { formatValue, type Range } from "@/components/charts/format";
+import { formatValue } from "@/components/charts/format";
 import { Flag } from "@/components/flag";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
@@ -8,16 +8,20 @@ import { Button } from "@/components/ui/button";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { Truncate } from "@/components/ui/text";
 import { SpacerRow, useVirtualRows } from "@/components/ui/virtual";
-import { cloudflareLocation, rayLocation } from "@/lib/cloudflare-locations";
+import {
+  cloudflareLocation,
+  cloudflareName,
+  rayLocation
+} from "@/lib/cloudflare-locations";
 import { clockSeconds } from "@/lib/time";
 import { type Request, statusTone } from "./requests";
 import type { Stored } from "./use-requests";
 
-const COLUMNS = 9;
+const COLUMNS = 8;
 const ROW = 37; // px a row takes before it is measured
 
 // The Cloudflare location that took a request, from its ray: its flag and
-// code, its city as a tooltip. Nothing for a request that came past none.
+// name (cf-lhr), its city as a tooltip. Nothing for a request that came past none.
 const Edge = ({ ray }: { ray: string }) => {
   const code = rayLocation(ray);
   if (!code) return null;
@@ -25,7 +29,7 @@ const Edge = ({ ray }: { ray: string }) => {
   return (
     <span className="inline-flex items-center gap-1.5" title={place?.city}>
       {place && <Flag code={place.country} />}
-      {code}
+      {cloudflareName(code)}
     </span>
   );
 };
@@ -37,11 +41,14 @@ const RequestRow = memo(
   ({
     r,
     name,
+    country,
     index,
     measure
   }: {
     r: Request;
     name: string;
+    // The serving server's country, for its flag; "" when unknown.
+    country: string;
     index: number;
     measure: (el: HTMLElement | null) => void;
   }) => {
@@ -70,17 +77,14 @@ const RequestRow = memo(
           )}
         </td>
         <td className="truncate">
-          {r.server}
+          <span className="inline-flex items-center gap-1.5">
+            {country && <Flag code={country} />}
+            {r.server}
+          </span>
           {r.via && <span className="text-ink-faint"> via {r.via}</span>}
         </td>
         <td className="truncate">
           <Edge ray={r.ray} />
-        </td>
-        <td className="truncate">
-          <span className="inline-flex items-center gap-1.5">
-            <Flag code={r.country} />
-            {r.country}
-          </span>
         </td>
       </tr>
     );
@@ -89,24 +93,26 @@ const RequestRow = memo(
 RequestRow.displayName = "RequestRow";
 
 // The requests, newest first, and below them where the stored pages stand:
-// loading, Load older, the range's start, or what went wrong. Only the rows
+// loading, Load older, the oldest kept, or what went wrong. Only the rows
 // in view are drawn; the columns are fixed, so they hold their width
 // whichever rows are.
 export const RequestsTable = ({
   shown,
   any,
   nameOf,
+  countryOf,
   stored,
   full,
   unavailable,
   problem,
-  range,
   onLoadOlder
 }: {
   shown: readonly Request[];
   // There are rows, before the filters.
   any: boolean;
   nameOf: (r: Request) => string;
+  // A server's country by its name, for the Served by flag.
+  countryOf: (server: string) => string;
   stored: Stored;
   // The list holds the most it keeps.
   full: boolean;
@@ -114,7 +120,6 @@ export const RequestsTable = ({
   unavailable: boolean;
   // A 422's own sentence.
   problem: string | null;
-  range: Range;
   onLoadOlder: () => void;
 }) => {
   const scroller = useRef<HTMLDivElement>(null);
@@ -153,14 +158,11 @@ export const RequestsTable = ({
               <th scope="col" className="w-36">
                 Service
               </th>
-              <th scope="col" className="w-40">
+              <th scope="col" className="w-44">
                 Served by
               </th>
               <th scope="col" className="w-24">
                 Cloudflare
-              </th>
-              <th scope="col" className="w-20">
-                Country
               </th>
             </tr>
           </thead>
@@ -185,6 +187,7 @@ export const RequestsTable = ({
                   key={item.key}
                   r={r}
                   name={nameOf(r)}
+                  country={countryOf(r.server)}
                   index={item.index}
                   measure={list.measure}
                 />
@@ -224,7 +227,7 @@ export const RequestsTable = ({
               !stored.error && (
                 <tr>
                   <td colSpan={COLUMNS} className="text-center text-ink-faint">
-                    Start of the {range}: nothing older is kept in it.
+                    The oldest stored request: nothing older is kept.
                   </td>
                 </tr>
               )}

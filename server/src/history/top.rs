@@ -1,5 +1,5 @@
-//! Top lists: a scope's busiest paths, countries, statuses or clients over
-//! a range, from the stored requests.
+//! Top lists: a scope's busiest countries, statuses or clients over a
+//! range, from the stored requests.
 
 use serde::Deserialize;
 
@@ -44,7 +44,6 @@ pub async fn top(
         _ => return Err(ParamError::new(format!("limit must be 1–{MAX_TOP}")).into()),
     };
     let key = match by {
-        TopBy::Path => "path",
         TopBy::Country => "country",
         TopBy::Status => "toString(status)",
         TopBy::ClientIp => "client_ip",

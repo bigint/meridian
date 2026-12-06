@@ -1,0 +1,398 @@
+//! The board's data: every app on every server it targets or runs on,
+//! each a cell with its drift state. It loads with the same fixed set of
+//! queries however large the fleet, in one read transaction so the cells
+//! agree with each other; filtering, grouping and paging happen in memory
+//! (`layout`).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use uuid::Uuid;
+
+use sqlx::PgConnection;
+use time::OffsetDateTime;
+
+use super::state::{State, health_rank};
+use crate::ingest;
+use crate::placement::Targets;
+use crate::servers::{Labels, Server};
+
+/// The server labels the board filters and groups by.
+pub const LABELS: [&str; 3] = ["region", "provider", "role"];
+
+#[derive(Debug, thiserror::Error)]
+#[error("board: read {what}")]
+pub struct FleetError {
+    what: &'static str,
+    #[source]
+    source: sqlx::Error,
+}
+
+fn read(what: &'static str) -> impl FnOnce(sqlx::Error) -> FleetError {
+    move |source| FleetError { what, source }
+}
+
+/// A service as the board shows it. The board calls its rows apps, as its
+/// API does.
+#[derive(Clone, Debug)]
+pub struct App {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub project_name: String,
+    pub service: String,
+}
+
+/// A server as the board shows it: its row, whether its agent has ever
+/// reported, and whether it has gone quiet since.
+#[derive(Clone, Debug)]
+pub struct Host {
+    pub server: Server,
+    pub reporting: bool,
+    pub stale: bool,
+}
+
+impl Host {
+    pub fn new(server: Server, now: OffsetDateTime) -> Self {
+        Self {
+            reporting: server.last_seen_at.is_some(),
+            stale: ingest::stale(&server, now),
+            server,
+        }
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.server.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.server.name
+    }
+
+    /// One of its labels, or blank.
+    pub fn label(&self, key: &str) -> &str {
+        self.server.labels.get(key).map_or("", String::as_str)
+    }
+}
+
+/// One app on one server, and its state there.
+#[derive(Clone, Debug)]
+pub struct Cell {
+    pub app_id: Uuid,
+    pub server_id: Uuid,
+    pub state: State,
+    /// What the server reported running, never the deployment's version
+    /// standing in for it. A container without a version counts as blank.
+    pub versions: Vec<String>,
+    /// The worst health among its containers; blank when none said.
+    pub health: String,
+    /// The release's version; blank when there is none.
+    pub release: String,
+}
+
+impl Cell {
+    /// The first version running, or blank.
+    pub fn version(&self) -> &str {
+        self.versions
+            .iter()
+            .find(|v| !v.is_empty())
+            .map_or("", String::as_str)
+    }
+}
+
+/// A project, for the filters.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct Project {
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// What the board, the map and the server pages narrow it by. Blank strings
+/// and `None` are no filter.
+#[derive(Clone, Debug, Default)]
+pub struct Filters {
+    pub project: Option<Uuid>,
+    /// Part of a service's name, any case.
+    pub app_query: String,
+    /// A service's whole name.
+    pub service: String,
+    pub state: String,
+    /// A label to group by, "none", or blank for automatic.
+    pub group: String,
+    /// "apps" or "servers".
+    pub view: String,
+    pub page: i64,
+    /// Server labels by key (region, provider, role).
+    pub labels: Labels,
+    pub app_id: Option<Uuid>,
+    pub server_id: Option<Uuid>,
+}
+
+/// The apps × servers grid and everything around it.
+#[derive(Clone, Debug)]
+pub struct Board {
+    pub filters: Filters,
+    pub apps: HashMap<Uuid, App>,
+    pub servers: HashMap<Uuid, Host>,
+    /// The version of each app's newest active deployment.
+    pub releases: HashMap<Uuid, String>,
+    pub projects: Vec<Project>,
+    /// Apps with a deploy going out: queued, building or deploying.
+    pub deploying: HashSet<Uuid>,
+    /// The values each label in [`LABELS`] takes across the whole fleet,
+    /// whatever the filters.
+    pub label_values: BTreeMap<String, Vec<String>>,
+    pub(super) all: Vec<Cell>,
+}
+
+/// One container running a service on a server.
+struct Container {
+    version: String,
+    health: String,
+}
+
+impl Board {
+    /// Reads the board. Pass a read transaction, so every query sees the
+    /// same moment.
+    pub async fn load(
+        db: &mut PgConnection,
+        filters: Filters,
+        now: OffsetDateTime,
+    ) -> Result<Self, FleetError> {
+        let every = all_servers(&mut *db).await?;
+        let label_values = label_values(&every);
+        let servers: HashMap<Uuid, Host> = every
+            .into_iter()
+            .filter(|s| filters.server_id.is_none_or(|id| s.id == id))
+            .filter(|s| {
+                filters
+                    .labels
+                    .iter()
+                    .all(|(key, value)| value.is_empty() || s.labels.get(key) == Some(value))
+            })
+            .map(|s| (s.id, Host::new(s, now)))
+            .collect();
+        let (apps, assigned) = apps(&mut *db, &filters, &servers).await?;
+        let releases = releases(&mut *db, &apps).await?;
+        let projects =
+            sqlx::query_as::<_, Project>("SELECT id, name FROM projects ORDER BY name, id")
+                .fetch_all(&mut *db)
+                .await
+                .map_err(read("projects"))?;
+        let deploying = sqlx::query_scalar::<_, Uuid>(
+            "SELECT DISTINCT service_id FROM deployments
+             WHERE status IN ('queued', 'building', 'deploying')",
+        )
+        .fetch_all(&mut *db)
+        .await
+        .map_err(read("deployments"))?
+        .into_iter()
+        .collect();
+        let running = running(&mut *db, &apps, &servers).await?;
+
+        let mut board = Self {
+            filters,
+            apps,
+            servers,
+            releases,
+            projects,
+            deploying,
+            label_values,
+            all: Vec::new(),
+        };
+        let pairs: BTreeSet<(Uuid, Uuid)> =
+            assigned.iter().chain(running.keys()).copied().collect();
+        for pair in pairs {
+            let containers = running.get(&pair).map_or(&[][..], Vec::as_slice);
+            if let Some(cell) = board.cell(pair, assigned.contains(&pair), containers) {
+                board.all.push(cell);
+            }
+        }
+        Ok(board)
+    }
+
+    /// The cell of `app` on `server`, or `None` when it has no state to
+    /// show.
+    fn cell(
+        &self,
+        (app_id, server_id): (Uuid, Uuid),
+        assigned: bool,
+        containers: &[Container],
+    ) -> Option<Cell> {
+        let host = self.servers.get(&server_id)?;
+        let mut versions = Vec::new();
+        let mut health: Option<(&str, usize)> = None;
+        for c in containers {
+            push_unique(&mut versions, &c.version);
+            if !c.health.is_empty() {
+                let rank = health_rank(&c.health);
+                if health.is_none_or(|(_, worst)| rank < worst) {
+                    health = Some((&c.health, rank));
+                }
+            }
+        }
+        let release = self.releases.get(&app_id).cloned().unwrap_or_default();
+        let state = State::decide(assigned, &versions, &release, host.reporting, host.stale)?;
+        Some(Cell {
+            app_id,
+            server_id,
+            state,
+            versions,
+            health: health.map_or_default(|(h, _)| h.to_owned()),
+            release,
+        })
+    }
+}
+
+/// The services the filters keep, as apps, and the (app, server) pairs
+/// among the board's servers where Meridian runs them: each app's targets
+/// (see `placement`).
+async fn apps(
+    db: &mut PgConnection,
+    filters: &Filters,
+    servers: &HashMap<Uuid, Host>,
+) -> Result<(HashMap<Uuid, App>, HashSet<(Uuid, Uuid)>), FleetError> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: Uuid,
+        project_id: Uuid,
+        name: String,
+        project_name: String,
+    }
+    let services = sqlx::query_as::<_, Row>(
+        "SELECT services.id, services.project_id, services.name, projects.name AS project_name
+         FROM services JOIN projects ON projects.id = services.project_id
+         ORDER BY projects.name, services.name, services.id",
+    )
+    .fetch_all(&mut *db)
+    .await
+    .map_err(read("services"))?;
+    let targets = Targets::load(&mut *db).await.map_err(read("targets"))?;
+    let query = filters.app_query.to_lowercase();
+    let mut apps = HashMap::new();
+    for sv in services {
+        if filters.app_id.is_some_and(|id| id != sv.id)
+            || filters.project.is_some_and(|id| id != sv.project_id)
+            || (!filters.service.is_empty() && sv.name != filters.service)
+            || (!query.is_empty() && !sv.name.to_lowercase().contains(&query))
+        {
+            continue;
+        }
+        apps.insert(
+            sv.id,
+            App {
+                id: sv.id,
+                project_id: sv.project_id,
+                project_name: sv.project_name,
+                service: sv.name,
+            },
+        );
+    }
+    let assigned = targets
+        .pairs()
+        .filter(|(app, server)| apps.contains_key(app) && servers.contains_key(server))
+        .collect();
+    Ok((apps, assigned))
+}
+
+/// Each app's release: the tag of its newest active deployment's image.
+async fn releases(
+    db: &mut PgConnection,
+    apps: &HashMap<Uuid, App>,
+) -> Result<HashMap<Uuid, String>, FleetError> {
+    Ok(sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT DISTINCT ON (d.service_id) d.service_id, d.image FROM deployments d
+         WHERE d.status = 'active' ORDER BY d.service_id, d.id DESC",
+    )
+    .fetch_all(db)
+    .await
+    .map_err(read("releases"))?
+    .into_iter()
+    .filter(|(service_id, _)| apps.contains_key(service_id))
+    .map(|(service_id, image)| (service_id, image_tag(&image).to_owned()))
+    .collect())
+}
+
+/// The containers running each app on each server, as agents last reported.
+async fn running(
+    db: &mut PgConnection,
+    apps: &HashMap<Uuid, App>,
+    servers: &HashMap<Uuid, Host>,
+) -> Result<HashMap<(Uuid, Uuid), Vec<Container>>, FleetError> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        service_id: Uuid,
+        server_id: Uuid,
+        version: Option<String>,
+        health: Option<String>,
+    }
+    let placements = sqlx::query_as::<_, Row>(
+        "SELECT service_id, server_id, version, health
+           FROM placements WHERE state = 'running' AND service_id IS NOT NULL
+           ORDER BY id",
+    )
+    .fetch_all(db)
+    .await
+    .map_err(read("placements"))?;
+    let mut running: HashMap<(Uuid, Uuid), Vec<Container>> = HashMap::new();
+    for p in placements {
+        if apps.contains_key(&p.service_id) && servers.contains_key(&p.server_id) {
+            running
+                .entry((p.service_id, p.server_id))
+                .or_default()
+                .push(Container {
+                    version: p.version.unwrap_or_default(),
+                    health: p.health.unwrap_or_default(),
+                });
+        }
+    }
+    Ok(running)
+}
+
+/// Every server not deleted, by name: a deleted one is gone from the
+/// fleet, and its agent can't report.
+async fn all_servers(db: &mut PgConnection) -> Result<Vec<Server>, FleetError> {
+    sqlx::query_as::<_, Server>(
+        "SELECT id, machine_id, name, hostname, labels,
+             latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
+             roles, tailnet_name, tailnet_ip, node_index,
+             tailscale_id, subnet_routed, proxy_address, memory_free, collect_health, deleted_at
+           FROM servers WHERE deleted_at IS NULL ORDER BY name, id",
+    )
+    .fetch_all(db)
+    .await
+    .map_err(read("servers"))
+}
+
+/// The values each filter label takes across `servers`, sorted; every label
+/// is present, with no values when no server has it.
+fn label_values(servers: &[Server]) -> BTreeMap<String, Vec<String>> {
+    LABELS
+        .iter()
+        .map(|key| {
+            let values: BTreeSet<&str> = servers
+                .iter()
+                .filter_map(|s| s.labels.get(*key))
+                .map(String::as_str)
+                .filter(|v| !v.is_empty())
+                .collect();
+            (
+                (*key).to_owned(),
+                values.into_iter().map(str::to_owned).collect(),
+            )
+        })
+        .collect()
+}
+
+/// The tag of an image reference: "d42" for
+/// "builder-1.example.ts.net:5000/1-2:d42@sha256:…", blank when it has none.
+pub fn image_tag(image: &str) -> &str {
+    let name = image.split_once('@').map_or(image, |(name, _)| name);
+    match name.rsplit_once(':') {
+        Some((_, tag)) if !tag.contains('/') => tag,
+        _ => "",
+    }
+}
+
+fn push_unique(list: &mut Vec<String>, value: &str) {
+    if !list.iter().any(|v| v == value) {
+        list.push(value.to_owned());
+    }
+}

@@ -1,0 +1,90 @@
+[workspace]
+resolver = "3"
+members = ["proto", "proxy", "node", "server"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+repository = "https://github.com/bigint/meridian"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+
+# A member lists only dependencies its code uses. Cargo checks this itself,
+# across all of a package's targets; rustc's own unused_crate_dependencies
+# never fires under cargo, which asks it to stay quiet.
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+
+[workspace.dependencies]
+meridian-proto = { path = "proto" }
+
+aes-gcm = "0.11.1"
+anyhow = "1.0.105"
+arc-swap = "1.9.5"
+argon2 = "0.6.0"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+base64 = "0.23.1"
+bollard = "0.22.0"
+bytes = "1.12.2"
+cap-std = "4.0.3"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+flate2 = "1.1.11"
+futures-util = "0.3.34"
+hex = "0.4.3"
+# DNS messages for meridian-node's private DNS; no resolver, no DNSSEC.
+hickory-proto = { version = "0.26.4", default-features = false, features = ["std"] }
+hkdf = "0.13.0"
+hmac = "0.13.0"
+http = "1.6.0"
+http-body-util = "0.1.5"
+httpdate = "1.0.3"
+hyper = { version = "1.13.0", features = ["client", "http1", "http2", "server"] }
+hyper-util = { version = "0.1.21", features = ["client-legacy", "http1", "http2", "server-auto", "server-graceful", "tokio"] }
+mimalloc = "0.1.52"
+nix = { version = "0.32.0", default-features = false, features = ["signal"] }
+rand = "0.10.4"
+# TLS is rustls with aws-lc-rs, for the X25519MLKEM768 post-quantum key
+# exchange, which ring lacks: the provider is ours to install.
+reqwest = { version = "0.13.5", default-features = false, features = ["charset", "http2", "json", "rustls-no-provider", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
+rustls-native-certs = "0.8.5"
+rustls-pki-types = { version = "1", features = ["std"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.3"
+socket2 = "0.6.5"
+sqlx = { version = "0.9.1", default-features = false, features = ["json", "macros", "migrate", "postgres", "runtime-tokio", "time", "tls-rustls-aws-lc-rs-native-roots", "uuid"] }
+subtle = "2.6.1"
+tar = { version = "0.4.46", default-features = false }
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+time = { version = "0.3.55", features = ["formatting", "parsing", "serde-well-known"] }
+tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+tokio-util = "0.7.20"
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.6.11", default-features = false, features = ["fs", "compression-br", "compression-gzip"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["fmt", "json", "env-filter"] }
+url = "2.5.9"
+utoipa = { version = "6.0.0", features = ["axum_extras", "preserve_order", "preserve_path_order", "time", "uuid", "yaml"] }
+utoipa-axum = "0.3.0"
+# Ids are UUIDv7s Postgres makes; Rust only reads, writes and compares them.
+uuid = { version = "1.29.3", features = ["serde"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+# Debug info goes; symbol names stay, so a panic's backtrace names functions.
+strip = "debuginfo"

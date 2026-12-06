@@ -1,0 +1,29 @@
+# The build context for Dockerfile: the Cargo workspace (every crate, since
+# the workspace needs all of its members), the web app, and Meridian's
+# licence with what lists its crates'. Everything else stays out.
+*
+!/Cargo.toml
+!/Cargo.lock
+!/rust-toolchain.toml
+!/about.toml
+!/about.hbs
+!/LICENSE
+!/proto/
+!/proxy/
+!/node/
+!/server/
+!/web/
+
+# Never in the context, wherever they are.
+**/.env*
+**/node_modules/
+**/.DS_Store
+
+# Not part of the build: the API contract and other images' files.
+/server/api/
+/*/Dockerfile
+/*/Dockerfile.dockerignore
+
+# Build outputs.
+/web/dist/
+/web/*.tsbuildinfo

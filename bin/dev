@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Runs the Rust server and the Vite dev server together: open
+# http://localhost:3000. Ctrl-C stops both. Run bin/setup once first.
+#
+# To build real repositories, set GITHUB_PAT (a personal access token) before
+# running this, or set it in Settings → GitHub: the server reads
+# branches and commits from GitHub.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Homebrew's rustup is keg-only: put it, and what cargo installs, on PATH.
+if command -v brew >/dev/null 2>&1; then
+  PATH="$(brew --prefix rustup)/bin:$HOME/.cargo/bin:$PATH"
+  export PATH
+fi
+
+export MERIDIAN_URL=http://localhost:3000
+export MERIDIAN_SECRET_KEY=development-secret-key-base-not-for-production
+# Seals variable values. Development only.
+export MERIDIAN_SECRETS_KEY="${MERIDIAN_SECRETS_KEY:-ZGV2ZWxvcG1lbnQtc2VjcmV0cy1rZXktMzItYnl0ZXM=}"
+
+# up NAME ARGS...: starts container NAME, running it from ARGS the first time.
+up() {
+  local name=$1
+  shift
+  [ -n "$(docker ps --filter "name=^$name\$" --format '{{.Names}}')" ] ||
+    { [ -n "$(docker ps -a --filter "name=^$name\$" --format '{{.Names}}')" ] && docker start "$name" >/dev/null; } ||
+    docker run -d --name "$name" "$@" >/dev/null
+}
+
+if ! command -v docker >/dev/null || ! docker info >/dev/null 2>&1; then
+  echo "bin/dev: Meridian keeps its records in Postgres and its history in ClickHouse, which bin/dev runs in Docker: start Docker" >&2
+  exit 1
+fi
+
+# The Postgres and ClickHouse a control server runs, as install.sh pins them.
+image() { sed -n "s/^$1=//p" "$root/install.sh"; }
+
+# The records: a Postgres the server migrates on start.
+up meridian-dev-postgres -p 127.0.0.1:5432:5432 -e POSTGRES_USER=meridian -e POSTGRES_PASSWORD=meridian -e POSTGRES_DB=meridian \
+  -v meridian-dev-postgres:/var/lib/postgresql "$(image POSTGRES_IMAGE)" ||
+  { echo "bin/dev: couldn't start meridian-dev-postgres" >&2; exit 1; }
+export MERIDIAN_DATABASE_URL=postgres://meridian:meridian@127.0.0.1:5432/meridian
+
+# History: a ClickHouse the server reads and writes.
+up meridian-dev-clickhouse -p 127.0.0.1:8123:8123 -e CLICKHOUSE_DB=meridian -e CLICKHOUSE_USER=meridian -e CLICKHOUSE_PASSWORD=meridian \
+  -v meridian-dev-clickhouse:/var/lib/clickhouse "$(image CLICKHOUSE_IMAGE)" ||
+  { echo "bin/dev: couldn't start meridian-dev-clickhouse" >&2; exit 1; }
+export MERIDIAN_CLICKHOUSE_URL=http://127.0.0.1:8123
+export MERIDIAN_CLICKHOUSE_USER=meridian
+export MERIDIAN_CLICKHOUSE_PASSWORD=meridian
+export MERIDIAN_CLICKHOUSE_DB=meridian
+
+pids=()
+# shellcheck disable=SC2329 # the EXIT trap runs it
+stop() {
+  trap - INT TERM EXIT
+  for pid in "${pids[@]}"; do
+    # Each runs in its own process group: signal the whole group, so cargo
+    # run's binary and Vite's workers stop too.
+    kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  wait
+}
+trap stop EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+set -m
+(cd "$root" && exec cargo run -p meridian-server) &
+pids+=($!)
+(cd "$root/web" && exec pnpm dev) &
+pids+=($!)
+set +m
+
+# Stop both as soon as either exits. (macOS's bash 3.2 has no wait -n.)
+while kill -0 "${pids[0]}" 2>/dev/null && kill -0 "${pids[1]}" 2>/dev/null; do
+  sleep 1
+done
+# Exit as the one that stopped did, so a crash isn't a success.
+status=0
+for pid in "${pids[@]}"; do
+  if ! kill -0 "$pid" 2>/dev/null; then
+    wait "$pid" || status=$?
+    break
+  fi
+done
+exit "$status"

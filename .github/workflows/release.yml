@@ -1,0 +1,294 @@
+# Builds and publishes the app, proxy, node and builder images when a version tag is pushed.
+#
+# Releasing:
+#   1. Set the version in Cargo.toml's [workspace.package], and land it.
+#   2. Tag that commit vX.Y.Z and push the tag.
+#   3. The first time an image name is published, its GHCR package is
+#      private, and the `public` job fails naming it: make that package
+#      public in its settings on GitHub, then re-run the failed jobs.
+name: Release
+
+on:
+  push:
+    tags: [ "v*" ]
+
+permissions:
+  contents: read
+
+# One release at a time, in the order the tags came, so two never move
+# :latest or the latest release at once.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+# Actions are pinned by commit; Dependabot moves the pins and their tags.
+jobs:
+  # Nothing is published from a commit that fails CI's checks.
+  checks:
+    uses: ./.github/workflows/ci.yml
+    with:
+      checks-only: true
+
+  # What this tag is. `newest` is the highest vX.Y.Z of them all, the one
+  # release that moves :latest and the latest release. GitHub goes by date,
+  # and a patch to an older line (v0.2.5 after v0.3.0) is newer by date
+  # only, so neither ever goes back.
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      newest: ${{ steps.check.outputs.newest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Place the tag among the others
+        id: check
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          newest=false
+          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            highest=$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' |
+              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+            if [ "$TAG" = "$highest" ]; then newest=true; fi
+          fi
+          echo "newest=$newest" >> "$GITHUB_OUTPUT"
+
+  # Each image is built once per platform, on a runner of that platform, so
+  # nothing runs under emulation and the two build side by side. Beside the
+  # checks: each is pushed by digest only, with no tag, so nothing points at
+  # it until `images` below names it, once the checks pass. Each carries an
+  # SBOM and full provenance. The layers come from CI's cache on main, for
+  # both platforms; a release saves none, as no later tag could read it.
+  build:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        name: [ meridian, meridian-proxy, meridian-node, meridian-builder ]
+        arch: [ amd64, arm64 ]
+        include:
+          - name: meridian-proxy
+            file: proxy/Dockerfile
+          - name: meridian-node
+            file: node/Dockerfile
+            target: node
+          # The builder image shares the node image's Rust build, and so its
+          # cached layers.
+          - name: meridian-builder
+            file: node/Dockerfile
+            target: builder
+            shares: meridian-node
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    name: build (${{ matrix.name }}, ${{ matrix.arch }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # GHCR wants lowercase names; a fork's owner may not be.
+      - name: Name the image
+        id: repo
+        run: echo "images=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      # The repository is where the app's join lines fetch install.sh from,
+      # so a fork's are its own.
+      - id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/${{ matrix.arch }}
+          sbom: true
+          provenance: mode=max
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            REPOSITORY=${{ github.repository }}
+          cache-from: |
+            type=gha,scope=${{ matrix.shares || matrix.name }}-${{ matrix.arch }}
+            type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
+          outputs: type=image,name=${{ steps.repo.outputs.images }}/${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true
+      - name: Keep the digest
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "$DIGEST" > digest
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.name }}-${{ matrix.arch }}
+          path: digest
+          retention-days: 1
+          if-no-files-found: error
+
+  # Nothing is published from a commit that fails CI's checks: each image's
+  # two platforms are joined under the tag only once they pass. :latest
+  # moves below, once all four are out. Each is signed with cosign, keyless,
+  # as this workflow, by digest: what was pushed, whatever the tag names
+  # later. The only job that may ask GitHub for an identity token.
+  images:
+    needs: [ checks, build ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      matrix:
+        name: [ meridian, meridian-proxy, meridian-node, meridian-builder ]
+    name: image (${{ matrix.name }})
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: digest-${{ matrix.name }}-amd64
+          path: amd64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: digest-${{ matrix.name }}-arm64
+          path: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Join the platforms under the tag, and sign the image
+        env:
+          NAME: ${{ matrix.name }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$NAME"
+          amd64="$(cat amd64/digest)"
+          arm64="$(cat arm64/digest)"
+          for digest in "$amd64" "$arm64"; do [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; done
+          docker buildx imagetools create -t "$image:$TAG" "$image@$amd64" "$image@$arm64"
+          digest="$(docker buildx imagetools inspect "$image:$TAG" --format '{{json .Manifest}}' | jq -er .digest)"
+          cosign sign --yes "$image@$digest"
+
+  # install.sh and meridian-node pull the images on every host without
+  # registry credentials, but GHCR makes a new package private. So nothing
+  # points at the images, neither :latest nor the release, until each can
+  # be pulled, and its signature checked, without logging in. Their digests
+  # go into the release's install.sh.
+  public:
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    outputs:
+      meridian: ${{ steps.check.outputs.meridian }}
+      proxy: ${{ steps.check.outputs.meridian-proxy }}
+      node: ${{ steps.check.outputs.meridian-node }}
+      builder: ${{ steps.check.outputs.meridian-builder }}
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Pull each image as anyone would
+        id: check
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          images="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          private=()
+          for name in meridian meridian-proxy meridian-node meridian-builder; do
+            if ! digest="$(docker buildx imagetools inspect "$images/$name:$TAG" --format '{{json .Manifest}}' | jq -er .digest)"; then
+              private+=("$name")
+              continue
+            fi
+            cosign verify "$images/$name@$digest" \
+              --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
+            echo "$name=$digest" >> "$GITHUB_OUTPUT"
+          done
+          for name in "${private[@]}"; do
+            echo "::error::$images/$name:$TAG can't be pulled without logging in. Make the $name package public (its Package settings on GitHub, Change visibility), then re-run the failed jobs."
+          done
+          [ ${#private[@]} -eq 0 ]
+
+  # :latest moves for all four images together, and only for the newest
+  # release: a tag with a hyphen (v1.0.0-rc.1) is a pre-release, which fresh
+  # installs don't get, and an older line's patch never takes it back.
+  latest:
+    needs: [version, public]
+    if: ${{ needs.version.outputs.newest == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Point :latest at this release
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          images="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          for name in meridian meridian-proxy meridian-node meridian-builder; do
+            docker buildx imagetools create -t "$images/$name:latest" "$images/$name:$TAG"
+          done
+
+  # The release page, with notes, once its images can be pulled, and its
+  # own install.sh with that file's SHA-256: the README's line fetches the
+  # latest release's copy, which installs that release's images by digest,
+  # so the script and the images always match. install.sh runs everything
+  # from images, so no binaries are attached.
+  release:
+    needs: [version, public]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The copy attached names the tag as its default release, its
+      # images' digests, and this repository owner's GHCR as where they
+      # come from, so a fork's release installs the fork's images. The
+      # release is made with it, so the latest release never lacks one.
+      # Which release is "latest" is said, never left to GitHub: only the
+      # newest one is.
+      - name: Create the release with its install.sh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          NEWEST: ${{ needs.version.outputs.newest }}
+          MERIDIAN_DIGEST: ${{ needs.public.outputs.meridian }}
+          PROXY_DIGEST: ${{ needs.public.outputs.proxy }}
+          NODE_DIGEST: ${{ needs.public.outputs.node }}
+          BUILDER_DIGEST: ${{ needs.public.outputs.builder }}
+        run: |
+          set_line() {
+            sed -i "s|^$1=.*|$1=$2|" install.sh
+            grep -qxF "$1=$2" install.sh
+          }
+          set_line DEFAULT_VERSION "$TAG"
+          set_line DEFAULT_IMAGES "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          for digest in MERIDIAN_DIGEST PROXY_DIGEST NODE_DIGEST BUILDER_DIGEST; do
+            [[ "${!digest}" =~ ^sha256:[0-9a-f]{64}$ ]]
+            set_line "$digest" "${!digest}"
+          done
+          sha256sum install.sh > install.sh.sha256
+          flags=(--latest=false)
+          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+          if [ "$NEWEST" = true ]; then flags=(--latest); fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" install.sh install.sh.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" install.sh install.sh.sha256 --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes "${flags[@]}"
+          fi

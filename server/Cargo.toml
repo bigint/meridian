@@ -1,0 +1,56 @@
+[package]
+name = "meridian-server"
+description = "Meridian's control plane: the API, the live hub and the background work"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "meridian"
+path = "src/main.rs"
+
+[dependencies]
+meridian-proto.workspace = true
+
+aes-gcm.workspace = true
+anyhow.workspace = true
+argon2.workspace = true
+axum = { workspace = true, features = ["query", "ws"] }
+base64.workspace = true
+bytes.workspace = true
+clap.workspace = true
+flate2.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+mimalloc.workspace = true
+rand.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+sha2.workspace = true
+sqlx.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+time = { workspace = true, features = ["macros", "parsing", "serde-well-known"] }
+tokio = { workspace = true, features = ["process"] }
+tokio-util = { workspace = true, features = ["rt"] }
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true

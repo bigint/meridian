@@ -1,0 +1,13 @@
+//! The contract between Meridian and the agent on every server. The agent
+//! reaches Meridian three ways, each with its agent token as a bearer token:
+//!
+//! - [`snapshot`]: `POST /agent/snapshots` on an interval, the server's
+//!   Meridian containers; the answer says whether to collect telemetry.
+//! - [`telemetry`]: `POST /agent/telemetry`, gzipped NDJSON rows for
+//!   Meridian's history, while Meridian asks for them.
+//! - [`line`]: `GET /agent/live`, a WebSocket that carries live stats and
+//!   logs while someone watches them.
+
+pub mod line;
+pub mod snapshot;
+pub mod telemetry;

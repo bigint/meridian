@@ -1,0 +1,228 @@
+import { memo, useRef } from "react";
+import { formatValue, type Range } from "@/components/charts/format";
+import { Icon } from "@/components/icon";
+import { Link } from "@/components/link";
+import { Badge } from "@/components/page";
+import { Button } from "@/components/ui/button";
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { Truncate } from "@/components/ui/text";
+import { SpacerRow, useVirtualRows } from "@/components/ui/virtual";
+import { clockSeconds } from "@/lib/time";
+import { type Request, statusTone } from "./requests";
+import type { Stored } from "./use-requests";
+
+const COLUMNS = 8;
+const ROW = 37; // px a row takes before it is measured
+
+// One request. Memoised: a row is the same object until its request
+// changes, so a new batch draws only the rows it brought. index is its place
+// in the list, for the table to measure it by.
+const RequestRow = memo(
+  ({
+    r,
+    name,
+    index,
+    measure
+  }: {
+    r: Request;
+    name: string;
+    index: number;
+    measure: (el: HTMLElement | null) => void;
+  }) => {
+    return (
+      <tr ref={measure} data-index={index}>
+        <td className="whitespace-nowrap">{clockSeconds(r.at)}</td>
+        <td className="text-end">
+          <Badge tone={statusTone(r.status)} mono>
+            {r.status}
+          </Badge>
+        </td>
+        <td>{r.method}</td>
+        <td>
+          <Truncate text={`${r.host}${r.path}`} />
+        </td>
+        <td className="text-end whitespace-nowrap">
+          {formatValue(r.took, "ms")}
+        </td>
+        <td className="truncate">
+          {r.forwarded ? (
+            <span className="text-ink-faint">forwarded</span>
+          ) : r.serviceId != null ? (
+            <Link href={`/services/${r.serviceId}`}>{name}</Link>
+          ) : (
+            name
+          )}
+        </td>
+        <td className="truncate">
+          {r.server}
+          {r.via && <span className="text-ink-faint"> via {r.via}</span>}
+        </td>
+        <td className="truncate">{r.country}</td>
+      </tr>
+    );
+  }
+);
+RequestRow.displayName = "RequestRow";
+
+// The requests, newest first, and below them where the stored pages stand:
+// loading, Load older, the range's start, or what went wrong. Only the rows
+// in view are drawn; the columns are fixed, so they hold their width
+// whichever rows are.
+export const RequestsTable = ({
+  shown,
+  any,
+  nameOf,
+  stored,
+  full,
+  unavailable,
+  problem,
+  range,
+  onLoadOlder
+}: {
+  shown: readonly Request[];
+  // There are rows, before the filters.
+  any: boolean;
+  nameOf: (r: Request) => string;
+  stored: Stored;
+  // The list holds the most it keeps.
+  full: boolean;
+  // ClickHouse isn't answering (said above the table).
+  unavailable: boolean;
+  // A 422's own sentence.
+  problem: string | null;
+  range: Range;
+  onLoadOlder: () => void;
+}) => {
+  const scroller = useRef<HTMLDivElement>(null);
+  const list = useVirtualRows({
+    rows: shown,
+    keyOf: (r) => r.id,
+    scroller,
+    estimate: ROW,
+    newest: "start"
+  });
+  return (
+    <TableWrap>
+      <div
+        ref={scroller}
+        className="max-h-160 overflow-y-auto [overflow-anchor:none]"
+      >
+        <Table
+          className="w-full min-w-216 table-fixed"
+          aria-label="Requests, newest first"
+        >
+          <thead className="sticky top-0 z-10">
+            <tr>
+              <th scope="col" className="w-28">
+                Time (UTC)
+              </th>
+              <th scope="col" className="w-18 text-end">
+                Code
+              </th>
+              <th scope="col" className="w-22">
+                Method
+              </th>
+              <th scope="col">Host and path</th>
+              <th scope="col" className="w-24 text-end">
+                Took
+              </th>
+              <th scope="col" className="w-36">
+                Service
+              </th>
+              <th scope="col" className="w-40">
+                Served by
+              </th>
+              <th scope="col" className="w-20">
+                Country
+              </th>
+            </tr>
+          </thead>
+          <tbody className="font-mono text-xs">
+            {shown.length === 0 && !stored.loading && (
+              <EmptyRow columns={COLUMNS}>
+                {any
+                  ? "No requests match."
+                  : "No requests yet. Each one any service serves shows up here, with the server that answered."}
+              </EmptyRow>
+            )}
+            <SpacerRow
+              ref={list.start}
+              height={list.before}
+              columns={COLUMNS}
+            />
+            {list.items.map((item) => {
+              const r = shown[item.index];
+              if (!r) return null;
+              return (
+                <RequestRow
+                  key={item.key}
+                  r={r}
+                  name={nameOf(r)}
+                  index={item.index}
+                  measure={list.measure}
+                />
+              );
+            })}
+            <SpacerRow height={list.after} columns={COLUMNS} />
+            {(stored.loading || (stored.next && stored.error == null)) && (
+              <tr>
+                <td colSpan={COLUMNS} className="text-center">
+                  {stored.loading ? (
+                    <span
+                      className="inline-flex items-center gap-2 py-1 text-ink-faint"
+                      role="status"
+                    >
+                      <Icon
+                        name="spinner"
+                        className="motion-safe:animate-spin"
+                      />
+                      Loading older requests
+                    </span>
+                  ) : full ? (
+                    <span className="text-ink-faint">
+                      Holding the most this view keeps. Narrow it by service, or
+                      read older requests in the explorer.
+                    </span>
+                  ) : (
+                    <Button type="button" size="small" onClick={onLoadOlder}>
+                      Load older
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            )}
+            {stored.started &&
+              !stored.loading &&
+              !stored.next &&
+              !stored.error && (
+                <tr>
+                  <td colSpan={COLUMNS} className="text-center text-ink-faint">
+                    Start of the {range}: nothing older is kept in it.
+                  </td>
+                </tr>
+              )}
+            {problem && (
+              <tr>
+                <td colSpan={COLUMNS} className="text-bad" role="alert">
+                  {problem}
+                </td>
+              </tr>
+            )}
+            {stored.error != null && !unavailable && !problem && (
+              <tr>
+                <td colSpan={COLUMNS} className="text-center">
+                  <span className="text-bad">
+                    Meridian couldn&apos;t read stored requests.
+                  </span>{" "}
+                  <Button type="button" size="small" onClick={onLoadOlder}>
+                    Try again
+                  </Button>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </Table>
+      </div>
+    </TableWrap>
+  );
+};

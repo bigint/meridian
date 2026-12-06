@@ -1,0 +1,794 @@
+/* Meridian's styles. Tailwind 4 with its default tokens, plus Meridian's
+   semantic colours below. The root layout imports only this file.
+
+   The layers are listed first so their order is fixed here, not by the order
+   of the imports. */
+@layer theme, base, components, utilities;
+
+@import "tailwindcss";
+/* The toasts' placement and motion (components/toaster.tsx draws their
+   look), served from here: the policy allows no inline style. */
+@import "sonner/dist/styles.css" layer(components);
+
+/* icons:size-4 styles the svg inside a button. */
+@custom-variant icons (& svg);
+
+/* Inside the collapsed shell (app/(shell)/layout.tsx sets data-collapsed). The
+   sidebar collapses only from 64rem up, so it is used as lg:collapsed:. */
+@custom-variant collapsed (&:where([data-collapsed] *));
+
+/* A table's cells, headings and rows, styled from the table
+   (components/ui/table.tsx), and a facts list's terms and definitions
+   (components/ui/facts.tsx). */
+@custom-variant cells (& :is(th, td));
+@custom-variant body-cells (& td);
+@custom-variant head-cells (& thead th);
+@custom-variant row-heads (& tbody th);
+@custom-variant body-rows (& tbody tr);
+@custom-variant terms (& dt);
+@custom-variant defs (& dd);
+
+/* A cell marked data-tight: a fixed-width number, as in live-stats.tsx. It
+   beats the table's own cells: padding. */
+@custom-variant tight-cells (& :is(th, td)[data-tight]);
+
+/* While a server's live numbers are paused (components/live-stats.tsx sets
+   data-live on the column that holds them). */
+@custom-variant live-paused (&:where([data-live="paused"] *));
+
+/* A facts list is a column of terms as wide as the longest, then the values. */
+@utility grid-cols-facts {
+  grid-template-columns: max-content 1fr;
+}
+
+/* Cards as many across as fit: small at 220px (a field pair, a figure),
+   medium at 320px (a settings card), large at 460px (a chart, a panel). Never
+   wider than their container. */
+@utility grid-cols-auto-sm {
+  grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(--spacing(55), 100%), 1fr)
+    );
+}
+@utility grid-cols-auto-md {
+  grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(--spacing(80), 100%), 1fr)
+    );
+}
+@utility grid-cols-auto-lg {
+  grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(--spacing(115), 100%), 1fr)
+    );
+}
+
+/* One palette for both themes. light-dark() picks a side from the page's
+   color-scheme: the system's by default, or the person's choice
+   (html[data-theme], set by components/theme-switch.tsx and a cookie). Each
+   name points at a step of Tailwind's default palette. */
+@theme {
+  --color-canvas: light-dark(var(--color-white), var(--color-zinc-950));
+  --color-surface: light-dark(var(--color-zinc-50), var(--color-zinc-900));
+  --color-raised: light-dark(var(--color-zinc-100), var(--color-zinc-800));
+  /* The chosen item in a segmented control: lifted off its raised track. */
+  --color-thumb: light-dark(var(--color-white), var(--color-zinc-700));
+  --color-ink: light-dark(var(--color-zinc-900), var(--color-zinc-100));
+  --color-ink-muted: light-dark(var(--color-zinc-600), var(--color-zinc-400));
+  /* Quiet text: still 4.5:1 on canvas and surface in both themes. */
+  --color-ink-faint: light-dark(
+    var(--color-zinc-500),
+    color-mix(in oklab, var(--color-zinc-400) 60%, var(--color-zinc-500))
+  );
+  /* Decoration only, never text: icons beside a label, rules, separators. */
+  --color-ink-subtle: light-dark(var(--color-zinc-400), var(--color-zinc-500));
+  /* In dark, a step above raised (zinc-800), so a rule still shows on it. */
+  --color-line: light-dark(
+    var(--color-zinc-200),
+    color-mix(in oklab, var(--color-zinc-800) 65%, var(--color-zinc-700))
+  );
+  --color-line-strong: light-dark(var(--color-zinc-300), var(--color-zinc-700));
+  /* A form field's edge: 3:1 against canvas, surface and raised, so an empty
+     field still shows where to type. */
+  --color-field-line: light-dark(
+    color-mix(in oklab, var(--color-zinc-400) 50%, var(--color-zinc-500)),
+    var(--color-zinc-500)
+  );
+
+  /* Every card, table box, code block, dialog and empty state. */
+  --radius-card: var(--radius-lg);
+
+  /* One accent: indigo. */
+  --color-accent: light-dark(var(--color-indigo-700), var(--color-indigo-400));
+  --color-accent-strong: light-dark(
+    var(--color-indigo-800),
+    var(--color-indigo-300)
+  );
+  --color-accent-soft: light-dark(
+    var(--color-indigo-50),
+    color-mix(in oklab, var(--color-indigo-400) 14%, transparent)
+  );
+  --color-accent-ink: light-dark(var(--color-white), var(--color-indigo-950));
+
+  /* States. Always paired with a symbol and a word. */
+  --color-ok: light-dark(var(--color-green-800), var(--color-green-400));
+  --color-ok-soft: light-dark(
+    var(--color-green-50),
+    color-mix(in oklab, var(--color-green-400) 10%, transparent)
+  );
+  --color-ok-line: light-dark(
+    var(--color-green-200),
+    color-mix(in oklab, var(--color-green-400) 30%, transparent)
+  );
+  --color-warn: light-dark(var(--color-amber-800), var(--color-amber-400));
+  --color-warn-soft: light-dark(
+    var(--color-amber-50),
+    color-mix(in oklab, var(--color-amber-400) 10%, transparent)
+  );
+  --color-warn-line: light-dark(var(--color-amber-500), var(--color-amber-600));
+  --color-bad: light-dark(var(--color-red-700), var(--color-red-400));
+  --color-bad-soft: light-dark(
+    var(--color-red-50),
+    color-mix(in oklab, var(--color-red-400) 10%, transparent)
+  );
+  --color-bad-line: light-dark(var(--color-red-400), var(--color-red-600));
+  --color-info: light-dark(var(--color-sky-700), var(--color-sky-400));
+  --color-info-soft: light-dark(
+    var(--color-sky-50),
+    color-mix(in oklab, var(--color-sky-400) 10%, transparent)
+  );
+  --color-info-line: light-dark(var(--color-sky-300), var(--color-sky-600));
+  --color-mute: light-dark(var(--color-zinc-600), var(--color-zinc-400));
+  --color-mute-soft: light-dark(var(--color-zinc-100), var(--color-zinc-800));
+  --color-mute-line: light-dark(var(--color-zinc-300), var(--color-zinc-600));
+  --color-backdrop: color-mix(in oklab, var(--color-black) 40%, transparent);
+}
+
+/* Elements. Tailwind's preflight does the reset; this layer sets type, links,
+   forms, tables and details so none of them needs a class. */
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  /* What preflight leaves alone. */
+  svg {
+    flex-shrink: 0;
+    max-width: 100%;
+  }
+  [popover] {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    inset: auto;
+    color: inherit;
+  }
+
+  /* A modal's or the drawer's backdrop fades in, and fades out while the
+     overlay plays its way out (components/ui/modal.tsx and
+     lib/use-popover.ts mark it data-closing). Motion can't reach a
+     pseudo-element, so this is CSS; the timings match. */
+  ::backdrop {
+    transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  [data-closing]::backdrop {
+    opacity: 0;
+    transition-duration: 120ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  }
+  @starting-style {
+    :is(dialog[open], :popover-open)::backdrop {
+      opacity: 0;
+    }
+  }
+
+  html,
+  body {
+    background: var(--color-canvas);
+  }
+
+  body {
+    min-height: 100svh;
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    color: var(--color-ink);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: var(--tracking-tight);
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  p a,
+  dd a {
+    color: var(--color-accent);
+  }
+  a:hover {
+    color: var(--color-accent);
+  }
+  p a:hover,
+  dd a:hover {
+    text-decoration: underline;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+  }
+
+  :focus-visible {
+    outline: --spacing(0.5) solid var(--color-accent);
+    outline-offset: --spacing(0.5);
+  }
+
+  /* Forms: every input looks right without a class. */
+  input:where(
+    :not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="submit"],
+      [type="button"],
+      [type="hidden"],
+      [type="range"]
+    )
+  ),
+  select {
+    display: block;
+    inline-size: 100%;
+    max-inline-size: --spacing(112);
+    /* The same height as a default Button, so a field and its action line up. */
+    block-size: --spacing(8);
+    padding: 0 --spacing(2.5);
+    border: thin solid var(--color-field-line);
+    border-radius: var(--radius-md);
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+
+    &::placeholder {
+      color: var(--color-ink-faint);
+    }
+    /* A 2px accent edge (the border plus a 1px outline), then a soft halo. */
+    &:focus {
+      border-color: var(--color-accent);
+      outline: thin solid var(--color-accent);
+      outline-offset: 0;
+      box-shadow: 0 0 0 --spacing(1) var(--color-accent-soft);
+    }
+    &:disabled {
+      opacity: 0.6;
+    }
+  }
+  select[multiple] {
+    block-size: auto;
+    min-block-size: --spacing(40);
+    padding-block: --spacing(1);
+  }
+
+  /* A filters bar (components/ui/field.tsx) is denser. */
+  [data-dense]
+    :where(
+      input:not(
+        [type="checkbox"],
+        [type="radio"],
+        [type="submit"],
+        [type="button"],
+        [type="hidden"],
+        [type="range"]
+      ),
+      select
+    ) {
+    inline-size: auto;
+    block-size: --spacing(8);
+    font-size: var(--text-xs);
+  }
+
+  /* Dropdowns draw their own chevron (Lucide's, like the icons). Where the
+     browser supports appearance: base-select, the list they open is ours too,
+     drawn like a menu; elsewhere it stays the system's. */
+  select:not([multiple], [size]) {
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+    appearance: none;
+    padding-inline-end: --spacing(8);
+    background-image: var(--chevron);
+    background-repeat: no-repeat;
+    background-position: right --spacing(2.5) center;
+    background-size: --spacing(4);
+    cursor: pointer;
+
+    &:disabled {
+      cursor: default;
+    }
+    &:hover:not(:focus, :disabled) {
+      border-color: var(--color-ink-muted);
+    }
+  }
+
+  @supports (appearance: base-select) {
+    /* A base-select is as wide as the chosen option, not the widest one, so
+       it gets a floor. While open, focus sits on an option, not the select,
+       so :open draws the focus ring (over :hover too). */
+    select:not([multiple], [size]) {
+      appearance: base-select;
+      min-inline-size: --spacing(32);
+      display: flex;
+      align-items: center;
+      gap: --spacing(1.5);
+      padding-inline-end: --spacing(2.5);
+      background-image: none;
+
+      &::picker-icon {
+        content: "";
+        inline-size: --spacing(4);
+        block-size: --spacing(4);
+        background: var(--color-ink-muted);
+        mask: var(--chevron) center / contain no-repeat;
+        transition: rotate var(--default-transition-duration);
+      }
+      &:open::picker-icon {
+        rotate: 180deg;
+      }
+      &:open,
+      &:open:hover {
+        border-color: var(--color-accent);
+        outline: thin solid var(--color-accent);
+        outline-offset: 0;
+        box-shadow: 0 0 0 --spacing(1) var(--color-accent-soft);
+      }
+
+      &::picker(select) {
+        appearance: base-select;
+        margin-block: --spacing(1);
+        padding: --spacing(1);
+        border: thin solid var(--color-line);
+        border-radius: var(--radius-lg);
+        background: var(--color-canvas);
+        box-shadow: var(--shadow-lg);
+        transition: opacity var(--default-transition-duration);
+      }
+
+      /* Inline padding lines each option's text up with the select's. */
+      option {
+        padding: --spacing(1.5);
+        border-radius: var(--radius-md);
+        cursor: pointer;
+
+        &:hover,
+        &:focus-visible {
+          background: var(--color-raised);
+          outline: 0;
+        }
+        &::checkmark {
+          order: 1;
+          margin-inline-start: auto;
+          content: "";
+          inline-size: --spacing(4);
+          block-size: --spacing(4);
+          background: var(--color-accent);
+          mask: var(--check) center / contain no-repeat;
+        }
+      }
+    }
+
+    @starting-style {
+      select:not([multiple], [size])::picker(select) {
+        opacity: 0;
+      }
+    }
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    margin-block-start: --spacing(0.5);
+    inline-size: --spacing(4);
+    block-size: --spacing(4);
+    accent-color: var(--color-accent);
+  }
+  label {
+    cursor: default;
+  }
+
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  legend {
+    padding: 0;
+  }
+
+  /* Tables: compact, ruled, with a quiet header. */
+  table {
+    inline-size: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  th {
+    text-align: start;
+    font-weight: var(--font-weight-medium);
+  }
+
+  details > summary {
+    cursor: pointer;
+    list-style: none;
+  }
+  details > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  hr {
+    border: 0;
+    border-block-start: thin solid var(--color-line);
+    margin: --spacing(4) 0;
+  }
+}
+
+@layer components {
+  /* Exception: the shell (app/(shell)/layout.tsx, components/sidebar.tsx,
+     topbar.tsx and ui/split.tsx). Utilities can't express these without
+     bracketed values or arbitrary properties:
+     - the grid's tracks, the sidebar's width beside the page, which the
+       collapsed rail animates;
+     - the phone drawer's cap and its ::backdrop (the drawer is a popover);
+     - --tooltip and --tooltip-side, which components/tooltips.tsx reads from
+       the computed style: the expanded sidebar's names are on screen, so its
+       tooltips are off, and the collapsed rail turns them on, to the right;
+     - the cap that keeps the account menu on screen. */
+  [data-shell] {
+    @variant lg {
+      grid-template-columns: --spacing(60) minmax(0, 1fr);
+      transition: grid-template-columns var(--default-transition-duration);
+    }
+    @variant motion-reduce {
+      transition: none;
+    }
+  }
+  [data-shell][data-collapsed] {
+    @variant lg {
+      grid-template-columns: --spacing(16) minmax(0, 1fr);
+    }
+  }
+
+  #sidebar {
+    max-inline-size: 85vw;
+
+    &::backdrop {
+      background: var(--color-backdrop);
+    }
+  }
+  #sidebar [data-tooltip] {
+    --tooltip: off;
+  }
+  [data-collapsed] #sidebar [data-tooltip] {
+    @variant lg {
+      --tooltip: on;
+      --tooltip-side: right;
+    }
+  }
+
+  #account-menu {
+    max-inline-size: calc(100vw - --spacing(8));
+  }
+}
+
+@layer components {
+  /* Exception: map — the world map's SVG paint (components/map/world.tsx).
+     Stroke caps, dashes and opacity have no utilities, and a site's fill
+     follows its data-state. The text sizes are viewBox units, set as
+     fontSize attributes in the map, so they scale with it. */
+
+  [data-map-links] path,
+  [data-map-link] {
+    fill: none;
+    stroke: var(--color-accent);
+    stroke-opacity: 0.75;
+    stroke-linecap: round;
+    /* Widths are screen pixels, whatever size the map is drawn at. */
+    vector-effect: non-scaling-stroke;
+  }
+  [data-map-link] {
+    stroke-width: 2;
+  }
+
+  [data-flow] {
+    fill: none;
+    stroke: var(--color-ink-subtle);
+    stroke-width: 1.2;
+    stroke-linecap: round;
+    stroke-dasharray: 1 5;
+  }
+  [data-flow="report"][data-live] {
+    stroke: var(--color-ok);
+  }
+  [data-flow="deploy"] {
+    stroke: var(--color-info);
+    stroke-width: 2;
+  }
+  [data-flow][data-live] {
+    animation: flow 1.2s linear infinite;
+
+    @variant motion-reduce {
+      animation: none;
+    }
+  }
+  @keyframes flow {
+    to {
+      stroke-dashoffset: -16;
+    }
+  }
+
+  [data-site] {
+    circle {
+      fill: var(--color-mute);
+      stroke: var(--color-canvas);
+      stroke-width: 1.5;
+    }
+    text {
+      fill: var(--color-canvas);
+      font-weight: var(--font-weight-extrabold);
+      text-anchor: middle;
+    }
+    [data-label] {
+      fill: var(--color-ink);
+      font-weight: var(--font-weight-medium);
+      text-anchor: start;
+      paint-order: stroke;
+      stroke: var(--color-canvas);
+      /* stroke-width is set on the label, in step with its screen size. */
+    }
+    svg {
+      color: var(--color-canvas);
+      stroke-width: 3.5;
+    }
+    &[data-state="in_sync"] circle {
+      fill: var(--color-ok);
+    }
+    &[data-state="drifted"] circle {
+      fill: var(--color-warn);
+    }
+    &[data-state="missing"] circle {
+      fill: var(--color-bad);
+    }
+    &:is([data-state="stray"], [data-deploying]) circle {
+      fill: var(--color-info);
+    }
+    &:is(:hover, :focus-visible) circle {
+      stroke: var(--color-ink);
+    }
+  }
+
+  /* Exception: live — the pulse on a live dot (components/ui/live-pill.tsx).
+     A keyframe animation has no utilities. The live sparklines are the
+     chart kit's (see "Chart kit" at the end). */
+  [data-pulse]::after {
+    @variant motion-safe {
+      animation: live-pulse 2s ease-out infinite;
+    }
+  }
+  @keyframes live-pulse {
+    0% {
+      opacity: 0.6;
+      scale: 1;
+    }
+    100% {
+      opacity: 0;
+      scale: 2.75;
+    }
+  }
+
+  /* Exception: logs — the log viewer (components/logs/). Utilities can't
+     express:
+     - the page's height, so the viewer fills what the top bar leaves;
+     - one colour per container (data-tone, 0 to 7) and per ANSI colour
+       (data-ansi, SGR 30-37 and 90-97), each a light and a dark step of
+       Tailwind's palette; ANSI black and white follow the ink, so they stay
+       readable on either theme;
+     - the filter's match highlight, a palette step in each theme. */
+  #main:has(> [data-logs]) {
+    block-size: calc(100svh - --spacing(12));
+  }
+
+  [data-logs] {
+    [data-tone="0"] {
+      --tone: light-dark(var(--color-indigo-700), var(--color-indigo-400));
+    }
+    [data-tone="1"] {
+      --tone: light-dark(var(--color-teal-700), var(--color-teal-400));
+    }
+    [data-tone="2"] {
+      --tone: light-dark(var(--color-amber-700), var(--color-amber-400));
+    }
+    [data-tone="3"] {
+      --tone: light-dark(var(--color-rose-700), var(--color-rose-400));
+    }
+    [data-tone="4"] {
+      --tone: light-dark(var(--color-sky-700), var(--color-sky-400));
+    }
+    [data-tone="5"] {
+      --tone: light-dark(var(--color-purple-700), var(--color-purple-400));
+    }
+    [data-tone="6"] {
+      --tone: light-dark(var(--color-lime-700), var(--color-lime-400));
+    }
+    [data-tone="7"] {
+      --tone: light-dark(var(--color-orange-700), var(--color-orange-400));
+    }
+
+    [data-ansi="30"] {
+      color: light-dark(var(--color-zinc-800), var(--color-zinc-500));
+    }
+    [data-ansi="31"] {
+      color: light-dark(var(--color-red-700), var(--color-red-400));
+    }
+    [data-ansi="32"] {
+      color: light-dark(var(--color-green-700), var(--color-green-400));
+    }
+    [data-ansi="33"] {
+      color: light-dark(var(--color-yellow-700), var(--color-yellow-400));
+    }
+    [data-ansi="34"] {
+      color: light-dark(var(--color-blue-700), var(--color-blue-400));
+    }
+    [data-ansi="35"] {
+      color: light-dark(var(--color-fuchsia-700), var(--color-fuchsia-400));
+    }
+    [data-ansi="36"] {
+      color: light-dark(var(--color-cyan-700), var(--color-cyan-400));
+    }
+    [data-ansi="37"] {
+      color: light-dark(var(--color-zinc-600), var(--color-zinc-300));
+    }
+    [data-ansi="90"] {
+      color: light-dark(var(--color-zinc-600), var(--color-zinc-400));
+    }
+    [data-ansi="91"] {
+      color: light-dark(var(--color-red-600), var(--color-red-300));
+    }
+    [data-ansi="92"] {
+      color: light-dark(var(--color-green-600), var(--color-green-300));
+    }
+    [data-ansi="93"] {
+      color: light-dark(var(--color-yellow-600), var(--color-yellow-300));
+    }
+    [data-ansi="94"] {
+      color: light-dark(var(--color-blue-600), var(--color-blue-300));
+    }
+    [data-ansi="95"] {
+      color: light-dark(var(--color-fuchsia-600), var(--color-fuchsia-300));
+    }
+    [data-ansi="96"] {
+      color: light-dark(var(--color-cyan-600), var(--color-cyan-300));
+    }
+    [data-ansi="97"] {
+      color: light-dark(var(--color-zinc-900), var(--color-zinc-50));
+    }
+
+    mark {
+      background: light-dark(
+        var(--color-amber-200),
+        color-mix(in oklab, var(--color-amber-400) 35%, transparent)
+      );
+    }
+  }
+}
+
+/* ── Chart kit (components/charts/) ──────────────────────────────────────
+   Owned by the chart kit; other blocks go above or below, not in it. */
+
+/* The chart hues: the accent first, then three borrowed from the log tones.
+   Charts, sparklines, meters and stacked bars only. Axis ticks and deploy
+   tags are 11px, the range picker's buttons 13px. */
+@theme {
+  --color-chart-1: light-dark(var(--color-indigo-600), var(--color-indigo-400));
+  --color-chart-2: light-dark(var(--color-teal-600), var(--color-teal-400));
+  /* Clear of the state colours (ok green, warn amber, bad red, info sky), so
+     an ordinary series never reads as a warning. */
+  --color-chart-3: light-dark(
+    var(--color-fuchsia-600),
+    var(--color-fuchsia-400)
+  );
+  --color-chart-4: light-dark(var(--color-lime-700), var(--color-lime-400));
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-control: 0.8125rem;
+  --text-control--line-height: 1.25rem;
+}
+
+/* Stat tiles as many across as fit at 180px; charts at 420px. */
+@utility grid-cols-stats {
+  grid-template-columns: repeat(auto-fit, minmax(--spacing(45), 1fr));
+}
+@utility grid-cols-charts {
+  grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(--spacing(105), 100%), 1fr)
+    );
+}
+
+@layer components {
+  /* Exception: charts — the SVG paint of charts and sparklines
+     (components/charts/chart.tsx, sparkline.tsx). Strokes that keep their
+     width however the plot stretches (vector-effect), dashes, and fill
+     opacity have no utilities. A series' colour is its text colour
+     (text-chart-1, text-ok …), drawn with currentColor. */
+  [data-chart] {
+    vector-effect: non-scaling-stroke;
+  }
+  [data-chart="grid"] {
+    fill: none;
+    stroke: var(--color-line);
+    stroke-width: 1;
+  }
+  [data-chart="base"] {
+    fill: none;
+    stroke: var(--color-line-strong);
+    stroke-width: 1;
+  }
+  [data-chart="line"] {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  [data-chart="line"][data-dash] {
+    stroke-dasharray: 4 3;
+  }
+  [data-chart="area"] {
+    fill: currentColor;
+    fill-opacity: 0.14;
+    stroke: none;
+  }
+  [data-chart="area"][data-tone="1"] {
+    fill-opacity: 0.16;
+  }
+  [data-chart="bars"] {
+    fill: currentColor;
+    stroke: none;
+  }
+  /* A limit (memory, say) and the deploys. */
+  [data-chart="limit"] {
+    fill: none;
+    stroke: var(--color-ink-subtle);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
+  }
+  /* Deploys are info, as on the map, never a data colour. */
+  [data-chart="deploy"] {
+    fill: none;
+    stroke: var(--color-info);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+  /* The hovered time. */
+  [data-chart="cursor"] {
+    fill: none;
+    stroke: var(--color-ink-subtle);
+    stroke-width: 1;
+  }
+  /* A live sparkline's whole window, before it fills: a dotted floor the
+     line grows along. */
+  [data-chart="floor"] {
+    stroke: var(--color-line);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
+  }
+}

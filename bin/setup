@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Installs what bin/dev and bin/ci need: the Rust toolchain, crates and
+# tools, and the web app's packages. Safe to run again.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Homebrew's rustup is keg-only: put it, and what cargo installs, on PATH.
+if command -v brew >/dev/null 2>&1; then
+  PATH="$(brew --prefix rustup)/bin:$HOME/.cargo/bin:$PATH"
+  export PATH
+fi
+
+# need COMMAND HINT: stops, saying how to get COMMAND, when it's missing.
+need() {
+  command -v "$1" >/dev/null 2>&1 || { echo "bin/setup: $1 is missing: $2" >&2; exit 1; }
+}
+
+need rustup "brew install rustup, or see https://rustup.rs"
+need node "Node 24 or later: brew install node, or see https://nodejs.org"
+need shellcheck "brew install shellcheck, or apt-get install shellcheck"
+node_major="$(node -p 'process.versions.node.split(".")[0]')"
+[ "$node_major" -ge 24 ] || { echo "bin/setup: Node $node_major is too old: use Node 24 or later" >&2; exit 1; }
+command -v docker >/dev/null 2>&1 || echo "bin/setup: docker is missing: bin/dev runs Postgres and ClickHouse in Docker" >&2
+
+echo "== Rust: toolchain"
+# rustup installs the toolchain rust-toolchain.toml pins.
+(cd "$root" && rustup toolchain install && cargo fetch --locked)
+
+echo "== Rust: tools"
+# cargo-deny checks the dependency tree, at the version CI installs: another
+# reads deny.toml its own way. bin/ci checks the two pins agree.
+CARGO_DENY_VERSION=0.22.3
+[ "$(cargo-deny --version 2>/dev/null || true)" = "cargo-deny $CARGO_DENY_VERSION" ] ||
+  cargo install --locked "cargo-deny@$CARGO_DENY_VERSION"
+
+echo "== Web: packages"
+cd "$root/web"
+# pnpm comes from corepack, at the version package.json pins. Node 25 and
+# later don't bundle corepack, and a system Node needs root to enable it.
+if ! command -v pnpm >/dev/null 2>&1; then
+  need corepack "npm install -g corepack"
+  corepack enable || { echo "bin/setup: corepack enable failed: run it with write access to Node's directory, or npm install -g pnpm" >&2; exit 1; }
+fi
+pnpm install --frozen-lockfile
+
+echo "Ready. bin/dev runs Meridian at http://localhost:3000, with Postgres and ClickHouse in Docker."

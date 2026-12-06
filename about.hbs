@@ -1,0 +1,15 @@
+The Rust crates Meridian's binaries in this image link, and the licences
+they come under. Meridian itself is under the MIT licence in LICENSE,
+beside this file. Other third-party software in the image carries its
+licences elsewhere under /usr/share/doc.
+{{#each licenses}}
+
+================================================================================
+{{{name}}}, used by:
+{{#each used_by}}
+  {{crate.name}} {{crate.version}}{{#if crate.repository}}, {{crate.repository}}{{/if}}
+{{/each}}
+--------------------------------------------------------------------------------
+
+{{{text}}}
+{{/each}}

@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Every check that must pass before a change lands. Run bin/setup once first.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Homebrew's rustup is keg-only: put it, and what cargo installs, on PATH.
+if command -v brew >/dev/null 2>&1; then
+  PATH="$(brew --prefix rustup)/bin:$HOME/.cargo/bin:$PATH"
+  export PATH
+fi
+failed=()
+
+step() {
+  local title=$1
+  shift
+  printf '\n\033[1m== %s\033[0m\n' "$title"
+  local started=$SECONDS
+  if (cd "$root" && bash -euo pipefail -c "$*"); then
+    printf '\033[32m✓ %s (%ss)\033[0m\n' "$title" "$((SECONDS - started))"
+  else
+    printf '\033[31m✗ %s\033[0m\n' "$title"
+    failed+=("$title")
+  fi
+}
+
+step "Shell: shellcheck" "shellcheck install.sh bin/ci bin/dev bin/setup"
+
+# Versions pinned in two places that must move together: buildkitd
+# (install.sh) and buildctl (node/Dockerfile) from one BuildKit, whose
+# licence the builder image carries; the railpack binary (node/Dockerfile)
+# with its frontend (node/src/build/plan.rs); and the cargo-deny bin/setup
+# installs with CI's.
+# shellcheck disable=SC2016 # expanded where step runs it
+step "Pins: one version of each" '
+  same() {
+    [ -n "$2" ] && [ "$2" = "$4" ] || { echo "$1: $2 in $3, but $4 in $5" >&2; return 1; }
+  }
+  same BuildKit \
+    "$(sed -n "s/^BUILDKIT_IMAGE=//p" install.sh)" install.sh \
+    "$(sed -n "s/^FROM \(moby\/buildkit:[^ ]*\) AS buildkit$/\1/p" node/Dockerfile)" node/Dockerfile
+  same "BuildKit licence" \
+    "$(sed -n "s/^FROM moby\/buildkit:\(v[0-9.]*\)@.* AS buildkit$/\1/p" node/Dockerfile)" "node/Dockerfile (image)" \
+    "$(sed -n "s|^ADD .*/moby/buildkit/\(v[0-9.]*\)/LICENSE .*|\1|p" node/Dockerfile)" "node/Dockerfile (licence)"
+  same cargo-deny \
+    "$(sed -n "s/^CARGO_DENY_VERSION=//p" bin/setup)" bin/setup \
+    "$(sed -n "s/.*tool: cargo-deny@//p" .github/workflows/ci.yml)" .github/workflows/ci.yml
+  same Railpack \
+    "$(sed -n "s/^ARG RAILPACK_VERSION=//p" node/Dockerfile)" node/Dockerfile \
+    "$(sed -n "s/.*railpack-frontend:v\([0-9.]*\).*/\1/p" node/src/build/plan.rs)" node/src/build/plan.rs
+'
+
+step "Rust: format" "cargo fmt --all --check"
+step "Rust: clippy" "cargo clippy --workspace --all-targets --locked -- -D warnings"
+step "Rust: deny" "cargo deny check"
+
+# Cargo's unused_dependencies lint checks each member's own dependencies;
+# this checks [workspace.dependencies], which no lint covers.
+# shellcheck disable=SC2016 # expanded where step runs it
+step "Rust: workspace dependencies are used" '
+  unused=()
+  while read -r dep; do
+    grep -qE "^$dep(\.workspace *= *true| *=.*workspace *= *true)" {server,node,proxy,proto}/Cargo.toml \
+      || unused+=("$dep")
+  done < <(sed -n "/^\[workspace\.dependencies\]/,/^\[/s/^\([A-Za-z0-9_-]*\) *=.*/\1/p" Cargo.toml)
+  [ ${#unused[@]} -eq 0 ] || { echo "no member uses: ${unused[*]}" >&2; exit 1; }
+'
+
+# Into a scratch file first: a build that fails mustn't empty the contract.
+step "Server: openapi.yaml is current" 'cargo run -q -p meridian-server -- openapi > target/openapi.yaml && diff -u server/api/openapi.yaml target/openapi.yaml'
+
+step "Web: install" "cd web && pnpm install --frozen-lockfile"
+step "Web: audit" "cd web && pnpm audit --prod --audit-level moderate"
+# Like the contract: generated into a scratch file and compared with the
+# checked-in one, so uncommitted work beside it in lib/api doesn't count.
+step "Web: generated types are current" "cd web && pnpm exec openapi-typescript ../server/api/openapi.yaml -o ../target/schema.d.ts && diff -u lib/api/schema.d.ts ../target/schema.d.ts"
+step "Web: lint" "cd web && pnpm lint"
+step "Web: dead code" "cd web && pnpm knip"
+step "Web: types" "cd web && pnpm typecheck"
+step "Web: build" "cd web && pnpm build"
+
+if [ ${#failed[@]} -gt 0 ]; then
+  printf '\n\033[31mFailed: %s\033[0m\n' "${failed[*]}"
+  exit 1
+fi
+printf '\n\033[32mAll checks passed.\033[0m\n'

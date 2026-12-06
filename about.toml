@@ -1,0 +1,19 @@
+# cargo about generate: the licences of the crates a binary links, which
+# each image carries in /usr/share/doc/meridian/THIRD_PARTY_LICENSES. The
+# licences deny.toml allows.
+accepted = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "Unicode-3.0",
+  "Zlib",
+]
+# Only what ships in the binary: build scripts' and tests' crates don't.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# Meridian's own crates, under its own LICENSE beside the file.
+private = { ignore = true }

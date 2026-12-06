@@ -75,6 +75,7 @@ export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
   // the project page itself.
   const tabs: PathTab[] = [
     { path: "", label: "Services", count: services.length },
+    { path: "metrics", label: "Metrics" },
     { path: "observability", label: "Observability" },
     { path: "settings", label: "Settings" }
   ];

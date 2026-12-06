@@ -59,14 +59,3 @@ export const StateWord = ({
     </span>
   );
 };
-
-// A commit or image version cut to 7, with the whole of it as a tooltip
-// the keyboard reaches too.
-export const ShortSha = ({ sha }: { sha: string }) => {
-  return (
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reads the full version
-    <code data-tooltip={sha} tabIndex={0}>
-      {sha.slice(0, 7)}
-    </code>
-  );
-};

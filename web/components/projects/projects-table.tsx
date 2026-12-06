@@ -1,5 +1,3 @@
-import { formatValue } from "@/components/charts/format";
-import { Sparkline } from "@/components/charts/sparkline";
 import { Link } from "@/components/link";
 import { StatusDot } from "@/components/ui/status";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
@@ -13,13 +11,9 @@ import { lastDeploy, type ProjectRow } from "./project-row";
 // the filter leaves no row.
 export const ProjectsTable = ({
   rows,
-  unavailable,
   empty
 }: {
   rows: ProjectRow[];
-  // History is unavailable fleet-wide (ClickHouse isn't answering): no
-  // traffic, CPU or memory columns.
-  unavailable: boolean;
   empty: React.ReactNode;
 }) => {
   return (
@@ -31,28 +25,13 @@ export const ProjectsTable = ({
             <th scope="col">Services</th>
             <th scope="col">Health</th>
             <th scope="col">Last deploy</th>
-            {!unavailable && (
-              <>
-                <th scope="col" className="text-end">
-                  Requests, 24h
-                </th>
-                <th scope="col" className="text-end">
-                  CPU, 24h avg
-                </th>
-                <th scope="col" className="text-end">
-                  Memory, 24h avg
-                </th>
-              </>
-            )}
             <th scope="col" className="text-end">
               Created
             </th>
           </tr>
         </thead>
         <tbody>
-          {rows.length === 0 && (
-            <EmptyRow columns={unavailable ? 5 : 8}>{empty}</EmptyRow>
-          )}
+          {rows.length === 0 && <EmptyRow columns={5}>{empty}</EmptyRow>}
           {rows.map((r) => {
             const deploy = lastDeploy(r.newest);
             return (
@@ -100,26 +79,6 @@ export const ProjectsTable = ({
                     <span className="text-ink-muted">None yet</span>
                   )}
                 </td>
-                {!unavailable && (
-                  <>
-                    <td className="text-end whitespace-nowrap">
-                      <span className="inline-flex items-center gap-2.5">
-                        <Sparkline
-                          points={r.requests?.spark ?? []}
-                          className="block h-5 w-20"
-                          label={`${r.project.name} requests over 24 hours`}
-                        />
-                        {formatValue(r.requests?.value, "count")}
-                      </span>
-                    </td>
-                    <td className="text-end">
-                      {formatValue(r.cpu?.value, "cores")}
-                    </td>
-                    <td className="text-end">
-                      {formatValue(r.memory?.value, "bytes")}
-                    </td>
-                  </>
-                )}
                 <td className="text-end text-xs whitespace-nowrap">
                   {shortDate(r.project.created_at)}
                 </td>

@@ -2,7 +2,7 @@ import { TimeAgo } from "@/components/page";
 import type { components } from "@/lib/api/schema";
 import { deploymentLook, isBusy, type Look } from "@/lib/states";
 import { shortId } from "@/lib/uuid";
-import type { ServiceSummary, tileOf } from "./data";
+import type { ServiceSummary } from "./data";
 
 type Project = components["schemas"]["Project"];
 type Last = components["schemas"]["LastDeploy"];
@@ -15,12 +15,7 @@ export type ProjectRow = {
   health: Look;
   // The project's services couldn't be read.
   unread: boolean;
-  requests: ReturnType<typeof tileOf>;
-  cpu: ReturnType<typeof tileOf>;
-  memory: ReturnType<typeof tileOf>;
   newest: Last | undefined;
-  // Why its history couldn't be read, if it couldn't.
-  error: unknown;
   // When its newest deploy began, ms; 0 for none.
   at: number;
 };

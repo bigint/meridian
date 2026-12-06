@@ -16,7 +16,6 @@ import { pluralize } from "@/lib/text";
 
 export type ServiceSummary = components["schemas"]["ServiceSummary"];
 type HistorySummary = components["schemas"]["HistorySummary"];
-export type HistoryLine = components["schemas"]["HistoryLine"];
 type Tile = components["schemas"]["HistoryTile"];
 
 const UNITS = new Set([

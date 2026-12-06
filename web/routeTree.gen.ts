@@ -48,6 +48,7 @@ import { Route as ShellServicesIdMetricsRouteImport } from './routes/_shell/serv
 import { Route as ShellServicesIdSettingsRouteRouteImport } from './routes/_shell/services/$id/settings/route'
 import { Route as ShellServicesIdVariablesRouteImport } from './routes/_shell/services/$id/variables'
 import { Route as ShellProjectsIdTabsIndexRouteImport } from './routes/_shell/projects/$id/_tabs/index'
+import { Route as ShellProjectsIdTabsMetricsRouteImport } from './routes/_shell/projects/$id/_tabs/metrics'
 import { Route as ShellProjectsIdTabsObservabilityRouteImport } from './routes/_shell/projects/$id/_tabs/observability'
 import { Route as ShellProjectsIdTabsSettingsRouteRouteImport } from './routes/_shell/projects/$id/_tabs/settings/route'
 import { Route as ShellServersIdSettingsIndexRouteImport } from './routes/_shell/servers/$id/settings/index'
@@ -263,6 +264,12 @@ const ShellProjectsIdTabsIndexRoute =
     path: '/',
     getParentRoute: () => ShellProjectsIdTabsRouteRoute,
   } as any)
+const ShellProjectsIdTabsMetricsRoute =
+  ShellProjectsIdTabsMetricsRouteImport.update({
+    id: '/metrics',
+    path: '/metrics',
+    getParentRoute: () => ShellProjectsIdTabsRouteRoute,
+  } as any)
 const ShellProjectsIdTabsObservabilityRoute =
   ShellProjectsIdTabsObservabilityRouteImport.update({
     id: '/observability',
@@ -392,6 +399,7 @@ export interface FileRoutesByFullPath {
   '/servers/$id/': typeof ShellServersIdIndexRoute
   '/services/$id/': typeof ShellServicesIdIndexRoute
   '/projects/$id/settings': typeof ShellProjectsIdTabsSettingsRouteRouteWithChildren
+  '/projects/$id/metrics': typeof ShellProjectsIdTabsMetricsRoute
   '/projects/$id/observability': typeof ShellProjectsIdTabsObservabilityRoute
   '/servers/$id/settings/danger': typeof ShellServersIdSettingsDangerRoute
   '/servers/$id/settings/location': typeof ShellServersIdSettingsLocationRoute
@@ -439,6 +447,7 @@ export interface FileRoutesByTo {
   '/services/$id/variables': typeof ShellServicesIdVariablesRoute
   '/servers/$id': typeof ShellServersIdIndexRoute
   '/services/$id': typeof ShellServicesIdIndexRoute
+  '/projects/$id/metrics': typeof ShellProjectsIdTabsMetricsRoute
   '/projects/$id/observability': typeof ShellProjectsIdTabsObservabilityRoute
   '/servers/$id/settings/danger': typeof ShellServersIdSettingsDangerRoute
   '/servers/$id/settings/location': typeof ShellServersIdSettingsLocationRoute
@@ -496,6 +505,7 @@ export interface FileRoutesById {
   '/_shell/servers/$id/': typeof ShellServersIdIndexRoute
   '/_shell/services/$id/': typeof ShellServicesIdIndexRoute
   '/_shell/projects/$id/_tabs/settings': typeof ShellProjectsIdTabsSettingsRouteRouteWithChildren
+  '/_shell/projects/$id/_tabs/metrics': typeof ShellProjectsIdTabsMetricsRoute
   '/_shell/projects/$id/_tabs/observability': typeof ShellProjectsIdTabsObservabilityRoute
   '/_shell/servers/$id/settings/danger': typeof ShellServersIdSettingsDangerRoute
   '/_shell/servers/$id/settings/location': typeof ShellServersIdSettingsLocationRoute
@@ -552,6 +562,7 @@ export interface FileRouteTypes {
     | '/servers/$id/'
     | '/services/$id/'
     | '/projects/$id/settings'
+    | '/projects/$id/metrics'
     | '/projects/$id/observability'
     | '/servers/$id/settings/danger'
     | '/servers/$id/settings/location'
@@ -599,6 +610,7 @@ export interface FileRouteTypes {
     | '/services/$id/variables'
     | '/servers/$id'
     | '/services/$id'
+    | '/projects/$id/metrics'
     | '/projects/$id/observability'
     | '/servers/$id/settings/danger'
     | '/servers/$id/settings/location'
@@ -655,6 +667,7 @@ export interface FileRouteTypes {
     | '/_shell/servers/$id/'
     | '/_shell/services/$id/'
     | '/_shell/projects/$id/_tabs/settings'
+    | '/_shell/projects/$id/_tabs/metrics'
     | '/_shell/projects/$id/_tabs/observability'
     | '/_shell/servers/$id/settings/danger'
     | '/_shell/servers/$id/settings/location'
@@ -952,6 +965,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellProjectsIdTabsIndexRouteImport
       parentRoute: typeof ShellProjectsIdTabsRouteRoute
     }
+    '/_shell/projects/$id/_tabs/metrics': {
+      id: '/_shell/projects/$id/_tabs/metrics'
+      path: '/metrics'
+      fullPath: '/projects/$id/metrics'
+      preLoaderRoute: typeof ShellProjectsIdTabsMetricsRouteImport
+      parentRoute: typeof ShellProjectsIdTabsRouteRoute
+    }
     '/_shell/projects/$id/_tabs/observability': {
       id: '/_shell/projects/$id/_tabs/observability'
       path: '/observability'
@@ -1203,6 +1223,7 @@ const ShellProjectsIdTabsSettingsRouteRouteWithChildren =
 
 interface ShellProjectsIdTabsRouteRouteChildren {
   ShellProjectsIdTabsSettingsRouteRoute: typeof ShellProjectsIdTabsSettingsRouteRouteWithChildren
+  ShellProjectsIdTabsMetricsRoute: typeof ShellProjectsIdTabsMetricsRoute
   ShellProjectsIdTabsObservabilityRoute: typeof ShellProjectsIdTabsObservabilityRoute
   ShellProjectsIdTabsIndexRoute: typeof ShellProjectsIdTabsIndexRoute
 }
@@ -1211,6 +1232,7 @@ const ShellProjectsIdTabsRouteRouteChildren: ShellProjectsIdTabsRouteRouteChildr
   {
     ShellProjectsIdTabsSettingsRouteRoute:
       ShellProjectsIdTabsSettingsRouteRouteWithChildren,
+    ShellProjectsIdTabsMetricsRoute: ShellProjectsIdTabsMetricsRoute,
     ShellProjectsIdTabsObservabilityRoute:
       ShellProjectsIdTabsObservabilityRoute,
     ShellProjectsIdTabsIndexRoute: ShellProjectsIdTabsIndexRoute,

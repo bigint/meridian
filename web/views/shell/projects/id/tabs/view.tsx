@@ -1,6 +1,6 @@
-import { ProjectDetail } from "@/components/projects/project-detail";
+import { ProjectServices } from "@/components/projects/services-table";
 
-// A project's Services tab: its services and charts.
+// A project's Services tab: its services, one row each.
 export const ProjectView = () => {
-  return <ProjectDetail />;
+  return <ProjectServices />;
 };

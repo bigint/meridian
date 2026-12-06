@@ -1,6 +1,3 @@
-import { formatValue } from "@/components/charts/format";
-import { HistoryState } from "@/components/charts/history-state";
-import { Sparkline } from "@/components/charts/sparkline";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { dotClass, StatusDot } from "@/components/ui/status";
@@ -9,31 +6,15 @@ import { serviceLook } from "./data";
 import { HealthBadge, Tile } from "./parts";
 import { lastDeploy, type ProjectRow } from "./project-row";
 
-// One project as a card: its health, services, a day of requests and its
-// newest deploy. Only the name is a link, stretched over the card, so the
-// link's name is the project's and not every word on the card. What else
-// takes the pointer or focus sits above it (relative z-1).
-export const ProjectCard = ({
-  row,
-  unavailable
-}: {
-  row: ProjectRow;
-  // History is unavailable fleet-wide (ClickHouse isn't answering), which
-  // the page already says.
-  unavailable: boolean;
-}) => {
+// One project as a card: its health, services and newest deploy. Only the
+// name is a link, stretched over the card, so the link's name is the
+// project's and not every word on the card. What else takes the pointer or
+// focus sits above it (relative z-1).
+export const ProjectCard = ({ row }: { row: ProjectRow }) => {
   const { project, services } = row;
   const deploy = lastDeploy(row.newest);
-  const failed = !unavailable && row.error !== null && row.error !== undefined;
   return (
     <div className="relative flex flex-col rounded-card border border-line bg-canvas hover:border-line-strong">
-      {failed && (
-        <div className="relative z-1 border-b border-line px-4 py-2">
-          <HistoryState query={{ error: row.error, data: undefined }}>
-            {() => null}
-          </HistoryState>
-        </div>
-      )}
       <div className="flex flex-1 flex-col gap-3 p-4 pb-0">
         <div className="flex items-start gap-2.5">
           <Tile icon="projects" />
@@ -68,37 +49,6 @@ export const ProjectCard = ({
               );
             })}
           </ul>
-        )}
-        {!unavailable && !row.error && (
-          <>
-            <div className="flex flex-col gap-1">
-              <div className="flex items-baseline justify-between gap-2 text-xs text-ink-muted">
-                <span>Requests, 24h</span>
-                <span className="text-sm font-semibold text-ink">
-                  {formatValue(row.requests?.value, "count")}
-                </span>
-              </div>
-              <Sparkline
-                points={row.requests?.spark ?? []}
-                className="block h-9 w-full"
-                label={`${project.name} requests over 24 hours, ${formatValue(row.requests?.value, "count")} in all`}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3 text-xs text-ink-muted">
-              <div className="flex justify-between">
-                <span>CPU, 24h avg</span>
-                <span className="text-ink">
-                  {formatValue(row.cpu?.value, "cores")}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span>Memory, 24h avg</span>
-                <span className="text-ink">
-                  {formatValue(row.memory?.value, "bytes")}
-                </span>
-              </div>
-            </div>
-          </>
         )}
       </div>
       <div className="mt-3.5 flex items-center gap-2 border-t border-line px-4 py-2.5 text-xs text-ink-muted">

@@ -103,6 +103,7 @@ pub(super) async fn list_recent_deployments(
                     status: r.status,
                     error: r.error,
                     actor,
+                    actor_email: r.actor_email,
                     created_at: r.created_at,
                     started_at: r.started_at,
                     finished_at: r.finished_at,

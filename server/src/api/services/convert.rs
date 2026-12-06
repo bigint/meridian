@@ -64,8 +64,10 @@ pub fn changes(old: &Settings, new: &Settings) -> usize {
     .count()
 }
 
-/// `d` as the API shows it; `actor` is who asked, if anyone.
-pub fn deployment_out(d: &Deployment, actor: Option<String>) -> model::Deployment {
+/// `d` as the API shows it; `actor` is who asked, if anyone: their display
+/// name and email address.
+pub fn deployment_out(d: &Deployment, actor: Option<(String, String)>) -> model::Deployment {
+    let (actor, actor_email) = actor.unzip();
     model::Deployment {
         id: d.id,
         service_id: d.service_id,
@@ -79,17 +81,19 @@ pub fn deployment_out(d: &Deployment, actor: Option<String>) -> model::Deploymen
         status: d.status,
         error: d.error.clone(),
         actor,
+        actor_email,
         created_at: d.created_at,
         started_at: d.started_at,
         finished_at: d.finished_at,
     }
 }
 
-/// The display name of the user with id `actor`, if any is left.
-pub async fn actor_name(
+/// The display name and email address of the user with id `actor`, if any
+/// is left.
+pub async fn actor_of(
     db: impl PgExecutor<'_>,
     actor: Option<Uuid>,
-) -> Result<Option<String>, sqlx::Error> {
+) -> Result<Option<(String, String)>, sqlx::Error> {
     let Some(id) = actor else { return Ok(None) };
     Ok(sqlx::query_as::<_, (Option<String>, String)>(
         "SELECT name, email_address FROM users WHERE id = $1",
@@ -97,13 +101,18 @@ pub async fn actor_name(
     .bind(id)
     .fetch_optional(db)
     .await?
-    .map(|(name, email_address)| display_name(name.as_deref(), &email_address).to_owned()))
+    .map(|(name, email_address)| {
+        (
+            display_name(name.as_deref(), &email_address).to_owned(),
+            email_address,
+        )
+    }))
 }
 
-/// `d` as the API shows it, with the name of who asked for it.
+/// `d` as the API shows it, with who asked for it.
 pub async fn deployment_with_actor(
     db: impl PgExecutor<'_>,
     d: &Deployment,
 ) -> Result<model::Deployment, sqlx::Error> {
-    Ok(deployment_out(d, actor_name(db, d.actor_id).await?))
+    Ok(deployment_out(d, actor_of(db, d.actor_id).await?))
 }

@@ -85,7 +85,9 @@ pub(super) async fn list_service_deployments(
             error: r.error,
             actor: r
                 .actor_email
-                .map(|email| display_name(r.actor_name.as_deref(), &email).to_owned()),
+                .as_deref()
+                .map(|email| display_name(r.actor_name.as_deref(), email).to_owned()),
+            actor_email: r.actor_email,
             created_at: r.created_at,
             started_at: r.started_at,
             finished_at: r.finished_at,

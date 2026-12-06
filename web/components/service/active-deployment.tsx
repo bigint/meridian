@@ -139,7 +139,11 @@ export const ActiveDeployment = ({
             </p>
             <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-ink-muted">
               <span className="inline-flex items-center gap-1.5">
-                <Avatar name={active.actor ?? "Meridian"} small />
+                <Avatar
+                  name={active.actor ?? "Meridian"}
+                  email={active.actor_email ?? undefined}
+                  small
+                />
                 {active.actor ?? "Meridian"} via {kindWords[active.kind]}
               </span>
               {branch && (

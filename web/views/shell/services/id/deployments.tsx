@@ -176,7 +176,11 @@ export const Deployments = ({
                         // biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows who made it as a tooltip
                         tabIndex={0}
                       >
-                        <Avatar name={actor} small />
+                        <Avatar
+                          name={actor}
+                          email={d.actor_email ?? undefined}
+                          small
+                        />
                         <span className="sr-only">{actor}</span>
                       </span>
                     </td>

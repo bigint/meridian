@@ -22,7 +22,10 @@ use crate::store;
 
 /// 201 with the deployment `user` just made.
 fn made(d: &deployments::Deployment, user: &User) -> Response {
-    let out = deployment_out(d, Some(user.display_name().to_owned()));
+    let out = deployment_out(
+        d,
+        Some((user.display_name().to_owned(), user.email_address.clone())),
+    );
     (StatusCode::CREATED, Json(out)).into_response()
 }
 

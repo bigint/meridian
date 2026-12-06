@@ -1567,6 +1567,7 @@ components:
       - status
       - error
       - actor
+      - actor_email
       - created_at
       - started_at
       - finished_at
@@ -1628,6 +1629,13 @@ components:
           - string
           - 'null'
           description: Who asked for it; null for Meridian itself
+        actor_email:
+          type:
+          - string
+          - 'null'
+          description: |-
+            The email address of who asked for it, for their picture; null for
+            Meridian itself
         created_at:
           type: string
           format: date-time

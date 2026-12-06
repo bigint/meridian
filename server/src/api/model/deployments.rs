@@ -39,6 +39,10 @@ pub struct Deployment {
     /// Who asked for it; null for Meridian itself
     #[schema(required)]
     pub actor: Option<String>,
+    /// The email address of who asked for it, for their picture; null for
+    /// Meridian itself
+    #[schema(required)]
+    pub actor_email: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339::option")]

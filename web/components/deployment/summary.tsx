@@ -97,7 +97,11 @@ export const FactsCard = ({
   rows.push([
     "Author",
     <span key="author" className="inline-flex items-center gap-1.5">
-      <Avatar name={d.actor ?? "Meridian"} small />
+      <Avatar
+        name={d.actor ?? "Meridian"}
+        email={d.actor_email ?? undefined}
+        small
+      />
       {d.actor ?? "Meridian"}, {via[d.kind]}
     </span>
   ]);

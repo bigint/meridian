@@ -1122,6 +1122,11 @@ export interface components {
             error: string | null;
             /** @description Who asked for it; null for Meridian itself */
             actor: string | null;
+            /**
+             * @description The email address of who asked for it, for their picture; null for
+             *     Meridian itself
+             */
+            actor_email: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */

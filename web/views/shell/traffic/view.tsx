@@ -83,7 +83,7 @@ export const TrafficView = ({ tab }: { tab: TrafficTab }) => {
       : pluralize(n, "server");
 
   return (
-    <>
+    <div data-wide="" className="flex flex-col gap-5">
       <PageHeader
         title="Traffic"
         meta={view ? `Every service, through the proxy on ${where}` : undefined}
@@ -132,7 +132,7 @@ export const TrafficView = ({ tab }: { tab: TrafficTab }) => {
           byService={byService}
         />
       )}
-    </>
+    </div>
   );
 };
 

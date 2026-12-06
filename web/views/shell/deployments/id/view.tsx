@@ -123,7 +123,11 @@ export const DeploymentView = () => {
   useCrumbs(crumbs);
 
   if (!read.data || !owner.data || !d) {
-    return <Pending queries={[read, owner]} />;
+    return (
+      <div data-wide="">
+        <Pending queries={[read, owner]} />
+      </div>
+    );
   }
   const service = owner.data;
   const deployments = list.data?.deployments ?? [];
@@ -142,7 +146,7 @@ export const DeploymentView = () => {
   const busy = back.isPending || again.isPending || retry.isPending;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div data-wide="" className="flex flex-col gap-5">
       <AutoRefresh />
       <PageHeader
         title={`Deployment #${shortId(d.id)}`}

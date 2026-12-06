@@ -21,13 +21,17 @@ export const AgentsView = () => {
   const session = useQuery(queries.session());
   const [connecting, setConnecting] = useState(false);
   if (!tokens.data || !servers.data || !session.data) {
-    return <Pending queries={[tokens, servers, session]} />;
+    return (
+      <div data-wide="">
+        <Pending queries={[tokens, servers, session]} />
+      </div>
+    );
   }
   const all = servers.data.servers;
   const list = tokens.data.tokens;
   const release = releaseOf(session.data.version);
   return (
-    <>
+    <div data-wide="" className="flex flex-col gap-5">
       <AutoRefresh />
       <PageHeader
         title="Agents"
@@ -52,6 +56,6 @@ export const AgentsView = () => {
         install={tokens.data.install}
         tokens={list}
       />
-    </>
+    </div>
   );
 };

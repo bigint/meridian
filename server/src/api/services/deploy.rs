@@ -1,5 +1,5 @@
 //! Deploying: applying staged changes, redeploying, building the newest
-//! commit, retrying a build, rolling back, cancelling, and pausing or
+//! commit or pulling an image's tag, retrying a build, rolling back, cancelling, and pausing or
 //! resuming deploys on push.
 
 use axum::Json;
@@ -15,7 +15,7 @@ use crate::api::github::github_failure;
 use crate::api::model::{AutoDeployInput, Deployment, ErrorBody, IdParams};
 use crate::api::{ApiError, AppState, ClientIp, JsonBody, Path, SignedIn};
 use crate::auth::{DEPLOY_RETRY_AFTER, User};
-use crate::deployments::{self, DeployError, Head, Kind};
+use crate::deployments::{self, DeployError, Head, Kind, Pulled};
 use crate::githost::GitError;
 use crate::service::{self, SourceKind};
 use crate::store;
@@ -136,18 +136,24 @@ pub(super) async fn redeploy_service(
     Ok(made(&d, &user))
 }
 
-/// Build the branch's newest commit, whether auto-deploy is on or not
+/// Build the branch's newest commit, or pull the image's tag, whether auto-deploy is on or not
+///
+/// A repository service builds its branch's newest commit. An image service
+/// pins its tag to the digest it names now and deploys that, unless it
+/// already runs it or is deploying it: then the answer is 200 with that
+/// deployment, and nothing starts.
 #[utoipa::path(
     post,
     path = "/api/services/{id}/deploy-latest",
-    operation_id = "deployLatestCommit",
+    operation_id = "deployLatest",
     params(IdParams),
     responses(
-        (status = 201, description = "Building.", body = Deployment),
+        (status = 200, description = "The image is the one already running or deploying: that deployment.", body = Deployment),
+        (status = 201, description = "Building the newest commit, or deploying the new image.", body = Deployment),
         (status = 404, description = "No such service.", body = ErrorBody),
         (status = 409, description = "Not now; the error says why.", body = ErrorBody),
         (status = 429, description = "Too many deploys; try again in a minute.", body = ErrorBody),
-        (status = 503, description = "GitHub isn't connected or didn't answer.", body = ErrorBody),
+        (status = 503, description = "GitHub, or the image's registry, isn't connected or didn't answer.", body = ErrorBody),
     )
 )]
 pub(super) async fn deploy_latest_service(
@@ -161,8 +167,27 @@ pub(super) async fn deploy_latest_service(
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
     let source = svc.settings.0.source;
-    if source.kind != SourceKind::Repo {
-        return Err(deploy_error(DeployError::NotRepository, "service"));
+    if let Some(pinned) = pin(&state, id, &source).await? {
+        let pulled = deployments::pull_latest(
+            &state.store,
+            state.vault.as_ref(),
+            id,
+            user.id,
+            &pinned,
+            store::now(),
+        )
+        .await
+        .map_err(|err| deploy_error(err, "service"))?;
+        return match pulled {
+            Pulled::New(d) => {
+                deployed(&state, &d).await;
+                Ok(made(&d, &user))
+            }
+            Pulled::Running(d) => {
+                let out = deployment_with_actor(state.store.read(), &d).await?;
+                Ok(Json(out).into_response())
+            }
+        };
     }
     let head = match head(&state, &source).await {
         Ok(head) => head,

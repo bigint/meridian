@@ -741,8 +741,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Build the branch's newest commit, whether auto-deploy is on or not */
-        post: operations["deployLatestCommit"];
+        /**
+         * Build the branch's newest commit, or pull the image's tag, whether auto-deploy is on or not
+         * @description A repository service builds its branch's newest commit. An image service
+         *     pins its tag to the digest it names now and deploys that, unless it
+         *     already runs it or is deploying it: then the answer is 200 with that
+         *     deployment, and nothing starts.
+         */
+        post: operations["deployLatest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1311,7 +1317,7 @@ export interface components {
         GitHubStatus: {
             /** @description Whether Meridian has a GitHub App whose key it can open. */
             connected: boolean;
-            /** @description False without MERIDIAN_SECRETS_KEY, which seals the App's key. */
+            /** @description False without `MERIDIAN_SECRETS_KEY`, which seals the App's key. */
             can_keep: boolean;
             app: components["schemas"]["GitHubApp"] | null;
             /** @description Where GitHub would send pushes if Meridian's own address were the one the internet reaches. */
@@ -3963,7 +3969,7 @@ export interface operations {
             };
         };
     };
-    deployLatestCommit: {
+    deployLatest: {
         parameters: {
             query?: never;
             header?: never;
@@ -3974,7 +3980,16 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Building. */
+            /** @description The image is the one already running or deploying: that deployment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deployment"];
+                };
+            };
+            /** @description Building the newest commit, or deploying the new image. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -4012,7 +4027,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description GitHub isn't connected or didn't answer. */
+            /** @description GitHub, or the image's registry, isn't connected or didn't answer. */
             503: {
                 headers: {
                     [name: string]: unknown;

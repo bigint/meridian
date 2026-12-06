@@ -25,7 +25,7 @@ use std::fmt;
 
 use crate::service::VariablesError;
 
-pub use self::apply::{Head, apply, build_source, deploy_latest, redeploy};
+pub use self::apply::{Head, Pulled, apply, build_source, deploy_latest, pull_latest, redeploy};
 pub use self::cancel::cancel;
 pub use self::queue::{Request, queue, queue_tx};
 pub use self::retry::retry;
@@ -132,6 +132,10 @@ pub enum DeployError {
     /// A build of a branch's newest commit for a service that runs an image.
     #[error("deployments: not built from a repository")]
     NotRepository,
+    /// A pull of an image's newest digest for a service built from a
+    /// repository.
+    #[error("deployments: runs no image")]
+    NotImage,
     /// The repository or branch changed after its head was read.
     #[error("deployments: the source changed")]
     SourceChanged,

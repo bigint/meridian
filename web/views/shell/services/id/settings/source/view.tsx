@@ -29,7 +29,7 @@ export const ServiceSourceView = () => {
     alert: true
   });
   // Only a repository's pushes deploy on their own: an image service
-  // deploys a new image when you deploy it.
+  // takes a new image when you pull it.
   const autoDeploy = (
     <>
       <Check>
@@ -139,7 +139,7 @@ export const ServiceSourceView = () => {
           ) : (
             <Field
               label="Image"
-              hint="With a tag or a digest, such as nginx:1.27. Each deploy runs the image the tag names then, by its digest, on every node. A new image under the same tag runs when you deploy again."
+              hint="With a tag or a digest, such as nginx:1.27. Each deploy runs the image the tag names then, by its digest, on every node. When the tag moves to a new image, Pull latest image on the service deploys it."
               name="image"
               errors={state.errors}
             >

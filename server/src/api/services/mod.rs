@@ -94,6 +94,9 @@ fn deploy_error(err: DeployError, kind: &str) -> ApiError {
         DeployError::NotRepository => {
             conflict("This service runs an image: it has no commits to build.")
         }
+        DeployError::NotImage => {
+            conflict("This service is built from a repository: it has no image to pull.")
+        }
         DeployError::NoVault => conflict(MSG_NO_VAULT),
         DeployError::SourceChanged => conflict("The source changed; try again."),
         other => ApiError::internal(other),

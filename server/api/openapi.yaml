@@ -1622,8 +1622,13 @@ paths:
     post:
       tags:
       - Services
-      summary: Build the branch's newest commit, whether auto-deploy is on or not
-      operationId: deployLatestCommit
+      summary: Build the branch's newest commit, or pull the image's tag, whether auto-deploy is on or not
+      description: |-
+        A repository service builds its branch's newest commit. An image service
+        pins its tag to the digest it names now and deploys that, unless it
+        already runs it or is deploying it: then the answer is 200 with that
+        deployment, and nothing starts.
+      operationId: deployLatest
       parameters:
       - name: id
         in: path
@@ -1632,8 +1637,14 @@ paths:
           type: string
           format: uuid
       responses:
+        '200':
+          description: 'The image is the one already running or deploying: that deployment.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
         '201':
-          description: Building.
+          description: Building the newest commit, or deploying the new image.
           content:
             application/json:
               schema:
@@ -1661,7 +1672,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          description: GitHub isn't connected or didn't answer.
+          description: GitHub, or the image's registry, isn't connected or didn't answer.
           content:
             application/json:
               schema:
@@ -3048,7 +3059,7 @@ components:
           description: Whether Meridian has a GitHub App whose key it can open.
         can_keep:
           type: boolean
-          description: False without MERIDIAN_SECRETS_KEY, which seals the App's key.
+          description: False without `MERIDIAN_SECRETS_KEY`, which seals the App's key.
         app:
           oneOf:
           - $ref: '#/components/schemas/GitHubApp'

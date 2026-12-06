@@ -85,7 +85,7 @@ export const ServiceSummary = ({
         <dd>
           {draft.kind === "repo"
             ? `On for pushes to ${draft.branch}`
-            : "None: a new image runs when you deploy again."}
+            : "None: Pull latest image on the service deploys a newer one."}
         </dd>
       </Facts>
       {draft.kind === "repo" && sharing.length > 0 && (

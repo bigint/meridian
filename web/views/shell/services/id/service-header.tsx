@@ -54,12 +54,19 @@ export const ServiceHeader = ({
   });
   const latest = useAction({
     run: () => deployLatest(service.id),
-    done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
+    done: ({ deployment, started }) =>
+      started
+        ? { to: `/deployments/${deployment.id}` }
+        : { notice: "Already running the newest image. Nothing to pull." },
     alert: true
   });
-  const repo = service.settings.source.kind === "repo";
-  const busy =
-    again.isPending || again.isSuccess || latest.isPending || latest.isSuccess;
+  const { source } = service.settings;
+  const repo = source.kind === "repo";
+  // An image by digest never changes: there is nothing newer to pull.
+  const pullable = !repo && !source.image?.includes("@");
+  // Leaving for the new deployment: no second click meanwhile.
+  const leaving = again.isSuccess || latest.data?.started === true;
+  const busy = leaving || again.isPending || latest.isPending;
 
   return (
     <PageHeader
@@ -102,14 +109,14 @@ export const ServiceHeader = ({
           the staged settings. */}
       {service.pending_changes === 0 && (
         <>
-          {repo && (
+          {(repo || pullable) && (
             <Button
               type="button"
               disabled={busy}
               onClick={() => latest.mutate()}
             >
-              <Icon name="repo" />
-              Deploy latest commit
+              <Icon name={repo ? "repo" : "image"} />
+              {repo ? "Deploy latest commit" : "Pull latest image"}
             </Button>
           )}
           <Button

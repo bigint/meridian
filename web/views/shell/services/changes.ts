@@ -1,5 +1,5 @@
 import { field, Invalid } from "@/lib/api/action";
-import { api, data, done } from "@/lib/api/client";
+import { ApiError, api, data, done } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 type Settings = components["schemas"]["ServiceSettings"];
@@ -77,7 +77,7 @@ const edited = (
             .map((line) => line.trim())
             .filter(Boolean) ?? next.watch_paths;
         // An unticked box isn't sent at all. Only a repository's pushes
-        // deploy on their own.
+        // deploy on their own; an image's new tag is pulled by hand.
         next.auto_deploy = form.has("auto_deploy");
       }
       return next;
@@ -162,10 +162,20 @@ export const redeploy = (id: string) => {
   return data(api.POST("/api/services/{id}/redeploy", at(id)));
 };
 
-// deployLatest builds service id's branch at its newest commit, with
-// auto-deploy on or off: the deployment it queued.
-export const deployLatest = (id: string) => {
-  return data(api.POST("/api/services/{id}/deploy-latest", at(id)));
+// deployLatest builds service id's branch at its newest commit, or pulls
+// its image's tag, with auto-deploy on or off. `started` is false when the
+// image is the one already running or deploying: that deployment, and
+// nothing new.
+export const deployLatest = async (id: string) => {
+  const {
+    data: deployment,
+    error,
+    response
+  } = await api.POST("/api/services/{id}/deploy-latest", at(id));
+  if (!response.ok || deployment === undefined) {
+    throw new ApiError(response.status, error);
+  }
+  return { deployment, started: response.status === 201 };
 };
 
 // retryDeployment builds a failed or cancelled deployment's commit again,

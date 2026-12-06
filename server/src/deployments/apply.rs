@@ -1,5 +1,5 @@
 //! Applying a service's staged changes, redeploying it as it is set, and
-//! building its branch's newest commit.
+//! building its branch's newest commit or pulling its image's tag.
 
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -9,6 +9,7 @@ use super::queue::{Request, enqueue};
 use super::row::{self, Deployment, New};
 use super::variables::{pending_variables, sealed_as_now, snapshot};
 use super::{DeployError, Kind, Status};
+use crate::registry;
 use crate::service::{self, Service, Settings, Source, SourceKind};
 use crate::store::Store;
 use crate::vault::Vault;
@@ -196,6 +197,60 @@ pub async fn deploy_latest(
     .await?;
     tx.commit().await?;
     Ok(deployment)
+}
+
+/// What [`pull_latest`] did.
+pub enum Pulled {
+    /// The image was new: the deployment that runs it.
+    New(Deployment),
+    /// The service already runs, or is on its way to run, that image.
+    Running(Deployment),
+}
+
+/// Deploys an image service's tag as `pinned`, the digest it names now,
+/// unless the service already runs it or is deploying it: then that
+/// deployment is the answer and nothing starts. Only an image service has
+/// a tag to pull ([`DeployError::NotImage`]); when its image is no longer
+/// the one `pinned` pins, [`DeployError::SourceChanged`].
+pub async fn pull_latest(
+    store: &Store,
+    vault: Option<&Vault>,
+    service_id: Uuid,
+    actor: Uuid,
+    pinned: &str,
+    now: OffsetDateTime,
+) -> Result<Pulled, DeployError> {
+    let mut tx = store.write().await?;
+    let svc = service::get(&mut *tx, service_id)
+        .await?
+        .ok_or(DeployError::NotFound)?;
+    let Some(image) = svc.settings.source.image() else {
+        return Err(DeployError::NotImage);
+    };
+    if !registry::pins(image, pinned) {
+        return Err(DeployError::SourceChanged);
+    }
+    if let Some(current) = row::current(&mut *tx, service_id).await?
+        && current.image.as_deref() == Some(pinned)
+    {
+        return Ok(Pulled::Running(current));
+    }
+    let deployment = redeploy_tx(
+        &mut tx,
+        vault,
+        &svc,
+        Redeploy {
+            kind: Kind::Manual,
+            actor,
+            build: false,
+            head: None,
+            image: Some(pinned),
+        },
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Pulled::New(deployment))
 }
 
 /// How [`redeploy_tx`] deploys.

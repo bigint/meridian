@@ -68,41 +68,14 @@ export const deleteIntegration = async (key: string): Promise<string[]> => {
   return left;
 };
 
-// startGitHubApp asks Meridian for the manifest that makes its GitHub App,
-// then posts it to GitHub, which makes the App and sends the browser back to
-// /settings/github/created with a code for it.
-export const startGitHubApp = async (form: FormData): Promise<void> => {
-  const org = field(form, "org").trim();
-  const made = await data(
-    api.POST("/api/github/manifest", {
-      body: {
-        org: org === "" ? null : org,
-        webhook_url: field(form, "webhook_url").trim()
-      }
-    })
-  );
-  const post = document.createElement("form");
-  post.method = "post";
-  post.action = `${made.action}?state=${encodeURIComponent(made.state)}`;
-  const manifest = document.createElement("input");
-  manifest.type = "hidden";
-  manifest.name = "manifest";
-  manifest.value = made.manifest;
-  post.append(manifest);
-  document.body.append(post);
-  post.submit();
-};
-
-// createGitHubApp turns the code GitHub sent back into the App, kept.
-export const createGitHubApp = (code: string, state: string): Promise<void> => {
-  return done(api.POST("/api/github/app", { body: { code, state } }));
-};
-
-// saveGitHubWebhook points the App's webhook at the address in the form.
-export const saveGitHubWebhook = (form: FormData): Promise<void> => {
+// saveGitHubApp keeps the App made on GitHub: its id and private key.
+export const saveGitHubApp = (form: FormData): Promise<void> => {
   return done(
-    api.PUT("/api/github/app/webhook", {
-      body: { webhook_url: field(form, "webhook_url").trim() }
+    api.PUT("/api/github/app", {
+      body: {
+        app_id: field(form, "app_id").trim(),
+        private_key: field(form, "private_key")
+      }
     })
   );
 };

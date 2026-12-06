@@ -11,8 +11,7 @@
 //! plain HTTP, every few seconds. The agents' endpoints pass the host check:
 //! they authenticate with a token and send no cookie, which is what the
 //! check guards against DNS rebinding, so they may reach Meridian under any
-//! name, such as an internal one over a VPN. So does GitHub's webhook,
-//! which is signed and may come in under a public name.
+//! name, such as an internal one over a VPN.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -124,11 +123,10 @@ async fn no_sniff(request: Request, next: Next) -> Response {
 }
 
 /// Refuses requests for any host but `MERIDIAN_URL`'s, except the health
-/// check, the agents' endpoints and GitHub's webhook.
+/// check and the agents' endpoints.
 async fn check_host(State(site): State<Arc<Site>>, request: Request, next: Next) -> Response {
     let allowed = is_health_check(request.method(), request.uri())
         || is_agent(request.method(), request.uri().path())
-        || is_webhook(request.method(), request.uri().path())
         || host_name(request_host(&request)).eq_ignore_ascii_case(&site.host);
     if !allowed {
         return ApiError::forbidden().into_response();
@@ -190,13 +188,6 @@ fn is_agent(method: &Method, path: &str) -> bool {
         Method::GET => matches!(path, "/agent/live" | "/agent/desired"),
         _ => false,
     }
-}
-
-/// Whether the request is GitHub's webhook delivery: signed with the App's
-/// secret, sent with no cookie, and maybe to a public name that isn't
-/// `MERIDIAN_URL`'s.
-fn is_webhook(method: &Method, path: &str) -> bool {
-    *method == Method::POST && path == crate::github::app::WEBHOOK_PATH
 }
 
 /// The host the request is for: the URI's authority (HTTP/2, or an absolute

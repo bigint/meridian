@@ -27,7 +27,7 @@ pub use self::app::AppKey;
 use self::app::{As, Installs};
 use self::cache::Cache;
 use self::hold::Hold;
-pub use self::hooks::{Delivery, MadeApp};
+pub use self::hooks::{AppInfo, Delivery};
 use self::send::Clients;
 
 /// GitHub's API.

@@ -63,16 +63,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '429':
-          description: Too many attempts.
-          headers:
-            Retry-After:
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
     delete:
       tags:
       - Session
@@ -195,16 +185,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FormErrors'
-        '429':
-          description: Too many password attempts.
-          headers:
-            Retry-After:
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /api/jump:
     get:
       tags:
@@ -1031,41 +1011,12 @@ paths:
                 $ref: '#/components/schemas/GitHubStatus'
         '401':
           $ref: '#/components/responses/NotSignedIn'
-  /api/github/manifest:
-    post:
-      tags:
-      - GitHub
-      summary: The form that makes the GitHub App on GitHub
-      operationId: createGitHubManifest
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GitHubManifestInput'
-        required: true
-      responses:
-        '200':
-          description: The form to post to GitHub.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GitHubManifest'
-        '400':
-          $ref: '#/components/responses/Unreadable'
-        '401':
-          $ref: '#/components/responses/NotSignedIn'
-        '422':
-          description: The organization or webhook address isn't one.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FormErrors'
   /api/github/app:
-    post:
+    put:
       tags:
       - GitHub
-      summary: Keep the GitHub App GitHub made from Meridian's manifest
-      operationId: createGitHubApp
+      summary: Keep the GitHub App made on GitHub, and point its webhook at Meridian
+      operationId: saveGitHubApp
       requestBody:
         content:
           application/json:
@@ -1074,13 +1025,13 @@ paths:
         required: true
       responses:
         '204':
-          description: Made and kept.
+          description: Kept.
         '400':
           $ref: '#/components/responses/Unreadable'
         '401':
           $ref: '#/components/responses/NotSignedIn'
         '422':
-          description: The state isn't Meridian's or is too old, or GitHub refused the code.
+          description: A field is missing, or GitHub refused the App ID and key or the webhook.
           content:
             application/json:
               schema:
@@ -1095,37 +1046,6 @@ paths:
           description: Forgotten.
         '401':
           $ref: '#/components/responses/NotSignedIn'
-  /api/github/app/webhook:
-    put:
-      tags:
-      - GitHub
-      summary: Point the GitHub App's webhook at another address
-      operationId: updateGitHubWebhook
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GitHubWebhookInput'
-        required: true
-      responses:
-        '204':
-          description: GitHub sends there now.
-        '400':
-          $ref: '#/components/responses/Unreadable'
-        '401':
-          $ref: '#/components/responses/NotSignedIn'
-        '404':
-          description: There is no App.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '422':
-          description: The address isn't one, or GitHub refused it.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FormErrors'
   /api/github/installations:
     get:
       tags:
@@ -2932,7 +2852,6 @@ components:
       - slug
       - html_url
       - owner
-      - webhook_url
       - install_url
       properties:
         name:
@@ -2945,22 +2864,21 @@ components:
         owner:
           type: string
           description: The account that owns it.
-        webhook_url:
-          type: string
-          description: Where GitHub sends its pushes.
         install_url:
           type: string
           description: Where an account installs it, picking repositories.
     GitHubAppInput:
       type: object
       required:
-      - code
-      - state
+      - app_id
+      - private_key
       properties:
-        code:
+        app_id:
           type: string
-        state:
+          description: The App ID on the App's page on GitHub.
+        private_key:
           type: string
+          description: The private key GitHub made for the App, as its .pem file holds it.
     GitHubBranchList:
       type: object
       required:
@@ -2995,35 +2913,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/GitHubInstallation'
-    GitHubManifest:
-      type: object
-      required:
-      - action
-      - manifest
-      - state
-      properties:
-        action:
-          type: string
-          description: Where the browser posts the form.
-        manifest:
-          type: string
-          description: The form's manifest field.
-        state:
-          type: string
-          description: The form's state field, which GitHub sends back.
-    GitHubManifestInput:
-      type: object
-      required:
-      - webhook_url
-      properties:
-        org:
-          type:
-          - string
-          - 'null'
-          description: The organization to make the App in; none makes it for the person signed in to GitHub.
-        webhook_url:
-          type: string
-          description: 'Where GitHub sends pushes: Meridian''s /hooks/github as the internet reaches it.'
     GitHubRepo:
       type: object
       required:
@@ -3052,7 +2941,7 @@ components:
       - connected
       - can_keep
       - app
-      - default_webhook_url
+      - webhook_url
       properties:
         connected:
           type: boolean
@@ -3065,16 +2954,9 @@ components:
           - $ref: '#/components/schemas/GitHubApp'
             description: The App; null until one is made.
           - type: 'null'
-        default_webhook_url:
-          type: string
-          description: Where GitHub would send pushes if Meridian's own address were the one the internet reaches.
-    GitHubWebhookInput:
-      type: object
-      required:
-      - webhook_url
-      properties:
         webhook_url:
           type: string
+          description: 'The App''s webhook URL: `MERIDIAN_URL`''s `/hooks/github`.'
     HistoryError:
       type: object
       required:

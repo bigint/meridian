@@ -1,13 +1,9 @@
-//! GitHub: the App Meridian reads repositories as (made from a manifest on
-//! GitHub, kept, pointed elsewhere and forgotten), the accounts it is
-//! installed on, and the repositories and branches it can read.
+//! GitHub: the App Meridian reads repositories as (made by hand on GitHub,
+//! its keys pasted and kept, and forgotten), the accounts it is installed
+//! on, and the repositories and branches it can read.
 //!
 //! - `GET /api/github` (getGitHub)
-//! - `POST /api/github/manifest` (createGitHubManifest): the form a browser
-//!   posts to GitHub to make the App.
-//! - `POST /api/github/app` (createGitHubApp): GitHub's code for the App it
-//!   made, turned into the App and kept.
-//! - `PUT /api/github/app/webhook` (updateGitHubWebhook)
+//! - `PUT /api/github/app` (saveGitHubApp)
 //! - `DELETE /api/github/app` (deleteGitHubApp)
 //! - `GET /api/github/installations` (listGitHubInstallations)
 //! - `GET /api/github/repos` (listGitHubRepos)
@@ -21,20 +17,17 @@ use utoipa_axum::routes;
 
 use super::model::{
     ErrorBody, FormErrors, GitHubApp, GitHubAppInput, GitHubBranchList, GitHubInstallation,
-    GitHubInstallationList, GitHubManifest, GitHubManifestInput, GitHubRepo, GitHubRepoList,
-    GitHubStatus, GitHubWebhookInput, ListGitHubBranchesParams,
+    GitHubInstallationList, GitHubRepo, GitHubRepoList, GitHubStatus, ListGitHubBranchesParams,
 };
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::form::FieldErrors;
-use crate::githost::{GitError, GitErrorKind};
+use crate::githost::{AppKey, GitError, GitErrorKind};
 use crate::github::{self, app};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_github))
-        .routes(routes!(create_github_manifest))
-        .routes(routes!(create_github_app, delete_github_app))
-        .routes(routes!(update_github_webhook))
+        .routes(routes!(save_github_app, delete_github_app))
         .routes(routes!(list_github_installations))
         .routes(routes!(list_github_repos))
         .routes(routes!(list_github_branches))
@@ -60,9 +53,8 @@ async fn get_github(State(state): State<AppState>) -> Result<Json<GitHubStatus>,
             slug: a.slug,
             html_url: a.html_url,
             owner: a.owner,
-            webhook_url: a.webhook_url,
         }),
-        default_webhook_url: app::default_webhook_url(&state.config),
+        webhook_url: app::webhook_url(&state.config),
     }))
 }
 
@@ -77,125 +69,70 @@ pub(super) fn github_failure(err: GitError) -> ApiError {
     }
 }
 
-/// Whether `org` can be a GitHub account's name.
-fn account_name(org: &str) -> bool {
-    (1..=39).contains(&org.len())
-        && org.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        && !org.starts_with('-')
-}
-
-/// The form that makes the GitHub App on GitHub
+/// Keep the GitHub App made on GitHub, and point its webhook at Meridian
 #[utoipa::path(
-    post,
-    path = "/api/github/manifest",
-    operation_id = "createGitHubManifest",
-    request_body(content = GitHubManifestInput, content_type = "application/json"),
+    put,
+    path = "/api/github/app",
+    operation_id = "saveGitHubApp",
+    request_body(content = GitHubAppInput, content_type = "application/json"),
     responses(
-        (status = 200, description = "The form to post to GitHub.", body = GitHubManifest),
-        (status = 422, description = "The organization or webhook address isn't one.", body = FormErrors),
+        (status = 204, description = "Kept."),
+        (status = 422, description = "A field is missing, or GitHub refused the App ID and key or the webhook.", body = FormErrors),
     )
 )]
-async fn create_github_manifest(
+async fn save_github_app(
     State(state): State<AppState>,
     _: SignedIn,
-    JsonBody(input): JsonBody<GitHubManifestInput>,
-) -> Result<Json<GitHubManifest>, ApiError> {
+    JsonBody(input): JsonBody<GitHubAppInput>,
+) -> Result<StatusCode, ApiError> {
     let mut errors = FieldErrors::new();
-    let org = input
-        .org
-        .as_deref()
-        .map(str::trim)
-        .filter(|o| !o.is_empty());
-    if org.is_some_and(|o| !account_name(o)) {
-        errors.add("org", "isn't a GitHub organization's name");
+    let app_id = input.app_id.trim().parse::<i64>().ok().filter(|id| *id > 0);
+    if app_id.is_none() {
+        errors.add("app_id", "isn't an App ID, the number on the App's page");
     }
-    let webhook_url = app::check_webhook_url(&input.webhook_url)
-        .inspect_err(|message| errors.add("webhook_url", *message));
+    let pem = input.private_key.trim();
+    let key = app_id.and_then(|id| {
+        AppKey::from_pem(id, pem)
+            .inspect_err(|err| errors.add("private_key", err.message.clone()))
+            .ok()
+    });
     if state.vault.is_none() {
         errors.add("base", "can't be kept without MERIDIAN_SECRETS_KEY");
     }
-    let Ok(webhook_url) = webhook_url else {
+    let (Some(app_id), Some(key)) = (app_id, key) else {
         return Err(ApiError::invalid(errors));
     };
     if !errors.is_empty() {
         return Err(ApiError::invalid(errors));
     }
-    let form = app::manifest(&state.config, org, &webhook_url);
-    Ok(Json(GitHubManifest {
-        action: form.action,
-        manifest: form.manifest,
-        state: form.state,
-    }))
-}
-
-/// Keep the GitHub App GitHub made from Meridian's manifest
-#[utoipa::path(
-    post,
-    path = "/api/github/app",
-    operation_id = "createGitHubApp",
-    request_body(content = GitHubAppInput, content_type = "application/json"),
-    responses(
-        (status = 204, description = "Made and kept."),
-        (status = 422, description = "The state isn't Meridian's or is too old, or GitHub refused the code.", body = FormErrors),
-    )
-)]
-async fn create_github_app(
-    State(state): State<AppState>,
-    _: SignedIn,
-    JsonBody(input): JsonBody<GitHubAppInput>,
-) -> Result<StatusCode, ApiError> {
-    let Some(webhook_url) = app::read_state(&state.config.secret_key, &input.state) else {
-        return Err(ApiError::invalid(FieldErrors::one(
-            "state",
-            "isn't one Meridian made in the last hour: make the App again",
-        )));
-    };
-    let made = state
+    let info = state.git.app_info(&key).await.map_err(|err| {
+        ApiError::invalid(FieldErrors::one(
+            "private_key",
+            format!("GitHub refused this App ID and key: {}", err.message),
+        ))
+    })?;
+    // A secret of Meridian's own, which GitHub is told along with where to
+    // send: nobody has to type one.
+    let mut bytes = [0u8; 32];
+    rand::fill(&mut bytes);
+    let secret = hex::encode(bytes);
+    state
         .git
-        .convert_manifest(input.code.trim())
+        .set_webhook(&key, &app::webhook_url(&state.config), &secret)
         .await
-        .map_err(|err| ApiError::invalid(FieldErrors::one("code", err.message)))?;
+        .map_err(|err| {
+            ApiError::invalid(FieldErrors::one(
+                "base",
+                format!("GitHub didn't take the App's webhook: {}", err.message),
+            ))
+        })?;
     let mut tx = state.store.write().await?;
-    app::save(&mut tx, state.vault.as_ref(), &made, &webhook_url)
+    app::save(&mut tx, state.vault.as_ref(), app_id, &info, pem, &secret)
         .await
         .map_err(ApiError::internal)?;
     tx.commit().await?;
     github::use_app(&state.store, state.vault.as_ref(), &state.git).await;
-    tracing::info!(app = made.slug, "made the GitHub App");
-    state.changed();
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// Point the GitHub App's webhook at another address
-#[utoipa::path(
-    put,
-    path = "/api/github/app/webhook",
-    operation_id = "updateGitHubWebhook",
-    request_body(content = GitHubWebhookInput, content_type = "application/json"),
-    responses(
-        (status = 204, description = "GitHub sends there now."),
-        (status = 404, description = "There is no App.", body = ErrorBody),
-        (status = 422, description = "The address isn't one, or GitHub refused it.", body = FormErrors),
-    )
-)]
-async fn update_github_webhook(
-    State(state): State<AppState>,
-    _: SignedIn,
-    JsonBody(input): JsonBody<GitHubWebhookInput>,
-) -> Result<StatusCode, ApiError> {
-    if app::load(state.store.read()).await?.is_none() {
-        return Err(ApiError::not_found("GitHub App"));
-    }
-    let url = app::check_webhook_url(&input.webhook_url)
-        .map_err(|message| ApiError::invalid(FieldErrors::one("webhook_url", message)))?;
-    state
-        .git
-        .set_webhook_url(&url)
-        .await
-        .map_err(|err| ApiError::invalid(FieldErrors::one("webhook_url", err.message)))?;
-    let mut tx = state.store.write().await?;
-    app::set_webhook_url(&mut tx, &url).await?;
-    tx.commit().await?;
+    tracing::info!(app = info.slug, "kept the GitHub App");
     state.changed();
     Ok(StatusCode::NO_CONTENT)
 }

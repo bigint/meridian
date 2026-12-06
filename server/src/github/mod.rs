@@ -1,6 +1,6 @@
-//! GitHub as Meridian uses it: one GitHub App, made from Meridian's
-//! manifest in Settings and installed on the accounts whose repositories
-//! services build. Its private key and webhook secret are sealed as the
+//! GitHub as Meridian uses it: one GitHub App, made by hand on GitHub, its
+//! keys pasted into Settings, and installed on the accounts whose
+//! repositories services build. Its private key and webhook secret are sealed as the
 //! global secrets `github_app_key` and `github_webhook_secret`.
 //!
 //! Pushes aren't polled: GitHub sends them to `POST /hooks/github`

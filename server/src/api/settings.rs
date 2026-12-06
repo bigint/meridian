@@ -8,7 +8,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::model::{
-    ErrorBody, Field, FormErrors, HubLocation, HubLocationRequest, Settings, UserSettingsRequest,
+    Field, FormErrors, HubLocation, HubLocationRequest, Settings, UserSettingsRequest,
 };
 use super::servers::check_coordinates;
 use super::session::{auth_failure, user_json};
@@ -118,8 +118,6 @@ async fn update_hub_location(
     responses(
         (status = 204, description = "Saved. A new password signs out every other session."),
         (status = 422, description = "The form has problems, current_password among them when it is missing or wrong.", body = FormErrors),
-        (status = 429, description = "Too many password attempts.", body = ErrorBody,
-            headers(("Retry-After" = String))),
     )
 )]
 async fn update_user_settings(
@@ -139,14 +137,6 @@ async fn update_user_settings(
         }
     }
     invalid.into_result()?;
-    // A password typed here is a guess at the account's, limited per
-    // session: only someone signed in can make one, so nobody else's
-    // attempts, at signing in or here, can refuse it.
-    if !form.current_password.is_empty()
-        && let Err(retry_after) = state.auth.current_password_attempt(session.id)
-    {
-        return Err(ApiError::too_many("Try again later.", retry_after));
-    }
     let password = form.password.into_value().unwrap_or_default();
     let new_password = !password.trim().is_empty();
     state

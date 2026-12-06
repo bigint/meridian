@@ -42,9 +42,8 @@ fn given_name(name: &str) -> Option<String> {
 /// way back in for someone who forgot theirs, run on the control server.
 /// The password follows the rules the forms do; one that breaks them is
 /// [`AuthError::Invalid`] under `password` and changes nothing, and so is no
-/// user at all, as [`AuthError::NoUser`]. Every session of the user's ends,
-/// and every known device is forgotten, since its cookie is signed over the
-/// old hash. A server running beside this sees the sessions gone at their
+/// user at all, as [`AuthError::NoUser`]. Every session of the user's ends. A
+/// server running beside this sees the sessions gone at their
 /// next request; streams they had open stay up until they reconnect.
 pub async fn reset_password(store: &Store, password: String) -> Result<User, AuthError> {
     let problem = if password.trim().is_empty() {

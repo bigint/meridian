@@ -48,7 +48,6 @@ import { Route as ShellServicesIdLogsRouteImport } from './routes/_shell/service
 import { Route as ShellServicesIdMetricsRouteImport } from './routes/_shell/services/$id/metrics'
 import { Route as ShellServicesIdSettingsRouteRouteImport } from './routes/_shell/services/$id/settings/route'
 import { Route as ShellServicesIdVariablesRouteImport } from './routes/_shell/services/$id/variables'
-import { Route as ShellSettingsGithubCreatedRouteImport } from './routes/_shell/settings/github_.created'
 import { Route as ShellProjectsIdTabsIndexRouteImport } from './routes/_shell/projects/$id/_tabs/index'
 import { Route as ShellProjectsIdTabsMetricsRouteImport } from './routes/_shell/projects/$id/_tabs/metrics'
 import { Route as ShellProjectsIdTabsObservabilityRouteImport } from './routes/_shell/projects/$id/_tabs/observability'
@@ -265,12 +264,6 @@ const ShellServicesIdVariablesRoute =
     path: '/variables',
     getParentRoute: () => ShellServicesIdRouteRoute,
   } as any)
-const ShellSettingsGithubCreatedRoute =
-  ShellSettingsGithubCreatedRouteImport.update({
-    id: '/github_/created',
-    path: '/github/created',
-    getParentRoute: () => ShellSettingsRouteRoute,
-  } as any)
 const ShellProjectsIdTabsIndexRoute =
   ShellProjectsIdTabsIndexRouteImport.update({
     id: '/',
@@ -410,7 +403,6 @@ export interface FileRoutesByFullPath {
   '/services/$id/logs': typeof ShellServicesIdLogsRoute
   '/services/$id/metrics': typeof ShellServicesIdMetricsRoute
   '/services/$id/variables': typeof ShellServicesIdVariablesRoute
-  '/settings/github/created': typeof ShellSettingsGithubCreatedRoute
   '/servers/$id/': typeof ShellServersIdIndexRoute
   '/services/$id/': typeof ShellServicesIdIndexRoute
   '/projects/$id/settings': typeof ShellProjectsIdTabsSettingsRouteRouteWithChildren
@@ -461,7 +453,6 @@ export interface FileRoutesByTo {
   '/services/$id/logs': typeof ShellServicesIdLogsRoute
   '/services/$id/metrics': typeof ShellServicesIdMetricsRoute
   '/services/$id/variables': typeof ShellServicesIdVariablesRoute
-  '/settings/github/created': typeof ShellSettingsGithubCreatedRoute
   '/servers/$id': typeof ShellServersIdIndexRoute
   '/services/$id': typeof ShellServicesIdIndexRoute
   '/projects/$id/metrics': typeof ShellProjectsIdTabsMetricsRoute
@@ -520,7 +511,6 @@ export interface FileRoutesById {
   '/_shell/services/$id/logs': typeof ShellServicesIdLogsRoute
   '/_shell/services/$id/metrics': typeof ShellServicesIdMetricsRoute
   '/_shell/services/$id/variables': typeof ShellServicesIdVariablesRoute
-  '/_shell/settings/github_/created': typeof ShellSettingsGithubCreatedRoute
   '/_shell/servers/$id/': typeof ShellServersIdIndexRoute
   '/_shell/services/$id/': typeof ShellServicesIdIndexRoute
   '/_shell/projects/$id/_tabs/settings': typeof ShellProjectsIdTabsSettingsRouteRouteWithChildren
@@ -579,7 +569,6 @@ export interface FileRouteTypes {
     | '/services/$id/logs'
     | '/services/$id/metrics'
     | '/services/$id/variables'
-    | '/settings/github/created'
     | '/servers/$id/'
     | '/services/$id/'
     | '/projects/$id/settings'
@@ -630,7 +619,6 @@ export interface FileRouteTypes {
     | '/services/$id/logs'
     | '/services/$id/metrics'
     | '/services/$id/variables'
-    | '/settings/github/created'
     | '/servers/$id'
     | '/services/$id'
     | '/projects/$id/metrics'
@@ -688,7 +676,6 @@ export interface FileRouteTypes {
     | '/_shell/services/$id/logs'
     | '/_shell/services/$id/metrics'
     | '/_shell/services/$id/variables'
-    | '/_shell/settings/github_/created'
     | '/_shell/servers/$id/'
     | '/_shell/services/$id/'
     | '/_shell/projects/$id/_tabs/settings'
@@ -990,13 +977,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellServicesIdVariablesRouteImport
       parentRoute: typeof ShellServicesIdRouteRoute
     }
-    '/_shell/settings/github_/created': {
-      id: '/_shell/settings/github_/created'
-      path: '/github/created'
-      fullPath: '/settings/github/created'
-      preLoaderRoute: typeof ShellSettingsGithubCreatedRouteImport
-      parentRoute: typeof ShellSettingsRouteRoute
-    }
     '/_shell/projects/$id/_tabs/': {
       id: '/_shell/projects/$id/_tabs/'
       path: '/'
@@ -1141,7 +1121,6 @@ interface ShellSettingsRouteRouteChildren {
   ShellSettingsGithubRoute: typeof ShellSettingsGithubRoute
   ShellSettingsHubRoute: typeof ShellSettingsHubRoute
   ShellSettingsIndexRoute: typeof ShellSettingsIndexRoute
-  ShellSettingsGithubCreatedRoute: typeof ShellSettingsGithubCreatedRoute
 }
 
 const ShellSettingsRouteRouteChildren: ShellSettingsRouteRouteChildren = {
@@ -1152,7 +1131,6 @@ const ShellSettingsRouteRouteChildren: ShellSettingsRouteRouteChildren = {
   ShellSettingsGithubRoute: ShellSettingsGithubRoute,
   ShellSettingsHubRoute: ShellSettingsHubRoute,
   ShellSettingsIndexRoute: ShellSettingsIndexRoute,
-  ShellSettingsGithubCreatedRoute: ShellSettingsGithubCreatedRoute,
 }
 
 const ShellSettingsRouteRouteWithChildren =

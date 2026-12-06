@@ -1,39 +1,24 @@
-//! The App's own calls: turning a manifest GitHub made an App from into
-//! its credentials, where its webhook sends, and the deliveries it made.
+//! The App's own calls: what GitHub says the App is, where its webhook
+//! sends and what it signs with, and the deliveries it made.
 
 use reqwest::Method;
 use serde::Deserialize;
 use time::OffsetDateTime;
 
-use super::app::As;
+use super::app::{AppKey, As};
 use super::{GitError, GitHub};
 
-/// An App GitHub made from Meridian's manifest, with what only this answer
-/// ever carries: its private key and webhook secret.
-#[derive(Deserialize)]
-pub struct MadeApp {
-    pub id: i64,
+/// What GitHub says an App is.
+#[derive(Debug, Deserialize)]
+pub struct AppInfo {
     pub slug: String,
     pub name: String,
     pub html_url: String,
-    pub owner: MadeOwner,
-    pub pem: String,
-    #[serde(default)]
-    pub webhook_secret: Option<String>,
-}
-
-// By hand: the key and secret never reach a log line.
-impl std::fmt::Debug for MadeApp {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MadeApp")
-            .field("id", &self.id)
-            .field("slug", &self.slug)
-            .finish_non_exhaustive()
-    }
+    pub owner: AppOwner,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct MadeOwner {
+pub struct AppOwner {
     pub login: String,
 }
 
@@ -63,25 +48,27 @@ impl Delivery {
 const MAX_DELIVERIES: usize = 1000;
 
 impl GitHub {
-    /// The App GitHub made from Meridian's manifest, for the `code` it sent
-    /// back. The code works once, within an hour.
-    pub async fn convert_manifest(&self, code: &str) -> Result<MadeApp, GitError> {
-        let url = Self::endpoint(&["app-manifests", code, "conversions"]);
-        self.change_json(Method::POST, url, As::Nobody, None)
+    /// The App `key` signs for, as GitHub knows it: a key that isn't the
+    /// App's, or an id that isn't it, is refused.
+    pub async fn app_info(&self, key: &AppKey) -> Result<AppInfo, GitError> {
+        let url = Self::endpoint(&["app"]);
+        self.change_json_with(Method::GET, url, Some(key.jwt()?), None)
             .await?
-            .ok_or_else(|| GitError::other("GitHub answered the manifest with nothing."))
+            .ok_or_else(|| GitError::other("GitHub answered with nothing."))
     }
 
-    /// Points the App's webhook at `url`.
-    pub async fn set_webhook_url(&self, url: &str) -> Result<(), GitError> {
+    /// Points the App's webhook, as `key` signs for it, at `url`, signed
+    /// with `secret`.
+    pub async fn set_webhook(&self, key: &AppKey, url: &str, secret: &str) -> Result<(), GitError> {
         let endpoint = Self::endpoint(&["app", "hook", "config"]);
         let body = serde_json::json!({
             "url": url,
+            "secret": secret,
             "content_type": "json",
             "insecure_ssl": "0",
         });
         let _: Option<serde_json::Value> = self
-            .change_json(Method::PATCH, endpoint, As::App, Some(&body))
+            .change_json_with(Method::PATCH, endpoint, Some(key.jwt()?), Some(&body))
             .await?;
         Ok(())
     }

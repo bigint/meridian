@@ -133,8 +133,6 @@ pub(super) enum As<'a> {
     Owner(&'a str),
     /// An installation, by id.
     Installation(i64),
-    /// No one: a call GitHub answers without credentials.
-    Nobody,
 }
 
 impl As<'_> {
@@ -146,7 +144,6 @@ impl As<'_> {
             Self::App => "app".to_owned(),
             Self::Owner(owner) => format!("owner:{}", owner.to_lowercase()),
             Self::Installation(id) => format!("installation:{id}"),
-            Self::Nobody => "nobody".to_owned(),
         }
     }
 }
@@ -187,7 +184,6 @@ impl GitHub {
     /// The `Authorization` a call as `who` carries; `None` for no one.
     pub(super) async fn bearer(&self, who: As<'_>) -> Result<Option<String>, GitError> {
         match who {
-            As::Nobody => Ok(None),
             As::App => Ok(Some(self.app_key()?.jwt()?)),
             As::Installation(id) => Ok(Some(self.install_token(id).await?)),
             As::Owner(owner) => {

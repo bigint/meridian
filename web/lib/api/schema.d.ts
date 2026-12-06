@@ -502,23 +502,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/github/manifest": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** The form that makes the GitHub App on GitHub */
-        post: operations["createGitHubManifest"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/github/app": {
         parameters: {
             query?: never;
@@ -527,28 +510,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
-        /** Keep the GitHub App GitHub made from Meridian's manifest */
-        post: operations["createGitHubApp"];
+        /** Keep the GitHub App made on GitHub, and point its webhook at Meridian */
+        put: operations["saveGitHubApp"];
+        post?: never;
         /** Forget the GitHub App; it stays on GitHub until deleted there */
         delete: operations["deleteGitHubApp"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/github/app/webhook": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Point the GitHub App's webhook at another address */
-        put: operations["updateGitHubWebhook"];
-        post?: never;
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1269,14 +1235,14 @@ export interface components {
             html_url: string;
             /** @description The account that owns it. */
             owner: string;
-            /** @description Where GitHub sends its pushes. */
-            webhook_url: string;
             /** @description Where an account installs it, picking repositories. */
             install_url: string;
         };
         GitHubAppInput: {
-            code: string;
-            state: string;
+            /** @description The App ID on the App's page on GitHub. */
+            app_id: string;
+            /** @description The private key GitHub made for the App, as its .pem file holds it. */
+            private_key: string;
         };
         GitHubBranchList: {
             branches: string[];
@@ -1292,20 +1258,6 @@ export interface components {
         GitHubInstallationList: {
             installations: components["schemas"]["GitHubInstallation"][];
         };
-        GitHubManifest: {
-            /** @description Where the browser posts the form. */
-            action: string;
-            /** @description The form's manifest field. */
-            manifest: string;
-            /** @description The form's state field, which GitHub sends back. */
-            state: string;
-        };
-        GitHubManifestInput: {
-            /** @description The organization to make the App in; none makes it for the person signed in to GitHub. */
-            org?: string | null;
-            /** @description Where GitHub sends pushes: Meridian's /hooks/github as the internet reaches it. */
-            webhook_url: string;
-        };
         GitHubRepo: {
             full_name: string;
             default_branch: string;
@@ -1320,10 +1272,7 @@ export interface components {
             /** @description False without `MERIDIAN_SECRETS_KEY`, which seals the App's key. */
             can_keep: boolean;
             app: components["schemas"]["GitHubApp"] | null;
-            /** @description Where GitHub would send pushes if Meridian's own address were the one the internet reaches. */
-            default_webhook_url: string;
-        };
-        GitHubWebhookInput: {
+            /** @description The App's webhook URL: `MERIDIAN_URL`'s `/hooks/github`. */
             webhook_url: string;
         };
         HistoryError: {
@@ -2288,16 +2237,6 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Too many attempts. */
-            429: {
-                headers: {
-                    "Retry-After"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     signOut: {
@@ -2464,16 +2403,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FormErrors"];
-                };
-            };
-            /** @description Too many password attempts. */
-            429: {
-                headers: {
-                    "Retry-After"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -3241,42 +3170,7 @@ export interface operations {
             401: components["responses"]["NotSignedIn"];
         };
     };
-    createGitHubManifest: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GitHubManifestInput"];
-            };
-        };
-        responses: {
-            /** @description The form to post to GitHub. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GitHubManifest"];
-                };
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description The organization or webhook address isn't one. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
-        };
-    };
-    createGitHubApp: {
+    saveGitHubApp: {
         parameters: {
             query?: never;
             header?: never;
@@ -3289,7 +3183,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Made and kept. */
+            /** @description Kept. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3298,7 +3192,7 @@ export interface operations {
             };
             400: components["responses"]["Unreadable"];
             401: components["responses"]["NotSignedIn"];
-            /** @description The state isn't Meridian's or is too old, or GitHub refused the code. */
+            /** @description A field is missing, or GitHub refused the App ID and key or the webhook. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3326,48 +3220,6 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["NotSignedIn"];
-        };
-    };
-    updateGitHubWebhook: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GitHubWebhookInput"];
-            };
-        };
-        responses: {
-            /** @description GitHub sends there now. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description There is no App. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The address isn't one, or GitHub refused it. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
     listGitHubInstallations: {

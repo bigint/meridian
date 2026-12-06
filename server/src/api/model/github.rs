@@ -13,8 +13,8 @@ pub struct GitHubStatus {
     /// The App; null until one is made.
     #[schema(required)]
     pub app: Option<GitHubApp>,
-    /// Where GitHub would send pushes if Meridian's own address were the one the internet reaches.
-    pub default_webhook_url: String,
+    /// The App's webhook URL: `MERIDIAN_URL`'s `/hooks/github`.
+    pub webhook_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -25,8 +25,6 @@ pub struct GitHubApp {
     pub html_url: String,
     /// The account that owns it.
     pub owner: String,
-    /// Where GitHub sends its pushes.
-    pub webhook_url: String,
     /// Where an account installs it, picking repositories.
     pub install_url: String,
 }
@@ -46,43 +44,17 @@ pub struct GitHubInstallationList {
     pub installations: Vec<GitHubInstallation>,
 }
 
-#[derive(Debug, Clone, Deserialize, ToSchema)]
-pub struct GitHubManifestInput {
-    /// The organization to make the App in; none makes it for the person signed in to GitHub.
-    #[serde(default)]
-    pub org: Option<String>,
-    /// Where GitHub sends pushes: Meridian's /hooks/github as the internet reaches it.
-    #[serde(default)]
-    #[schema(required)]
-    pub webhook_url: String,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct GitHubManifest {
-    /// Where the browser posts the form.
-    pub action: String,
-    /// The form's manifest field.
-    pub manifest: String,
-    /// The form's state field, which GitHub sends back.
-    pub state: String,
-}
-
-// No `Debug`: the code makes an App's key.
+// No `Debug`: it carries the App's key.
 #[derive(Clone, Deserialize, ToSchema)]
 pub struct GitHubAppInput {
+    /// The App ID on the App's page on GitHub.
     #[serde(default)]
     #[schema(required)]
-    pub code: String,
+    pub app_id: String,
+    /// The private key GitHub made for the App, as its .pem file holds it.
     #[serde(default)]
     #[schema(required)]
-    pub state: String,
-}
-
-#[derive(Debug, Clone, Deserialize, ToSchema)]
-pub struct GitHubWebhookInput {
-    #[serde(default)]
-    #[schema(required)]
-    pub webhook_url: String,
+    pub private_key: String,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

@@ -1,6 +1,7 @@
 import { isBehind } from "@/components/agents/versions";
 import { useTypedFilter } from "@/components/board/filters";
 import { formatValue } from "@/components/charts/format";
+import { lineOf } from "@/components/charts/history";
 import {
   HistoryUnavailable,
   historyCode
@@ -10,7 +11,7 @@ import { Sparkline } from "@/components/charts/sparkline";
 import { Labels, Place } from "@/components/fleet";
 import { Link } from "@/components/link";
 import { Badge, TimeAgo } from "@/components/page";
-import { hostNow, lineOf } from "@/components/servers/stats";
+import { hostNow } from "@/components/servers/stats";
 import { Button } from "@/components/ui/button";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Filters } from "@/components/ui/field";
@@ -94,7 +95,7 @@ export const ServersTable = ({
   // by=server keeps the 10 busiest servers; the rest have no line.
   const capped = Boolean(now.data) && servers.length > TOP_SERVERS;
   const noFigure = (id: string) =>
-    capped && !lineOf(now.data, "cpu_percent", id);
+    capped && !lineOf(now.data, `cpu_percent:${id}`);
   const unavailable = historyCode(now.error) === "unavailable";
 
   return (

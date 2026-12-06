@@ -4,7 +4,6 @@ import {
   HistoryUnavailable,
   historyCode
 } from "@/components/charts/history-state";
-import { card } from "@/components/deployment/summary";
 import { explorerHref, type Filters } from "@/components/explorer/filters";
 import { Icon } from "@/components/icon";
 import { stamp } from "@/components/logs/model";
@@ -13,7 +12,7 @@ import { ExplorerLink } from "@/components/logs/parts";
 import { Spinner } from "@/components/pending";
 import type { Deployment } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
-import { CardHeader } from "@/components/ui/card";
+import { Card, CardHeader } from "@/components/ui/card";
 import { LivePill } from "@/components/ui/live-pill";
 import { Rows, useVirtualRows } from "@/components/ui/virtual";
 import { queries } from "@/lib/api/queries";
@@ -67,7 +66,7 @@ export const BuildLog = ({
   );
   const { copied, copy } = useCopy();
   return (
-    <section className={card} aria-labelledby="h-build-log">
+    <Card as="section" aria-labelledby="h-build-log">
       <CardHeader id="h-build-log" title="Build log">
         <span className="inline-flex items-center gap-2">
           <span className="text-xs font-normal text-ink-muted">
@@ -99,7 +98,7 @@ export const BuildLog = ({
           <Log text={log} />
         )}
       </div>
-    </section>
+    </Card>
   );
 };
 

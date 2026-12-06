@@ -1,20 +1,20 @@
 import { useMemo } from "react";
 import { Chart, type ChartSeries } from "@/components/charts/chart";
 import { formatValue, type Range } from "@/components/charts/format";
-import { ChartGrid } from "@/components/charts/stat-tile";
 import {
   as,
-  average,
+  type HistorySeries,
+  type HistorySummary,
+  latencySeries,
   latest,
   lineOf,
-  marks,
+  mean,
   peak,
-  requestSeries,
-  type Series,
-  type Summary,
-  type Tile,
+  statusSeries,
   tileOf
-} from "./metric-series";
+} from "@/components/charts/history";
+import { ChartGrid } from "@/components/charts/stat-tile";
+import { marks } from "./metric-series";
 import { averagePerMinute, WindowNote, windowOf } from "./window";
 
 // The charts, each with the deploys of the range marked. The headlines
@@ -24,20 +24,13 @@ export const MetricCharts = ({
   summary,
   range
 }: {
-  data: Series;
-  summary: Summary | undefined;
+  data: HistorySeries;
+  summary: HistorySummary | undefined;
   range: Range;
 }) => {
   const deploys = useMemo(() => marks(data), [data]);
-  const requests = useMemo(() => requestSeries(data), [data]);
-  const latency = useMemo(
-    () => [
-      ...as(lineOf(data, "p50"), "p50", "2"),
-      ...as(lineOf(data, "p95"), "p95", "1"),
-      ...as(lineOf(data, "p99"), "p99", "3", true)
-    ],
-    [data]
-  );
+  const requests = useMemo(() => statusSeries(data), [data]);
+  const latency = useMemo(() => latencySeries(data), [data]);
   const cpu = useMemo(() => as(lineOf(data, "cpu"), "CPU", "1"), [data]);
   const memory = useMemo(
     () => as(lineOf(data, "memory"), "Memory", "3"),
@@ -55,11 +48,13 @@ export const MetricCharts = ({
     [data]
   );
   const points = (key: string) => lineOf(data, key)?.points;
-  const tile = (key: Tile["key"]) => tileOf(summary, key);
   const window = windowOf(range, data);
   // The range's average, as the Requests tile says it.
   const perMin = summary
-    ? averagePerMinute(tile("requests")?.value, windowOf(range, summary))
+    ? averagePerMinute(
+        tileOf(summary, "requests")?.value,
+        windowOf(range, summary)
+      )
     : null;
   const common = { range, deploys, from: data.from, to: data.to };
   return (
@@ -76,8 +71,8 @@ export const MetricCharts = ({
         />
         <Chart
           title="Response time"
-          value={`${formatValue(tile("p95")?.value, "ms")} p95`}
-          sub={`p50 ${formatValue(average(points("p50")), "ms")} · p99 ${formatValue(average(points("p99")), "ms")}, averaged over the steps`}
+          value={`${formatValue(tileOf(summary, "p95")?.value, "ms")} p95`}
+          sub={`p50 ${formatValue(mean(points("p50")), "ms")} · p99 ${formatValue(mean(points("p99")), "ms")}, averaged over the steps`}
           kind="line"
           unit="ms"
           series={latency}
@@ -86,7 +81,7 @@ export const MetricCharts = ({
         <Chart
           title="CPU"
           value={formatValue(latest(points("cpu")), "cores")}
-          sub={`avg ${formatValue(average(points("cpu")), "cores")} · peak ${formatValue(peak(points("cpu")), "cores")}, replicas added up`}
+          sub={`avg ${formatValue(mean(points("cpu")), "cores")} · peak ${formatValue(peak(points("cpu")), "cores")}, replicas added up`}
           kind="area"
           unit="cores"
           series={cpu}
@@ -112,7 +107,7 @@ export const MetricCharts = ({
         />
         <Chart
           title="Error rate"
-          value={formatValue(tile("error_rate")?.value, "percent")}
+          value={formatValue(tileOf(summary, "error_rate")?.value, "percent")}
           sub="5xx as a share of requests"
           kind="area"
           unit="percent"
@@ -126,7 +121,13 @@ export const MetricCharts = ({
 };
 
 // The disk, from the service's own series.
-export const DiskChart = ({ data, range }: { data: Series; range: Range }) => {
+export const DiskChart = ({
+  data,
+  range
+}: {
+  data: HistorySeries;
+  range: Range;
+}) => {
   const deploys = useMemo(() => marks(data), [data]);
   const disk = useMemo(
     () => [
@@ -161,7 +162,7 @@ export const ReplicaCharts = ({
   data,
   range
 }: {
-  data: Series;
+  data: HistorySeries;
   range: Range;
 }) => {
   const deploys = useMemo(() => marks(data), [data]);
@@ -178,19 +179,8 @@ export const ReplicaCharts = ({
     const shown = groups.slice(0, 4);
     const pick = (metric: string): ChartSeries[] =>
       shown.flatMap((group, i) => {
-        const s = data.series.find(
-          (l) => l.metric === metric && l.group === group
-        );
-        return s
-          ? [
-              {
-                key: s.key,
-                label: s.label,
-                tone: TONES[i] ?? "1",
-                points: s.points
-              }
-            ]
-          : [];
+        const s = lineOf(data, `${metric}:${group}`);
+        return as(s, s?.label ?? "", TONES[i] ?? "1");
       });
     return [pick("cpu"), pick("memory"), pick("network_tx")];
   }, [data, groups]);

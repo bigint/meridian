@@ -6,7 +6,7 @@ use meridian_proto::runtime::report;
 use sqlx::{PgConnection, PgExecutor};
 
 use crate::config::Config;
-use crate::githost::{AppInfo, AppKey, GitHub, GitHubConfig};
+use crate::githost::{AppInfo, AppKey, GitHub};
 use crate::store::{self, Store};
 use crate::vault::{Secret, Vault, secrets};
 
@@ -131,7 +131,7 @@ pub async fn use_app(store: &Store, vault: Option<&Vault>, git: &GitHub) {
         }
     };
     tracing::info!(github_app = ?app.as_ref().map(|a| a.app_id), "Git host");
-    git.set_config(GitHubConfig { app });
+    git.set_app(app);
 }
 
 /// What GitHub signs the App's deliveries with, when there is one.

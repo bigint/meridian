@@ -1,4 +1,5 @@
 import { formatValue } from "@/components/charts/format";
+import type { HistoryLine } from "@/components/charts/history";
 import { PinnedImage } from "@/components/deployment/image";
 import { DeploymentStatus } from "@/components/deployment-status";
 import { Link } from "@/components/link";
@@ -10,7 +11,7 @@ import { NoValue, Truncate } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
 import { deploymentLook, isBusy } from "@/lib/states";
 import { shortId } from "@/lib/uuid";
-import type { HistoryLine, ServiceSummary } from "./data";
+import type { ServiceSummary } from "./data";
 import { Tile } from "./parts";
 
 type Deployment = components["schemas"]["Deployment"];

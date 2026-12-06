@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { degrees, MiniMap } from "@/components/map/world";
-import { CardBody, CardFoot, SettingsCard } from "@/components/settings/layout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { locateServer } from "../../../changes";
@@ -27,7 +27,17 @@ export const LocationCard = ({
   const [lat, setLat] = useState(value(latitude));
   const [lng, setLng] = useState(value(longitude));
   return (
-    <SettingsCard id="location" title="Location" end="shown on the map">
+    <Card
+      as="section"
+      id="location"
+      aria-labelledby="h-location"
+      className="min-w-0"
+    >
+      <CardHeader id="h-location" title="Location">
+        <span className="text-xs font-normal text-ink-muted">
+          shown on the map
+        </span>
+      </CardHeader>
       <form onSubmit={onSubmit((fields) => save.mutate(fields))}>
         <CardBody>
           {error && (
@@ -82,7 +92,7 @@ export const LocationCard = ({
             />
           </div>
         </CardBody>
-        <CardFoot
+        <CardFooter
           action={
             <Button
               type="submit"
@@ -95,6 +105,6 @@ export const LocationCard = ({
           }
         />
       </form>
-    </SettingsCard>
+    </Card>
   );
 };

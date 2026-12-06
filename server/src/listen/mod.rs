@@ -8,7 +8,6 @@ mod first_bytes;
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::ConnectInfo;
 use hyper::Request;
 use hyper::body::Incoming;
 use hyper::service::service_fn;
@@ -50,10 +49,7 @@ pub async fn serve(listener: TcpListener, app: Router, stop: CancellationToken, 
         let _ = stream.set_nodelay(true);
 
         let app = app.clone();
-        let service = service_fn(move |mut request: Request<Incoming>| {
-            request.extensions_mut().insert(ConnectInfo(peer));
-            app.clone().oneshot(request)
-        });
+        let service = service_fn(move |request: Request<Incoming>| app.clone().oneshot(request));
         let io = TokioIo::new(FirstBytes::new(stream, HEADER_READ_TIMEOUT));
         let connection = graceful.watch(
             builder

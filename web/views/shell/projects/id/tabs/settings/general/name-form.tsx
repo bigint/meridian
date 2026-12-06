@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { CardBody, CardFoot, SettingsCard } from "@/components/settings/layout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { field, onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { renameProject } from "../../../../changes";
@@ -32,7 +32,8 @@ export const NameCard = ({
   const [next, setNext] = useState("");
   const { error, errors } = problemsOf(save.error);
   return (
-    <SettingsCard id="name" title="Name">
+    <Card as="section" id="name" aria-labelledby="h-name" className="min-w-0">
+      <CardHeader id="h-name" title="Name" />
       <form
         onSubmit={onSubmit((fields) => {
           const wanted = field(fields, "name").trim();
@@ -54,7 +55,7 @@ export const NameCard = ({
             <ProjectNameField errors={errors} defaultValue={name} />
           </div>
         </CardBody>
-        <CardFoot
+        <CardFooter
           action={
             <Button
               type="submit"
@@ -72,7 +73,7 @@ export const NameCard = ({
               <code>MERIDIAN_PROJECT_NAME</code>.
             </span>
           )}
-        </CardFoot>
+        </CardFooter>
       </form>
       <ConfirmDialog
         open={asking !== null}
@@ -89,6 +90,6 @@ export const NameCard = ({
           if (asking) save.mutate(asking);
         }}
       />
-    </SettingsCard>
+    </Card>
   );
 };

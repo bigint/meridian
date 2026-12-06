@@ -1,5 +1,5 @@
 import { ConfirmButton } from "@/components/confirm-button";
-import { CardBody, SettingsCard } from "./layout";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
 
 // DangerCard is a settings page's card for the one change that cannot be
 // taken back: what it does, and the button that asks before doing it.
@@ -35,7 +35,14 @@ export const DangerCard = ({
   children?: React.ReactNode;
 }) => {
   return (
-    <SettingsCard id={id} title={title} danger>
+    <Card
+      as="section"
+      id={id}
+      aria-labelledby={`h-${id}`}
+      className="min-w-0"
+      danger
+    >
+      <CardHeader id={`h-${id}`} title={title} />
       <CardBody>
         {children}
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -55,6 +62,6 @@ export const DangerCard = ({
           </ConfirmButton>
         </div>
       </CardBody>
-    </SettingsCard>
+    </Card>
   );
 };

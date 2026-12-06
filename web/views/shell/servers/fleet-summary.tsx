@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { deltaOf, formatValue, type Range } from "@/components/charts/format";
+import { formatValue, type Range } from "@/components/charts/format";
+import { change, tileOf } from "@/components/charts/history";
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";
 import { useFleetHourRead } from "@/components/overview/fleet-now";
 import { fleetHost } from "@/components/servers/stats";
@@ -48,9 +49,8 @@ export const FleetSummary = ({
   const containers = servers.reduce((n, s) => n + s.running, 0);
   const hosting = servers.filter((s) => s.running > 0).length;
 
-  const tile = (key: string) => summary.data?.tiles.find((t) => t.key === key);
-  const cpu = tile("cpu");
-  const memory = tile("memory");
+  const cpu = tileOf(summary.data, "cpu");
+  const memory = tileOf(summary.data, "memory");
 
   return (
     <StatGrid label="Fleet summary">
@@ -88,7 +88,7 @@ export const FleetSummary = ({
                 )}
               </>
             }
-            delta={deltaOf(cpu?.value, cpu?.previous, { unit: "cores" })}
+            delta={change(cpu)}
             spark={cpu?.spark}
           />
           <StatTile
@@ -107,7 +107,7 @@ export const FleetSummary = ({
                 )}
               </>
             }
-            delta={deltaOf(memory?.value, memory?.previous, { unit: "bytes" })}
+            delta={change(memory)}
             spark={memory?.spark}
             tone="3"
           />

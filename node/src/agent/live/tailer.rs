@@ -19,22 +19,11 @@ use tokio_util::task::TaskTracker;
 use super::lease::Lease;
 use super::line::TailRequest;
 use super::outbox::Outbox;
-use super::pacer::Pacer;
 use super::tail::{self, TailContext};
 use crate::agent::docker::Docker;
 
-/// Containers followed at once.
-const MAX_TAILED: usize = 20;
 /// How often lapsed leases are noticed.
 const SWEEP_EVERY: Duration = Duration::from_secs(1);
-/// Followers send at most [`MAX_TAILED`] batches per batch interval, 80 a
-/// second, of the 100 log frames a second Meridian takes from an agent.
-/// History fetched beside a follow shares this many a second between all
-/// fetches, which keeps the total under the cap.
-const HISTORY_BATCHES_PER_SECOND: u32 = 10;
-
-/// Why a tail is refused. Meridian shows these.
-pub const REFUSED_CAP: &str = "too many containers are being tailed";
 
 pub struct Tailer {
     docker: Docker,
@@ -43,8 +32,6 @@ pub struct Tailer {
     /// answered `off`.
     enabled: bool,
     active: HashMap<String, Tail>,
-    /// Spaces the batches of every history fetch.
-    history: Arc<Pacer>,
     tasks: TaskTracker,
 }
 
@@ -67,9 +54,6 @@ impl Tailer {
             outbox,
             enabled,
             active: HashMap::new(),
-            history: Arc::new(Pacer::new(
-                Duration::from_secs(1) / HISTORY_BATCHES_PER_SECOND,
-            )),
             tasks: TaskTracker::new(),
         }
     }
@@ -114,8 +98,7 @@ impl Tailer {
         if request.seconds == 0 {
             return;
         }
-        // A tail that ended or lapsed must not count against the cap, and a
-        // new lease starts it afresh.
+        // A tail that ended or lapsed is started afresh by a new lease.
         self.sweep();
 
         if let Some(tail) = self.active.get_mut(&request.container) {
@@ -132,10 +115,6 @@ impl Tailer {
             }
             return;
         }
-        if self.active.len() >= MAX_TAILED {
-            tail::refuse(&self.outbox, &request.container, REFUSED_CAP).await;
-            return;
-        }
 
         let stop = shutdown.child_token();
         let context = TailContext {
@@ -143,7 +122,6 @@ impl Tailer {
             outbox: self.outbox.clone(),
             id: request.container.clone(),
             stop: stop.clone(),
-            history: Arc::clone(&self.history),
         };
         let (admit, admitted) = watch::channel(false);
         let task = self

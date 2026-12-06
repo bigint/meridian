@@ -3,7 +3,7 @@
 //! `bin/dev` and the image already set and document.
 
 use std::env;
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use base64::Engine as _;
@@ -17,8 +17,7 @@ use url::Url;
 pub fn repository() -> &'static str {
     static REPOSITORY: OnceLock<String> = OnceLock::new();
     REPOSITORY.get_or_init(|| {
-        trimmed(|name| env::var(name).ok(), "MERIDIAN_REPOSITORY")
-            .unwrap_or_else(|| "bigint/meridian".to_owned())
+        trimmed("MERIDIAN_REPOSITORY").unwrap_or_else(|| "bigint/meridian".to_owned())
     })
 }
 /// The shortest `MERIDIAN_SECRET_KEY` taken, in bytes: it roots sessions,
@@ -83,9 +82,8 @@ pub struct Config {
     /// `MERIDIAN_VERSION`, which the image sets, else `dev`.
     pub version: String,
     /// `MERIDIAN_WEB_DIR`: the built web app Meridian serves, a folder
-    /// holding `index.html`. Empty proxies to the web app's dev server
-    /// instead, as in development.
-    pub web_dir: String,
+    /// holding `index.html`; `None` in development, where Vite serves it.
+    pub web_dir: Option<PathBuf>,
     /// `MERIDIAN_CLICKHOUSE_*`: the ClickHouse the installer (or `bin/dev`)
     /// runs beside Meridian, which keeps history in it.
     pub clickhouse: ClickHouseConfig,
@@ -108,18 +106,11 @@ pub struct ClickHouseConfig {
 }
 
 impl Config {
-    /// Reads the process environment.
+    /// Reads the process environment. Every value is trimmed, and a blank
+    /// one is unset.
     pub fn from_env() -> Result<Self, ConfigError> {
-        Self::from_lookup(|name| env::var(name).ok())
-    }
-
-    /// Reads the variables through `lookup`, which returns `None` for an
-    /// unset variable. Every value is trimmed, and a blank one is unset.
-    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
-        let get = |name: &str| trimmed(&lookup, name).unwrap_or_default();
-        let or = |name: &str, default: &str| {
-            trimmed(&lookup, name).unwrap_or_else(|| default.to_owned())
-        };
+        let get = |name: &str| trimmed(name).unwrap_or_default();
+        let or = |name: &str, default: &str| trimmed(name).unwrap_or_else(|| default.to_owned());
 
         let raw_url = get("MERIDIAN_URL");
         let url = Url::parse(&raw_url)
@@ -129,14 +120,14 @@ impl Config {
             .ok_or_else(|| ConfigError::Url(raw_url.clone()))?;
         let https = url.scheme() == "https";
 
-        let secret_key = secret_key(&lookup)?;
+        let secret_key = secret_key_from_env()?;
 
         let raw_port = or("PORT", "3000");
         let port = raw_port
             .parse::<u16>()
             .map_err(|_| ConfigError::Port(raw_port.clone()))?;
 
-        let database_url = database_url(&lookup)?;
+        let database_url = database_url_from_env()?;
 
         let clickhouse = ClickHouseConfig {
             url: get("MERIDIAN_CLICKHOUSE_URL"),
@@ -148,12 +139,14 @@ impl Config {
             return Err(ConfigError::NoClickHouseUrl);
         }
 
-        let web_dir = get("MERIDIAN_WEB_DIR");
-        if !web_dir.is_empty() && !Path::new(&web_dir).join("index.html").is_file() {
-            return Err(ConfigError::WebDir(web_dir));
+        let web_dir = trimmed("MERIDIAN_WEB_DIR").map(PathBuf::from);
+        if let Some(dir) = &web_dir
+            && !dir.join("index.html").is_file()
+        {
+            return Err(ConfigError::WebDir(dir.display().to_string()));
         }
 
-        let vault_key = trimmed(&lookup, "MERIDIAN_SECRETS_KEY")
+        let vault_key = trimmed("MERIDIAN_SECRETS_KEY")
             .map(|raw| decode_secrets_key(&raw))
             .transpose()?;
 
@@ -163,7 +156,7 @@ impl Config {
             secret_key,
             database_url,
             port,
-            version: version(&lookup),
+            version: version_from_env(),
             web_dir,
             clickhouse,
             secrets_key: vault_key,
@@ -181,50 +174,36 @@ pub fn images() -> String {
     format!("ghcr.io/{}", owner.to_ascii_lowercase())
 }
 
-/// The variable `name` through `lookup`, trimmed; `None` when it is unset or
-/// blank. A trailing newline from an env file or a secret file is no part of
-/// a value.
-fn trimmed(lookup: impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
-    lookup(name)
+/// The variable `name`, trimmed; `None` when it is unset or blank. A
+/// trailing newline from an env file or a secret file is no part of a
+/// value.
+fn trimmed(name: &str) -> Option<String> {
+    env::var(name)
+        .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
 }
 
-/// `MERIDIAN_SECRET_KEY`, at least [`MIN_SECRET_KEY`] bytes.
-fn secret_key(lookup: impl Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
-    let key = trimmed(lookup, "MERIDIAN_SECRET_KEY").ok_or(ConfigError::NoSecretKey)?;
+/// `MERIDIAN_SECRET_KEY`, at least [`MIN_SECRET_KEY`] bytes. A command run
+/// beside the server, such as `meridian setup-code`, needs only it.
+pub fn secret_key_from_env() -> Result<String, ConfigError> {
+    let key = trimmed("MERIDIAN_SECRET_KEY").ok_or(ConfigError::NoSecretKey)?;
     if key.len() < MIN_SECRET_KEY {
         return Err(ConfigError::ShortSecretKey(key.len()));
     }
     Ok(key)
 }
 
-/// `MERIDIAN_DATABASE_URL`, required.
-fn database_url(lookup: impl Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
-    trimmed(lookup, "MERIDIAN_DATABASE_URL").ok_or(ConfigError::NoDatabaseUrl)
+/// `MERIDIAN_DATABASE_URL`, required. A command run beside the server that
+/// needs only the database works without the rest.
+pub fn database_url_from_env() -> Result<String, ConfigError> {
+    trimmed("MERIDIAN_DATABASE_URL").ok_or(ConfigError::NoDatabaseUrl)
 }
 
 /// The release this is: `MERIDIAN_VERSION`, which the image sets, else
-/// `dev`.
-fn version(lookup: impl Fn(&str) -> Option<String>) -> String {
-    trimmed(lookup, "MERIDIAN_VERSION").unwrap_or_else(|| "dev".to_owned())
-}
-
-/// The secret key a command run beside the server uses, such as `meridian
-/// setup-code`: only it matters there.
-pub fn secret_key_from_env() -> Result<String, ConfigError> {
-    secret_key(|name| env::var(name).ok())
-}
-
-/// The database a command run beside the server uses: only
-/// `MERIDIAN_DATABASE_URL` matters there, so it works without the rest.
-pub fn database_url_from_env() -> Result<String, ConfigError> {
-    database_url(|name| env::var(name).ok())
-}
-
-/// The release, for `meridian --version`.
+/// `dev`; also for `meridian --version`.
 pub fn version_from_env() -> String {
-    version(|name| env::var(name).ok())
+    trimmed("MERIDIAN_VERSION").unwrap_or_else(|| "dev".to_owned())
 }
 
 fn decode_secrets_key(raw: &str) -> Result<[u8; 32], ConfigError> {

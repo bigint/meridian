@@ -6,23 +6,24 @@ import {
   formatValue,
   RANGE_MS,
   RANGE_WORDS,
+  RANGES,
   type Range,
   type Unit
 } from "@/components/charts/format";
+import {
+  type HistoryLine,
+  type HistorySeries,
+  lineOf,
+  mean
+} from "@/components/charts/history";
 import { HistoryState } from "@/components/charts/history-state";
 import { Icon } from "@/components/icon";
 import { Badge } from "@/components/page";
 import type { Deployment } from "@/components/service/deployment";
-import { CardHeader } from "@/components/ui/card";
+import { Card, CardHeader } from "@/components/ui/card";
 import type { Tone } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
 import { shortId } from "@/lib/uuid";
-import { card } from "./summary";
-
-type Series = components["schemas"]["HistorySeries"];
-
-const RANGES: Range[] = ["1h", "6h", "24h", "7d", "30d"];
 
 // The shortest range in which the marker sits past the first quarter, so
 // there is some of before to see; the longest when it went live earlier.
@@ -52,15 +53,6 @@ const METRICS: Metric[] = [
   { key: "memory", title: "Memory", unit: "bytes", tone: "3", lower: false }
 ];
 
-const mean = (line: Series["series"][number] | undefined): number | null => {
-  const values = (line?.points ?? [])
-    .map((p) => p[1])
-    .filter((v): v is number => v != null);
-  return values.length
-    ? values.reduce((a, b) => a + b, 0) / values.length
-    : null;
-};
-
 // The change from before to after, as words and a tone.
 const change = (
   metric: Metric,
@@ -85,8 +77,6 @@ const change = (
   return { text, tone, up };
 };
 
-type Line = Series["series"][number];
-
 // One metric: this deployment's line over the one before it (dashed), its
 // mean, and the change. The lines are worked out once per answer, so the
 // chart's drawing, keyed on them, isn't done again on every render.
@@ -102,13 +92,13 @@ const Compared = ({
   metric: Metric;
   d: Deployment;
   previous: Deployment | null;
-  line: Line | undefined;
-  before: Line | undefined;
-  series: Series;
+  line: HistoryLine | undefined;
+  before: HistoryLine | undefined;
+  series: HistorySeries;
   range: Range;
 }) => {
-  const after = mean(line);
-  const earlier = mean(before);
+  const after = mean(line?.points);
+  const earlier = mean(before?.points);
   const previousId = previous?.id;
   const lines = useMemo(() => {
     const out: ChartSeries[] = [];
@@ -212,7 +202,7 @@ export const BeforeAfter = ({
   const range = rangeAround(wentLive);
   const [now, was] = useBeforeAfterReads(d, previous, wentLive);
   return (
-    <section className={card} aria-labelledby="h-before-after">
+    <Card as="section" aria-labelledby="h-before-after">
       <CardHeader title="Before and after" id="h-before-after">
         {now.data && (
           <span className="inline-flex items-center gap-1.5 text-xs font-normal text-ink-muted">
@@ -234,8 +224,8 @@ export const BeforeAfter = ({
                   metric={m}
                   d={d}
                   previous={previous}
-                  line={series.series.find((s) => s.metric === m.key)}
-                  before={was.data?.series.find((s) => s.metric === m.key)}
+                  line={lineOf(series, m.key)}
+                  before={lineOf(was.data, m.key)}
                   series={series}
                   range={range}
                 />
@@ -244,6 +234,6 @@ export const BeforeAfter = ({
           )}
         </HistoryState>
       </div>
-    </section>
+    </Card>
   );
 };

@@ -15,7 +15,6 @@ use tokio_util::sync::CancellationToken;
 
 use super::batcher::{BATCH_EVERY, Batcher};
 use super::outbox::Outbox;
-use super::pacer::Pacer;
 use crate::agent::containers::{classify, short};
 use crate::agent::docker::{Docker, DockerError, Inspected, Line, LogError, LogReader, LogsFrom};
 
@@ -41,7 +40,6 @@ pub struct TailContext {
     pub id: String,
     /// Cancelled when the lease lapses or the agent stops.
     pub stop: CancellationToken,
-    pub history: Arc<Pacer>,
 }
 
 impl TailContext {
@@ -355,17 +353,10 @@ async fn read_backlog(cx: &TailContext, n: u32) {
             }
         }
         if let Some(batch) = batcher.add(line, true) {
-            send_history(cx, batch).await;
+            cx.send(batch).await;
         }
     }
     if let Some(batch) = batcher.flush(false) {
-        send_history(cx, batch).await;
-    }
-}
-
-/// Sends a history batch once the pacer gives it a turn.
-async fn send_history(cx: &TailContext, batch: LogBatch) {
-    if cx.history.wait(&cx.stop).await {
         cx.send(batch).await;
     }
 }

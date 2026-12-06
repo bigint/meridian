@@ -45,7 +45,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 async fn get_github(State(state): State<AppState>) -> Result<Json<GitHubStatus>, ApiError> {
     let app = app::load(state.store.read()).await?;
     Ok(Json(GitHubStatus {
-        connected: state.git.config().app.is_some(),
+        connected: state.git.app().is_some(),
         can_keep: state.vault.is_some(),
         app: app.map(|a| GitHubApp {
             install_url: a.install_url(),
@@ -61,11 +61,11 @@ async fn get_github(State(state): State<AppState>) -> Result<Json<GitHubStatus>,
 /// A GitHub failure for the browser, with its message, which is written for
 /// people and holds no secret: 409 when the repository or branch isn't
 /// there or the App can't read it, which a person can fix; else 503, as
-/// GitHub isn't connected, didn't answer or is rate limited.
+/// GitHub isn't connected, didn't answer or refused.
 pub(super) fn github_failure(err: GitError) -> ApiError {
     match err.kind {
         GitErrorKind::NotFound => ApiError::message(StatusCode::CONFLICT, err.message),
-        GitErrorKind::Other | GitErrorKind::RateLimited => ApiError::unavailable(err.message),
+        GitErrorKind::Other => ApiError::unavailable(err.message),
     }
 }
 

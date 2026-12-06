@@ -1,17 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Chart, type ChartSeries } from "@/components/charts/chart";
-import { deltaOf, formatValue, type Range } from "@/components/charts/format";
+import { formatValue, type Range } from "@/components/charts/format";
+import {
+  change,
+  type HistorySeries,
+  type HistoryTile,
+  latest,
+  lineOf,
+  tileOf
+} from "@/components/charts/history";
 import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { Sparkline } from "@/components/charts/sparkline";
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { NoValue } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
-import { hostNow, latest, lineOf } from "./stats";
-
-type Series = components["schemas"]["HistorySeries"];
+import { hostNow } from "./stats";
 
 // What one server's page asks the history for: its host's lines.
 const HOST =
@@ -44,18 +49,16 @@ export const HostTiles = ({ id, range }: { id: string; range: Range }) => {
     <HistoryState query={host}>
       {(series) => {
         const h = hostNow(series);
-        const tile = (key: string) =>
-          summary.data?.tiles.find((t) => t.key === key);
-        const cpu = tile("cpu");
-        const memory = tile("memory");
-        const rx = latest(lineOf(series, "network_rx"));
-        const tx = latest(lineOf(series, "network_tx"));
+        const cpu = tileOf(summary.data, "cpu");
+        const memory = tileOf(summary.data, "memory");
+        const rx = latest(lineOf(series, "network_rx")?.points);
+        const tx = latest(lineOf(series, "network_tx")?.points);
         return (
           <StatGrid label="Host summary">
             <StatTile
               label="CPU"
               value={formatValue(h.cpuPercent, "percent")}
-              delta={deltaOf(cpu?.value, cpu?.previous, { unit: "cores" })}
+              delta={change(cpu)}
               spark={h.cpuLine?.points}
               note={
                 h.cores != null && h.coresUsed != null
@@ -66,9 +69,7 @@ export const HostTiles = ({ id, range }: { id: string; range: Range }) => {
             <StatTile
               label="Memory"
               value={formatValue(h.memory, "bytes")}
-              delta={deltaOf(memory?.value, memory?.previous, {
-                unit: "bytes"
-              })}
+              delta={change(memory)}
               spark={lineOf(series, "memory_percent")?.points}
               tone="3"
               note={
@@ -124,7 +125,7 @@ export const HostCharts = ({ id, range }: { id: string; range: Range }) => {
 
 // The lines each chart draws, built once per read so the charts' own memo
 // holds across renders.
-const useHostLines = (series: Series) => {
+const useHostLines = (series: HistorySeries) => {
   return useMemo(() => {
     const pick = (...metrics: string[]): ChartSeries[] =>
       metrics.flatMap((m) => {
@@ -142,7 +143,13 @@ const useHostLines = (series: Series) => {
   }, [series]);
 };
 
-const HostChartGrid = ({ series, range }: { series: Series; range: Range }) => {
+const HostChartGrid = ({
+  series,
+  range
+}: {
+  series: HistorySeries;
+  range: Range;
+}) => {
   const h = hostNow(series);
   const lines = useHostLines(series);
   const memoryLimit = useMemo(
@@ -201,8 +208,8 @@ const HostChartGrid = ({ series, range }: { series: Series; range: Range }) => {
       />
       <Chart
         title="Container disk I/O"
-        value={`${formatValue(latest(lineOf(series, "disk_write")), "bytes/s")} write`}
-        sub={`${formatValue(latest(lineOf(series, "disk_read")), "bytes/s")} read`}
+        value={`${formatValue(latest(lineOf(series, "disk_write")?.points), "bytes/s")} write`}
+        sub={`${formatValue(latest(lineOf(series, "disk_read")?.points), "bytes/s")} read`}
         kind="line"
         unit="bytes/s"
         series={lines.io}
@@ -210,8 +217,8 @@ const HostChartGrid = ({ series, range }: { series: Series; range: Range }) => {
       />
       <Chart
         title="Network"
-        value={`${formatValue(latest(lineOf(series, "network_tx")), "bytes/s")} out`}
-        sub={`${formatValue(latest(lineOf(series, "network_rx")), "bytes/s")} in`}
+        value={`${formatValue(latest(lineOf(series, "network_tx")?.points), "bytes/s")} out`}
+        sub={`${formatValue(latest(lineOf(series, "network_rx")?.points), "bytes/s")} in`}
         kind="line"
         unit="bytes/s"
         series={lines.network}
@@ -247,7 +254,7 @@ export const TrafficCard = ({ id, range }: { id: string; range: Range }) => {
       <CardBody>
         <HistoryState query={summary}>
           {(data) => {
-            const tile = (key: string) => data.tiles.find((t) => t.key === key);
+            const tile = (key: HistoryTile["key"]) => tileOf(data, key);
             const requests = lineOf(host.data, "requests");
             return (
               <>

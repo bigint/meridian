@@ -210,7 +210,6 @@ pub struct HttpRow {
     pub proto: String,
     pub cf_ray: String,
     /// Where the request went on its way here, `X-Meridian-Trace`.
-    #[serde(default)]
     pub trace: String,
 }
 

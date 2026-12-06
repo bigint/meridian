@@ -1,29 +1,23 @@
 //! Sign-in: the one user, their sessions behind the `meridian_session`
-//! cookie, the first-run setup code, password hashes, the deploy rate
-//! limit, and the live grants pages stream with.
+//! cookie, the first-run setup code, password hashes, and the live grants
+//! pages stream with.
 
 pub mod grants;
 pub mod keys;
-pub mod limiter;
 pub mod password;
 pub mod sessions;
 pub mod users;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use tokio::sync::{Mutex, MutexGuard};
 
 use self::grants::Grants;
 pub use self::keys::setup_code;
-use self::limiter::Limiter;
 pub use self::sessions::{COOKIE, Session};
 pub use self::users::{FirstUser, User, UserUpdate, display_name, reset_password};
 use crate::form::FieldErrors;
 use crate::store::Store;
-
-/// How long a client refused deploys waits: the `Retry-After` of a 429.
-pub const DEPLOY_RETRY_AFTER: Duration = Duration::from_mins(1);
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
@@ -52,7 +46,7 @@ impl AuthError {
 }
 
 /// The sign-in rules over the store. Cloning it is cheap: clones share the
-/// deploy limit and the first-run lock.
+/// first-run lock.
 #[derive(Clone, Debug)]
 pub struct Auth {
     inner: Arc<Inner>,
@@ -64,7 +58,6 @@ struct Inner {
     setup_code: String,
     https: bool,
     grants: Grants,
-    deploys: Limiter,
     // Serializes first-run creation: racing requests cost one hash.
     first_run: Mutex<()>,
 }
@@ -79,7 +72,6 @@ impl Auth {
                 setup_code: setup_code(secret_key),
                 https,
                 grants: Grants::new(secret_key),
-                deploys: Limiter::new(10, DEPLOY_RETRY_AFTER),
                 first_run: Mutex::new(()),
             }),
         }
@@ -105,10 +97,5 @@ impl Auth {
     /// The live-grant signer.
     pub fn grants(&self) -> &Grants {
         &self.inner.grants
-    }
-
-    /// Deploys, applies and redeploys per client address: 10 a minute.
-    pub fn deploys(&self) -> &Limiter {
-        &self.inner.deploys
     }
 }

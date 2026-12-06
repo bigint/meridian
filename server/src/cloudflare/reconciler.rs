@@ -10,9 +10,7 @@ use meridian_proto::runtime::report;
 use tokio::sync::Notify;
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
-use url::Url;
 
-use super::client::API;
 use super::pass::{Pass, Unreported};
 use super::{Client, CloudflareError, EVERY, Status, rows, settings, token};
 use crate::api::AppState;
@@ -36,7 +34,6 @@ struct Inner {
     store: Store,
     vault: Option<Vault>,
     http: reqwest::Client,
-    api: Url,
     kick: Notify,
     /// Held through a pass, a token being kept, or a disconnect. Async, as
     /// each holds it across Cloudflare's answers. It holds what passes
@@ -59,19 +56,11 @@ pub struct Passed {
 impl Reconciler {
     /// The reconciler for Cloudflare's API.
     pub fn new(store: Store, vault: Option<Vault>, http: reqwest::Client) -> Self {
-        // The constant is a valid URL.
-        let api = Url::parse(API).unwrap_or_else(|_| unreachable!("API is a URL"));
-        Self::with_api(store, vault, http, api)
-    }
-
-    /// The reconciler for a Cloudflare API served at `api`.
-    pub fn with_api(store: Store, vault: Option<Vault>, http: reqwest::Client, api: Url) -> Self {
         Self {
             inner: Arc::new(Inner {
                 store,
                 vault,
                 http,
-                api,
                 kick: Notify::new(),
                 turn: tokio::sync::Mutex::new(Unreported::new()),
                 last: Mutex::new(Status::default()),
@@ -101,11 +90,7 @@ impl Reconciler {
 
     /// Cloudflare's API with `token`.
     pub fn client(&self, token: &str) -> Client {
-        Client::new(
-            token.to_owned(),
-            self.inner.http.clone(),
-            self.inner.api.clone(),
-        )
+        Client::new(token.to_owned(), self.inner.http.clone())
     }
 
     /// Makes passes until `cancel`: one now, then every [`EVERY`] and when

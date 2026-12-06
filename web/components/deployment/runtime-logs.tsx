@@ -10,7 +10,7 @@ import { levelSeries } from "@/components/logs/volume";
 import { Spinner, settled } from "@/components/pending";
 import type { Deployment } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
-import { CardHeader } from "@/components/ui/card";
+import { Card, CardHeader } from "@/components/ui/card";
 import { chipClass } from "@/components/ui/chip";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import type { components } from "@/lib/api/schema";
@@ -19,7 +19,6 @@ import { formatNumber, pluralize } from "@/lib/text";
 import { useLive } from "@/lib/use-live";
 import { shortId } from "@/lib/uuid";
 import { RuntimeTable, when } from "./runtime-table";
-import { card } from "./summary";
 import {
   MAX_LIVE,
   MAX_STORED,
@@ -101,7 +100,7 @@ export const RuntimeLogs = ({
           onConnect={lines.connected}
         />
       )}
-      <section className={card} aria-labelledby="h-runtime">
+      <Card as="section" aria-labelledby="h-runtime">
         <CardHeader
           id="h-runtime"
           title={
@@ -323,7 +322,7 @@ export const RuntimeLogs = ({
         ) : (
           <Spinner />
         )}
-      </section>
+      </Card>
       {/* With the card, so the card filling in doesn't push it. */}
       {ready && (
         <p className="text-xs text-ink-muted">

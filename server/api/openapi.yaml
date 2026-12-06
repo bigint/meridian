@@ -1479,12 +1479,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '429':
-          description: Too many deploys; try again in a minute.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
         '503':
           description: GitHub, or the image's registry, isn't connected or didn't answer.
           content:
@@ -1523,12 +1517,6 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: Not now; the error says why.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '429':
-          description: Too many deploys; try again in a minute.
           content:
             application/json:
               schema:
@@ -1582,12 +1570,6 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: Not now; the error says why.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '429':
-          description: Too many deploys; try again in a minute.
           content:
             application/json:
               schema:
@@ -1886,12 +1868,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '429':
-          description: Too many deploys; try again in a minute.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /api/deployments/{id}/cancel:
     post:
       tags:
@@ -1960,12 +1936,6 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: Not now; the error says why.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '429':
-          description: Too many deploys; try again in a minute.
           content:
             application/json:
               schema:
@@ -4685,7 +4655,7 @@ components:
           type: string
         current_password:
           type: string
-          description: 'The password now: checked, and rate limited as a sign-in is, when the email address or the password changes.'
+          description: 'The password now: checked when the email address or the password changes.'
     Variables:
       type: object
       required:

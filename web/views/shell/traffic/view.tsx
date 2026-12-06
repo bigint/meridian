@@ -1,14 +1,16 @@
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { RANGE_NOTE, type Range } from "@/components/charts/format";
+import { tileOf } from "@/components/charts/history";
 import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
+import { SummaryTiles } from "@/components/charts/summary-tiles";
 import { useCrumbs } from "@/components/crumbs";
 import { PageHeader } from "@/components/page";
 import { Spinner, settled } from "@/components/pending";
+import { WindowNote, windowOf } from "@/components/service/window";
 import { TrafficCharts } from "@/components/traffic/charts";
 import { RequestsView } from "@/components/traffic/requests-view";
-import { type Series, shortenedMessages } from "@/components/traffic/series";
-import { Tiles } from "@/components/traffic/summary";
+import type { Series } from "@/components/traffic/series";
 import {
   TopCountries,
   TopServices,
@@ -148,13 +150,15 @@ const Overview = ({
     queries.historyTop({ ...scope, range, by: "status", limit: 8 })
   );
 
-  const total = summary.data?.tiles.find((t) => t.key === "requests")?.value;
+  const total = tileOf(summary.data, "requests")?.value;
   // What the stored data can't cover of the range asked, said once.
-  const shortened = shortenedMessages(
-    [summary, status, latency, egress, byService].flatMap(
-      (r) => r.data?.warnings ?? []
+  const notes = [
+    ...new Set(
+      [summary, status, latency, egress, byService].flatMap(
+        (r) => windowOf(range, r.data).notes
+      )
     )
-  );
+  ];
   const unavailable = historyCode(summary.error) !== null;
 
   if (unavailable) return <HistoryState query={summary}>{null}</HistoryState>;
@@ -169,20 +173,25 @@ const Overview = ({
       <div className="flex flex-wrap items-center gap-3">
         <RangePicker value={range} onChange={setRange} />
         <span className="text-xs text-ink-muted">{RANGE_NOTE[range]}</span>
-        {shortened.length > 0 && (
-          <span className="text-xs text-ink-faint">
-            {shortened.join("; ")}, so the charts start later than the range.
-          </span>
-        )}
       </div>
-      <Tiles read={summary} range={range} />
+      <WindowNote window={{ notes }} />
+      <HistoryState query={summary}>
+        {(data) => (
+          <SummaryTiles
+            summary={data}
+            window={windowOf(range, data)}
+            keys={["requests", "error_rate", "p95", "egress"]}
+            label="Traffic summary"
+          />
+        )}
+      </HistoryState>
       <TrafficCharts
         range={range}
         status={status}
         latency={latency}
         service={byService}
         egress={egress}
-        p95={summary.data?.tiles.find((t) => t.key === "p95")?.value ?? null}
+        p95={tileOf(summary.data, "p95")?.value ?? null}
       />
       <div className="grid grid-cols-auto-lg items-start gap-4">
         <TopServices read={services} total={total ?? null} range={range} />

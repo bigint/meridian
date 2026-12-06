@@ -3,9 +3,9 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { Link } from "@/components/link";
 import { Badge } from "@/components/page";
 import { Spinner, settled } from "@/components/pending";
-import { SettingsCard } from "@/components/settings/layout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
@@ -103,11 +103,17 @@ export const Domains = ({ service }: { service: Service }) => {
   // card waits for it rather than pushing the form down when it lands.
   if (!settled([integrations])) return <Spinner />;
   return (
-    <SettingsCard
+    <Card
+      as="section"
       id="domains"
-      title="Domains"
-      end="Served through the shared Cloudflare tunnel"
+      aria-labelledby="h-domains"
+      className="min-w-0"
     >
+      <CardHeader id="h-domains" title="Domains">
+        <span className="text-xs font-normal text-ink-muted">
+          Served through the shared Cloudflare tunnel
+        </span>
+      </CardHeader>
       {noCloudflare && (
         <div className="mx-4 mt-4">
           <Alert tone="warn">
@@ -173,6 +179,6 @@ export const Domains = ({ service }: { service: Service }) => {
           Add domain
         </Button>
       </form>
-    </SettingsCard>
+    </Card>
   );
 };

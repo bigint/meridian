@@ -192,7 +192,7 @@ fn is_agent(method: &Method, path: &str) -> bool {
 
 /// The host the request is for: the URI's authority (HTTP/2, or an absolute
 /// URI), else the `Host` header.
-pub fn request_host(request: &Request) -> &str {
+fn request_host(request: &Request) -> &str {
     request
         .uri()
         .authority()

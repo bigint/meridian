@@ -4,13 +4,13 @@ import { historyCode } from "@/components/charts/history-state";
 import { Icon } from "@/components/icon";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { Reveal } from "@/components/ui/reveal";
 import { problemsOf, useAction } from "@/lib/api/action";
 import { deleteHistory } from "@/lib/api/database";
 import type { components } from "@/lib/api/schema";
 import { useEscape } from "./escape";
-import { SettingsCard } from "./layout";
 import { totalOf } from "./storage";
 
 type ClickHouse = components["schemas"]["ClickHouseHealth"];
@@ -130,7 +130,14 @@ export const DangerCard = ({ ch }: { ch: ClickHouse }) => {
     setAsking(false);
   };
   return (
-    <SettingsCard id="danger" title="Danger" danger>
+    <Card
+      as="section"
+      id="danger"
+      aria-labelledby="h-danger"
+      className="min-w-0"
+      danger
+    >
+      <CardHeader id="h-danger" title="Danger" />
       <div className="flex flex-col px-4 py-3.5">
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-0.5">
@@ -159,6 +166,6 @@ export const DangerCard = ({ ch }: { ch: ClickHouse }) => {
           </div>
         </Reveal>
       </div>
-    </SettingsCard>
+    </Card>
   );
 };

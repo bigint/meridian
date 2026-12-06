@@ -1,19 +1,26 @@
 import { cx } from "@/lib/cx";
 
 // A bordered surface with no shadow. Rows (components/ui/row.tsx) wear the
-// same border, so a list and a card look alike.
+// same border, so a list and a card look alike. A danger card (one whose
+// actions can't be undone) wears a red border.
 export const Card = ({
   as: Root = "div",
+  danger = false,
   className,
   ...props
 }: {
   as?: "div" | "section";
+  danger?: boolean;
   // Layout only: margin, alignment.
   className?: string;
 } & React.ComponentProps<"div">) => {
   return (
     <Root
-      className={cx("rounded-card border border-line bg-canvas", className)}
+      className={cx(
+        "rounded-card border bg-canvas",
+        danger ? "border-bad-line" : "border-line",
+        className
+      )}
       {...props}
     />
   );
@@ -55,11 +62,22 @@ export const CardBody = ({ children }: { children: React.ReactNode }) => {
   return <div className="flex flex-col gap-4 p-4">{children}</div>;
 };
 
-// A quiet line at the bottom.
-export const CardFooter = ({ children }: { children: React.ReactNode }) => {
+// A quiet line at the bottom: a sentence, and the card's action at the far
+// end. A settings form's action is one primary small "Save" (the card's
+// title already names what it saves).
+export const CardFooter = ({
+  action,
+  children
+}: {
+  action?: React.ReactNode;
+  children?: React.ReactNode;
+}) => {
   return (
-    <div className="border-t border-line px-4 py-2.5 text-xs text-ink-muted">
-      {children}
+    <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2.5 text-xs text-ink-muted">
+      <div className="min-w-0">{children}</div>
+      {action && (
+        <div className="ms-auto flex items-center gap-2">{action}</div>
+      )}
     </div>
   );
 };

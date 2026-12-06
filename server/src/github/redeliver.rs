@@ -27,7 +27,7 @@ const EVENTS: [&str; 3] = ["push", "installation", "installation_repositories"];
 /// Asks GitHub to send again what Meridian missed. Without an App it does
 /// nothing.
 pub async fn redeliver_missed(state: &AppState) -> Result<usize, GitError> {
-    if state.git.config().app.is_none() {
+    if state.git.app().is_none() {
         return Ok(0);
     }
     let since = OffsetDateTime::now_utc() - LOOK_BACK;

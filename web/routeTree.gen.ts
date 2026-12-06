@@ -16,7 +16,6 @@ import { Route as AuthSignInRouteImport } from './routes/_auth/sign-in'
 import { Route as ShellIndexRouteImport } from './routes/_shell/index'
 import { Route as ShellSplatRouteImport } from './routes/_shell/$'
 import { Route as ShellAgentsRouteImport } from './routes/_shell/agents'
-import { Route as ShellBoardRouteImport } from './routes/_shell/board'
 import { Route as ShellMapRouteImport } from './routes/_shell/map'
 import { Route as ShellSettingsRouteRouteImport } from './routes/_shell/settings/route'
 import { Route as ShellDeploymentsIdRouteImport } from './routes/_shell/deployments/$id'
@@ -97,11 +96,6 @@ const ShellSplatRoute = ShellSplatRouteImport.update({
 const ShellAgentsRoute = ShellAgentsRouteImport.update({
   id: '/agents',
   path: '/agents',
-  getParentRoute: () => ShellRouteRoute,
-} as any)
-const ShellBoardRoute = ShellBoardRouteImport.update({
-  id: '/board',
-  path: '/board',
   getParentRoute: () => ShellRouteRoute,
 } as any)
 const ShellMapRoute = ShellMapRouteImport.update({
@@ -374,7 +368,6 @@ export interface FileRoutesByFullPath {
   '/sign-in': typeof AuthSignInRoute
   '/$': typeof ShellSplatRoute
   '/agents': typeof ShellAgentsRoute
-  '/board': typeof ShellBoardRoute
   '/map': typeof ShellMapRoute
   '/servers/$id': typeof ShellServersIdRouteRouteWithChildren
   '/services/$id': typeof ShellServicesIdRouteRouteWithChildren
@@ -429,7 +422,6 @@ export interface FileRoutesByTo {
   '/sign-in': typeof AuthSignInRoute
   '/$': typeof ShellSplatRoute
   '/agents': typeof ShellAgentsRoute
-  '/board': typeof ShellBoardRoute
   '/map': typeof ShellMapRoute
   '/deployments/$id': typeof ShellDeploymentsIdRoute
   '/projects/new': typeof ShellProjectsNewRoute
@@ -481,7 +473,6 @@ export interface FileRoutesById {
   '/_auth/sign-in': typeof AuthSignInRoute
   '/_shell/$': typeof ShellSplatRoute
   '/_shell/agents': typeof ShellAgentsRoute
-  '/_shell/board': typeof ShellBoardRoute
   '/_shell/map': typeof ShellMapRoute
   '/_shell/': typeof ShellIndexRoute
   '/_shell/servers/$id': typeof ShellServersIdRouteRouteWithChildren
@@ -540,7 +531,6 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/$'
     | '/agents'
-    | '/board'
     | '/map'
     | '/servers/$id'
     | '/services/$id'
@@ -595,7 +585,6 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/$'
     | '/agents'
-    | '/board'
     | '/map'
     | '/deployments/$id'
     | '/projects/new'
@@ -646,7 +635,6 @@ export interface FileRouteTypes {
     | '/_auth/sign-in'
     | '/_shell/$'
     | '/_shell/agents'
-    | '/_shell/board'
     | '/_shell/map'
     | '/_shell/'
     | '/_shell/servers/$id'
@@ -751,13 +739,6 @@ declare module '@tanstack/react-router' {
       path: '/agents'
       fullPath: '/agents'
       preLoaderRoute: typeof ShellAgentsRouteImport
-      parentRoute: typeof ShellRouteRoute
-    }
-    '/_shell/board': {
-      id: '/_shell/board'
-      path: '/board'
-      fullPath: '/board'
-      preLoaderRoute: typeof ShellBoardRouteImport
       parentRoute: typeof ShellRouteRoute
     }
     '/_shell/map': {
@@ -1268,7 +1249,6 @@ interface ShellRouteRouteChildren {
   ShellSettingsRouteRoute: typeof ShellSettingsRouteRouteWithChildren
   ShellSplatRoute: typeof ShellSplatRoute
   ShellAgentsRoute: typeof ShellAgentsRoute
-  ShellBoardRoute: typeof ShellBoardRoute
   ShellMapRoute: typeof ShellMapRoute
   ShellIndexRoute: typeof ShellIndexRoute
   ShellServersIdRouteRoute: typeof ShellServersIdRouteRouteWithChildren
@@ -1289,7 +1269,6 @@ const ShellRouteRouteChildren: ShellRouteRouteChildren = {
   ShellSettingsRouteRoute: ShellSettingsRouteRouteWithChildren,
   ShellSplatRoute: ShellSplatRoute,
   ShellAgentsRoute: ShellAgentsRoute,
-  ShellBoardRoute: ShellBoardRoute,
   ShellMapRoute: ShellMapRoute,
   ShellIndexRoute: ShellIndexRoute,
   ShellServersIdRouteRoute: ShellServersIdRouteRouteWithChildren,

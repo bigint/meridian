@@ -29,9 +29,9 @@
 //! a body to read, and 401 (`NotSignedIn`) where the gate asks for a
 //! session. Each module's operations carry its tag. Handlers take
 //! [`AppState`] and the extractors in [`extract`] ([`SignedIn`],
-//! [`JsonBody`], [`Path`], [`Query`], [`ClientIp`]) and return
-//! `Result<_, ApiError>`. `/agent/*` and `/live` routes are plain axum
-//! routes, outside `openapi.yaml`.
+//! [`JsonBody`], [`Path`], [`Query`]) and return `Result<_, ApiError>`.
+//! `/agent/*` and `/live` routes are plain axum routes, outside
+//! `openapi.yaml`.
 //!
 //! # Routes and owners
 //!
@@ -155,7 +155,7 @@ use utoipa::openapi::{InfoBuilder, OpenApi, Ref, RefOr};
 use utoipa_axum::router::OpenApiRouter;
 
 pub use self::error::ApiError;
-use self::extract::{ClientIp, JsonBody, Path, Query, SignedIn};
+use self::extract::{JsonBody, Path, Query, SignedIn};
 pub use self::state::AppState;
 use crate::{buildjobs, desired, ingest, join, live, telemetry, web};
 

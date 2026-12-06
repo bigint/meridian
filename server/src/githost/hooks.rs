@@ -43,10 +43,6 @@ impl Delivery {
     }
 }
 
-/// The most deliveries read when looking for failed ones: GitHub keeps
-/// them three days.
-const MAX_DELIVERIES: usize = 1000;
-
 impl GitHub {
     /// The App `key` signs for, as GitHub knows it: a key that isn't the
     /// App's, or an id that isn't it, is refused.
@@ -73,25 +69,16 @@ impl GitHub {
         Ok(())
     }
 
-    /// The App's webhook deliveries since `since`, newest first.
+    /// The App's webhook deliveries since `since`, newest first: the pages
+    /// stop at the first with none that new.
     pub async fn deliveries(&self, since: OffsetDateTime) -> Result<Vec<Delivery>, GitError> {
-        let mut url = Self::endpoint(&["app", "hook", "deliveries"]);
-        url.query_pairs_mut().append_pair("per_page", "100");
-        let mut out: Vec<Delivery> = Vec::new();
-        let mut next = Some(url);
-        while let Some(url) = next.take() {
-            let (page, link): (Vec<Delivery>, _) = self.get_json(url.clone(), As::App).await?;
-            let done = page.is_empty() || page.iter().any(|d| d.delivered_at < since);
-            out.extend(page.into_iter().filter(|d| d.delivered_at >= since));
-            if done || out.len() >= MAX_DELIVERIES {
-                break;
-            }
-            next = link
-                .as_deref()
-                .and_then(super::send::next_page)
-                .filter(|n| super::same_origin(n, &url));
-        }
-        Ok(out)
+        let url = Self::endpoint(&["app", "hook", "deliveries"]);
+        self.get_pages(url, As::App, |page: Vec<Delivery>| {
+            page.into_iter()
+                .filter(|d| d.delivered_at >= since)
+                .collect()
+        })
+        .await
     }
 
     /// Asks GitHub to send a delivery again.

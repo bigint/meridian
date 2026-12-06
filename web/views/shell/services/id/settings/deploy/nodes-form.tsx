@@ -3,9 +3,9 @@ import { Flag } from "@/components/flag";
 import { countryOf } from "@/components/fleet";
 import { FieldErrors } from "@/components/form-errors";
 import { Spinner } from "@/components/pending";
-import { CardBody, CardFoot, SettingsCard } from "@/components/settings/layout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
 import { Check } from "@/components/ui/field";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
@@ -32,7 +32,8 @@ export const NodesCard = ({
   const { error, errors } = problemsOf(save.error);
   const nodes = (servers.data?.servers ?? []).filter((s) => s.live_node);
   return (
-    <SettingsCard id="nodes" title="Nodes">
+    <Card as="section" id="nodes" aria-labelledby="h-nodes" className="min-w-0">
+      <CardHeader id="h-nodes" title="Nodes" />
       <form onSubmit={onSubmit((fields) => save.mutate(fields))}>
         <CardBody>
           {error && (
@@ -79,7 +80,7 @@ export const NodesCard = ({
             <FieldErrors errors={errors} name="node_ids" />
           </fieldset>
         </CardBody>
-        <CardFoot
+        <CardFooter
           action={
             <Button
               type="submit"
@@ -99,8 +100,8 @@ export const NodesCard = ({
               ? "With a volume it runs on one node: moving it starts its data empty on the new one."
               : "It runs a copy on each node ticked."}
           </span>
-        </CardFoot>
+        </CardFooter>
       </form>
-    </SettingsCard>
+    </Card>
   );
 };

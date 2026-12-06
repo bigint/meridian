@@ -58,7 +58,7 @@ pub struct UserSettingsRequest {
     #[serde(default)]
     #[schema(value_type = String, required)]
     pub password: Field<String>,
-    /// The password now: checked, and rate limited as a sign-in is, when the email address or the password changes.
+    /// The password now: checked when the email address or the password changes.
     #[serde(default)]
     pub current_password: String,
 }

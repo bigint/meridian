@@ -12,7 +12,7 @@
 //! agent's socket answers by itself; a line that has heard nothing for
 //! [`SILENT_FOR`] is dead, and is closed.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -41,10 +41,6 @@ use crate::api::AppState;
 
 /// The least time between two stats frames passed on.
 const MIN_FRAME_GAP: Duration = Duration::from_millis(500);
-/// How many log frames an agent may send a second. An agent sends a batch
-/// per container at most every 250 ms and tails at most 20 containers: 80 a
-/// second at full tilt.
-const MAX_LOG_FRAMES: usize = 100;
 /// How often a line checks that its token still stands.
 const RECHECK_TOKEN: Duration = Duration::from_mins(1);
 /// The longest machine id a hello may name, in characters.
@@ -53,7 +49,7 @@ const MAX_MACHINE_ID: usize = 128;
 const SILENT_FOR: Duration = PING_INTERVAL.saturating_mul(10);
 /// How long a container's placement is taken as looked up.
 const KNOWN_FOR: Duration = Duration::from_secs(10);
-/// The most containers a line remembers: an agent tails at most 20.
+/// The most containers a line remembers.
 const MAX_KNOWN: usize = 64;
 
 /// `GET /agent/live`.
@@ -95,8 +91,6 @@ struct AgentLine {
     /// Set once the hello is taken.
     server: Option<Uuid>,
     last_stats: Option<Instant>,
-    /// When each log frame of the last second came.
-    log_frames: VecDeque<Instant>,
     /// Each container's placement and kind (`None`: not Meridian's), as
     /// looked up when, so log frames don't each ask Postgres.
     known: HashMap<String, (Instant, Option<(Uuid, ContainerKind)>)>,
@@ -115,7 +109,6 @@ impl AgentLine {
             outgoing,
             server: None,
             last_stats: None,
-            log_frames: VecDeque::new(),
             known: HashMap::new(),
         }
     }
@@ -306,19 +299,6 @@ impl AgentLine {
                 }
             }
             AgentFrame::Logs(logs) => {
-                // A chatty or broken agent can't flood the hub: past this,
-                // frames are dropped.
-                while self
-                    .log_frames
-                    .front()
-                    .is_some_and(|t| now - *t >= Duration::from_secs(1))
-                {
-                    self.log_frames.pop_front();
-                }
-                if self.log_frames.len() >= MAX_LOG_FRAMES {
-                    return;
-                }
-                self.log_frames.push_back(now);
                 let Some(batch) = parse_logs(logs) else {
                     return;
                 };

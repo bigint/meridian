@@ -3,9 +3,16 @@ import { Avatar } from "@/components/avatar";
 import { StackBar } from "@/components/charts/stack-bar";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
-import { type Deployment, seconds } from "@/components/service/deployment";
+import {
+  type Deployment,
+  median,
+  seconds,
+  toLive,
+  took,
+  wentLive
+} from "@/components/service/deployment";
 import { Alert } from "@/components/ui/alert";
-import { CardHeader } from "@/components/ui/card";
+import { Card, CardHeader } from "@/components/ui/card";
 import { NoValue } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
@@ -43,19 +50,9 @@ const ending: Record<Deployment["status"], string> = {
   cancelled: "cancelled"
 };
 
-const median = (values: number[]): number | null => {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2
-    ? (sorted[mid] ?? null)
-    : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
-};
-
-export const card = "rounded-card border border-line bg-canvas";
-
 // What a deployment is: its commit, who asked for it, its image, where it
-// runs, and its times.
+// runs, and its times. How long it took sits beside the median time the
+// service's deploys took to go live; a replaced one's own time isn't known.
 export const FactsCard = ({
   d,
   service,
@@ -69,13 +66,8 @@ export const FactsCard = ({
   containers: LogSource[];
 }) => {
   const source = service.settings.source;
-  const took = seconds(d.created_at, d.finished_at);
-  const typical = median(
-    deployments
-      .filter((x) => x.status === "active" || x.status === "removed")
-      .map((x) => seconds(x.created_at, x.finished_at))
-      .filter((x): x is number => x != null)
-  );
+  const length = took(d);
+  const typical = median(deployments.map((x) => toLive(x, deployments)));
   const rows: [string, React.ReactNode][] = [];
   if (d.commit_sha) {
     const sha = d.commit_sha.slice(0, 7);
@@ -148,11 +140,11 @@ export const FactsCard = ({
       "Finished",
       `${clockSeconds(d.finished_at)} UTC${ending[d.status] ? `, ${ending[d.status]}` : ""}`
     ]);
-  if (took != null)
+  if (length != null)
     rows.push([
       "Duration",
       <span key="took">
-        <b className="font-semibold">{duration(took)}</b>
+        <b className="font-semibold">{duration(length)}</b>
         {typical != null && (
           <span className="text-ink-muted">
             {" "}
@@ -163,7 +155,7 @@ export const FactsCard = ({
     ]);
 
   return (
-    <section className={card} aria-labelledby="h-facts">
+    <Card as="section" aria-labelledby="h-facts">
       <CardHeader title="Facts" id="h-facts" />
       <dl className="grid grid-cols-facts gap-x-6 gap-y-2 p-4 text-sm terms:text-ink-muted defs:min-w-0 defs:wrap-anywhere">
         {rows.map(([term, value]) => (
@@ -173,7 +165,7 @@ export const FactsCard = ({
           </Fragment>
         ))}
       </dl>
-    </section>
+    </Card>
   );
 };
 
@@ -209,7 +201,7 @@ export const TimelineCard = ({ d }: { d: Deployment }) => {
   ];
   const failed = d.status === "failed";
   return (
-    <section className={card} aria-labelledby="h-timeline">
+    <Card as="section" aria-labelledby="h-timeline">
       <CardHeader title="Timeline" id="h-timeline">
         <span className="text-xs font-normal text-ink-muted">
           {clockSeconds(d.created_at)} →{" "}
@@ -271,14 +263,13 @@ export const TimelineCard = ({ d }: { d: Deployment }) => {
         </ol>
         <Outcome d={d} />
       </div>
-    </section>
+    </Card>
   );
 };
 
 // How it ended, in a line.
 const Outcome = ({ d }: { d: Deployment }) => {
-  const live = d.status === "active" || d.status === "removed";
-  if (live && d.finished_at) {
+  if (wentLive(d) && d.finished_at) {
     return (
       <Alert tone="ok" title="Went live" live={false}>
         <span className="text-xs">

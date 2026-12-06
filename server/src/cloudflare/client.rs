@@ -15,7 +15,7 @@ use url::Url;
 use super::{ApiAnswer, CloudflareError, Zone, or_default};
 
 /// Cloudflare's API.
-pub(super) const API: &str = "https://api.cloudflare.com/client/v4";
+const API: &str = "https://api.cloudflare.com/client/v4";
 /// The largest answer read; past it the answer is cut and fails to parse.
 const MAX_BODY: usize = 4 << 20;
 /// How many zones one page asks for.
@@ -33,15 +33,12 @@ pub const RECORD_COMMENT: &str = "Made by Meridian";
 pub struct Client {
     token: String,
     http: reqwest::Client,
-    api: Url,
 }
 
 impl fmt::Debug for Client {
     /// Without the token.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Client")
-            .field("api", &self.api.as_str())
-            .finish_non_exhaustive()
+        f.debug_struct("Client").finish_non_exhaustive()
     }
 }
 
@@ -134,16 +131,17 @@ struct Problem {
 }
 
 impl Client {
-    pub(super) fn new(token: String, http: reqwest::Client, api: Url) -> Self {
-        Self { token, http, api }
+    pub(super) fn new(token: String, http: reqwest::Client) -> Self {
+        Self { token, http }
     }
 
-    /// The API's URL with `segments` added to its path, each escaped.
-    fn url(&self, segments: &[&str]) -> Url {
-        let mut url = self.api.clone();
-        if let Ok(mut path) = url.path_segments_mut() {
-            path.pop_if_empty().extend(segments);
-        }
+    /// [`API`] with `segments` added to its path, each escaped.
+    fn url(segments: &[&str]) -> Url {
+        let mut url = Url::parse(API).expect("API is a URL");
+        url.path_segments_mut()
+            .expect("API can have paths under it")
+            .pop_if_empty()
+            .extend(segments);
         url
     }
 
@@ -201,7 +199,7 @@ impl Client {
     pub async fn list_zones(&self) -> Result<Vec<Zone>, CloudflareError> {
         let mut all = Vec::new();
         for page in 1..=ZONE_PAGES {
-            let mut url = self.url(&["zones"]);
+            let mut url = Self::url(&["zones"]);
             url.query_pairs_mut()
                 .append_pair("page", &page.to_string())
                 .append_pair("per_page", &ZONES_PAGE.to_string());
@@ -218,10 +216,10 @@ impl Client {
         ))))
     }
 
-    fn tunnels(&self, account: &str, rest: &[&str]) -> Url {
+    fn tunnels(account: &str, rest: &[&str]) -> Url {
         let mut segments = vec!["accounts", account, "cfd_tunnel"];
         segments.extend_from_slice(rest);
-        self.url(&segments)
+        Self::url(&segments)
     }
 
     /// Makes a tunnel whose configuration Cloudflare keeps, so its
@@ -232,7 +230,7 @@ impl Client {
         name: &str,
     ) -> Result<Tunnel, CloudflareError> {
         let body = json!({ "name": name, "config_src": "cloudflare" });
-        self.fetch(Method::POST, self.tunnels(account, &[]), Some(body))
+        self.fetch(Method::POST, Self::tunnels(account, &[]), Some(body))
             .await
     }
 
@@ -243,7 +241,7 @@ impl Client {
         account: &str,
         name: &str,
     ) -> Result<Option<Tunnel>, CloudflareError> {
-        let mut url = self.tunnels(account, &[]);
+        let mut url = Self::tunnels(account, &[]);
         url.query_pairs_mut()
             .append_pair("is_deleted", "false")
             .append_pair("name", name);
@@ -253,7 +251,7 @@ impl Client {
 
     /// A tunnel's status and connections.
     pub async fn get_tunnel(&self, account: &str, id: &str) -> Result<Tunnel, CloudflareError> {
-        self.fetch(Method::GET, self.tunnels(account, &[id]), None)
+        self.fetch(Method::GET, Self::tunnels(account, &[id]), None)
             .await
     }
 
@@ -266,7 +264,7 @@ impl Client {
         secret: &str,
     ) -> Result<(), CloudflareError> {
         let body = json!({ "tunnel_secret": secret });
-        self.call(Method::PATCH, self.tunnels(account, &[id]), Some(body))
+        self.call(Method::PATCH, Self::tunnels(account, &[id]), Some(body))
             .await
             .map(drop)
     }
@@ -279,7 +277,7 @@ impl Client {
         id: &str,
         client_id: &str,
     ) -> Result<(), CloudflareError> {
-        let mut url = self.tunnels(account, &[id, "connections"]);
+        let mut url = Self::tunnels(account, &[id, "connections"]);
         url.query_pairs_mut().append_pair("client_id", client_id);
         match self.call(Method::DELETE, url, None).await {
             Err(err) if !err.is_not_found() => Err(err),
@@ -289,7 +287,7 @@ impl Client {
 
     /// The token a connector runs the tunnel with.
     pub async fn tunnel_token(&self, account: &str, id: &str) -> Result<String, CloudflareError> {
-        self.fetch(Method::GET, self.tunnels(account, &[id, "token"]), None)
+        self.fetch(Method::GET, Self::tunnels(account, &[id, "token"]), None)
             .await
     }
 
@@ -302,7 +300,7 @@ impl Client {
         origin: &str,
     ) -> Result<(), CloudflareError> {
         let body = json!({ "config": { "ingress": [{ "service": origin }] } });
-        let url = self.tunnels(account, &[id, "configurations"]);
+        let url = Self::tunnels(account, &[id, "configurations"]);
         self.call(Method::PUT, url, Some(body)).await.map(drop)
     }
 
@@ -310,8 +308,8 @@ impl Client {
     /// is no error.
     pub async fn delete_tunnel(&self, account: &str, id: &str) -> Result<(), CloudflareError> {
         for url in [
-            self.tunnels(account, &[id, "connections"]),
-            self.tunnels(account, &[id]),
+            Self::tunnels(account, &[id, "connections"]),
+            Self::tunnels(account, &[id]),
         ] {
             match self.call(Method::DELETE, url, None).await {
                 Err(err) if !err.is_not_found() => return Err(err),
@@ -321,15 +319,15 @@ impl Client {
         Ok(())
     }
 
-    fn records(&self, zone: &str, rest: &[&str]) -> Url {
+    fn records(zone: &str, rest: &[&str]) -> Url {
         let mut segments = vec!["zones", zone, "dns_records"];
         segments.extend_from_slice(rest);
-        self.url(&segments)
+        Self::url(&segments)
     }
 
     /// The zone's records Meridian made.
     pub async fn list_records(&self, zone: &str) -> Result<Vec<Record>, CloudflareError> {
-        let mut url = self.records(zone, &[]);
+        let mut url = Self::records(zone, &[]);
         url.query_pairs_mut()
             .append_pair("comment.exact", RECORD_COMMENT)
             .append_pair("per_page", &RECORDS_PAGE.to_string());
@@ -342,7 +340,7 @@ impl Client {
         zone: &str,
         name: &str,
     ) -> Result<Option<Record>, CloudflareError> {
-        let mut url = self.records(zone, &[]);
+        let mut url = Self::records(zone, &[]);
         url.query_pairs_mut().append_pair("name", name);
         let records: Vec<Record> = self.fetch(Method::GET, url, None).await?;
         Ok(records
@@ -369,11 +367,11 @@ impl Client {
         });
         match id {
             None => {
-                self.fetch(Method::POST, self.records(zone, &[]), Some(body))
+                self.fetch(Method::POST, Self::records(zone, &[]), Some(body))
                     .await
             }
             Some(id) => {
-                self.fetch(Method::PATCH, self.records(zone, &[id]), Some(body))
+                self.fetch(Method::PATCH, Self::records(zone, &[id]), Some(body))
                     .await
             }
         }
@@ -382,7 +380,7 @@ impl Client {
     /// Deletes a record; one already gone is no error.
     pub async fn delete_record(&self, zone: &str, id: &str) -> Result<(), CloudflareError> {
         match self
-            .call(Method::DELETE, self.records(zone, &[id]), None)
+            .call(Method::DELETE, Self::records(zone, &[id]), None)
             .await
         {
             Err(err) if !err.is_not_found() => Err(err),

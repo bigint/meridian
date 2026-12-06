@@ -11,23 +11,11 @@ use bollard::query_parameters::InspectNetworkOptions;
 use super::container::ipam;
 use super::{DockerError, Engine, api, short, status};
 
-/// A network as the host has it.
-#[derive(Debug)]
-pub struct Network {
-    /// Its IPv4 gateway: the bridge's own address on the host; none when
-    /// Docker gives it none.
-    pub gateway: Option<Ipv4Addr>,
-    /// Its bridge's interface on the host; none when Docker doesn't say.
-    pub bridge: Option<String>,
-}
-
 impl Engine {
-    /// Makes bridge network `name` unless it exists, and returns its
-    /// gateway and bridge. One this makes has its bridge named `name` too;
-    /// one made otherwise, as by an older meridian-node, keeps the bridge
-    /// Docker named for it, which is used as it is: renaming it would take
-    /// the network from under every container on it. With a subnet the
-    /// network is made on it, and one already on another subnet is an
+    /// Makes bridge network `name` unless it exists, with its bridge on the
+    /// host named `name` too, and returns its IPv4 gateway, the bridge's own
+    /// address on the host; none when Docker gives it none. With a subnet
+    /// the network is made on it, and one already on another subnet is an
     /// error: Docker can't move a network. With none, a missing one is made
     /// on Docker's own pool, which is only right on a server that isn't a
     /// node: on a node, each pass makes the network on its subnet before
@@ -38,25 +26,24 @@ impl Engine {
         &self,
         name: &str,
         subnet: Option<&str>,
-    ) -> Result<Network, DockerError> {
+    ) -> Result<Option<Ipv4Addr>, DockerError> {
         let found = self
             .docker
             .inspect_network(name, None::<InspectNetworkOptions>)
             .await;
         match found {
             Ok(network) => {
-                let bridge = bridge(&network);
                 let configs = configs(network);
                 let gateway = gateway(&configs);
                 let Some(want) = subnet else {
-                    return Ok(Network { gateway, bridge });
+                    return Ok(gateway);
                 };
                 let have: Vec<String> = configs
                     .into_iter()
                     .filter_map(|config| config.subnet)
                     .collect();
                 if have.iter().any(|have| have == want) {
-                    return Ok(Network { gateway, bridge });
+                    return Ok(gateway);
                 }
                 return Err(DockerError::NetworkSubnet {
                     name: name.to_owned(),
@@ -97,10 +84,7 @@ impl Engine {
             .inspect_network(name, None::<InspectNetworkOptions>)
             .await
             .map_err(|err| api(format!("inspect network {name}"), err))?;
-        Ok(Network {
-            bridge: bridge(&made),
-            gateway: gateway(&configs(made)),
-        })
+        Ok(gateway(&configs(made)))
     }
 
     /// Attaches container `id` to network `name`, as `docker network
@@ -135,25 +119,6 @@ const MTU_OPTION: &str = "com.docker.network.driver.mtu";
 /// subnet's traffic, and a larger packet would be cut in two or dropped on
 /// its way to another node.
 const TAILNET_MTU: &str = "1280";
-
-/// The interface of a network's bridge on the host: the one its options
-/// name, else the one Docker names for it, `br-` and the first 12 hex
-/// digits of its id.
-fn bridge(network: &NetworkInspect) -> Option<String> {
-    let named = network
-        .options
-        .as_ref()
-        .and_then(|options| options.get(BRIDGE_NAME))
-        .filter(|name| !name.is_empty());
-    match named {
-        Some(name) => Some(name.clone()),
-        None => network
-            .id
-            .as_deref()
-            .and_then(|id| id.get(..12))
-            .map(|id| format!("br-{id}")),
-    }
-}
 
 /// A network's address pools, as its IPAM says.
 fn configs(network: NetworkInspect) -> Vec<IpamConfig> {

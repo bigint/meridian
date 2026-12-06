@@ -2,10 +2,12 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Chart, type ChartSeries } from "@/components/charts/chart";
 import { formatValue, type Range } from "@/components/charts/format";
+import { countOf, mean } from "@/components/charts/history";
 import { HistoryState } from "@/components/charts/history-state";
 import { ChartGrid } from "@/components/charts/stat-tile";
+import { averagePerMinute, windowOf } from "@/components/service/window";
 import { NoValue } from "@/components/ui/text";
-import { averageRate, divide, mean, type Series } from "./series";
+import { divide, type Series } from "./series";
 
 type Read = UseQueryResult<Series>;
 
@@ -31,8 +33,14 @@ const LATENCY_TONE: Record<
 const StatusChart = ({ data, range }: { data: Series; range: Range }) => {
   const rate = useMemo(
     () =>
-      data.series.reduce((n, l) => n + (averageRate(l.points, data) ?? 0), 0),
-    [data]
+      averagePerMinute(
+        data.series.reduce(
+          (n, l) => n + (countOf(l.points, data.step) ?? 0),
+          0
+        ),
+        windowOf(range, data)
+      ),
+    [data, range]
   );
   const series = useMemo(
     (): ChartSeries[] =>
@@ -94,9 +102,15 @@ const ServiceChart = ({ data, range }: { data: Series; range: Range }) => {
     () =>
       data.series
         .filter((l) => l.group !== "other")
-        .map((l) => ({ l, rate: averageRate(l.points, data) }))
+        .map((l) => ({
+          l,
+          rate: averagePerMinute(
+            countOf(l.points, data.step),
+            windowOf(range, data)
+          )
+        }))
         .sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0)),
-    [data]
+    [data, range]
   );
   const series = useMemo(() => data.series.slice(0, 4), [data]);
   const top = ranked[0];

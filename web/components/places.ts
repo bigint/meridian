@@ -36,9 +36,9 @@ export const PLACES: (Place & { count?: Count })[] = [
 ];
 
 // isCurrent says whether the link to href is the page at pathname: Overview
-// owns / and /board, any other place owns its path and what is under it.
+// owns / alone, any other place owns its path and what is under it.
 export const isCurrent = (href: string, pathname: string): boolean => {
-  if (href === "/") return pathname === "/" || pathname === "/board";
+  if (href === "/") return pathname === "/";
   return pathname === href || pathname.startsWith(`${href}/`);
 };
 

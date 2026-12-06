@@ -10,6 +10,11 @@ import {
   type Range,
   type Unit
 } from "@/components/charts/format";
+import {
+  type HistorySummary,
+  type HistoryTile,
+  tileOf
+} from "@/components/charts/history";
 import { HistoryState } from "@/components/charts/history-state";
 import { Sparkline } from "@/components/charts/sparkline";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -21,10 +26,12 @@ import {
   type Deployment,
   duration,
   liveAt,
+  median,
   seconds,
+  toLive,
+  took,
   wentLive
 } from "./deployment";
-import { type Summary, type Tile, tileOf } from "./metric-series";
 import { WindowNote, windowOf } from "./window";
 
 const DAY = 86_400_000;
@@ -107,7 +114,7 @@ const DurationChart = ({
   deployments: Deployment[];
   active: Deployment | null;
 }) => {
-  const { series, median, from } = useMemo(() => {
+  const { series, typical, from } = useMemo(() => {
     const start = Date.now() - RANGE_MS["30d"];
     const live = deployments
       .map((d) => ({ d, at: liveAt(d, deployments) }))
@@ -125,24 +132,16 @@ const DurationChart = ({
       const s = seconds(d.created_at, d.started_at);
       return [at, s == null ? null : s * 1000];
     });
-    const sorted = live
-      .map(({ d, at }) => seconds(d.created_at, at) ?? 0)
-      .sort((a, b) => a - b);
-    // With an even count, the mean of the two in the middle.
-    const mid = Math.floor(sorted.length / 2);
-    const median =
-      sorted.length === 0
-        ? null
-        : sorted.length % 2 === 1
-          ? sorted[mid]
-          : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
     const series: ChartSeries[] = [
       { key: "total", label: "Asked to live", tone: "1", points: total },
       { key: "queued", label: "Queued", tone: "2", points: queued }
     ];
-    return { series, median: median ?? null, from: start };
+    return {
+      series,
+      typical: median(live.map(({ d }) => toLive(d, deployments))),
+      from: start
+    };
   }, [deployments]);
-  const took = active ? seconds(active.created_at, active.finished_at) : null;
   const deploys = useMemo(
     () =>
       active?.finished_at
@@ -159,8 +158,8 @@ const DurationChart = ({
   return (
     <Chart
       title="Deploy duration"
-      value={duration(took)}
-      sub={`asked to live${median != null ? ` · median ${duration(median)}` : ""}`}
+      value={duration(active ? took(active) : null)}
+      sub={`asked to live${typical != null ? ` · median ${duration(typical)}` : ""}`}
       kind="line"
       unit="ms"
       series={series}
@@ -182,7 +181,7 @@ type Figure = {
   unit: Unit;
   now: number | null;
   before: number | null;
-  spark: Tile["spark"];
+  spark: HistoryTile["spark"];
   tone: "bad" | "1" | "2" | "3";
   // Which way a change is good: down for errors and latency, else none.
   better: Better;
@@ -294,7 +293,10 @@ const SinceDeploy = ({
         <HistoryState query={now}>
           {(summary) => {
             const before = then.data;
-            const perMin = (s: Summary | undefined, d: Deployment | null) => {
+            const perMin = (
+              s: HistorySummary | undefined,
+              d: Deployment | null
+            ) => {
               const count = tileOf(s, "requests")?.value;
               if (count == null || !d || !s) return null;
               if (d === active)

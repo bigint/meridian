@@ -1,7 +1,7 @@
 import { ConfirmButton } from "@/components/confirm-button";
-import { CardFoot, SettingsCard } from "@/components/settings/layout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import type { components } from "@/lib/api/schema";
@@ -31,15 +31,19 @@ export const Registry = ({ service }: { service: Service }) => {
   const signIn = service.registry;
   const username = signIn?.username;
   return (
-    <SettingsCard
+    <Card
+      as="section"
       id="registry"
-      title="Private registry"
-      end={
-        signIn
-          ? `Signs in to ${signIn.registry} as ${signIn.username}`
-          : "Pulled without signing in"
-      }
+      aria-labelledby="h-registry"
+      className="min-w-0"
     >
+      <CardHeader id="h-registry" title="Private registry">
+        <span className="text-xs font-normal text-ink-muted">
+          {signIn
+            ? `Signs in to ${signIn.registry} as ${signIn.username}`
+            : "Pulled without signing in"}
+        </span>
+      </CardHeader>
       {/* Keyed by what is saved, so a save or a removal shows it. */}
       <form
         key={signIn ? `${signIn.registry}/${signIn.username}` : ""}
@@ -92,7 +96,7 @@ export const Registry = ({ service }: { service: Service }) => {
             </Field>
           </Pair>
         </div>
-        <CardFoot
+        <CardFooter
           action={
             <>
               {username && (
@@ -120,8 +124,8 @@ export const Registry = ({ service }: { service: Service }) => {
         >
           Applies at once, not with the next deploy, for the image&apos;s
           registry only: an image on another is pulled without them.
-        </CardFoot>
+        </CardFooter>
       </form>
-    </SettingsCard>
+    </Card>
   );
 };

@@ -106,15 +106,6 @@ impl ApiError {
         Self::message(StatusCode::SERVICE_UNAVAILABLE, message)
     }
 
-    /// 429 `{"error": message}` with `Retry-After` in whole seconds.
-    pub fn too_many(message: impl Into<String>, retry_after: Duration) -> Self {
-        Self::Message {
-            status: StatusCode::TOO_MANY_REQUESTS,
-            message: message.into(),
-            retry_after: Some(retry_after),
-        }
-    }
-
     /// 500 `{"error": "Something went wrong."}`, logging `err`.
     pub fn internal(err: impl Into<Box<dyn StdError + Send + Sync>>) -> Self {
         Self::Internal(err.into())

@@ -1,9 +1,8 @@
 import { ErrorSummary } from "@/components/form-errors";
 import { Icon } from "@/components/icon";
-import { CardFoot } from "@/components/settings/layout";
 import { Alert } from "@/components/ui/alert";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { CardHeader } from "@/components/ui/card";
+import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import type { Problems } from "@/lib/api/action";
 
@@ -81,7 +80,7 @@ export const Layout = ({
 }) => {
   return (
     <div className="flex flex-wrap items-start gap-6">
-      <section className="min-w-0 flex-[2_1_520px] rounded-card border border-line bg-canvas">
+      <Card as="section" className="min-w-0 flex-[2_1_520px]">
         <CardHeader
           title={
             <>
@@ -95,10 +94,10 @@ export const Layout = ({
           )}
         </CardHeader>
         <div className="flex flex-col gap-5 p-4">{children}</div>
-        <CardFoot action={action}>
+        <CardFooter action={action}>
           <span>{footer}</span>
-        </CardFoot>
-      </section>
+        </CardFooter>
+      </Card>
       {aside}
     </div>
   );

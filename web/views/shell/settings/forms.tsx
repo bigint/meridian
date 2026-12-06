@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { Avatar } from "@/components/avatar";
 import { degrees, MiniMap } from "@/components/map/world";
-import { CardBody, CardFoot, SettingsCard } from "@/components/settings/layout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import {
   field,
@@ -57,11 +57,17 @@ export const GeneralCard = ({ location }: { location: HubLocation }) => {
   const [lat, setLat] = useState(location.latitude?.toString() ?? "");
   const [long, setLong] = useState(location.longitude?.toString() ?? "");
   return (
-    <SettingsCard
+    <Card
+      as="section"
       id="general"
-      title="Meridian's location"
-      end="the hub on the map"
+      aria-labelledby="h-general"
+      className="min-w-0"
     >
+      <CardHeader id="h-general" title="Meridian's location">
+        <span className="text-xs font-normal text-ink-muted">
+          the hub on the map
+        </span>
+      </CardHeader>
       <form onSubmit={onSubmit((fields) => save.mutate(fields))}>
         <CardBody>
           <OtherProblems
@@ -124,7 +130,7 @@ export const GeneralCard = ({ location }: { location: HubLocation }) => {
             />
           </div>
         </CardBody>
-        <CardFoot
+        <CardFooter
           action={
             <Button
               type="submit"
@@ -137,9 +143,9 @@ export const GeneralCard = ({ location }: { location: HubLocation }) => {
           }
         >
           Servers set their own location in their settings.
-        </CardFoot>
+        </CardFooter>
       </form>
-    </SettingsCard>
+    </Card>
   );
 };
 
@@ -174,11 +180,17 @@ export const AccountCard = ({
   });
   const state = problemsOf(save.error);
   return (
-    <SettingsCard
+    <Card
+      as="section"
       id="settings-account"
-      title="Your account"
-      end="the only account on this Meridian"
+      aria-labelledby="h-settings-account"
+      className="min-w-0"
     >
+      <CardHeader id="h-settings-account" title="Your account">
+        <span className="text-xs font-normal text-ink-muted">
+          the only account on this Meridian
+        </span>
+      </CardHeader>
       {/* POST, so a submit before the page is ready never puts the
           password in the address. */}
       <form
@@ -262,7 +274,7 @@ export const AccountCard = ({
             />
           </Field>
         </CardBody>
-        <CardFoot
+        <CardFooter
           action={
             <Button
               type="submit"
@@ -275,6 +287,6 @@ export const AccountCard = ({
           }
         />
       </form>
-    </SettingsCard>
+    </Card>
   );
 };

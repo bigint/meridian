@@ -2,11 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { formatNumber } from "@/lib/text";
-import { CardBody, SettingsCard } from "./layout";
 
 type Server = components["schemas"]["ServerSummary"];
 
@@ -60,7 +60,8 @@ const Agents = ({ servers }: { servers: Server[] }) => {
 export const AboutCard = ({ version }: { version: string }) => {
   const servers = useQuery(queries.servers());
   return (
-    <SettingsCard id="about" title="About">
+    <Card as="section" id="about" aria-labelledby="h-about" className="min-w-0">
+      <CardHeader id="h-about" title="About" />
       <CardBody>
         <Facts>
           <dt>Version</dt>
@@ -83,6 +84,6 @@ export const AboutCard = ({ version }: { version: string }) => {
           </dd>
         </Facts>
       </CardBody>
-    </SettingsCard>
+    </Card>
   );
 };

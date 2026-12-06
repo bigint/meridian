@@ -9,7 +9,6 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
@@ -23,10 +22,6 @@ use super::{GitError, GitErrorKind, GitHub};
 
 /// How long before an installation token ends Meridian asks for a new one.
 const RENEW_BEFORE: time::Duration = time::Duration::minutes(5);
-/// The least time between two listings of the installations made because
-/// an owner had none: a repository of an owner the App isn't on doesn't
-/// ask GitHub every time.
-const RELIST_AFTER: Duration = Duration::from_secs(30);
 
 /// The App's id and its private key.
 #[derive(Clone)]
@@ -119,7 +114,6 @@ pub struct Installation {
 pub(super) struct Installs {
     /// By account, lowercase.
     by_owner: HashMap<String, Installation>,
-    listed_at: Option<Instant>,
     /// By installation id: the token and when it ends.
     tokens: HashMap<i64, (String, OffsetDateTime)>,
 }
@@ -133,19 +127,6 @@ pub(super) enum As<'a> {
     Owner(&'a str),
     /// An installation, by id.
     Installation(i64),
-}
-
-impl As<'_> {
-    /// What the ETag cache keys this caller's answers by: two installations
-    /// read the same URL (`/installation/repositories`) and get different
-    /// answers.
-    pub(super) fn cache_key(self) -> String {
-        match self {
-            Self::App => "app".to_owned(),
-            Self::Owner(owner) => format!("owner:{}", owner.to_lowercase()),
-            Self::Installation(id) => format!("installation:{id}"),
-        }
-    }
 }
 
 /// What GitHub says an installation is.
@@ -175,7 +156,7 @@ struct Token {
 impl GitHub {
     /// The App's key, or that there is no App yet.
     pub(super) fn app_key(&self) -> Result<AppKey, GitError> {
-        self.config().app.ok_or_else(|| GitError {
+        self.app().ok_or_else(|| GitError {
             message: super::NOT_CONNECTED.to_owned(),
             kind: GitErrorKind::Other,
         })
@@ -198,9 +179,8 @@ impl GitHub {
     /// The accounts the App is installed on, asked of GitHub now, by
     /// account.
     pub async fn installations(&self) -> Result<Vec<Installation>, GitError> {
-        let mut url = Self::endpoint(&["app", "installations"]);
-        url.query_pairs_mut().append_pair("per_page", "100");
-        let listed: Vec<Listed> = self.get_pages(url, As::App).await?;
+        let url = Self::endpoint(&["app", "installations"]);
+        let listed = self.get_pages(url, As::App, |p: Vec<Listed>| p).await?;
         let mut installs: Vec<Installation> = listed
             .into_iter()
             .filter_map(|l| {
@@ -218,7 +198,6 @@ impl GitHub {
                 .iter()
                 .map(|i| (i.account.to_lowercase(), i.clone()))
                 .collect();
-            known.listed_at = Some(Instant::now());
             known
                 .tokens
                 .retain(|id, _| installs.iter().any(|i| i.id == *id));
@@ -234,29 +213,24 @@ impl GitHub {
         }
     }
 
-    /// The installation on `owner`, listing them again when none is known
-    /// and the last listing is old enough.
+    /// The installation on `owner`, listing them again when none is known.
     async fn installation_for(&self, owner: &str) -> Result<Installation, GitError> {
         let key = owner.to_lowercase();
-        let (found, fresh) = self.inner.installs.lock().map_or((None, false), |known| {
-            (
-                known.by_owner.get(&key).cloned(),
-                known
-                    .listed_at
-                    .is_some_and(|at| at.elapsed() < RELIST_AFTER),
-            )
-        });
+        let found = self
+            .inner
+            .installs
+            .lock()
+            .ok()
+            .and_then(|known| known.by_owner.get(&key).cloned());
         if let Some(found) = found {
             return Ok(found);
         }
-        if !fresh {
-            let installs = self.installations().await?;
-            if let Some(found) = installs
-                .into_iter()
-                .find(|i| i.account.to_lowercase() == key)
-            {
-                return Ok(found);
-            }
+        let installs = self.installations().await?;
+        if let Some(found) = installs
+            .into_iter()
+            .find(|i| i.account.to_lowercase() == key)
+        {
+            return Ok(found);
         }
         Err(GitError {
             message: format!(

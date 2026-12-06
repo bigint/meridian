@@ -13,23 +13,12 @@ use super::convert::{deployment_out, deployment_with_actor};
 use super::{Target, deploy_error, deployed, head, pin};
 use crate::api::github::github_failure;
 use crate::api::model::{AutoDeployInput, Deployment, ErrorBody, IdParams};
-use crate::api::{ApiError, AppState, ClientIp, JsonBody, Path, SignedIn};
-use crate::auth::{DEPLOY_RETRY_AFTER, User};
+use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
+use crate::auth::User;
 use crate::deployments::{self, DeployError, Head, Kind, Pulled};
 use crate::githost::GitError;
 use crate::service::{self, SourceKind};
 use crate::store;
-
-const MSG_TOO_MANY: &str = "Too many deploys; try again in a minute.";
-
-/// 429 when this client has deployed too often in the last minute.
-fn check_limit(state: &AppState, ip: &ClientIp) -> Result<(), ApiError> {
-    if state.auth.deploys().allow(&ip.0) {
-        Ok(())
-    } else {
-        Err(ApiError::too_many(MSG_TOO_MANY, DEPLOY_RETRY_AFTER))
-    }
-}
 
 /// 201 with the deployment `user` just made.
 fn made(d: &deployments::Deployment, user: &User) -> Response {
@@ -47,17 +36,14 @@ fn made(d: &deployments::Deployment, user: &User) -> Response {
         (status = 201, description = "Deploying.", body = Deployment),
         (status = 404, description = "No such service.", body = ErrorBody),
         (status = 409, description = "Not now; the error says why.", body = ErrorBody),
-        (status = 429, description = "Too many deploys; try again in a minute.", body = ErrorBody),
         (status = 503, description = "GitHub, or the image's registry, isn't connected or didn't answer.", body = ErrorBody),
     )
 )]
 pub(super) async fn apply_service(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
-    ip: ClientIp,
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Response, ApiError> {
-    check_limit(&state, &ip)?;
     // A build reads the staged branch's head now: the last head may be
     // another branch's, or older than GitHub's.
     let mut conn = state.store.read().acquire().await?;
@@ -103,17 +89,14 @@ pub(super) async fn apply_service(
         (status = 201, description = "Deploying.", body = Deployment),
         (status = 404, description = "No such service.", body = ErrorBody),
         (status = 409, description = "Not now; the error says why.", body = ErrorBody),
-        (status = 429, description = "Too many deploys; try again in a minute.", body = ErrorBody),
         (status = 503, description = "The image's registry didn't answer.", body = ErrorBody),
     )
 )]
 pub(super) async fn redeploy_service(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
-    ip: ClientIp,
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Response, ApiError> {
-    check_limit(&state, &ip)?;
     if let Err(err) = know_head(&state, id).await {
         tracing::warn!(service = %id, error = report(&err), "read a branch head");
     }
@@ -152,17 +135,14 @@ pub(super) async fn redeploy_service(
         (status = 201, description = "Building the newest commit, or deploying the new image.", body = Deployment),
         (status = 404, description = "No such service.", body = ErrorBody),
         (status = 409, description = "Not now; the error says why.", body = ErrorBody),
-        (status = 429, description = "Too many deploys; try again in a minute.", body = ErrorBody),
         (status = 503, description = "GitHub, or the image's registry, isn't connected or didn't answer.", body = ErrorBody),
     )
 )]
 pub(super) async fn deploy_latest_service(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
-    ip: ClientIp,
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Response, ApiError> {
-    check_limit(&state, &ip)?;
     let svc = service::get(state.store.read(), id)
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
@@ -251,16 +231,13 @@ async fn know_head(state: &AppState, id: Uuid) -> Result<(), KnowHeadError> {
         (status = 201, description = "Deploying.", body = Deployment),
         (status = 404, description = "No such deployment.", body = ErrorBody),
         (status = 409, description = "Not now; the error says why.", body = ErrorBody),
-        (status = 429, description = "Too many deploys; try again in a minute.", body = ErrorBody),
     )
 )]
 pub(super) async fn rollback_deployment(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
-    ip: ClientIp,
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Response, ApiError> {
-    check_limit(&state, &ip)?;
     let d = deployments::rollback(
         &state.store,
         state.vault.as_ref(),
@@ -284,16 +261,13 @@ pub(super) async fn rollback_deployment(
         (status = 201, description = "Queued.", body = Deployment),
         (status = 404, description = "No such deployment.", body = ErrorBody),
         (status = 409, description = "Not now; the error says why.", body = ErrorBody),
-        (status = 429, description = "Too many deploys; try again in a minute.", body = ErrorBody),
     )
 )]
 pub(super) async fn retry_deployment(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
-    ip: ClientIp,
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Response, ApiError> {
-    check_limit(&state, &ip)?;
     let d = deployments::retry(
         &state.store,
         state.vault.as_ref(),

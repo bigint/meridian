@@ -6,12 +6,12 @@ import { formatValue, RANGE_NOTE, type Unit } from "@/components/charts/format";
 import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
 import { ChartGrid } from "@/components/charts/stat-tile";
+import { SummaryTiles } from "@/components/charts/summary-tiles";
 import { EmptyState } from "@/components/page";
 import { Spinner, settled } from "@/components/pending";
-import { nowOf } from "@/components/service/window";
+import { nowOf, windowOf } from "@/components/service/window";
 import { queries } from "@/lib/api/queries";
 import { useProject, useProjectCrumbs } from "./frame";
-import { ProjectStats } from "./project-stats";
 
 // The charts, each a metric with a line per service.
 const CHARTS = [
@@ -39,16 +39,7 @@ export const ProjectMetrics = () => {
       by: "service"
     })
   );
-  const board = useQuery(queries.board({ project: id }));
   const services = project.services;
-
-  // How many servers run one of its services, as the board places them.
-  const serviceIds = new Set(services.map((s) => s.id));
-  const servers = new Set(
-    (board.data?.groups.flatMap((g) => g.cells) ?? [])
-      .filter((c) => serviceIds.has(c.service_id) && c.state !== "missing")
-      .map((c) => c.server_id)
-  ).size;
 
   // The charts' lines, kept between renders so a chart redraws only when
   // its data changes.
@@ -94,15 +85,19 @@ export const ProjectMetrics = () => {
         <span className="text-xs text-ink-muted">{RANGE_NOTE[range]}</span>
       </div>
 
-      {/* The figures and the charts show together, once both reads (and
-          the board the figures count servers from) have answered. */}
-      {!settled([summary, series, board]) ? (
+      {/* The figures and the charts show together, once both reads have
+          answered. */}
+      {!settled([summary, series]) ? (
         <Spinner />
       ) : (
         <>
           <HistoryState query={summary}>
             {(data) => (
-              <ProjectStats data={data} range={range} servers={servers} />
+              <SummaryTiles
+                summary={data}
+                window={windowOf(range, data)}
+                label="Project summary"
+              />
             )}
           </HistoryState>
 

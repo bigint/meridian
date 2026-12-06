@@ -1,6 +1,5 @@
 import { Icon, type IconName } from "@/components/icon";
 import { Link } from "@/components/link";
-import { cx } from "@/lib/cx";
 import { usePathname } from "@/lib/navigation";
 
 // A section of a settings area: its path under the area's base, its name
@@ -100,72 +99,5 @@ export const SettingsTab = ({
       <h1 className="sr-only">{title}</h1>
       {children}
     </>
-  );
-};
-
-// SettingsCard is one card of a Settings page: a title, what sits at the far
-// end of its title line, and its parts. The id only labels the section.
-export const SettingsCard = ({
-  id,
-  title,
-  end,
-  danger = false,
-  children
-}: {
-  id: string;
-  title: React.ReactNode;
-  end?: React.ReactNode;
-  danger?: boolean;
-  children: React.ReactNode;
-}) => {
-  return (
-    <section
-      id={id}
-      aria-labelledby={`h-${id}`}
-      className={cx(
-        "min-w-0 rounded-card border bg-canvas",
-        danger ? "border-bad-line" : "border-line"
-      )}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-        <h2
-          id={`h-${id}`}
-          className="inline-flex items-center gap-2 text-sm font-semibold"
-        >
-          {title}
-        </h2>
-        {typeof end === "string" ? (
-          <span className="text-xs text-ink-muted">{end}</span>
-        ) : (
-          end
-        )}
-      </div>
-      {children}
-    </section>
-  );
-};
-
-// CardBody is a card's content, its parts spaced evenly.
-export const CardBody = ({ children }: { children: React.ReactNode }) => {
-  return <div className="flex flex-col gap-4 p-4">{children}</div>;
-};
-
-// CardFoot is a card's quiet last line: a sentence, and the card's action
-// at the far end. A settings form's action is one primary small "Save" (the
-// card's title already names what it saves).
-export const CardFoot = ({
-  action,
-  children
-}: {
-  action?: React.ReactNode;
-  children?: React.ReactNode;
-}) => {
-  return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2.5 text-xs text-ink-muted">
-      {children}
-      {action && (
-        <div className="ms-auto flex items-center gap-2">{action}</div>
-      )}
-    </div>
   );
 };

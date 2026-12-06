@@ -264,15 +264,15 @@ fn link_weight(apps: usize) -> f64 {
     ((1.5 + (shared - 1.0) * (1.5 / 7.0)) * 100.0 + 0.5).trunc() / 100.0
 }
 
-/// Where a site links to: its one server, else the board for its region,
-/// else the board.
+/// Where a site links to: its one server, else the overview for its region,
+/// else the overview.
 fn place_path(site: &Site) -> String {
     if let [only] = site.servers.as_slice() {
         return format!("/servers/{}", only.id());
     }
     match site.label_value("region") {
-        "" => "/board".to_owned(),
-        region => format!("/board?region={}", query_escape(region)),
+        "" => "/".to_owned(),
+        region => format!("/?region={}", query_escape(region)),
     }
 }
 

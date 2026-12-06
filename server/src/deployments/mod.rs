@@ -8,8 +8,7 @@
 //! Each deployment seals the service's variables as they were, so a rollback
 //! runs exactly what ran before.
 //!
-//! The endpoints are in `api::projects`, `api::services` and `api::domains`;
-//! the deploy rate limit is `Auth::deploys`, keyed by `api::ClientIp`.
+//! The endpoints are in `api::projects`, `api::services` and `api::domains`.
 //! Where a deployment runs is `placement`.
 
 mod apply;

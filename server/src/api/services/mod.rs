@@ -6,8 +6,7 @@
 //!   (discardServiceDraft)
 //! - `POST /api/services/{id}/apply` (applyService), `POST .../redeploy`
 //!   (redeployService), `POST /api/deployments/{id}/rollback`
-//!   (rollbackDeployment): past `Auth::deploys`, 429 "Too many deploys; try
-//!   again in a minute."
+//!   (rollbackDeployment)
 //! - `POST /api/deployments/{id}/cancel` (cancelDeployment)
 //! - `POST /api/services/{id}/auto-deploy` (setServiceAutoDeploy)
 //! - `PUT /api/services/{id}/nodes` (putServiceNodes)

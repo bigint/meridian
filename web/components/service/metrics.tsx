@@ -3,13 +3,13 @@ import { formatValue, RANGE_NOTE } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
 import { ChartGrid } from "@/components/charts/stat-tile";
+import { SummaryTiles } from "@/components/charts/summary-tiles";
 import { Spinner, settled } from "@/components/pending";
 import { Card, CardHeader } from "@/components/ui/card";
 import { dotClass } from "@/components/ui/status";
 import { queries } from "@/lib/api/queries";
 import { DiskChart, MetricCharts, ReplicaCharts } from "./metric-charts";
 import { METRICS } from "./metric-series";
-import { MetricTiles } from "./metric-tiles";
 import { StatusCodes } from "./status-codes";
 import { type Window, WindowNote, windowOf } from "./window";
 
@@ -83,9 +83,19 @@ export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
       ) : (
         <>
           <HistoryState query={summary}>
-            {(data) => (
-              <MetricTiles summary={data} window={windowOf(range, data)} />
-            )}
+            {(data) => {
+              const window = windowOf(range, data);
+              return (
+                <div className="flex flex-col gap-2">
+                  <SummaryTiles
+                    summary={data}
+                    window={window}
+                    label="Summary"
+                  />
+                  <WindowNote window={window} />
+                </div>
+              );
+            }}
           </HistoryState>
           <HistoryState query={series}>
             {(data) => (

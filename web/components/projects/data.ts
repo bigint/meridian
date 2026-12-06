@@ -1,9 +1,3 @@
-import {
-  type Better,
-  type Delta,
-  deltaOf,
-  type Unit
-} from "@/components/charts/format";
 import type { Tone } from "@/components/ui/tone";
 import type { components } from "@/lib/api/schema";
 import {
@@ -15,57 +9,6 @@ import {
 import { pluralize } from "@/lib/text";
 
 export type ServiceSummary = components["schemas"]["ServiceSummary"];
-export type HistoryLine = components["schemas"]["HistoryLine"];
-type HistorySummary = components["schemas"]["HistorySummary"];
-type Tile = components["schemas"]["HistoryTile"];
-
-const UNITS = new Set([
-  "cores",
-  "percent",
-  "bytes",
-  "bytes/s",
-  "req/min",
-  "load",
-  "ms",
-  "count"
-]);
-
-// The API's unit names pass straight into the chart kit.
-const unitOf = (unit: string): Unit => {
-  return UNITS.has(unit) ? (unit as Unit) : "count";
-};
-
-// The units whose change reads in their own terms ("+12 ms", "+0.2 pt");
-// the rest read as a share of the figure before ("+11%").
-const ABSOLUTE: ReadonlySet<Unit> = new Set([
-  "percent",
-  "ms",
-  "bytes",
-  "cores"
-]);
-
-export const tileOf = (
-  summary: HistorySummary | undefined,
-  key: Tile["key"]
-): Tile | undefined => {
-  return summary?.tiles.find((t) => t.key === key);
-};
-
-// How far a tile's figure moved against the range before. better says
-// which way is good: "up" (requests), "down" (errors, latency) or "none"
-// (load).
-export const change = (
-  tile: Tile | undefined,
-  better: Better
-): Delta | undefined => {
-  if (!tile) return undefined;
-  const unit = unitOf(tile.unit);
-  return deltaOf(tile.value, tile.previous, {
-    unit,
-    better,
-    relative: !ABSOLUTE.has(unit)
-  });
-};
 
 // A project's health in one badge, from its services' newest deployments.
 export const healthOf = (

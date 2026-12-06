@@ -3,9 +3,6 @@
 //! key file, and an installer that then made a new key, would otherwise
 //! start fine and fail on every secret, one page at a time.
 
-use sqlx::PgExecutor;
-use uuid::Uuid;
-
 use super::{Binding, Vault};
 use crate::store::Store;
 
@@ -23,9 +20,8 @@ pub enum KeyCheckError {
     Store(#[from] sqlx::Error),
 }
 
-/// Opens the account's check value with `vault`. An account without one,
-/// from before the check, has it sealed now, once one of the variables
-/// sealed before opens with this key.
+/// Opens the account's check value with `vault`. On the first start there is
+/// none yet, and it is sealed now.
 pub async fn check_key(store: &Store, vault: &Vault) -> Result<(), KeyCheckError> {
     let check = sqlx::query_scalar::<_, Option<Vec<u8>>>(
         "SELECT secrets_key_check FROM account WHERE id = 1",
@@ -37,9 +33,6 @@ pub async fn check_key(store: &Store, vault: &Vault) -> Result<(), KeyCheckError
             Ok(value) if value == CHECK => Ok(()),
             _ => Err(KeyCheckError::WrongKey),
         };
-    }
-    if !opens_a_variable(store.read(), vault).await? {
-        return Err(KeyCheckError::WrongKey);
     }
     let sealed = vault
         .seal(Binding::KeyCheck, CHECK)
@@ -53,25 +46,4 @@ pub async fn check_key(store: &Store, vault: &Vault) -> Result<(), KeyCheckError
     .await?;
     tx.commit().await?;
     Ok(())
-}
-
-/// Whether a variable sealed before opens with `vault`; true when there is
-/// none to try.
-async fn opens_a_variable(db: impl PgExecutor<'_>, vault: &Vault) -> Result<bool, sqlx::Error> {
-    let variable = sqlx::query_as::<_, (Uuid, String, Vec<u8>)>(
-        "SELECT service_id, name, value FROM variables ORDER BY id LIMIT 1",
-    )
-    .fetch_optional(db)
-    .await?;
-    Ok(variable.is_none_or(|(service, name, sealed)| {
-        vault
-            .open(
-                Binding::Variable {
-                    service,
-                    name: &name,
-                },
-                &sealed,
-            )
-            .is_ok()
-    }))
 }

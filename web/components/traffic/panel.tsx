@@ -1,18 +1,18 @@
 import { Section, SectionHeader, SectionTitle } from "@/components/page";
+import { type Window, WindowNote } from "@/components/service/window";
 import { parameterize } from "@/lib/text";
-import { shortenedMessages, type Warning } from "./series";
 
 // A titled block of the page with a quiet note at the far end.
 export const Panel = ({
   title,
   note,
-  warnings,
+  window,
   children
 }: {
   title: string;
-  note?: string;
-  // The answer's warnings; a range cut short is said under the title.
-  warnings?: readonly Warning[];
+  note: string;
+  // What the answer covers; its warnings are said under the title.
+  window: Pick<Window, "notes">;
   children: React.ReactNode;
 }) => {
   const id = `traffic-${parameterize(title)}`;
@@ -20,13 +20,9 @@ export const Panel = ({
     <Section aria-labelledby={id}>
       <SectionHeader>
         <SectionTitle id={id}>{title}</SectionTitle>
-        {note && <span className="text-xs text-ink-muted">{note}</span>}
+        <span className="text-xs text-ink-muted">{note}</span>
       </SectionHeader>
-      {shortenedMessages(warnings).map((m) => (
-        <p key={m} className="text-xs text-ink-faint">
-          {m}, so this window is shorter than the range.
-        </p>
-      ))}
+      <WindowNote window={window} />
       {children}
     </Section>
   );

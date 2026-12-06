@@ -5,7 +5,6 @@ mod batcher;
 mod lease;
 mod line;
 mod outbox;
-mod pacer;
 mod sampler;
 mod tail;
 mod tailer;
@@ -20,8 +19,6 @@ use crate::agent::hub::StatsHub;
 use line::Line;
 use sampler::Sampler;
 use tailer::Tailer;
-
-pub use batcher::LINE_OVERHEAD;
 
 /// Starts the line, the sampler and the tailer. The task ends once all
 /// three have stopped after `shutdown`.

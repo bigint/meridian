@@ -4,29 +4,24 @@
 //! are to pick from; and the App's own calls (its installations, its
 //! webhook and the deliveries it made).
 //!
-//! One client per process, so a hold after GitHub says "too many requests"
-//! applies to every call, installation tokens are kept until they near
-//! their end, and answers are cached by ETag.
+//! One client per process, so installation tokens are kept until they near
+//! their end.
 //!
-//! Interface others use: [`GitHub::set_config`] and [`GitHub::config`]
+//! Interface others use: [`GitHub::set_app`] and [`GitHub::app`]
 //! (`github::use_app` points it at the App kept in Settings).
 
 mod app;
-mod cache;
-mod hold;
 mod hooks;
 mod send;
 
 use std::sync::{Arc, Mutex, RwLock};
 
-use meridian_proto::runtime::report;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use url::Url;
 
 pub use self::app::AppKey;
 use self::app::{As, Installs};
-use self::cache::Cache;
-use self::hold::Hold;
 pub use self::hooks::{AppInfo, Delivery};
 use self::send::Clients;
 
@@ -36,14 +31,8 @@ pub const API_URL: &str = "https://api.github.com/";
 /// What every call says when there is no App.
 const NOT_CONNECTED: &str = "GitHub isn't connected: create the GitHub App in Settings → GitHub";
 
-/// How Meridian reaches GitHub: the App, once made.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct GitHubConfig {
-    pub app: Option<AppKey>,
-}
-
-/// The process's GitHub client. Cloning it is cheap: clones share the
-/// configuration, the rate-limit hold and the cache.
+/// The process's GitHub client. Cloning it is cheap: clones share the App
+/// and its installations' tokens.
 #[derive(Clone, Debug)]
 pub struct GitHub {
     inner: Arc<Inner>,
@@ -51,15 +40,12 @@ pub struct GitHub {
 
 #[derive(Debug)]
 struct Inner {
-    config: RwLock<GitHubConfig>,
-    // Plain locks: each is held for a few field reads or writes, never across
-    // an await.
-    hold: Mutex<Hold>,
-    cache: Mutex<Cache>,
+    /// The App, once made.
+    app: RwLock<Option<AppKey>>,
+    // A plain lock: held for a few field reads or writes, never across an
+    // await.
     installs: Mutex<Installs>,
-    /// `None` when the HTTP clients couldn't be made; every call then says
-    /// so.
-    clients: Option<Clients>,
+    clients: Clients,
 }
 
 /// A failed call, with a message written for people that never carries a
@@ -78,8 +64,6 @@ pub enum GitErrorKind {
     /// The repository, branch or commit isn't there, or the App may not
     /// read it.
     NotFound,
-    /// GitHub's rate limit is used up; nothing is sent until it resets.
-    RateLimited,
 }
 
 impl GitError {
@@ -121,39 +105,30 @@ const MAX_PAGES: usize = 10;
 const MAX_COMPARED_FILES: usize = 300;
 
 impl GitHub {
-    pub fn new(config: GitHubConfig) -> Self {
-        let clients = Clients::new()
-            .inspect_err(|err| {
-                tracing::error!(error = report(err), "make the GitHub client");
-            })
-            .ok();
-        Self {
+    /// A client with no App yet.
+    pub fn new() -> Result<Self, reqwest::Error> {
+        Ok(Self {
             inner: Arc::new(Inner {
-                config: RwLock::new(config),
-                hold: Mutex::new(Hold::default()),
-                cache: Mutex::new(Cache::default()),
+                app: RwLock::new(None),
                 installs: Mutex::new(Installs::default()),
-                clients,
+                clients: Clients::new()?,
             }),
-        }
+        })
     }
 
-    /// Points the client at other credentials, such as an App just made in
-    /// Settings: later calls use them, and the installations of the App
+    /// Points the client at another App, or none, such as one just made in
+    /// Settings: later calls go as it, and the installations of the App
     /// before are forgotten.
-    pub fn set_config(&self, config: GitHubConfig) {
-        if let Ok(mut current) = self.inner.config.write() {
-            *current = config;
+    pub fn set_app(&self, app: Option<AppKey>) {
+        if let Ok(mut current) = self.inner.app.write() {
+            *current = app;
         }
         self.forget_installations();
     }
 
-    /// The credentials in use.
-    pub fn config(&self) -> GitHubConfig {
-        self.inner
-            .config
-            .read()
-            .map_or_else(|_| GitHubConfig::default(), |c| c.clone())
+    /// The App in use.
+    pub fn app(&self) -> Option<AppKey> {
+        self.inner.app.read().ok().and_then(|a| a.clone())
     }
 
     /// The newest commit on `branch` of `repo` (`owner/name`), with its
@@ -239,24 +214,14 @@ impl GitHub {
         }
         let mut repos = Vec::new();
         for install in self.installations().await? {
+            let url = Self::endpoint(&["installation", "repositories"]);
             let who = As::Installation(install.id);
-            let mut next = Some(Self::endpoint(&["installation", "repositories"]));
-            if let Some(url) = next.as_mut() {
-                url.query_pairs_mut().append_pair("per_page", "100");
-            }
-            for _ in 0..MAX_PAGES {
-                let Some(url) = next.take() else { break };
-                let (page, link): (Page, _) = self.get_json(url.clone(), who).await?;
-                repos.extend(page.repositories.into_iter().map(|r| RepoInfo {
-                    full_name: r.full_name,
-                    default_branch: r.default_branch,
-                    private: r.private,
-                }));
-                next = link
-                    .as_deref()
-                    .and_then(send::next_page)
-                    .filter(|n| same_origin(n, &url));
-            }
+            let listed = self.get_pages(url, who, |p: Page| p.repositories).await?;
+            repos.extend(listed.into_iter().map(|r| RepoInfo {
+                full_name: r.full_name,
+                default_branch: r.default_branch,
+                private: r.private,
+            }));
         }
         repos.sort_by(|a, b| a.full_name.cmp(&b.full_name));
         Ok(repos)
@@ -269,9 +234,10 @@ impl GitHub {
             name: String,
         }
         let (owner, name) = split_repo(repo)?;
-        let mut url = Self::endpoint(&["repos", owner, name, "branches"]);
-        url.query_pairs_mut().append_pair("per_page", "100");
-        let listed: Vec<Listed> = self.get_pages(url, As::Owner(owner)).await?;
+        let url = Self::endpoint(&["repos", owner, name, "branches"]);
+        let listed = self
+            .get_pages(url, As::Owner(owner), |p: Vec<Listed>| p)
+            .await?;
         Ok(listed.into_iter().map(|b| b.name).collect())
     }
 
@@ -285,19 +251,26 @@ impl GitHub {
         url
     }
 
-    /// Every page of a listing from `url`, following each answer's next
-    /// link, up to [`MAX_PAGES`].
-    async fn get_pages<T: serde::de::DeserializeOwned>(
+    /// The entries of a listing from `url`, 100 a page, `unwrap` taking
+    /// them out of each page: it follows each answer's next link until a
+    /// page has none to give, or for [`MAX_PAGES`].
+    async fn get_pages<P: DeserializeOwned, T>(
         &self,
-        url: Url,
+        mut url: Url,
         who: As<'_>,
+        unwrap: impl Fn(P) -> Vec<T>,
     ) -> Result<Vec<T>, GitError> {
+        url.query_pairs_mut().append_pair("per_page", "100");
         let mut out = Vec::new();
         let mut next = Some(url);
         for _ in 0..MAX_PAGES {
             let Some(url) = next.take() else { break };
-            let (page, link): (Vec<T>, _) = self.get_json(url.clone(), who).await?;
-            out.extend(page);
+            let (page, link) = self.get_json(url.clone(), who).await?;
+            let entries = unwrap(page);
+            if entries.is_empty() {
+                break;
+            }
+            out.extend(entries);
             next = link
                 .as_deref()
                 .and_then(send::next_page)

@@ -38,7 +38,6 @@ use crate::agent::containers::{label_ids, short};
 use crate::agent::docker::{
     Docker, DockerError, Inspected, Listed, LogError, LogsFrom, fit_message,
 };
-use crate::agent::live::LINE_OVERHEAD;
 
 const FOLLOW_EVERY: Duration = Duration::from_secs(5);
 /// A container never followed is read from its start, but no further back.
@@ -56,6 +55,9 @@ const MAX_QUICK_BREAKS: u32 = 3;
 /// read late still find them, and at most this many.
 const GONE_TARGET_TTL: Duration = Duration::from_hours(1);
 const MAX_GONE_TARGETS: usize = 4096;
+/// What a line costs beyond its message on the wire (keys, stamp, stream),
+/// so short and empty lines aren't free.
+const LINE_OVERHEAD: usize = 64;
 
 /// What a followed container's lines become.
 #[derive(Debug, Clone, Copy)]

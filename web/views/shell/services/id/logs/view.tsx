@@ -7,6 +7,7 @@ import { LogStream } from "@/components/logs/log-stream";
 import { LogVolume, useLogVolumeRead } from "@/components/logs/volume";
 import { EmptyState } from "@/components/page";
 import { Pending, settled } from "@/components/pending";
+import { wentLive } from "@/components/service/deployment";
 import { ButtonLink } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
 import { useFollowContainers } from "@/lib/use-live";
@@ -35,10 +36,7 @@ export const ServiceLogsView = () => {
   const deploys = useMemo(
     () =>
       list
-        .filter(
-          (d) =>
-            d.finished_at && (d.status === "active" || d.status === "removed")
-        )
+        .filter((d) => d.finished_at && wentLive(d))
         .map((d) => ({
           at: d.finished_at as string,
           label: `#${shortId(d.id)}`,

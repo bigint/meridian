@@ -36,10 +36,37 @@ export const duration = (s: number | null): string => {
   return s == null ? "—" : span(s);
 };
 
-// tookSeconds is how long a deployment took from being asked for to being
-// done (live, failed or cancelled); null while it runs.
-export const tookSeconds = (d: Deployment): number | null => {
-  return seconds(d.created_at, d.finished_at);
+// took is how long a deployment took from being asked for to being done
+// (live, failed or cancelled), in seconds; null while it runs. A replaced
+// one ("removed") finished when a newer one replaced it, which says nothing
+// of how long it took, so its time isn't known.
+export const took = (
+  d: Pick<Deployment, "status" | "created_at" | "finished_at">
+): number | null => {
+  return d.status === "removed" ? null : seconds(d.created_at, d.finished_at);
+};
+
+// toLive is how long a deployment took from being asked for to going live,
+// in seconds; null for one that didn't, or when that isn't known (see
+// liveAt).
+export const toLive = (
+  d: Deployment,
+  deployments: readonly Deployment[]
+): number | null => {
+  return seconds(d.created_at, liveAt(d, deployments));
+};
+
+// median is the middle of the known values (with an even count, the mean
+// of the two in the middle); null without any.
+export const median = (values: readonly (number | null)[]): number | null => {
+  const sorted = values
+    .filter((v): v is number => v != null)
+    .sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2
+    ? (sorted[mid] ?? null)
+    : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 };
 
 // wentLive says whether a deployment went live: it is active, or it was

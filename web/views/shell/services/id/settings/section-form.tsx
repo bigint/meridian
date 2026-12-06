@@ -2,9 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Badge } from "@/components/page";
 import { fieldLabels } from "@/components/service/service-form-parts";
-import { CardFoot, SettingsCard } from "@/components/settings/layout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { UnsavedGuard } from "@/components/unsaved-guard";
 import {
@@ -158,7 +158,17 @@ export const SectionForm = ({
       </Badge>
     ) : undefined;
   return (
-    <SettingsCard id={section} title={title} end={badge ?? meta}>
+    <Card
+      as="section"
+      id={section}
+      aria-labelledby={`h-${section}`}
+      className="min-w-0"
+    >
+      <CardHeader id={`h-${section}`} title={title}>
+        {badge ?? (
+          <span className="text-xs font-normal text-ink-muted">{meta}</span>
+        )}
+      </CardHeader>
       <UnsavedGuard
         dirty={dirty}
         message={`Leave without saving the changes to ${title}?`}
@@ -191,7 +201,7 @@ export const SectionForm = ({
           )}
           {children(state)}
         </div>
-        <CardFoot
+        <CardFooter
           action={
             <Button
               type="submit"
@@ -204,7 +214,7 @@ export const SectionForm = ({
           }
         />
       </form>
-    </SettingsCard>
+    </Card>
   );
 };
 

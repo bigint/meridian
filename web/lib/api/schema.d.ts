@@ -2080,7 +2080,7 @@ export interface components {
             name: string;
             email_address: string;
             password: string;
-            /** @description The password now: checked, and rate limited as a sign-in is, when the email address or the password changes. */
+            /** @description The password now: checked when the email address or the password changes. */
             current_password?: string;
         };
         Variables: {
@@ -3743,15 +3743,6 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Too many deploys; try again in a minute. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
             /** @description GitHub, or the image's registry, isn't connected or didn't answer. */
             503: {
                 headers: {
@@ -3796,15 +3787,6 @@ export interface operations {
             };
             /** @description Not now; the error says why. */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Too many deploys; try again in a minute. */
-            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3865,15 +3847,6 @@ export interface operations {
             };
             /** @description Not now; the error says why. */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Too many deploys; try again in a minute. */
-            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4223,15 +4196,6 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Too many deploys; try again in a minute. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     cancelDeployment: {
@@ -4309,15 +4273,6 @@ export interface operations {
             };
             /** @description Not now; the error says why. */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Too many deploys; try again in a minute. */
-            429: {
                 headers: {
                     [name: string]: unknown;
                 };

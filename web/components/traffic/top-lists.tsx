@@ -1,17 +1,17 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { formatValue } from "@/components/charts/format";
+import { formatValue, type Range } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { Meter } from "@/components/charts/meter";
 import { Flag } from "@/components/flag";
 import { Link } from "@/components/link";
 import { Badge } from "@/components/page";
+import { windowOf } from "@/components/service/window";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import type { components } from "@/lib/api/schema";
 import { countryName } from "@/lib/country";
 import { asId } from "@/lib/uuid";
 import { Panel } from "./panel";
 import { statusTone } from "./requests";
-import { windowLabel } from "./series";
 
 type Top = components["schemas"]["HistoryTop"];
 type TopRead = UseQueryResult<Top>;
@@ -38,13 +38,14 @@ export const TopServices = ({
   read: TopRead;
   // Every request in the range, from the summary.
   total: number | null;
-  range: string;
+  range: Range;
 }) => {
+  const window = windowOf(range, read.data);
   return (
     <Panel
       title="Top services"
-      note={`by requests · ${windowLabel(range, read.data?.warnings)}`}
-      warnings={read.data?.warnings}
+      note={`by requests · ${window.label}`}
+      window={window}
     >
       <HistoryState query={read}>
         {(top) => {
@@ -119,13 +120,14 @@ export const TopCountries = ({
   read: TopRead;
   // Every request in the range, from the summary.
   total: number | null;
-  range: string;
+  range: Range;
 }) => {
+  const window = windowOf(range, read.data);
   return (
     <Panel
       title="Top countries"
-      note={`from cf-ipcountry · ${windowLabel(range, read.data?.warnings)}`}
-      warnings={read.data?.warnings}
+      note={`from cf-ipcountry · ${window.label}`}
+      window={window}
     >
       <HistoryState query={read}>
         {(top) => {
@@ -199,13 +201,14 @@ export const TopStatuses = ({
 }: {
   read: TopRead;
   total: number | null;
-  range: string;
+  range: Range;
 }) => {
+  const window = windowOf(range, read.data);
   return (
     <Panel
       title="Top statuses"
-      note={`by requests · ${windowLabel(range, read.data?.warnings)}`}
-      warnings={read.data?.warnings}
+      note={`by requests · ${window.label}`}
+      window={window}
     >
       <HistoryState query={read}>
         {(top) => {

@@ -469,28 +469,12 @@ image() {
 }
 
 # proxy_volumes: makes the proxy's volumes, for its routes and its control
-# socket, and hands them to the user it runs as. A proxy from before it ran
-# as that user left them root's, and goes before they change hands, with
-# meridian-node, which would make it again or send it routes it would
-# write as root; meridian-node then makes the new one. The node's tunnel
-# connectors stop first, as around any replacement of its proxy, and
-# meridian-node starts them again.
+# socket, and hands them to the user it runs as.
 proxy_volumes() {
-  stale=""
   for volume in meridian_proxy_state meridian_proxy_run; do
     docker volume create "$volume" >/dev/null
-    dir="$(docker volume inspect -f '{{.Mountpoint}}' "$volume")"
-    [ -z "$(find "$dir" ! -user "$UNPRIVILEGED" -print -quit)" ] || stale="$stale $dir"
+    chown "$UNPRIVILEGED:$UNPRIVILEGED" "$(docker volume inspect -f '{{.Mountpoint}}' "$volume")"
   done
-  [ -n "$stale" ] || return 0
-  systemctl stop meridian-node.service 2>/dev/null || true
-  if docker inspect meridian-proxy >/dev/null 2>&1; then
-    docker ps -q --filter label=meridian.tunnel.hash --filter status=running | xargs -r docker stop >/dev/null
-    docker stop meridian-proxy >/dev/null
-    docker rm meridian-proxy >/dev/null
-  fi
-  # shellcheck disable=SC2086 # a list of paths
-  chown -R "$UNPRIVILEGED:$UNPRIVILEGED" $stale
 }
 
 # --- 3. control -------------------------------------------------------------

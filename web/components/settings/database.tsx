@@ -3,10 +3,10 @@ import { formatValue } from "@/components/charts/format";
 import { Icon } from "@/components/icon";
 import { Badge } from "@/components/page";
 import { Button } from "@/components/ui/button";
+import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
 import { NoValue } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
-import { CardBody, CardFoot, SettingsCard } from "./layout";
 import { RetentionDialog } from "./retention";
 import { totalOf } from "./storage";
 
@@ -38,16 +38,22 @@ const unknown = <NoValue label="Unknown" />;
 // answers, its version and how big it is.
 export const PostgresCard = ({ pg }: { pg: Postgres }) => {
   return (
-    <SettingsCard
+    <Card
+      as="section"
       id="postgres"
-      title={
-        <>
-          <Icon name="database" className="text-ink-muted" />
-          Postgres
-          <Health ready={pg.ready} />
-        </>
-      }
+      aria-labelledby="h-postgres"
+      className="min-w-0"
     >
+      <CardHeader
+        id="h-postgres"
+        title={
+          <>
+            <Icon name="database" className="text-ink-muted" />
+            Postgres
+            <Health ready={pg.ready} />
+          </>
+        }
+      />
       <CardBody>
         <Facts>
           <dt>Version</dt>
@@ -59,12 +65,12 @@ export const PostgresCard = ({ pg }: { pg: Postgres }) => {
         </Facts>
       </CardBody>
       {!pg.ready && (
-        <CardFoot>
+        <CardFooter>
           Postgres isn't answering: Meridian can't read or save records until it
           does.
-        </CardFoot>
+        </CardFooter>
       )}
-    </SettingsCard>
+    </Card>
   );
 };
 
@@ -74,18 +80,24 @@ export const PostgresCard = ({ pg }: { pg: Postgres }) => {
 export const ClickHouseCard = ({ ch }: { ch: ClickHouse }) => {
   const [editing, setEditing] = useState(false);
   return (
-    <SettingsCard
+    <Card
+      as="section"
       id="clickhouse"
-      title={
-        <>
-          <Icon name="chart" className="text-ink-muted" />
-          ClickHouse
-          <Health ready={ch.ready} />
-        </>
-      }
-      end={
-        // Into the header's padding, so the header is as tall as Postgres's
-        // beside it and their facts line up.
+      aria-labelledby="h-clickhouse"
+      className="min-w-0"
+    >
+      <CardHeader
+        id="h-clickhouse"
+        title={
+          <>
+            <Icon name="chart" className="text-ink-muted" />
+            ClickHouse
+            <Health ready={ch.ready} />
+          </>
+        }
+      >
+        {/* Into the header's padding, so the header is as tall as
+            Postgres's beside it and their facts line up. */}
         <Button
           type="button"
           size="small"
@@ -95,8 +107,7 @@ export const ClickHouseCard = ({ ch }: { ch: ClickHouse }) => {
         >
           Retention
         </Button>
-      }
-    >
+      </CardHeader>
       <CardBody>
         <Facts>
           <dt>Version</dt>
@@ -108,16 +119,16 @@ export const ClickHouseCard = ({ ch }: { ch: ClickHouse }) => {
         </Facts>
       </CardBody>
       {!ch.ready && (
-        <CardFoot>
+        <CardFooter>
           ClickHouse isn't answering, so history is unavailable. Meridian
           retries every 10 seconds.
-        </CardFoot>
+        </CardFooter>
       )}
       <RetentionDialog
         ch={ch}
         open={editing}
         onClose={() => setEditing(false)}
       />
-    </SettingsCard>
+    </Card>
   );
 };

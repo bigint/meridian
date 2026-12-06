@@ -3,10 +3,9 @@ import {
   NAME_MAX,
   NAME_PATTERN
 } from "@/components/service/service-form-parts";
-import { CardFoot } from "@/components/settings/layout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { CardHeader } from "@/components/ui/card";
+import { CardFooter, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { createProject } from "./changes";
@@ -73,7 +72,7 @@ export const ProjectForm = () => {
           </Alert>
         )}
       </div>
-      <CardFoot
+      <CardFooter
         action={
           <Button
             type="submit"
@@ -85,7 +84,7 @@ export const ProjectForm = () => {
         }
       >
         <span>Nothing runs until you add a service.</span>
-      </CardFoot>
+      </CardFooter>
     </form>
   );
 };

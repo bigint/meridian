@@ -105,7 +105,7 @@ pub struct Node {
     pub(super) tailscale_at: Option<tokio::time::Instant>,
     /// The bridge the last successful firewall apply let the private DNS's
     /// questions in from, and when.
-    firewall_applied: Option<(Option<String>, tokio::time::Instant)>,
+    firewall_applied: Option<(Option<&'static str>, tokio::time::Instant)>,
     /// The mesh the proxy last took from this process.
     mesh_applied: Option<Mesh>,
     /// The private DNS, on a node.
@@ -114,10 +114,6 @@ pub struct Node {
     /// new containers are made with as their DNS server; none on a server
     /// that runs no units.
     gateway: Option<Ipv4Addr>,
-    /// The units' network's bridge on the host while the private DNS
-    /// listens on its gateway, as Docker has it: the firewall lets the
-    /// DNS's questions in from it.
-    dns_bridge: Option<String>,
     /// Deleted services whose volume this process found gone or deleted,
     /// so it isn't looked for again.
     pub(super) volumes_dropped: BTreeSet<Uuid>,
@@ -151,7 +147,6 @@ impl Node {
             firewall: Firewall::new(shutdown.clone()),
             dns: Dns::new(shutdown.clone()),
             gateway: None,
-            dns_bridge: None,
             volumes_dropped: BTreeSet::new(),
             volumes_kept: HashMap::new(),
             proxy_image: config.proxy_image,
@@ -669,13 +664,15 @@ impl Node {
 
     /// Applies the firewall when the private DNS's bridge changed, and
     /// again every [`FIREWALL_REAPPLY`]. Applying it unchanged again only
-    /// logs a failure: the rules still stand as they were.
+    /// logs a failure: the rules still stand as they were. While the
+    /// private DNS listens on the units' network's gateway, its questions
+    /// come in from that network's bridge, which is named for it.
     async fn guard(&mut self) -> Result<(), PassError> {
-        let bridge = self.dns_bridge.clone();
+        let bridge = self.gateway.map(|_| NETWORK);
         match &self.firewall_applied {
             Some((applied_bridge, at)) if *applied_bridge == bridge => {
                 if at.elapsed() >= FIREWALL_REAPPLY {
-                    if let Err(err) = self.firewall.apply(bridge.as_deref()).await {
+                    if let Err(err) = self.firewall.apply(bridge).await {
                         self.check_cancelled()?;
                         tracing::warn!("firewall: {}", report(&err));
                     } else {
@@ -684,12 +681,10 @@ impl Node {
                 }
             }
             _ => {
-                self.firewall.apply(bridge.as_deref()).await?;
+                self.firewall.apply(bridge).await?;
                 tracing::info!(
                     "firewall applied{}",
-                    bridge
-                        .as_deref()
-                        .map_or_default(|bridge| format!(", private DNS on {bridge}"))
+                    bridge.map_or_default(|bridge| format!(", private DNS on {bridge}"))
                 );
                 self.firewall_applied = Some((bridge, tokio::time::Instant::now()));
             }
@@ -705,17 +700,14 @@ impl Node {
     async fn serve_network(&mut self, subnet: Option<&str>) -> Result<(), PassError> {
         let Some(subnet) = subnet else {
             self.gateway = None;
-            self.dns_bridge = None;
             self.dns.stop();
             return Ok(());
         };
-        let network = self
+        self.gateway = self
             .engine
             .ensure_network(NETWORK, Some(subnet))
             .await
             .map_err(PassError::Network)?;
-        self.gateway = network.gateway;
-        self.dns_bridge = network.bridge.filter(|_| network.gateway.is_some());
         if let Some(gateway) = self.gateway {
             self.dns.serve(gateway, subnet).await;
         } else {

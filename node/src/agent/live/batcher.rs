@@ -1,15 +1,11 @@
 //! One container's lines grouped into the batches of the wire format.
 //!
 //! A batch holds at most [`MAX_LINES`] lines and [`MAX_BYTES`] of message,
-//! and goes out at most [`BATCH_EVERY`] after its first line; no more than
-//! [`BUDGET_BYTES`] of message (plus [`LINE_OVERHEAD`] a line) a second is
-//! taken, and what the budget refuses is counted in the next batch's
-//! `dropped`. History (the backlog) and live lines never share a batch.
-//! Batches go out at most once per [`BATCH_EVERY`], which keeps a container
-//! inside its share of Meridian's per-agent frame cap: a caller that finds
-//! the batch held either waits before adding more (history, which is
-//! bounded) or drops the line with [`Batcher::skip`] (live lines, which
-//! aren't).
+//! and goes out at most [`BATCH_EVERY`] after its first line. History (the
+//! backlog) and live lines never share a batch. A full batch goes out at
+//! most once per [`BATCH_EVERY`]: a caller that finds the batch held either
+//! waits before adding more (history, which is bounded) or drops the line
+//! with [`Batcher::skip`] (live lines, which aren't).
 //!
 //! A batcher never waits and never sends: each method hands back the batch
 //! it finished, and the caller sends it.
@@ -25,12 +21,6 @@ use crate::agent::docker::Line;
 pub const BATCH_EVERY: Duration = Duration::from_millis(250);
 const MAX_LINES: usize = 500;
 const MAX_BYTES: usize = 256 << 10;
-/// Of message, plus [`LINE_OVERHEAD`] a line, per second for one container.
-const BUDGET_BYTES: usize = 512 << 10;
-const BUDGET_WINDOW: Duration = Duration::from_secs(1);
-/// What a line costs beyond its message on the wire (keys, stamp, stream),
-/// so short and empty lines aren't free.
-pub const LINE_OVERHEAD: usize = 64;
 
 #[derive(Debug)]
 pub struct Batcher {
@@ -46,9 +36,6 @@ pub struct Batcher {
     opened: Option<Instant>,
     /// When the last batch went out.
     sent: Option<Instant>,
-    /// The start of the budget's current second, and what it has taken.
-    window: Option<Instant>,
-    used: usize,
 }
 
 impl Batcher {
@@ -61,8 +48,6 @@ impl Batcher {
             dropped: 0,
             opened: None,
             sent: None,
-            window: None,
-            used: 0,
         }
     }
 
@@ -76,24 +61,10 @@ impl Batcher {
         if self.lines.is_empty() {
             self.backlog = history;
         }
-        if self
-            .window
-            .is_none_or(|window| now.duration_since(window) >= BUDGET_WINDOW)
-        {
-            self.window = Some(now);
-            self.used = 0;
-        }
-        let cost = line.message.len() + LINE_OVERHEAD;
-        if self.used + cost > BUDGET_BYTES {
-            self.dropped += 1;
-            self.opened.get_or_insert(now);
-            return done;
-        }
         if self.lines.len() >= MAX_LINES || self.size + line.message.len() > MAX_BYTES {
             done = self.flush(false);
         }
         self.opened.get_or_insert(now);
-        self.used += cost;
         self.size += line.message.len();
         self.lines.push(line.into_wire());
         done

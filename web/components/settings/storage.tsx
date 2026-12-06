@@ -1,8 +1,8 @@
 import { formatValue } from "@/components/charts/format";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { NoValue } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
-import { CardBody, SettingsCard } from "./layout";
 
 type ClickHouse = components["schemas"]["ClickHouseHealth"];
 
@@ -52,15 +52,20 @@ export const StorageCard = ({ ch }: { ch: ClickHouse }) => {
     order.includes(name) ? order.indexOf(name) : order.length;
   const list = [...ch.tables].sort((a, b) => rank(a.table) - rank(b.table));
   return (
-    <SettingsCard
+    <Card
+      as="section"
       id="storage"
-      title="Storage"
-      end={
-        ch.ready
-          ? `${formatValue(totalOf(ch), "bytes")} on disk · ${formatValue(rows, "count")} rows`
-          : undefined
-      }
+      aria-labelledby="h-storage"
+      className="min-w-0"
     >
+      <CardHeader id="h-storage" title="Storage">
+        {ch.ready && (
+          <span className="text-xs font-normal text-ink-muted">
+            {formatValue(totalOf(ch), "bytes")} on disk ·{" "}
+            {formatValue(rows, "count")} rows
+          </span>
+        )}
+      </CardHeader>
       {ch.ready ? (
         <TableWrap flush>
           <Table className="w-full">
@@ -102,6 +107,6 @@ export const StorageCard = ({ ch }: { ch: ClickHouse }) => {
           </p>
         </CardBody>
       )}
-    </SettingsCard>
+    </Card>
   );
 };

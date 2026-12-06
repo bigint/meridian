@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs the Rust server and the Vite dev server together: open
-# http://localhost:3000. Ctrl-C stops both. Run bin/setup once first.
+# http://localhost:3000, where Vite serves the web app and sends the API,
+# /live, /hooks, /agent and /up to the Rust server on :3001. Ctrl-C stops
+# both. Run bin/setup once first.
 #
 # To build real repositories, make the GitHub App in Settings → GitHub and
 # install it: the server reads branches and commits from GitHub as the App.
@@ -15,6 +17,8 @@ if command -v brew >/dev/null 2>&1; then
 fi
 
 export MERIDIAN_URL=http://localhost:3000
+# The Rust server, behind Vite.
+export PORT=3001
 export MERIDIAN_SECRET_KEY=development-secret-key-base-not-for-production
 # Seals variable values. Development only.
 export MERIDIAN_SECRETS_KEY="${MERIDIAN_SECRETS_KEY:-ZGV2ZWxvcG1lbnQtc2VjcmV0cy1rZXktMzItYnl0ZXM=}"

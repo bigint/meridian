@@ -1,11 +1,8 @@
 import { Link } from "@/components/link";
 import { TimeAgo } from "@/components/page";
 import { useProject, useProjectCrumbs } from "@/components/projects/frame";
-import {
-  CardBody,
-  SettingsCard,
-  SettingsTab
-} from "@/components/settings/layout";
+import { SettingsTab } from "@/components/settings/layout";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
 import { shortDate } from "@/lib/time";
 import { NameCard } from "./name-form";
@@ -24,7 +21,13 @@ export const ProjectGeneralView = () => {
         name={project.name}
         services={project.services.map((s) => s.name)}
       />
-      <SettingsCard id="project" title="Project">
+      <Card
+        as="section"
+        id="project"
+        aria-labelledby="h-project"
+        className="min-w-0"
+      >
+        <CardHeader id="h-project" title="Project" />
         <CardBody>
           <Facts>
             <dt>ID</dt>
@@ -54,7 +57,7 @@ export const ProjectGeneralView = () => {
             </dd>
           </Facts>
         </CardBody>
-      </SettingsCard>
+      </Card>
     </SettingsTab>
   );
 };

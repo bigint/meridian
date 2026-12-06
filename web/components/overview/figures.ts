@@ -1,11 +1,14 @@
+import {
+  type HistorySeries,
+  latest,
+  lineOf
+} from "@/components/charts/history";
+import { median, took, wentLive } from "@/components/service/deployment";
 import type { components } from "@/lib/api/schema";
 import { duration } from "@/lib/time";
 import { shortId } from "@/lib/uuid";
 
 export type RecentDeployment = components["schemas"]["RecentDeployment"];
-export type HistorySeries = components["schemas"]["HistorySeries"];
-export type HistoryLine = components["schemas"]["HistoryLine"];
-export type HistorySummary = components["schemas"]["HistorySummary"];
 
 const WEEK = 7 * 24 * 3600 * 1000;
 
@@ -32,40 +35,16 @@ export const ago = (at: number, now: number): string => {
 export const tag = (d: RecentDeployment) =>
   `${d.service.name} #${shortId(d.id)}`;
 
-// How long a finished deployment took from push to its end, when that is
-// known. A superseded one ("removed") ended when the next one went out, so
-// its own length isn't.
-export const took = (d: RecentDeployment): number | null => {
-  const start = ms(d.created_at);
-  const end = ms(d.finished_at);
-  if (start == null || end == null || d.status === "removed") return null;
-  return end - start;
-};
-
-export const median = (values: number[]): number | null => {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2
-    ? (sorted[mid] ?? null)
-    : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
-};
-
-const succeeded = (d: RecentDeployment) =>
-  d.status === "active" || d.status === "removed";
-const finished = (d: RecentDeployment) => succeeded(d) || d.status === "failed";
+const finished = (d: RecentDeployment) => wentLive(d) || d.status === "failed";
 
 // The week's deployments: how many finished, how many of those went live,
-// which failed, the median from push to healthy, and how many started each
-// day (oldest first).
+// which failed, the median from push to healthy (seconds), and how many
+// started each day (oldest first).
 export const week = (list: RecentDeployment[], now: number) => {
   const recent = list.filter((d) => (ms(d.created_at) ?? 0) > now - WEEK);
   const done = recent.filter(finished);
   const failed = done.filter((d) => d.status === "failed");
-  const healthy = recent
-    .filter((d) => d.status === "active")
-    .map(took)
-    .filter((t): t is number => t != null);
+  const healthy = recent.filter((d) => d.status === "active").map(took);
   const perDay = Array.from({ length: 7 }, (_, i) => {
     const from = now - WEEK + i * (WEEK / 7);
     return recent.filter((d) => {
@@ -75,7 +54,7 @@ export const week = (list: RecentDeployment[], now: number) => {
   });
   return {
     finished: done.length,
-    succeeded: done.filter(succeeded).length,
+    succeeded: done.filter(wentLive).length,
     failed,
     median: median(healthy),
     perDay
@@ -104,27 +83,6 @@ export const stillFailed = (
     }));
 };
 
-// The history answer's line for a metric (and group), if it has one.
-export const line = (
-  data: HistorySeries | undefined,
-  key: string
-): HistoryLine | undefined => {
-  return data?.series.find((s) => s.key === key);
-};
-
-// The values of a line that were kept, oldest first.
-export const values = (l: HistoryLine | undefined): number[] => {
-  if (!l) return [];
-  return l.points
-    .map((p) => p[1])
-    .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-};
-
-export const mean = (vs: number[]) =>
-  vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null;
-
-export const last = (vs: number[]) => vs[vs.length - 1] ?? null;
-
 // How many of the newest steps fleetNow looks back over: two minutes of the
 // last hour's 30 s steps, as long as the server waits for a late server.
 const LOOKBACK = 4;
@@ -143,9 +101,9 @@ export type FleetNow = {
 // whole. Without memory, CPU is the newest step that has it.
 export const fleetNow = (data: HistorySeries | undefined): FleetNow | null => {
   if (!data) return null;
-  const used = line(data, "memory")?.points ?? [];
-  const share = line(data, "memory_percent")?.points ?? [];
-  const cpu = line(data, "cpu_percent")?.points ?? [];
+  const used = lineOf(data, "memory")?.points ?? [];
+  const share = lineOf(data, "memory_percent")?.points ?? [];
+  const cpu = lineOf(data, "cpu_percent")?.points ?? [];
   const at = (points: typeof cpu, t: number | null | undefined) => {
     const v = points.find((p) => p[0] === t)?.[1];
     return typeof v === "number" && Number.isFinite(v) ? v : null;
@@ -159,12 +117,7 @@ export const fleetNow = (data: HistorySeries | undefined): FleetNow | null => {
       steps.push({ t, used: u, total: (u * 100) / p });
     }
   }
-  if (steps.length === 0) {
-    const kept = cpu
-      .map((p) => p[1])
-      .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-    return { at: null, cpu: last(kept), memory: null };
-  }
+  if (steps.length === 0) return { at: null, cpu: latest(cpu), memory: null };
   const most = Math.max(...steps.map((s) => s.total));
   const whole = steps.find((s) => s.total >= most * 0.995) ?? steps[0];
   if (!whole) return null;
@@ -174,6 +127,3 @@ export const fleetNow = (data: HistorySeries | undefined): FleetNow | null => {
     memory: { used: whole.used, total: whole.total }
   };
 };
-
-export const tile = (summary: HistorySummary | undefined, key: string) =>
-  summary?.tiles.find((t) => t.key === key);

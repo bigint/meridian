@@ -3,22 +3,15 @@ import { Legend } from "@/components/charts/stack-bar";
 import { useVars } from "@/components/charts/vars";
 import { PinnedImage } from "@/components/deployment/image";
 import { Link } from "@/components/link";
+import { median, took } from "@/components/service/deployment";
 import { CardHeader } from "@/components/ui/card";
 import { LivePill } from "@/components/ui/live-pill";
 import { StatusBadge } from "@/components/ui/status";
 import { Truncate } from "@/components/ui/text";
 import { cx } from "@/lib/cx";
 import { type DeploymentState, deploymentLook, isBusy } from "@/lib/states";
-import {
-  ago,
-  median,
-  ms,
-  type RecentDeployment,
-  span,
-  tag,
-  took,
-  week
-} from "./figures";
+import { duration } from "@/lib/time";
+import { ago, ms, type RecentDeployment, span, tag, week } from "./figures";
 
 // A deployment's status. One removed from its servers here was superseded
 // by the next deploy, so it says so.
@@ -161,7 +154,7 @@ const Finished = ({ d, now }: { d: RecentDeployment; now: number }) => {
   const ended = ms(d.finished_at);
   const length = took(d);
   const meta = [
-    length != null ? span(length) : null,
+    length != null ? duration(length) : null,
     ago(ended ?? created, now)
   ]
     .filter(Boolean)
@@ -197,13 +190,15 @@ export const DeploysCard = ({
   recent: RecentDeployment[];
 }) => {
   const now = Date.now();
-  const typical = (serviceId: string) =>
-    median(
+  // How long its service's live deployments took, in milliseconds.
+  const typical = (serviceId: string) => {
+    const s = median(
       recent
         .filter((d) => d.service_id === serviceId && d.status === "active")
         .map(took)
-        .filter((t): t is number => t != null)
     );
+    return s == null ? null : s * 1000;
+  };
   const done = recent.filter((d) => !isBusy(d.status)).slice(0, 4);
   const w = week(recent, now);
   const live = running.filter((d) => d.status !== "queued").length;
@@ -263,7 +258,7 @@ export const DeploysCard = ({
         <div className="border-t border-line px-4 py-2.5 text-xs text-ink-muted">
           {w.succeeded} of {w.finished} deploys this week succeeded
           {w.median != null &&
-            ` · median ${span(w.median)} from push to healthy`}
+            ` · median ${duration(w.median)} from push to healthy`}
         </div>
       )}
     </section>

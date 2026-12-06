@@ -21,11 +21,10 @@ import {
   type Deployment,
   duration,
   kindWords,
-  liveAt,
   rollbackTarget,
-  seconds,
   shownStatus,
-  tookSeconds
+  toLive,
+  took
 } from "@/components/service/deployment";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
@@ -109,13 +108,10 @@ export const Deployments = ({
     deployments.find((d) => d.id === activeId) ?? service.active ?? null;
   const previous = rollbackTarget(deployments, activeId);
   const rows = deployments.filter(keep[filter]);
-  // A replaced deployment's finished_at is when it was replaced: it took
-  // until it went live.
-  const took = (d: Deployment) =>
-    d.status === "removed"
-      ? seconds(d.created_at, liveAt(d, deployments))
-      : tookSeconds(d);
-  const longest = Math.max(60, ...deployments.map((d) => took(d) ?? 0));
+  // A replaced deployment's own time isn't known: it took until it went
+  // live.
+  const length = (d: Deployment) => took(d) ?? toLive(d, deployments);
+  const longest = Math.max(60, ...deployments.map((d) => length(d) ?? 0));
   const trends = useDeployTrendsReads(deployments, active, previous);
 
   // The tab shows once the trends' figures have answered, so the card that
@@ -177,7 +173,7 @@ export const Deployments = ({
             <tbody>
               {rows.map((d) => {
                 const shown = shownStatus(d, activeId);
-                const spent = took(d);
+                const spent = length(d);
                 const actor = d.actor ?? "Meridian";
                 return (
                   <tr key={d.id}>

@@ -2440,7 +2440,6 @@ components:
             description: A cell's drift state.
             enum:
             - in_sync
-            - drifted
             - missing
             - stray
             - stale
@@ -2839,7 +2838,6 @@ components:
       description: A cell's drift state.
       enum:
       - in_sync
-      - drifted
       - missing
       - stray
       - stale

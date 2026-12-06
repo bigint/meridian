@@ -25,7 +25,6 @@ import {
   Funnel,
   Gauge,
   GitBranch,
-  GitCompareArrows,
   Globe,
   HardDrive,
   Info,
@@ -109,7 +108,6 @@ const ICONS = {
   traffic: ArrowLeftRight,
   // Drift states, and a deploy going out.
   in_sync: Check,
-  drifted: GitCompareArrows,
   missing: X,
   stray: QuestionMark,
   stale: RadioOff,

@@ -31,7 +31,7 @@ use tokio_util::sync::CancellationToken;
 use super::api::{DesiredError, NodeApi};
 use super::deploy::{self, Deployer, Target};
 use super::dns::Dns;
-use super::docker::{DockerError, Engine, State as ContainerState};
+use super::docker::{DockerError, Engine, State as ContainerState, Summary};
 use super::proxy::{self, NETWORK, Proxy, ProxyError};
 use super::revive;
 use super::state::{self, Lock, Offline, Outcome, State, StateError, Store, UnitRecord};
@@ -296,7 +296,7 @@ impl Node {
             self.check_cancelled()?;
             tracing::warn!("{}", report(&err));
         }
-        self.revive().await;
+        let off_version = self.revive(&desired.units).await;
         // The private DNS answers from here on, not only once the deploys
         // below are done: after a restart it knows no name yet.
         let serving = self.serving().await;
@@ -307,7 +307,7 @@ impl Node {
         let mut units: Vec<&Unit> = desired.units.iter().collect();
         units.sort_by(|a, b| a.key.cmp(&b.key));
         for unit in &units {
-            if self.due(unit) {
+            if self.due(unit, &off_version) {
                 self.apply(unit, &offline).await?;
             }
         }
@@ -372,7 +372,7 @@ impl Node {
             self.logged(network)?;
             let guarded = self.guard().await;
             self.logged(guarded)?;
-            self.revive().await;
+            self.revive(&[]).await;
             let serving = self.serving().await;
             serves = self.serves(serving.as_ref());
             self.refresh(offline, serving.as_ref()).await;
@@ -557,8 +557,13 @@ impl Node {
     }
 
     /// Starts again each unit's container the host or Docker stopped,
-    /// [`revive::revive`]: its record says it is this node's still.
-    async fn revive(&self) {
+    /// [`revive::revive`]: its record says it is this node's still. Gives
+    /// the keys of the `units` whose service runs a container of another
+    /// version than the unit's, such as one an interrupted deploy left
+    /// running or one started by hand: [`Self::due`] deploys those again,
+    /// which keeps the right container and stops the others. Empty when the
+    /// containers can't be listed: the next pass looks again.
+    async fn revive(&self, units: &[Unit]) -> BTreeSet<String> {
         let apps: BTreeSet<&str> = self
             .state
             .units
@@ -566,16 +571,42 @@ impl Node {
             .map(|record| record.app.as_str())
             .filter(|app| app.starts_with(meridian_proto::container::APP_PREFIX))
             .collect();
-        revive::revive(&self.engine, &apps).await;
+        if apps.is_empty() && units.is_empty() {
+            return BTreeSet::new();
+        }
+        let containers = match self
+            .engine
+            .list_labelled(meridian_proto::container::APP_LABEL)
+            .await
+        {
+            Ok(containers) => containers,
+            Err(err) => {
+                tracing::warn!("look at the units' containers: {}", report(&err));
+                return BTreeSet::new();
+            }
+        };
+        revive::revive(&self.engine, &apps, &containers).await;
+        off_version(units, &containers)
     }
 
-    /// Whether `unit` needs applying: it is new or changed, or it failed
-    /// and is due for a retry.
-    fn due(&self, unit: &Unit) -> bool {
+    /// Whether `unit` needs applying: it is new or changed, it failed and is
+    /// due for a retry, or it is among `off_version`, whose service runs
+    /// another version than its own.
+    fn due(&self, unit: &Unit, off_version: &BTreeSet<String>) -> bool {
         match self.state.units.get(&unit.key) {
-            Some(record) if record.fingerprint == unit.fingerprint => {
-                retry_due(record) && matches!(record.outcome, Outcome::Failed { .. })
-            }
+            Some(record) if record.fingerprint == unit.fingerprint => match record.outcome {
+                Outcome::Failed { .. } => retry_due(record),
+                Outcome::Succeeded => {
+                    let off = off_version.contains(&unit.key);
+                    if off {
+                        tracing::info!(
+                            unit = %unit.key,
+                            "runs another version than its deployment's: deploying it again"
+                        );
+                    }
+                    off
+                }
+            },
             _ => true,
         }
     }
@@ -997,6 +1028,36 @@ impl Node {
 }
 
 /// Whether a unit may be tried now: it didn't fail, or long enough ago.
+/// The keys of the `units` whose service has a running container among
+/// `containers` of another version than the unit's image.
+fn off_version(units: &[Unit], containers: &[Summary]) -> BTreeSet<String> {
+    use meridian_proto::container::{APP_LABEL, VERSION_LABEL};
+    let mut running: HashMap<&str, Vec<&str>> = HashMap::new();
+    for container in containers {
+        if container.state != ContainerState::Running {
+            continue;
+        }
+        let Some(app) = container.labels.get(APP_LABEL) else {
+            continue;
+        };
+        let version = container
+            .labels
+            .get(VERSION_LABEL)
+            .map_or("", String::as_str);
+        running.entry(app).or_default().push(version);
+    }
+    units
+        .iter()
+        .filter(|unit| {
+            let target = Target::new(unit);
+            running
+                .get(target.app.as_str())
+                .is_some_and(|versions| versions.iter().any(|v| *v != target.version))
+        })
+        .map(|unit| unit.key.clone())
+        .collect()
+}
+
 fn retry_due(record: &UnitRecord) -> bool {
     match record.outcome {
         Outcome::Succeeded => true,

@@ -14,7 +14,7 @@ use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::docker::{Engine, State};
+use super::docker::{Engine, State, Summary};
 
 /// The host's `/proc`, mounted into meridian-node; its own when it isn't.
 const HOST_PROC: &str = "/host/proc";
@@ -26,22 +26,15 @@ const TICKS_PER_SECOND: i64 = 100;
 const EARLIEST_STOP_YEAR: i32 = 2000;
 
 /// Starts again the last container of each app of `apps` that has none
-/// running, when Docker or the host stopped it. Whatever fails is only
-/// logged: the next pass tries again.
-pub async fn revive(engine: &Engine, apps: &BTreeSet<&str>) {
+/// running, when Docker or the host stopped it, among the node's
+/// `containers`. Whatever fails is only logged: the next pass tries again.
+pub async fn revive(engine: &Engine, apps: &BTreeSet<&str>, containers: &[Summary]) {
     if apps.is_empty() {
         return;
     }
-    let containers = match engine.list_labelled(APP_LABEL).await {
-        Ok(containers) => containers,
-        Err(err) => {
-            tracing::warn!("look for stopped units: {}", report(&err));
-            return;
-        }
-    };
     let mut up = BTreeSet::new();
     let mut stopped: HashMap<&str, Vec<&str>> = HashMap::new();
-    for container in &containers {
+    for container in containers {
         let Some(app) = container
             .labels
             .get(APP_LABEL)

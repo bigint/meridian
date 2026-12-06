@@ -10,7 +10,7 @@ import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
 import { clockUtc } from "@/lib/time";
 import { shortId } from "@/lib/uuid";
-import { byId, type Cells, cellsOf } from "./cells";
+import { byId } from "./cells";
 
 type Board = components["schemas"]["Board"];
 type BoardService = components["schemas"]["BoardService"];
@@ -73,21 +73,15 @@ const DriftRow = ({
   item,
   services,
   servers,
-  cells,
   now
 }: {
   item: AttentionItem;
   services: Map<string, BoardService>;
   servers: Map<string, BoardServer>;
-  cells: Cells;
   now: Date;
 }) => {
   const service = item.service_id ? services.get(item.service_id) : undefined;
   const server = item.server_id ? servers.get(item.server_id) : undefined;
-  const cell =
-    item.service_id && item.server_id
-      ? cells(item.service_id, item.server_id)
-      : undefined;
   const serviceName = service && (
     <Link href={`/services/${service.id}`} className={link}>
       {service.name}
@@ -121,31 +115,6 @@ const DriftRow = ({
             </>
           }
           detail="Meridian places it there, but nothing is running. A deploy may have failed, or the container stopped."
-          action={openService}
-        />
-      );
-    case "drifted":
-      return (
-        <AttentionRow
-          tone="warn"
-          icon="drifted"
-          word="Drifted"
-          sentence={
-            <>
-              {serviceName} is drifted on {serverName}
-            </>
-          }
-          detail={
-            <>
-              Runs <code>{cell?.versions.join(", ")}</code>
-              {cell?.release && (
-                <>
-                  , should run <code>{cell.release}</code>
-                </>
-              )}
-              . A deploy may still be rolling out, or it stopped part-way.
-            </>
-          }
           action={openService}
         />
       );
@@ -218,7 +187,6 @@ export const Attention = ({
 }) => {
   const services = useMemo(() => byId(board.services), [board]);
   const servers = useMemo(() => byId(board.servers), [board]);
-  const cells = useMemo(() => cellsOf(board), [board]);
   const total = board.attention.length + failed.length;
   if (total === 0) return null;
   const now = new Date();
@@ -239,7 +207,6 @@ export const Attention = ({
             item={item}
             services={services}
             servers={servers}
-            cells={cells}
             now={now}
           />
         ))}

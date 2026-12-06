@@ -1225,7 +1225,7 @@ export interface components {
          * @description A cell's drift state.
          * @enum {string}
          */
-        DriftState: "in_sync" | "drifted" | "missing" | "stray" | "stale" | "unknown";
+        DriftState: "in_sync" | "missing" | "stray" | "stale" | "unknown";
         Error: {
             error: string;
         };

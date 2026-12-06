@@ -50,8 +50,8 @@ export const isFailed = (
   return status === "failed";
 };
 
-// driftLook is how a placement's drift state shows (in sync, drifted,
-// missing, stray, stale, unknown), or a deploy going out.
+// driftLook is how a placement's drift state shows (in sync, missing,
+// stray, stale, unknown), or a deploy going out.
 export const driftLook = (state: string): Look => {
   if (state === "deploying") return DEPLOYMENT.deploying;
   const label = LABELS[state];
@@ -63,7 +63,6 @@ export const driftLook = (state: string): Look => {
 // and the map's problem places.
 export const ATTENTION: ReadonlySet<string> = new Set([
   "missing",
-  "drifted",
   "stray",
   "stale"
 ]);

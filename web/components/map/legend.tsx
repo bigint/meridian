@@ -3,7 +3,7 @@ import { StateBadge } from "@/components/board/state";
 const item = "inline-flex flex-wrap items-center gap-2";
 const swatch = "h-2 w-6 overflow-visible";
 
-const STATES = ["in_sync", "drifted", "missing", "stale"];
+const STATES = ["in_sync", "missing", "stale"];
 
 // What the lines and marks on the map mean.
 export const MapLegend = ({ hub }: { hub: boolean }) => {

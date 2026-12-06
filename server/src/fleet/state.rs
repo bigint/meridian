@@ -1,5 +1,8 @@
 //! Drift: how what a server runs compares with what Meridian placed there.
-//! It is computed on read and never stored.
+//! It is computed on read and never stored. A container on another version
+//! than its deployment's is not one of them: the node deploys it again on
+//! its own, and during a deploy a node runs the new version before the
+//! deployment is active.
 
 /// A cell's drift state.
 #[derive(
@@ -8,10 +11,8 @@
 #[serde(rename_all = "snake_case")]
 #[schema(as = DriftState)]
 pub enum State {
-    /// Runs the release Meridian deployed.
+    /// Runs as Meridian placed it.
     InSync,
-    /// Runs something other than the release.
-    Drifted,
     /// Placed here, but nothing runs.
     Missing,
     /// Runs here, but Meridian didn't place it here.
@@ -24,9 +25,8 @@ pub enum State {
 
 impl State {
     /// Every state, in the order the strip shows them.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::InSync,
-        Self::Drifted,
         Self::Missing,
         Self::Stray,
         Self::Stale,
@@ -34,12 +34,11 @@ impl State {
     ];
 
     /// The states that need a person, most urgent first.
-    pub const ATTENTION: [Self; 4] = [Self::Missing, Self::Drifted, Self::Stray, Self::Stale];
+    pub const ATTENTION: [Self; 3] = [Self::Missing, Self::Stray, Self::Stale];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::InSync => "in_sync",
-            Self::Drifted => "drifted",
             Self::Missing => "missing",
             Self::Stray => "stray",
             Self::Stale => "stale",
@@ -75,7 +74,7 @@ impl State {
     /// A service's state on one server, or `None` when there is nothing to
     /// show. `assigned`: the service targets this node (`placement`); `versions`: what
     /// runs there; `release`: the newest release's version, blank
-    /// when there is none to compare with. The first rule that holds wins.
+    /// when there is none yet. The first rule that holds wins.
     pub fn decide(
         assigned: bool,
         versions: &[String],
@@ -98,11 +97,7 @@ impl State {
         if release.is_empty() {
             return Some(Self::Unknown);
         }
-        Some(if versions.iter().all(|v| v == release) {
-            Self::InSync
-        } else {
-            Self::Drifted
-        })
+        Some(Self::InSync)
     }
 }
 

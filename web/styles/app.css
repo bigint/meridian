@@ -564,9 +564,6 @@
     &[data-state="in_sync"] circle {
       fill: var(--color-ok);
     }
-    &[data-state="drifted"] circle {
-      fill: var(--color-warn);
-    }
     &[data-state="missing"] circle {
       fill: var(--color-bad);
     }

@@ -26,7 +26,6 @@ export const ink: Record<Tone, string> = {
 // The tone each drift state wears. "deploying" is the map's.
 export const stateTone: Record<string, Tone> = {
   in_sync: "ok",
-  drifted: "warn",
   missing: "bad",
   stray: "info",
   stale: "mute",

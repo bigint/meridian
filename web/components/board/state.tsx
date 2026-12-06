@@ -19,14 +19,10 @@ export const StateBadge = ({ state }: { state: string | null | undefined }) => {
 };
 
 // A version cell's look: a border that differs per state, so colour is
-// never the only cue (solid in sync, thick drifted, dashed missing, dotted
-// stray, dashed and grey when stale or unknown), and the state's tint.
+// never the only cue (solid in sync, dashed missing, dotted stray, dashed
+// and grey when stale or unknown), and the state's tint.
 const cellLook: Record<string, { border: string; tint: string }> = {
   in_sync: { border: "border", tint: "border-ok-line bg-ok-soft text-ok" },
-  drifted: {
-    border: "border-2",
-    tint: "border-warn-line bg-warn-soft text-warn"
-  },
   missing: {
     border: "border border-dashed",
     tint: "border-bad-line bg-bad-soft text-bad"
@@ -76,13 +72,8 @@ export const VersionCell = ({
 }) => {
   const word = (LABELS[cell.state] ?? cell.state).toLowerCase();
   const running = cell.versions.join(", ");
-  const text =
-    cell.state === "in_sync"
-      ? (cell.version ?? "—")
-      : cell.state === "drifted"
-        ? (cell.versions[0] ?? "")
-        : word;
-  const title = `${service?.name ?? "Service"} on ${server?.name ?? "server"}: ${word}${running ? `, runs ${running}` : ""}${cell.state === "drifted" && cell.release ? `, should run ${cell.release}` : ""}`;
+  const text = cell.state === "in_sync" ? (cell.version ?? "—") : word;
+  const title = `${service?.name ?? "Service"} on ${server?.name ?? "server"}: ${word}${running ? `, runs ${running}` : ""}`;
   return (
     <span
       className={cellClass(cell.state, { dim })}
@@ -101,10 +92,9 @@ export const VersionCell = ({
 // The key under the board: each state's cell look, with what it means on
 // hover.
 export const CellKey = () => {
-  const shown = ["in_sync", "drifted", "missing", "stray", "stale"];
+  const shown = ["in_sync", "missing", "stray", "stale"];
   const words: Record<string, string> = {
     in_sync: "solid · in sync",
-    drifted: "thick · drifted",
     missing: "dashed · missing",
     stray: "dotted · stray",
     stale: "grey · stale"

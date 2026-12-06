@@ -1,7 +1,6 @@
 import { formatValue } from "@/components/charts/format";
 import { PinnedImage } from "@/components/deployment/image";
 import { DeploymentStatus } from "@/components/deployment-status";
-import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { TimeAgo } from "@/components/page";
 import { nowOf } from "@/components/service/window";
@@ -64,7 +63,6 @@ export const ServiceCard = ({
   step: number | undefined;
 }) => {
   const src = service.source;
-  const drift = cells.filter((c) => c.state === "drifted");
   const name = (id: string) => servers.find((s) => s.id === id)?.short_name;
   const runsOn = cells.filter((c) => c.state !== "missing");
   const deploying = isBusy(service.status);
@@ -100,26 +98,6 @@ export const ServiceCard = ({
               Deploy #{shortId(latest.id)} is {latestLook.label.toLowerCase()}
             </span>
             <Link href={`/deployments/${latest.id}`}>Build log</Link>
-          </p>
-        )}
-
-        {drift.length > 0 && (
-          <p className="flex items-center gap-1.5 text-xs text-warn">
-            <Icon name="warn" className="size-3.5 shrink-0" />
-            <span>
-              Drifted on{" "}
-              {drift.map((c) => name(c.server_id) ?? c.server_id).join(", ")}
-              {drift[0]?.version && (
-                <>
-                  : runs <ShortSha sha={drift[0].version} />
-                  {drift[0].release && (
-                    <>
-                      , should run <ShortSha sha={drift[0].release} />
-                    </>
-                  )}
-                </>
-              )}
-            </span>
           </p>
         )}
 

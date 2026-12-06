@@ -1,7 +1,6 @@
 // The drift states, in the order the board shows them, with their words.
 export const STATES = [
   "in_sync",
-  "drifted",
   "missing",
   "stray",
   "stale",
@@ -10,7 +9,6 @@ export const STATES = [
 
 export const LABELS: Record<string, string> = {
   in_sync: "In sync",
-  drifted: "Drifted",
   missing: "Missing",
   stray: "Stray",
   stale: "Stale",
@@ -18,9 +16,7 @@ export const LABELS: Record<string, string> = {
 };
 
 export const MEANINGS: Record<string, string> = {
-  in_sync: "Running exactly the version of its active deployment.",
-  drifted:
-    "Running, but not the version of its active deployment. A deploy may be rolling out, or stopped part-way.",
+  in_sync: "Running as Meridian placed it.",
   missing: "Meridian places it here, but nothing is running.",
   stray: "Running here, but Meridian doesn't place it here.",
   stale:

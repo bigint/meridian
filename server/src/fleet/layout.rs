@@ -125,7 +125,7 @@ impl Board {
         let mut quiet: Vec<(Uuid, usize)> = Vec::new();
         for cell in &self.all {
             match cell.state {
-                State::Missing | State::Drifted | State::Stray => items.push(AttentionItem {
+                State::Missing | State::Stray => items.push(AttentionItem {
                     state: cell.state,
                     app_id: Some(cell.app_id),
                     server_id: Some(cell.server_id),

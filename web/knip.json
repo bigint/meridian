@@ -2,6 +2,7 @@
   "$schema": "./node_modules/knip/schema.json",
   "entry": ["routes/**/*.tsx"],
   "ignore": ["routeTree.gen.ts"],
+  "ignoreDependencies": ["flagpack-core"],
   "ignoreIssues": {
     "lib/api/schema.d.ts": ["exports", "types"]
   }

@@ -1,5 +1,6 @@
 import { memo, useRef } from "react";
 import { formatValue, type Range } from "@/components/charts/format";
+import { Flag } from "@/components/flag";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { Badge } from "@/components/page";
@@ -7,12 +8,27 @@ import { Button } from "@/components/ui/button";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { Truncate } from "@/components/ui/text";
 import { SpacerRow, useVirtualRows } from "@/components/ui/virtual";
+import { cloudflareLocation, rayLocation } from "@/lib/cloudflare-locations";
 import { clockSeconds } from "@/lib/time";
 import { type Request, statusTone } from "./requests";
 import type { Stored } from "./use-requests";
 
-const COLUMNS = 8;
+const COLUMNS = 9;
 const ROW = 37; // px a row takes before it is measured
+
+// The Cloudflare location that took a request, from its ray: its flag and
+// code, its city as a tooltip. Nothing for a request that came past none.
+const Edge = ({ ray }: { ray: string }) => {
+  const code = rayLocation(ray);
+  if (!code) return null;
+  const place = cloudflareLocation(code);
+  return (
+    <span className="inline-flex items-center gap-1.5" title={place?.city}>
+      {place && <Flag code={place.country} />}
+      {code}
+    </span>
+  );
+};
 
 // One request. Memoised: a row is the same object until its request
 // changes, so a new batch draws only the rows it brought. index is its place
@@ -57,7 +73,15 @@ const RequestRow = memo(
           {r.server}
           {r.via && <span className="text-ink-faint"> via {r.via}</span>}
         </td>
-        <td className="truncate">{r.country}</td>
+        <td className="truncate">
+          <Edge ray={r.ray} />
+        </td>
+        <td className="truncate">
+          <span className="inline-flex items-center gap-1.5">
+            <Flag code={r.country} />
+            {r.country}
+          </span>
+        </td>
       </tr>
     );
   }
@@ -108,7 +132,7 @@ export const RequestsTable = ({
         className="max-h-160 overflow-y-auto [overflow-anchor:none]"
       >
         <Table
-          className="w-full min-w-216 table-fixed"
+          className="w-full min-w-240 table-fixed"
           aria-label="Requests, newest first"
         >
           <thead className="sticky top-0 z-10">
@@ -131,6 +155,9 @@ export const RequestsTable = ({
               </th>
               <th scope="col" className="w-40">
                 Served by
+              </th>
+              <th scope="col" className="w-24">
+                Cloudflare
               </th>
               <th scope="col" className="w-20">
                 Country

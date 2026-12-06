@@ -1,8 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useWidth } from "@/components/charts/use-width";
+import { Flag } from "@/components/flag";
+import { countryOf } from "@/components/fleet";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
-import { cloudflareLocation } from "@/lib/cloudflare-locations";
+import { cloudflareLocation, rayLocation } from "@/lib/cloudflare-locations";
+import { countryName } from "@/lib/country";
 
 type Server = components["schemas"]["ServerSummary"];
 
@@ -28,6 +31,8 @@ type Stop = {
   kind: "cloudflare" | "node";
   name: string;
   detail: string;
+  // Its country, as an ISO alpha-2 code: "" when unknown.
+  country: string;
   lat: number | null;
   lng: number | null;
 };
@@ -44,6 +49,7 @@ const nodeStop = (hop: string, server: Server | undefined): Stop => ({
   kind: "node",
   name: server?.name ?? hop,
   detail: server && hopOf(server) !== server.name ? hop : "",
+  country: server ? countryOf(server) : "",
   lat: server?.latitude ?? null,
   lng: server?.longitude ?? null
 });
@@ -53,7 +59,10 @@ const cloudflareStop = (code: string): Stop => {
   return {
     kind: "cloudflare",
     name: `cf-${code.toLowerCase()}`,
-    detail: place ? `${place.city}, ${place.country}` : "",
+    detail: place
+      ? [place.city, countryName(place.country)].filter(Boolean).join(", ")
+      : "",
+    country: place?.country ?? "",
     lat: place?.lat ?? null,
     lng: place?.lng ?? null
   };
@@ -93,7 +102,7 @@ const stopsOf = (
 ): Stop[] => {
   const served = servers.find((s) => s.id === servedBy);
   const parsed = parseTrace(trace);
-  const code = cfRay.includes("-") ? (cfRay.split("-").at(-1) ?? "") : "";
+  const code = rayLocation(cfRay).toLowerCase();
   const cloudflare = parsed ? parsed.cloudflare : code || null;
   const nodes = parsed?.nodes ?? [];
   const stops: Stop[] = cloudflare ? [cloudflareStop(cloudflare)] : [];
@@ -254,6 +263,7 @@ export const RouteMap = ({
                   : "Via"}
             </span>
             <span className="min-w-0 [overflow-wrap:anywhere]">
+              {stop.country && <Flag code={stop.country} className="me-1.5" />}
               <span className="font-mono text-ink">{stop.name}</span>
               {stop.detail && (
                 <span className="text-ink-muted"> {stop.detail}</span>

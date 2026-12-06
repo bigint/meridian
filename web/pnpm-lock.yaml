@@ -197,6 +197,9 @@ importers:
       '@tanstack/react-virtual':
         specifier: ^3.14.32
         version: 3.14.32(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      flagpack-core:
+        specifier: 2.1.0
+        version: 2.1.0
       lucide-react:
         specifier: ^1.87.0
         version: 1.87.0(@types/react@19.3.3)(react@19.3.1)
@@ -1082,6 +1085,9 @@ packages:
     peerDependenciesMeta:
       picomatch:
         optional: true
+
+  flagpack-core@2.1.0:
+    resolution: {integrity: sha512-fSld5Hl+AkNKJT78RV1/2Htf8TfN5USYSAOIuBxH2CdGkxY+eC4WrYu19sHyr0CCopeB27+0l+CNu7IUHpChwQ==}
 
   formatly@0.12.3:
     resolution: {integrity: sha512-jGtjZLVw6OXvfwqxrxYBc+x+CxmOcMT/KjZagmkrYCQTEtQxJPablRqZPFSNq75drNsHsadjb1djIsE9KE705w==}
@@ -2239,6 +2245,8 @@ snapshots:
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
       picomatch: 4.0.7
+
+  flagpack-core@2.1.0: {}
 
   formatly@0.12.3:
     dependencies:

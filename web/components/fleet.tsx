@@ -1,24 +1,56 @@
+import { Flag } from "@/components/flag";
 import { Badge } from "@/components/page";
 import { NoValue } from "@/components/ui/text";
+import {
+  cloudflareLocation,
+  nearestCloudflareLocation
+} from "@/lib/cloudflare-locations";
 
-type Labelled = { labels: Record<string, string> };
+type Labelled = {
+  labels: Record<string, string>;
+  latitude?: number | null;
+  longitude?: number | null;
+};
 
 // Labels that say where a server is, shown in a column of their own.
-const PLACE_LABELS = ["city", "region", "lat", "lng"];
+const PLACE_LABELS = ["city", "region", "country", "lat", "lng"];
 
-// Where a server is: its city, then its region.
+// How far from a Cloudflare location a server's coordinates may be and still
+// take its country.
+const NEAR_KM = 150;
+
+// The country a server is in, as an ISO alpha-2 code: its country label,
+// else its region label when that is an airport code Cloudflare has a
+// location at (blr, lhr), else the Cloudflare location near its coordinates.
+// "" when none says.
+export const countryOf = (server: Labelled): string => {
+  const label = server.labels.country?.trim();
+  if (label) return label.toUpperCase();
+  const region = server.labels.region?.trim() ?? "";
+  const byCode = /^[a-z]{3}$/i.test(region) ? cloudflareLocation(region) : null;
+  if (byCode) return byCode.country;
+  if (server.latitude != null && server.longitude != null)
+    return (
+      nearestCloudflareLocation(server.latitude, server.longitude, NEAR_KM)
+        ?.country ?? ""
+    );
+  return "";
+};
+
+// Where a server is: its flag, its city, then its region.
 export const Place = ({ server }: { server: Labelled }) => {
   const city = server.labels.city;
   const region = server.labels.region;
-  if (!city && !region) return <NoValue />;
+  const country = countryOf(server);
+  if (!city && !region && !country) return <NoValue />;
   return (
-    <>
+    <span className="inline-flex items-center gap-1.5">
+      {country && <Flag code={country} label={!city && !region} />}
       {city}
-      {city && region && " "}
       {region && (
         <span className="font-mono text-xs text-ink-muted">{region}</span>
       )}
-    </>
+    </span>
   );
 };
 

@@ -2,10 +2,12 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { formatValue } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { Meter } from "@/components/charts/meter";
+import { Flag } from "@/components/flag";
 import { Badge } from "@/components/page";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { NoValue } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
+import { countryName } from "@/lib/country";
 import { Panel } from "./panel";
 import { statusTone } from "./requests";
 import { windowLabel } from "./series";
@@ -23,23 +25,6 @@ const Errors = ({ row }: { row: Row }) => {
   if (share >= 2) return <Badge tone="bad">{text}</Badge>;
   if (share >= 1) return <Badge tone="warn">{text}</Badge>;
   return <>{text}</>;
-};
-
-const regions = (() => {
-  try {
-    return new Intl.DisplayNames(["en"], { type: "region" });
-  } catch {
-    return null;
-  }
-})();
-
-const regionName = (code: string): string => {
-  if (!/^[A-Za-z]{2}$/.test(code)) return code === "" ? "Unknown" : code;
-  try {
-    return regions?.of(code) ?? code;
-  } catch {
-    return code;
-  }
 };
 
 export const TopPaths = ({ read, range }: { read: TopRead; range: string }) => {
@@ -148,12 +133,15 @@ export const TopCountries = ({
                   {top.rows.map((r) => (
                     <tr key={r.key}>
                       <td>
-                        {regionName(r.key)}{" "}
-                        {r.key !== "" && (
-                          <span className="font-mono text-xs text-ink-muted">
-                            {r.key}
-                          </span>
-                        )}
+                        <span className="inline-flex items-center gap-1.5">
+                          <Flag code={r.key} />
+                          {countryName(r.key)}
+                          {r.key !== "" && (
+                            <span className="font-mono text-xs text-ink-muted">
+                              {r.key}
+                            </span>
+                          )}
+                        </span>
                       </td>
                       <td className="text-end">
                         {formatValue(r.requests, "count")}

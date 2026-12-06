@@ -330,3 +330,35 @@ export const cloudflareLocation = (code: string): CloudflareLocation | null => {
   const [city, country, lat, lng] = raw;
   return { city, country, lat, lng };
 };
+
+// The location nearest lat and lng, if one is within km of it: where a
+// server with coordinates but no country is, near enough to say its country.
+export const nearestCloudflareLocation = (
+  lat: number,
+  lng: number,
+  km: number
+): CloudflareLocation | null => {
+  const rad = Math.PI / 180;
+  let best: CloudflareLocation | null = null;
+  let bestKm = km;
+  for (const [city, country, la, ln] of Object.values(RAW)) {
+    const dLat = (la - lat) * rad;
+    const dLng = (ln - lng) * rad;
+    const h =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(lat * rad) * Math.cos(la * rad) * Math.sin(dLng / 2) ** 2;
+    const d = 2 * 6371 * Math.asin(Math.sqrt(h));
+    if (d <= bestKm) {
+      bestKm = d;
+      best = { city, country, lat: la, lng: ln };
+    }
+  }
+  return best;
+};
+
+// The location code a CF-Ray ends in, `8f1a…-LHR` → "LHR"; "" for a ray
+// without one.
+export const rayLocation = (ray: string): string => {
+  const at = ray.lastIndexOf("-");
+  return at === -1 ? "" : ray.slice(at + 1).toUpperCase();
+};

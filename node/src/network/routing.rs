@@ -1,16 +1,16 @@
 //! The policy routing rules that keep this server's use of the tailnet to
-//! the tailnet itself and Meridian's container subnets. A node and the
-//! control server accept the tailnet's subnet routes, to reach the other
-//! nodes' containers, and Tailscale can't accept some routes and not
-//! others: it puts every one in its own table, 52, which its rule at
-//! priority 5270 sends everything to. Another device's routes, such as an
-//! app connector's for whole services' addresses, would then take this
-//! server's traffic to them, Cloudflare's tunnel and the image registries
-//! among it, through that device. These rules, ahead of Tailscale's, look
-//! up table 52 only for the container subnets and the tailnet's own
-//! addresses, and the host's main table for the rest, which goes out the
-//! way it did before. What the main table has no route for falls through
-//! to Tailscale's rules. Added with the `ip` binary when missing.
+//! the tailnet itself and Meridian's container subnets. A node accepts the
+//! tailnet's subnet routes, to reach the other nodes' containers, and
+//! Tailscale can't accept some routes and not others: it puts every one in
+//! its own table, 52, which its rule at priority 5270 sends everything to.
+//! Another device's routes, such as an app connector's for whole services'
+//! addresses, would then take this server's traffic to them, Cloudflare's
+//! tunnel and the image registries among it, through that device. These
+//! rules, ahead of Tailscale's, look up table 52 only for the container
+//! subnets and the tailnet's own addresses, and the host's main table for
+//! the rest, which goes out the way it did before. What the main table has
+//! no route for falls through to Tailscale's rules. Added with the `ip`
+//! binary when missing.
 
 use std::io;
 use std::process::{ExitStatus, Stdio};

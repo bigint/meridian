@@ -329,33 +329,13 @@ tailnet() {
   save MERIDIAN_TAILNET_NAME "$tailnet_name"
 }
 
-# tailnet_rules: the routing rules meridian-node keeps (see
-# node/src/network/routing.rs), set before this server accepts the tailnet's
-# routes: Tailscale's table is looked up only for the container subnets and
-# the tailnet's own addresses, the main table for the rest, so no other
-# device's subnet route, such as an app connector's, takes this server's
-# traffic.
-tailnet_rules() {
-  for rule in "-4 5200 to 10.211.0.0/16 lookup 52" "-4 5201 to 100.64.0.0/10 lookup 52" "-4 5202 lookup main" \
-    "-6 5201 to fd7a:115c:a1e0::/48 lookup 52" "-6 5202 lookup main"; do
-    # shellcheck disable=SC2086 # the rule's words
-    set -- $rule
-    family="$1" pref="$2"
-    shift 2
-    [ "$family" = -4 ] || [ -e /proc/net/if_inet6 ] || continue
-    [ "$(ip "$family" rule show pref "$pref")" != "$(printf '%s:\tfrom all %s' "$pref" "$*")" ] || continue
-    while ip "$family" rule del pref "$pref" 2>/dev/null; do :; done
-    ip "$family" rule add pref "$pref" "$@" || die "can't add the routing rule $pref $*: ip $family rule show"
-  done
-}
-
-# subnet_route: the tailnet routes this node's container subnet here, and
-# a node or a control server takes the other nodes' (meridian-node's
-# firewall guards both, and its routing rules keep every other route off). Tailscale advertises the subnet without
-# masquerading, so a container keeps its own address on another node,
-# where the proxies and the private DNS know it by that. The other routes
-# this server advertises stay, an exit node too; an older container subnet
-# of its own goes.
+# subnet_route: the tailnet routes this node's container subnet here, and a
+# node takes the other nodes' (meridian-node's firewall guards both, and its
+# routing rules, applied as it starts, keep every other route off).
+# Tailscale advertises the subnet without masquerading, so a container keeps
+# its own address on another node, where the proxies and the private DNS
+# know it by that. The other routes this server advertises stay, an exit
+# node too; an older container subnet of its own goes.
 subnet_route() {
   prefs="$(tailscale debug prefs 2>/dev/null)" || die "can't read Tailscale's settings: tailscale debug prefs"
   advertised="$(printf '%s' "$prefs" | jq -r --arg s "$subnet" '[(.AdvertiseRoutes // [])[] | select((startswith("10.211.") or . == "0.0.0.0/0" or . == "::/0") | not)] + (if $s == "" then [] else [$s] end) | join(",")')"
@@ -363,8 +343,7 @@ subnet_route() {
   if printf '%s' "$prefs" | jq -e '(.AdvertiseRoutes // []) | index("0.0.0.0/0")' >/dev/null; then
     set -- "$@" --advertise-exit-node
   fi
-  if has_role node || has_role control; then
-    tailnet_rules
+  if has_role node; then
     set -- "$@" --accept-routes
   fi
   [ -z "$subnet" ] || set -- "$@" --snat-subnet-routes=false
@@ -745,16 +724,11 @@ join() {
 replace_network() {
   docker network inspect meridian >/dev/null 2>&1 || return 0
   have="$(docker network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' meridian | grep -m1 '^[0-9]*\.[0-9]*\.[0-9]*\.[0-9]*/[0-9]*$' || true)"
-  mtu="$(docker network inspect -f '{{index .Options "com.docker.network.driver.mtu"}}' meridian 2>/dev/null || true)"
-  if [ "$have" = "$subnet" ]; then
-    [ -n "$subnet" ] && [ "$mtu" != "$NETWORK_MTU" ] || return 0
-    say "The units' network has MTU ${mtu:-1500}, and tailscale0 $NETWORK_MTU: replacing it."
-  else
-    # With no subnet, meridian-node makes it on Docker's own pool: only a
-    # server joined again without the node role gives that one up.
-    [ -n "$subnet" ] || [ "$rejoin" = yes ] || return 0
-    say "The units' network is on ${have:-no subnet}, and this server's subnet is ${subnet:-none} now: replacing it."
-  fi
+  [ "$have" != "$subnet" ] || return 0
+  # With no subnet, meridian-node makes it on Docker's own pool: only a
+  # server joined again without the node role gives that one up.
+  [ -n "$subnet" ] || [ "$rejoin" = yes ] || return 0
+  say "The units' network is on ${have:-no subnet}, and this server's subnet is ${subnet:-none} now: replacing it."
   systemctl stop meridian-node.service 2>/dev/null || true
   proxy_id="$(docker inspect -f '{{.Id}}' meridian-proxy 2>/dev/null || true)"
   {

@@ -49,7 +49,7 @@ impl Role {
 /// SELECT id, machine_id, name, hostname, labels,
 ///   latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
 ///   roles, tailnet_name, tailnet_ip, node_index,
-///   tailscale_id, subnet_routed, proxy_address, memory_free, collect_health, deleted_at
+///   tailscale_id, proxy_address, memory_free, collect_health, deleted_at
 /// FROM servers ...
 /// ```
 #[derive(Clone, Debug, sqlx::FromRow)]
@@ -81,9 +81,6 @@ pub struct Server {
     pub node_index: Option<i64>,
     /// The Tailscale node it joined from: its stable node ID.
     pub tailscale_id: Option<String>,
-    /// Whether the tailnet routes its container subnet to it, as its last
-    /// report said; `None` until one said.
-    pub subnet_routed: Option<bool>,
     pub proxy_address: Option<String>,
     /// Free memory in bytes at the last snapshot.
     pub memory_free: Option<i64>,
@@ -122,7 +119,7 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Server>, sq
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, tailnet_name, tailnet_ip, node_index,
-             tailscale_id, subnet_routed, proxy_address, memory_free, collect_health, deleted_at
+             tailscale_id, proxy_address, memory_free, collect_health, deleted_at
            FROM servers WHERE id = $1",
     )
     .bind(id)
@@ -137,7 +134,7 @@ pub async fn live_nodes(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Er
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, tailnet_name, tailnet_ip, node_index,
-             tailscale_id, subnet_routed, proxy_address, memory_free, collect_health, deleted_at
+             tailscale_id, proxy_address, memory_free, collect_health, deleted_at
            FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id",
     )
     .fetch_all(db)

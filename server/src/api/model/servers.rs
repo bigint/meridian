@@ -94,9 +94,6 @@ pub struct ServerDetail {
     /// Its container subnet, such as 10.211.2.0/24, when it is a node; null otherwise.
     #[schema(required)]
     pub subnet: Option<String>,
-    /// Whether the tailnet routes its container subnet to it, as its last report said; null until one said, or when it isn't a node.
-    #[schema(required)]
-    pub subnet_routed: Option<bool>,
     /// How its logs are shipping to history, as its agent last reported; null before it has said.
     #[schema(required)]
     pub log_shipping: Option<LogShipping>,

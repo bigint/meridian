@@ -1812,8 +1812,6 @@ export interface components {
             tailnet_ip: string | null;
             /** @description Its container subnet, such as 10.211.2.0/24, when it is a node; null otherwise. */
             subnet: string | null;
-            /** @description Whether the tailnet routes its container subnet to it, as its last report said; null until one said, or when it isn't a node. */
-            subnet_routed: boolean | null;
             log_shipping: components["schemas"]["LogShipping"] | null;
         };
         ServerList: {

@@ -400,8 +400,8 @@ impl Units {
 }
 
 /// Keeps what the report says of the server itself: its proxy's peer
-/// listener, `proxy`, already checked, its tailnet name and address, and
-/// whether the tailnet routes its subnet. Says whether anything the other
+/// listener, `proxy`, already checked, and its tailnet name and address.
+/// Says whether anything the other
 /// servers' desired states hold of it moved: the proxy's address, the name
 /// the other servers and image references reach it at, or the address a
 /// control node's proxy forwards from, which the other nodes' proxies trust.
@@ -421,9 +421,6 @@ async fn note_server(
     if let Some(ip) = tailnet_ip(&report.tailnet_ip) {
         moved |= set(tx, server.id, TAILNET_IP, ip).await?;
     }
-    if let Some(routed) = report.subnet_routed.filter(|_| server.node_index.is_some()) {
-        set(tx, server.id, SUBNET_ROUTED, routed).await?;
-    }
     Ok(moved)
 }
 
@@ -433,8 +430,6 @@ const TAILNET_NAME: &str =
     "UPDATE servers SET tailnet_name = $1 WHERE id = $2 AND tailnet_name IS DISTINCT FROM $1";
 const TAILNET_IP: &str =
     "UPDATE servers SET tailnet_ip = $1 WHERE id = $2 AND tailnet_ip IS DISTINCT FROM $1";
-const SUBNET_ROUTED: &str =
-    "UPDATE servers SET subnet_routed = $1 WHERE id = $2 AND subnet_routed IS DISTINCT FROM $1";
 
 /// Runs `update`, one of the statements above, which sets a column of
 /// server `id` to `value` unless it holds it already, and says whether it

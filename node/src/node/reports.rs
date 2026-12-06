@@ -11,8 +11,7 @@
 //! reported since it found it, so one this node started (or Docker
 //! restarted) waits for this node's next report, however long that takes.
 //! Every report also carries what Tailscale last said of this server, asked
-//! at most every [`TAILSCALE_EVERY`]: its tailnet address, and whether the
-//! tailnet routes this node's subnet to it.
+//! at most every [`TAILSCALE_EVERY`]: its tailnet address.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -107,21 +106,11 @@ impl Node {
     /// be saved.
     pub(super) async fn flush(&mut self) -> Result<(), StateError> {
         self.note_tailscale().await;
-        let subnet = self
-            .offline
-            .as_deref()
-            .map(|offline| offline.subnet.as_str())
-            .filter(|subnet| !subnet.is_empty());
         let tailnet_ip = self
             .tailscale
             .as_ref()
             .and_then(|status| status.ip)
             .map_or_default(|ip| ip.to_string());
-        let subnet_routed = self
-            .tailscale
-            .as_ref()
-            .zip(subnet)
-            .map(|(status, subnet)| status.routes_subnet(subnet));
         let mut connectors = self.note_connectors().await;
         let connectors_due = connectors.as_ref().is_some_and(|running| {
             self.connectors_sent
@@ -162,7 +151,6 @@ impl Node {
                 proxy: self.state.proxy.clone(),
                 tailnet_name: self.tailnet_name.clone(),
                 tailnet_ip: tailnet_ip.clone(),
-                subnet_routed,
                 connectors: connectors.clone(),
             };
             let posted = self

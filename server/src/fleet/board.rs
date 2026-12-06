@@ -353,7 +353,7 @@ async fn all_servers(db: &mut PgConnection) -> Result<Vec<Server>, FleetError> {
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, tailnet_name, tailnet_ip, node_index,
-             tailscale_id, subnet_routed, proxy_address, memory_free, collect_health, deleted_at
+             tailscale_id, proxy_address, memory_free, collect_health, deleted_at
            FROM servers WHERE deleted_at IS NULL ORDER BY name, id",
     )
     .fetch_all(db)

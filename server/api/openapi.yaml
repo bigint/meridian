@@ -4103,7 +4103,6 @@ components:
         - tailnet_name
         - tailnet_ip
         - subnet
-        - subnet_routed
         - log_shipping
         properties:
           placements:
@@ -4127,11 +4126,6 @@ components:
             - string
             - 'null'
             description: Its container subnet, such as 10.211.2.0/24, when it is a node; null otherwise.
-          subnet_routed:
-            type:
-            - boolean
-            - 'null'
-            description: Whether the tailnet routes its container subnet to it, as its last report said; null until one said, or when it isn't a node.
           log_shipping:
             oneOf:
             - $ref: '#/components/schemas/LogShipping'

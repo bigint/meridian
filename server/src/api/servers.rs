@@ -149,7 +149,6 @@ async fn get_server(
     let tailnet_name = server.tailnet_name.clone();
     let tailnet_ip = server.tailnet_ip.clone();
     let subnet = server.node_index.map(join::subnet);
-    let subnet_routed = server.subnet_routed.filter(|_| subnet.is_some());
     let log_shipping = log_shipping(&server);
     Ok(Json(ServerDetail {
         server: summary(&Host::new(server, now), running, stray),
@@ -158,7 +157,6 @@ async fn get_server(
         tailnet_name,
         tailnet_ip,
         subnet,
-        subnet_routed,
         log_shipping,
     }))
 }

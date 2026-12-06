@@ -299,11 +299,6 @@ pub struct Report {
     /// node's. Empty when meridian-node couldn't ask Tailscale.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tailnet_ip: String,
-    /// Whether the tailnet routes this node's container subnet to it: the
-    /// subnet is among the routes Tailscale serves from it, approved.
-    /// `None` when meridian-node couldn't ask Tailscale, or runs no units.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub subnet_routed: Option<bool>,
     /// Every tunnel connector this node runs, as it looked just before
     /// sending: empty when it runs none, `None` when it couldn't look, and
     /// Meridian keeps what it had.

@@ -54,10 +54,9 @@ hyper-util = { version = "0.1.21", features = ["client-legacy", "http1", "http2"
 mimalloc = "0.1.52"
 nix = { version = "0.32.0", default-features = false, features = ["signal"] }
 rand = "0.10.4"
-# TLS is rustls with aws-lc-rs, for the X25519MLKEM768 post-quantum key
-# exchange, which ring lacks: the provider is ours to install.
+# TLS is rustls on aws-lc-rs, its default provider: ours to install.
 reqwest = { version = "0.13.5", default-features = false, features = ["charset", "http2", "json", "rustls-no-provider", "stream"] }
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
 rustls-native-certs = "0.8.5"
 rustls-pki-types = { version = "1", features = ["std"] }
 serde = { version = "1.0.229", features = ["derive"] }

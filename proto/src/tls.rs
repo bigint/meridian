@@ -1,9 +1,8 @@
-//! TLS for everything Meridian runs: rustls on aws-lc-rs, with the
-//! X25519MLKEM768 post-quantum hybrid first. Meridian itself speaks plain
-//! HTTP; HTTPS to it is whatever sits in front, such as Tailscale Serve or a
-//! Cloudflare Tunnel, so meridian-node, its agent and meridian-builder check
-//! an `https://` Meridian against the system's trusted roots, like any HTTPS
-//! client.
+//! TLS for everything Meridian runs: rustls on aws-lc-rs, with rustls's
+//! defaults. Meridian itself speaks plain HTTP; HTTPS to it is whatever sits
+//! in front, such as Tailscale Serve or a Cloudflare Tunnel, so meridian-node,
+//! its agent and meridian-builder check an `https://` Meridian against the
+//! system's trusted roots, like any HTTPS client.
 
 use std::sync::Arc;
 
@@ -17,9 +16,8 @@ pub enum TlsError {
     Rustls(#[source] rustls::Error),
 }
 
-/// The TLS provider for everything Meridian runs: aws-lc-rs, offering the
-/// X25519MLKEM768 post-quantum hybrid first, so a peer that has it never
-/// agrees keys over a 256-bit curve alone.
+/// The TLS provider for everything Meridian runs: rustls's default,
+/// aws-lc-rs.
 pub fn provider() -> CryptoProvider {
     rustls::crypto::aws_lc_rs::default_provider()
 }
@@ -36,8 +34,6 @@ pub fn install_provider() {
 /// The client TLS config for an `https://` Meridian: the system's roots,
 /// TLS 1.3 and 1.2, with no ALPN, so it works as is for reqwest's
 /// `use_preconfigured_tls` and for tokio-tungstenite's `Connector::Rustls`.
-/// Whatever is in front of Meridian chooses the key exchange: the
-/// post-quantum hybrid is offered first, never required.
 pub fn client_config() -> Result<ClientConfig, TlsError> {
     let config = ClientConfig::builder_with_provider(Arc::new(provider()))
         .with_safe_default_protocol_versions()

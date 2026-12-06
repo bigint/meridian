@@ -10,14 +10,7 @@ export const ServerAppsView = () => {
   useServerCrumbs({ label: "Services" });
   const services = new Map(server.board.services.map((a) => [a.id, a]));
   const boardServer = server.board.servers.find((s) => s.id === server.id);
-  // Every service here, not one board page of them.
-  const cells = server.board.groups
-    .flatMap((g) => g.cells)
-    .sort((a, b) =>
-      (services.get(a.service_id)?.name ?? "").localeCompare(
-        services.get(b.service_id)?.name ?? ""
-      )
-    );
+  const cells = server.board.cells;
   return (
     <>
       <h2 className="sr-only">Services</h2>

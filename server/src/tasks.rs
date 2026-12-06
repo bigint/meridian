@@ -1,6 +1,6 @@
 //! The server's background work, in named groups that stop in order.
 //!
-//! Each owner's `spawn` hook takes a group with [`Tasks::group`] and spawns
+//! Each module's `spawn` takes a group with [`Tasks::group`] and spawns
 //! into it; each task gets the group's [`CancellationToken`] and returns
 //! when it is cancelled. At shutdown, after HTTP has drained, the groups stop
 //! in the reverse of the order they were made, so work that feeds another

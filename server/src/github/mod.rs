@@ -1,7 +1,8 @@
 //! GitHub as Meridian uses it: one GitHub App, made by hand on GitHub, its
 //! keys pasted into Settings, and installed on the accounts whose
-//! repositories services build. Its private key and webhook secret are sealed as the
-//! global secrets `github_app_key` and `github_webhook_secret`.
+//! repositories services build. Its private key and webhook secret are
+//! sealed as the global secrets `github_app_key` and
+//! `github_webhook_secret`.
 //!
 //! Pushes aren't polled: GitHub sends them to `POST /hooks/github`
 //! ([`routes`]), signed, and each queues a deployment for the services on
@@ -9,9 +10,6 @@
 //! service's watch paths name, or auto-deploy is paused. What GitHub
 //! couldn't deliver it sends again when asked ([`redeliver_missed`], at
 //! start and hourly).
-//!
-//! Interface others use: the `api::github` endpoints make, keep and forget
-//! the App ([`app`]), [`use_app`] points the process's client at it.
 
 pub mod app;
 mod heads;

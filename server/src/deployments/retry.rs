@@ -20,7 +20,7 @@ use crate::vault::Vault;
 /// as it is: the commit may be older than the branch's.
 pub async fn retry(
     store: &Store,
-    vault: Option<&Vault>,
+    vault: &Vault,
     deployment_id: Uuid,
     actor: Uuid,
     now: OffsetDateTime,

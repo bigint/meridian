@@ -30,9 +30,9 @@ use std::time::Duration;
 
 use hyper::Request;
 use hyper::body::Incoming;
+use hyper::server::conn::http1;
 use hyper::service::service_fn;
-use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
-use hyper_util::server::conn::auto;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use socket2::{SockRef, TcpKeepalive};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, UnixListener};
@@ -43,9 +43,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::access_log::AccessLog;
 use crate::control::server::{ControlState, router};
-use crate::first_bytes::FirstBytes;
 use crate::health::HealthClient;
-use crate::idle::{Activity, Tracked};
 use crate::limits::{Budget, Slotted, out_of_fds};
 use crate::proxy::{Peer, Proxy, upstream_client};
 use crate::remote::Remote;
@@ -61,22 +59,9 @@ use meridian_proto::runtime::{report, version};
 const TUNNEL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 8080);
 /// The listener other nodes forward their remote routes to.
 const MESH: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), PROXY_PEER_PORT);
-/// How long a client has to send a request's headers, or to finish a TLS
-/// handshake. hyper also holds an idle HTTP/1 keep-alive connection to it.
+/// How long a client has to send a request's headers, the first or the
+/// next on a keep-alive connection; an idle one is closed after it.
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
-/// How often an HTTP/2 connection is pinged, so one whose client has
-/// vanished is noticed even with a stream open, an SSE one say.
-const H2_KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(30);
-/// How long a ping has for its answer before the connection is closed.
-const H2_KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(20);
-/// The streams one HTTP/2 connection may have open at once, each of which
-/// may hold a backend connection: the least RFC 9113 recommends, and what
-/// browsers expect.
-const H2_MAX_CONCURRENT_STREAMS: u32 = 100;
-/// How long a connection with no request in flight stays open, as nginx's
-/// 75s keep-alive: an HTTP/2 client answering pings would otherwise hold
-/// it for ever. An HTTP/1 one is closed sooner, at [`HEADER_READ_TIMEOUT`].
-const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// TCP keep-alive on client connections: probes after this long silent,
 /// then every [`KEEPALIVE_INTERVAL`], so a client that vanished without a
 /// word gives back an idle WebSocket's two connections in minutes. A
@@ -224,18 +209,12 @@ async fn close(
     }
 }
 
-fn server_builder() -> auto::Builder<TokioExecutor> {
-    let mut builder = auto::Builder::new(TokioExecutor::new());
+/// HTTP/1 only: Cloudflare's connector and other nodes' proxies speak it.
+fn server_builder() -> http1::Builder {
+    let mut builder = http1::Builder::new();
     builder
-        .http1()
         .timer(TokioTimer::new())
         .header_read_timeout(HEADER_READ_TIMEOUT);
-    builder
-        .http2()
-        .timer(TokioTimer::new())
-        .keep_alive_interval(H2_KEEP_ALIVE_INTERVAL)
-        .keep_alive_timeout(H2_KEEP_ALIVE_TIMEOUT)
-        .max_concurrent_streams(H2_MAX_CONCURRENT_STREAMS);
     builder
 }
 
@@ -275,7 +254,7 @@ async fn bind_socket(path: &Path) -> Result<UnixListener, ServeError> {
 /// open, the signal to stop, and the connection slots: three quarters for
 /// the tunnel, a quarter for the mesh.
 struct Listening {
-    builder: auto::Builder<TokioExecutor>,
+    builder: http1::Builder,
     conns: TaskTracker,
     stop: CancellationToken,
     tunnel: Arc<Semaphore>,
@@ -349,8 +328,7 @@ impl Listening {
             let stream = Slotted::new(stream, slot);
             self.conns.spawn(async move {
                 let peer = proxy.peer(peer).await;
-                let io = FirstBytes::new(stream, HEADER_READ_TIMEOUT);
-                let served = serve(io, &builder, proxy, peer, &stop).await;
+                let served = serve(stream, &builder, proxy, peer, &stop).await;
                 if let Err(err) = served {
                     tracing::debug!(peer = %peer.addr, error = %err, "connection ended with an error");
                 }
@@ -359,45 +337,29 @@ impl Listening {
     }
 }
 
-/// Serves one client connection with `proxy` until it closes. It is shut
-/// down gracefully on `stop`, or once it has had no request in flight for
-/// [`IDLE_TIMEOUT`].
+/// Serves one client connection with `proxy` until it closes, shutting it
+/// down gracefully on `stop`.
 async fn serve<IO>(
     io: IO,
-    builder: &auto::Builder<TokioExecutor>,
+    builder: &http1::Builder,
     proxy: Arc<Proxy>,
     peer: Peer,
     stop: &CancellationToken,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+) -> Result<(), hyper::Error>
 where
     IO: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let activity = Activity::new();
-    let service = {
-        let activity = Arc::clone(&activity);
-        service_fn(move |req: Request<Incoming>| {
-            let proxy = Arc::clone(&proxy);
-            let in_flight = activity.begin();
-            async move {
-                let response = proxy.handle(req, peer).await;
-                Ok::<_, Infallible>(response.map(|body| Tracked::new(body, in_flight)))
-            }
-        })
-    };
-    let conn = builder.serve_connection_with_upgrades(TokioIo::new(io), service);
+    let service = service_fn(move |req: Request<Incoming>| {
+        let proxy = Arc::clone(&proxy);
+        async move { Ok::<_, Infallible>(proxy.handle(req, peer).await) }
+    });
+    let conn = builder
+        .serve_connection(TokioIo::new(io), service)
+        .with_upgrades();
     tokio::pin!(conn);
-    let mut closing = false;
-    loop {
-        tokio::select! {
-            served = conn.as_mut() => return served,
-            () = stop.cancelled(), if !closing => {
-                closing = true;
-                conn.as_mut().graceful_shutdown();
-            }
-            () = activity.idle_for(IDLE_TIMEOUT), if !closing => {
-                closing = true;
-                conn.as_mut().graceful_shutdown();
-            }
-        }
+    tokio::select! {
+        served = conn.as_mut() => return served,
+        () = stop.cancelled() => conn.as_mut().graceful_shutdown(),
     }
+    conn.await
 }

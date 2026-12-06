@@ -16,7 +16,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
 use tokio_tungstenite::tungstenite::http::header::{
-    AUTHORIZATION, HeaderValue, ORIGIN, SEC_WEBSOCKET_PROTOCOL, USER_AGENT,
+    AUTHORIZATION, HeaderValue, SEC_WEBSOCKET_PROTOCOL, USER_AGENT,
 };
 use tokio_tungstenite::tungstenite::http::{Request, StatusCode};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
@@ -114,7 +114,6 @@ impl LineError {
 /// The line's own end: what Meridian asks for, and the frames to send.
 pub struct Line {
     endpoint: String,
-    origin: String,
     token: String,
     hello: String,
     connector: Connector,
@@ -135,15 +134,7 @@ pub struct Leases {
 impl Line {
     pub fn new(config: &Config, server: &meridian::Config) -> Result<(Self, Leases), TlsError> {
         let connector = Connector::Rustls(Arc::new(tls::client_config()?));
-        let url = &server.url;
-        let origin = {
-            let host = url.host_str().unwrap_or_default();
-            match url.port() {
-                Some(port) => format!("{}://{host}:{port}", url.scheme()),
-                None => format!("{}://{host}", url.scheme()),
-            }
-        };
-        let base = url.as_str().trim_end_matches('/');
+        let base = server.url.as_str().trim_end_matches('/');
         // Strings only: it always serializes.
         let hello = serde_json::to_string(&Hello {
             machine_id: config.machine_id.clone(),
@@ -155,7 +146,6 @@ impl Line {
         let (tails, tails_rx) = mpsc::channel(TAILS_WAITING);
         let line = Self {
             endpoint: format!("ws{}{LINE_PATH}", base.trim_start_matches("http")),
-            origin,
             token: server.token.clone(),
             hello,
             connector,
@@ -279,7 +269,6 @@ impl Line {
             HeaderValue::from_str(text).map_err(|err| tungstenite::Error::HttpFormat(err.into()))
         };
         headers.insert(AUTHORIZATION, value(&format!("Bearer {}", self.token))?);
-        headers.insert(ORIGIN, value(&self.origin)?);
         headers.insert(USER_AGENT, value(&user_agent())?);
         headers.insert(
             SEC_WEBSOCKET_PROTOCOL,

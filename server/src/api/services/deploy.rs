@@ -1,6 +1,6 @@
 //! Deploying: applying staged changes, redeploying, building the newest
-//! commit or pulling an image's tag, retrying a build, rolling back, cancelling, and pausing or
-//! resuming deploys on push.
+//! commit or pulling an image's tag, retrying a build, rolling back,
+//! cancelling, and pausing or resuming deploys on push.
 
 use axum::Json;
 use axum::extract::State;
@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::convert::{deployment_out, deployment_with_actor};
 use super::{Target, deploy_error, deployed, head, pin};
 use crate::api::github::github_failure;
-use crate::api::model::{AutoDeployInput, Deployment, ErrorBody, IdParams};
+use crate::api::model::{AutoDeployInput, Deployment, IdParams};
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::auth::User;
 use crate::deployments::{self, DeployError, Head, Kind, Pulled};
@@ -34,9 +34,6 @@ fn made(d: &deployments::Deployment, user: &User) -> Response {
     params(IdParams),
     responses(
         (status = 201, description = "Deploying.", body = Deployment),
-        (status = 404, description = "No such service.", body = ErrorBody),
-        (status = 409, description = "Not now; the error says why.", body = ErrorBody),
-        (status = 503, description = "GitHub, or the image's registry, isn't connected or didn't answer.", body = ErrorBody),
     )
 )]
 pub(super) async fn apply_service(
@@ -47,7 +44,7 @@ pub(super) async fn apply_service(
     // A build reads the staged branch's head now: the last head may be
     // another branch's, or older than GitHub's.
     let mut conn = state.store.read().acquire().await?;
-    let (source, build) = deployments::build_source(&mut conn, state.vault.as_ref(), id)
+    let (source, build) = deployments::build_source(&mut conn, &state.vault, id)
         .await
         .map_err(|err| deploy_error(err, "service"))?;
     drop(conn);
@@ -66,7 +63,7 @@ pub(super) async fn apply_service(
     let image = pin(&state, id, &source).await?;
     let d = deployments::apply(
         &state.store,
-        state.vault.as_ref(),
+        &state.vault,
         id,
         user.id,
         head.as_ref().map(|head| (&source, head)),
@@ -87,9 +84,6 @@ pub(super) async fn apply_service(
     params(IdParams),
     responses(
         (status = 201, description = "Deploying.", body = Deployment),
-        (status = 404, description = "No such service.", body = ErrorBody),
-        (status = 409, description = "Not now; the error says why.", body = ErrorBody),
-        (status = 503, description = "The image's registry didn't answer.", body = ErrorBody),
     )
 )]
 pub(super) async fn redeploy_service(
@@ -107,7 +101,7 @@ pub(super) async fn redeploy_service(
     let image = pin(&state, id, &svc.settings.source).await?;
     let d = deployments::redeploy(
         &state.store,
-        state.vault.as_ref(),
+        &state.vault,
         id,
         user.id,
         image.as_deref(),
@@ -133,9 +127,6 @@ pub(super) async fn redeploy_service(
     responses(
         (status = 200, description = "The image is the one already running or deploying: that deployment.", body = Deployment),
         (status = 201, description = "Building the newest commit, or deploying the new image.", body = Deployment),
-        (status = 404, description = "No such service.", body = ErrorBody),
-        (status = 409, description = "Not now; the error says why.", body = ErrorBody),
-        (status = 503, description = "GitHub, or the image's registry, isn't connected or didn't answer.", body = ErrorBody),
     )
 )]
 pub(super) async fn deploy_latest_service(
@@ -150,7 +141,7 @@ pub(super) async fn deploy_latest_service(
     if let Some(pinned) = pin(&state, id, &source).await? {
         let pulled = deployments::pull_latest(
             &state.store,
-            state.vault.as_ref(),
+            &state.vault,
             id,
             user.id,
             &pinned,
@@ -178,7 +169,7 @@ pub(super) async fn deploy_latest_service(
     };
     let d = deployments::deploy_latest(
         &state.store,
-        state.vault.as_ref(),
+        &state.vault,
         id,
         user.id,
         (&source, &head),
@@ -229,8 +220,6 @@ async fn know_head(state: &AppState, id: Uuid) -> Result<(), KnowHeadError> {
     params(IdParams),
     responses(
         (status = 201, description = "Deploying.", body = Deployment),
-        (status = 404, description = "No such deployment.", body = ErrorBody),
-        (status = 409, description = "Not now; the error says why.", body = ErrorBody),
     )
 )]
 pub(super) async fn rollback_deployment(
@@ -238,15 +227,9 @@ pub(super) async fn rollback_deployment(
     SignedIn { user, .. }: SignedIn,
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Response, ApiError> {
-    let d = deployments::rollback(
-        &state.store,
-        state.vault.as_ref(),
-        id,
-        user.id,
-        store::now(),
-    )
-    .await
-    .map_err(|err| deploy_error(err, "deployment"))?;
+    let d = deployments::rollback(&state.store, &state.vault, id, user.id, store::now())
+        .await
+        .map_err(|err| deploy_error(err, "deployment"))?;
     deployed(&state, &d).await;
     Ok(made(&d, &user))
 }
@@ -259,8 +242,6 @@ pub(super) async fn rollback_deployment(
     params(IdParams),
     responses(
         (status = 201, description = "Queued.", body = Deployment),
-        (status = 404, description = "No such deployment.", body = ErrorBody),
-        (status = 409, description = "Not now; the error says why.", body = ErrorBody),
     )
 )]
 pub(super) async fn retry_deployment(
@@ -268,15 +249,9 @@ pub(super) async fn retry_deployment(
     SignedIn { user, .. }: SignedIn,
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Response, ApiError> {
-    let d = deployments::retry(
-        &state.store,
-        state.vault.as_ref(),
-        id,
-        user.id,
-        store::now(),
-    )
-    .await
-    .map_err(|err| deploy_error(err, "deployment"))?;
+    let d = deployments::retry(&state.store, &state.vault, id, user.id, store::now())
+        .await
+        .map_err(|err| deploy_error(err, "deployment"))?;
     deployed(&state, &d).await;
     Ok(made(&d, &user))
 }
@@ -289,8 +264,6 @@ pub(super) async fn retry_deployment(
     params(IdParams),
     responses(
         (status = 200, description = "Cancelled.", body = Deployment),
-        (status = 404, description = "No such deployment.", body = ErrorBody),
-        (status = 409, description = "Not now; the error says why.", body = ErrorBody),
     )
 )]
 pub(super) async fn cancel_deployment(
@@ -316,7 +289,6 @@ pub(super) async fn cancel_deployment(
     request_body = AutoDeployInput,
     responses(
         (status = 204, description = "Saved."),
-        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 pub(super) async fn set_service_auto_deploy(
@@ -380,17 +352,16 @@ pub(super) async fn set_service_auto_deploy(
 
 /// Queues a build of a branch head, or a deployment of an image service's
 /// pinned image, unless it is what the service runs. A service that can't
-/// deploy, such as one whose variables need `MERIDIAN_SECRETS_KEY`, or
-/// whose image changed meanwhile, stays as it is.
+/// deploy, such as one whose image changed meanwhile, stays as it is.
 async fn catch_up(state: &AppState, id: Uuid, to: &Target, actor: Uuid) -> Result<(), ApiError> {
     let active = deployments::active(state.store.read(), id).await?;
     if active.as_ref().is_some_and(|d| to.runs(d)) {
         return Ok(());
     }
     let request = to.request(id, Kind::Manual, actor);
-    match deployments::queue(&state.store, state.vault.as_ref(), &request, store::now()).await {
+    match deployments::queue(&state.store, &state.vault, &request, store::now()).await {
         Ok(_) => Ok(()),
-        Err(err @ (DeployError::NoVault | DeployError::NotFound | DeployError::SourceChanged)) => {
+        Err(err @ (DeployError::NotFound | DeployError::SourceChanged)) => {
             tracing::warn!(
                 service = %id,
                 error = report(&err),

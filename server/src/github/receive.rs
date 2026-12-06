@@ -60,7 +60,7 @@ async fn receive(State(state): State<AppState>, headers: HeaderMap, body: Body) 
     let Ok(body) = to_bytes(body, MAX_DELIVERY).await else {
         return StatusCode::PAYLOAD_TOO_LARGE;
     };
-    let Some(secret) = app::webhook_secret(&state.store, state.vault.as_ref()).await else {
+    let Some(secret) = app::webhook_secret(&state.store, &state.vault).await else {
         return StatusCode::NOT_FOUND;
     };
     if !signed(&secret, &headers, &body) {

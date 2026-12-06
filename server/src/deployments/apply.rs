@@ -33,7 +33,7 @@ struct Staged {
 /// [`DeployError::NothingToApply`] when nothing is staged.
 async fn stage(
     conn: &mut PgConnection,
-    vault: Option<&Vault>,
+    vault: &Vault,
     svc: &Service,
 ) -> Result<Staged, DeployError> {
     let pending = pending_variables(conn, vault, svc).await?;
@@ -55,7 +55,7 @@ async fn stage(
 /// an image service's image, for [`apply`].
 pub async fn build_source(
     conn: &mut PgConnection,
-    vault: Option<&Vault>,
+    vault: &Vault,
     service_id: Uuid,
 ) -> Result<(Source, bool), DeployError> {
     let svc = service::get(&mut *conn, service_id)
@@ -79,7 +79,7 @@ pub async fn build_source(
 /// service deploys `image`, the staged image pinned (see [`Request::image`]).
 pub async fn apply(
     store: &Store,
-    vault: Option<&Vault>,
+    vault: &Vault,
     service_id: Uuid,
     actor: Uuid,
     head: Option<(&Source, &Head)>,
@@ -156,7 +156,7 @@ pub async fn apply(
 /// its image pinned just now (see [`Request::image`]).
 pub async fn redeploy(
     store: &Store,
-    vault: Option<&Vault>,
+    vault: &Vault,
     service_id: Uuid,
     actor: Uuid,
     image: Option<&str>,
@@ -191,7 +191,7 @@ pub async fn redeploy(
 /// longer `source`'s, [`DeployError::SourceChanged`].
 pub async fn deploy_latest(
     store: &Store,
-    vault: Option<&Vault>,
+    vault: &Vault,
     service_id: Uuid,
     actor: Uuid,
     (source, head): (&Source, &Head),
@@ -240,7 +240,7 @@ pub enum Pulled {
 /// the one `pinned` pins, [`DeployError::SourceChanged`].
 pub async fn pull_latest(
     store: &Store,
-    vault: Option<&Vault>,
+    vault: &Vault,
     service_id: Uuid,
     actor: Uuid,
     pinned: &str,
@@ -307,7 +307,7 @@ struct Redeploy<'a> {
 /// deploying replaces the older ones still deploying.
 async fn redeploy_tx(
     conn: &mut PgConnection,
-    vault: Option<&Vault>,
+    vault: &Vault,
     svc: &Service,
     how: Redeploy<'_>,
     now: OffsetDateTime,
@@ -385,7 +385,7 @@ async fn redeploy_tx(
             commit_message: running.commit_message.as_deref(),
             image: running.image.as_deref(),
             settings: &svc.settings,
-            variables: variables.as_deref(),
+            variables: Some(&variables),
             status: Status::Deploying,
             created_at: now,
         },
@@ -423,7 +423,7 @@ async fn coming(
 /// sees. A queued or building deployment has no image yet.
 async fn built_as_set<'a>(
     conn: &mut PgConnection,
-    vault: Option<&Vault>,
+    vault: &Vault,
     svc: &Service,
     newest: Option<&'a Deployment>,
 ) -> Result<Option<&'a Deployment>, DeployError> {
@@ -443,7 +443,7 @@ async fn built_as_set<'a>(
 /// otherwise land first and go out before it.
 async fn unbuilt_as_set(
     conn: &mut PgConnection,
-    vault: Option<&Vault>,
+    vault: &Vault,
     svc: &Service,
     d: &Deployment,
     sha: Option<&str>,

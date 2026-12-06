@@ -14,7 +14,7 @@ import { cx } from "@/lib/cx";
 import { addDomain, removeDomain } from "../../../changes";
 
 type Service = components["schemas"]["ServiceDetail"];
-type Dns = components["schemas"]["IntegrationDomain"]["dns"];
+type Dns = components["schemas"]["CloudflareDomain"]["dns"];
 
 const DomainRow = ({
   serviceId,
@@ -77,14 +77,12 @@ const DomainRow = ({
 // once Cloudflare is connected: before then they are saved and nothing
 // resolves, which the card says.
 export const Domains = ({ service }: { service: Service }) => {
-  const integrations = useQuery(queries.integrations());
-  const token = integrations.data?.keys.find(
-    (it) => it.key === "CLOUDFLARE_API_TOKEN"
-  );
+  const cloudflare = useQuery(queries.cloudflare());
   // Unknown until the read answers: then the card claims neither.
-  const noCloudflare = token !== undefined && !token.set;
+  const noCloudflare =
+    cloudflare.data !== undefined && !cloudflare.data.token_set;
   const dnsOf = new Map(
-    integrations.data?.domains.map((d) => [d.name, d.dns] as const)
+    cloudflare.data?.domains.map((d) => [d.name, d.dns] as const)
   );
   const add = useAction({
     run: (form: FormData) => addDomain(service.id, form),
@@ -101,7 +99,7 @@ export const Domains = ({ service }: { service: Service }) => {
     state.errors ?? (state.error ? { name: [state.error] } : undefined);
   // Whether Cloudflare is connected decides the warning at the top, so the
   // card waits for it rather than pushing the form down when it lands.
-  if (!settled([integrations])) return <Spinner />;
+  if (!settled([cloudflare])) return <Spinner />;
   return (
     <Card
       as="section"

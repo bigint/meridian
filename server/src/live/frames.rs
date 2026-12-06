@@ -178,7 +178,6 @@ pub struct Batch {
     pub backlog: bool,
     /// Lines the agent dropped since the last batch
     #[serde(skip_serializing_if = "is_zero")]
-    #[schema(value_type = isize)]
     pub dropped: u64,
     /// The container stopped
     #[serde(skip_serializing_if = "is_false")]

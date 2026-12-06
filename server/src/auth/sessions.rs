@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::{Auth, AuthError, User};
 use crate::store;
 
-/// The cookie's name, which the Next.js proxy checks for too.
+/// The cookie's name, which a page load is checked for too (`web::sign_in`).
 pub const COOKIE: &str = "meridian_session";
 /// A session nobody has used for this long ends.
 pub const IDLE_TIMEOUT: Duration = Duration::days(14);

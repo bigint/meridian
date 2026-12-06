@@ -1,8 +1,7 @@
-//! Owned by server-live: the live hub, for what Meridian never stores: live
-//! stats, container logs, traffic, build logs and page refreshes. Agents
-//! hold one WebSocket each at `GET /agent/live` (the `meridian-agent.v1`
-//! frames, in `meridian-proto`); browsers hold one per stream at `GET
-//! /live`. Leases tell an agent to stream only while a page reads, so a
+//! The live hub, for what Meridian never stores: live stats, container
+//! logs, traffic, build logs and page refreshes. Agents hold one WebSocket
+//! each at `GET /agent/live` (the `meridian-agent.v1` frames, in
+//! `meridian-proto`); browsers hold one per stream at `GET /live`. Leases tell an agent to stream only while a page reads, so a
 //! quiet fleet sends nothing. Everything is in memory: state lost on restart
 //! is state nobody needed.
 //!
@@ -20,8 +19,8 @@
 //!
 //! - `stream=refresh`: `{"data":true,"type":"refresh"}` when something a
 //!   page shows changed.
-//! - `stream=build&deployment_id=N`: `{"data":"<text>","type":"build"}`.
-//! - `stream=stats&server_id=N`: `{"data":{"containers":[…],"host":{…}},
+//! - `stream=build&deployment_id=<id>`: `{"data":"<text>","type":"build"}`.
+//! - `stream=stats&server_id=<id>`: `{"data":{"containers":[…],"host":{…}},
 //!   "type":"stats"}`.
 //! - `stream=logs&grant=G`: `{"data":{<batch>,"source":<placement>},
 //!   "type":"logs"}`.
@@ -40,25 +39,12 @@
 //! is exactly what the page shows:
 //!
 //! - `["logs", "<placement id>", …]`: one to [`MAX_PLACEMENTS`] placement
-//!   ids, in decimal.
+//!   ids.
 //! - `["traffic", "fleet"]`: the Traffic page ([`FLEET`](traffic::FLEET)).
 //!
 //! [`Hub::service_logs`], [`Hub::placement_logs`], [`Hub::project_logs`]
 //! and [`Hub::fleet_traffic`] build the logs and traffic pages' JSON with
 //! these grants, for the endpoints in `api::logs`.
-//!
-//! # Interface others use, all cheap and non-blocking
-//!
-//! - [`Hub::changed`]: after any write a page shows (`AppState::changed`
-//!   also kicks the Cloudflare reconciler).
-//! - [`Hub::disconnect_token`]: a revoked agent token's lines hang up.
-//! - [`Hub::end_session`], [`Hub::end_other_sessions`]: a signed-out
-//!   session's streams close at once, not at their next reconnect.
-//! - [`Hub::build_log`]: a build's log text, to the pages watching it.
-//! - [`Hub::grants`]: what a page may stream.
-//!
-//! Routes: `GET /agent/live` and `GET /live` in [`routes`], outside
-//! `openapi.yaml`.
 
 mod agent;
 pub(crate) mod frames;

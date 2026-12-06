@@ -55,7 +55,7 @@ export const ProjectServices = () => {
   // so none grows as its own lands.
   if (!settled([board, ...deploys, series])) return <Spinner />;
 
-  const cells = board.data?.groups.flatMap((g) => g.cells) ?? [];
+  const cells = board.data?.cells ?? [];
   const lines = series.data?.series;
   const lineOf = (metric: string, service: string) =>
     lines?.find((l) => l.metric === metric && l.group === service);

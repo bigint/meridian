@@ -238,7 +238,7 @@ impl<'a> Pass<'a> {
         tunnel_id: &str,
         tunnel: &Tunnel,
     ) -> Result<(), CloudflareError> {
-        let Some(token) = tunnel_token(self.store.read(), Some(self.vault)).await? else {
+        let Some(token) = tunnel_token(self.store.read(), self.vault).await? else {
             return Ok(());
         };
         let current = token_hash(&token);

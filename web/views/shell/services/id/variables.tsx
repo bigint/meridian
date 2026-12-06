@@ -345,23 +345,3 @@ export const Variables = ({
     </div>
   );
 };
-
-// What the Variables tab shows without MERIDIAN_SECRETS_KEY: values can't
-// be kept, so there is nothing to edit.
-export const VariablesNeedKey = () => {
-  return (
-    <Alert tone="bad" title="Variables can't be saved">
-      <p className="text-xs">
-        <span className="font-mono">MERIDIAN_SECRETS_KEY</span> isn&apos;t set,
-        so Meridian can&apos;t encrypt values. Set it in Meridian&apos;s
-        environment and restart Meridian:
-      </p>
-      <code className="block rounded-card border border-line bg-surface px-3 py-2.5 font-mono text-xs">
-        openssl rand -base64 32
-      </code>
-      <p className="text-xs text-ink-muted">
-        Keep the key safe. Values saved with it can&apos;t be read without it.
-      </p>
-    </Alert>
-  );
-};

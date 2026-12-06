@@ -1,4 +1,4 @@
-//! Owned by server-obs: history, read from ClickHouse. The series (one
+//! History, read from ClickHouse. The series (one
 //! metric over a range, grouped, with deploy markers), the summary tiles and
 //! the top lists the pages chart, for one scope (the fleet, a server, a
 //! project, a service or a deployment) over a named range; how long each
@@ -6,11 +6,6 @@
 //!
 //! Every value reaches ClickHouse as a query parameter. The SQL is put
 //! together only from constants in this module, chosen by enums.
-//!
-//! Interface others use (the explorer): [`retention`],
-//! [`kept_days`], [`shorten`], [`Labeler`] and [`ParamError`]. The API
-//! (`api::history`) calls [`series`], [`summary`] and [`top`]; Settings
-//! (`api::database`) saves retention with [`put_retention`].
 
 mod deploys;
 mod labels;

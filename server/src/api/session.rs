@@ -10,10 +10,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::model::{
-    ErrorBody, FirstRunRequest, FirstRunState, FormErrors, NotSignedIn, SessionInfo, SignInRequest,
-    User,
-};
+use super::model::{FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User};
 use super::{ApiError, AppState, JsonBody, SignedIn};
 use crate::auth::{self, AuthError, FirstUser};
 
@@ -48,7 +45,6 @@ pub fn auth_failure(err: AuthError) -> ApiError {
     operation_id = "getSession",
     responses(
         (status = 200, description = "Signed in.", body = SessionInfo),
-        (status = 401, response = NotSignedIn),
     )
 )]
 async fn get_session(
@@ -71,7 +67,6 @@ async fn get_session(
     responses(
         (status = 204, description = "Signed in; the session cookie is set.",
             headers(("Set-Cookie" = String))),
-        (status = 401, description = "Wrong email address or password.", body = ErrorBody),
     )
 )]
 async fn sign_in(
@@ -151,8 +146,6 @@ async fn get_first_run(State(state): State<AppState>) -> Result<Json<FirstRunSta
     responses(
         (status = 201, description = "User created; the session cookie is set.",
             headers(("Set-Cookie" = String))),
-        (status = 409, description = "A user already exists.", body = ErrorBody),
-        (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
 async fn create_first_user(

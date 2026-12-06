@@ -8,8 +8,6 @@ use utoipa::{IntoParams, ToSchema};
 pub struct GitHubStatus {
     /// Whether Meridian has a GitHub App whose key it can open.
     pub connected: bool,
-    /// False without `MERIDIAN_SECRETS_KEY`, which seals the App's key.
-    pub can_keep: bool,
     /// The App; null until one is made.
     #[schema(required)]
     pub app: Option<GitHubApp>,
@@ -20,7 +18,6 @@ pub struct GitHubStatus {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct GitHubApp {
     pub name: String,
-    pub slug: String,
     /// Its page on GitHub.
     pub html_url: String,
     /// The account that owns it.

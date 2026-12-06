@@ -133,8 +133,8 @@ pub async fn touch(
     Ok(())
 }
 
-/// Revokes a token. Returns the row as it was and whether this call revoked
-/// it (`false`: it already was). Pass a write transaction.
+/// Revokes a token; one already revoked stays as it was. Pass a write
+/// transaction.
 pub async fn revoke(
     db: &mut sqlx::PgConnection,
     id: Uuid,

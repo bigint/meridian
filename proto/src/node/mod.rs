@@ -31,8 +31,6 @@ pub const VOLUMES_PATH: &str = "/agent/volumes";
 pub const MAX_DESIRED_BYTES: usize = 8 << 20;
 /// The largest report Meridian reads.
 pub const MAX_REPORT_BYTES: usize = 1 << 20;
-/// The longest unit key Meridian takes in a report.
-pub const MAX_KEY_BYTES: usize = 100;
 /// The most of a [`UnitReport::error`] a node sends and Meridian keeps;
 /// longer errors are cut between characters.
 pub const MAX_ERROR_BYTES: usize = 4 << 10;
@@ -363,7 +361,7 @@ pub fn token_hash(token: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnitReport {
     pub key: String,
-    /// The deployment the unit runs; 0 for a unit removed that the node
+    /// The deployment the unit runs; nil for a unit removed that the node
     /// never knew, such as one whose first apply was cut short.
     pub deployment: Uuid,
     pub status: UnitStatus,

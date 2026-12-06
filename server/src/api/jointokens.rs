@@ -1,8 +1,5 @@
-//! Owned by server-fleet: adding and removing servers.
-//!
-//! - `POST /api/join-tokens` (createJoinToken): `join::valid_added_roles`,
-//!   `join::create_token`, and the install line.
-//! - `DELETE /api/servers/{id}` (deleteServer): `join::delete`.
+//! Adding and removing servers: a join token with its install line, and
+//! deleting a server.
 
 use axum::Json;
 use axum::extract::State;
@@ -10,7 +7,7 @@ use axum::http::StatusCode;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::model::{ErrorBody, FormErrors, IdParams, JoinRole, JoinTokenCreated, JoinTokenInput};
+use super::model::{IdParams, JoinRole, JoinTokenCreated, JoinTokenInput};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::config::{self, Config};
 use crate::form::FieldErrors;
@@ -32,7 +29,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
     request_body = JoinTokenInput,
     responses(
         (status = 201, description = "Created; the command is shown once.", body = JoinTokenCreated),
-        (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
 async fn create_join_token(
@@ -71,13 +67,11 @@ pub(super) fn release(config: &Config) -> Option<&str> {
     Some(config.version.as_str()).filter(|v| !matches!(*v, "" | "dev"))
 }
 
-/// The copy-paste command that installs and joins a server: this release's
-/// `install.sh`, the copy attached to it, which installs its images by
+/// The copy-paste command that installs and joins a server: the
+/// `install.sh` attached to this release, which installs its images by
 /// digest (main's, and the latest images, in development), from the
-/// repository Meridian was built from and the registry its images came
-/// from, and Meridian's certificate pin when it has one. The token goes in
-/// the environment, which only root can read, not in `sh`'s world-readable
-/// arguments.
+/// repository Meridian was built from. The token goes in the environment,
+/// which only root can read, not in `sh`'s world-readable arguments.
 fn join_line(config: &Config, roles: &[&str], token: &str) -> String {
     let release = release(config);
     let url = config.url.as_str().trim_end_matches('/');
@@ -112,7 +106,6 @@ fn join_line(config: &Config, roles: &[&str], token: &str) -> String {
     params(IdParams),
     responses(
         (status = 204, description = "Removed."),
-        (status = 404, description = "No such server.", body = ErrorBody),
     )
 )]
 async fn delete_server(

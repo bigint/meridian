@@ -6,7 +6,6 @@
 
 use std::io::Read as _;
 use std::sync::Arc;
-use std::time::Duration;
 use uuid::Uuid;
 
 use axum::Json;
@@ -23,7 +22,6 @@ use meridian_proto::agent::telemetry::{
 };
 use meridian_proto::runtime::report;
 
-use super::limit::Budget;
 use super::resolve::Resolver;
 use super::rows::{Convert, ConvertError};
 use crate::agents::{self, AgentToken};
@@ -31,11 +29,9 @@ use crate::api::AppState;
 use crate::clickhouse::ClickHouseError;
 use crate::join::bearer;
 
-/// What the endpoint keeps between requests: each server's byte budget and
-/// the ids it has looked up.
+/// What the endpoint keeps between requests: the ids it has looked up.
 #[derive(Debug, Default)]
 pub struct Ingest {
-    budget: Budget,
     resolver: Resolver,
 }
 
@@ -48,8 +44,6 @@ const RETRY_UNKNOWN: u64 = 15;
 enum Refusal {
     /// A status and no body: 401 for a bad token, 500 for a failure here.
     Empty(StatusCode),
-    /// 429 with how long to wait.
-    Busy(Duration),
     /// A status, a code, and how long to wait when it is worth retrying.
     Code(StatusCode, TelemetryCode, Option<u64>),
 }
@@ -58,10 +52,6 @@ impl IntoResponse for Refusal {
     fn into_response(self) -> Response {
         match self {
             Self::Empty(status) => status.into_response(),
-            Self::Busy(wait) => {
-                let secs = (wait.as_secs() + 1).max(1);
-                (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, secs)]).into_response()
-            }
             Self::Code(status, code, retry) => {
                 let mut response = (status, Json(TelemetryRefusal { code })).into_response();
                 if let Some(secs) = retry {
@@ -149,25 +139,7 @@ async fn take(
         ));
     }
 
-    // What the request says it carries is charged before any of it is
-    // read, and the rest once it is unpacked.
-    let declared = headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .unwrap_or(0)
-        .min(MAX_TELEMETRY_BYTES);
-    ingest
-        .budget
-        .take(server, declared)
-        .map_err(Refusal::Busy)?;
-    let body = read_body(headers, body).await?;
-    let extra = body.len().saturating_sub(declared);
-    if let Err(wait) = ingest.budget.take(server, extra) {
-        // Refused whole: the agent sends it all again later.
-        ingest.budget.give_back(server, declared);
-        return Err(Refusal::Busy(wait));
-    }
+    let body = read_body(body).await?;
 
     let convert = Convert {
         server,
@@ -198,9 +170,6 @@ async fn take(
             .insert(table.as_str(), &dedup, Bytes::from(converted.rows))
             .await
         {
-            // Nothing was stored, and the agent sends the batch again: it
-            // is charged then, not twice.
-            ingest.budget.give_back(server, declared + extra);
             return Err(insert_failed(table, &err));
         }
     }
@@ -284,21 +253,14 @@ fn insert_failed(table: Table, err: &ClickHouseError) -> Refusal {
     }
 }
 
-/// The body, unpacked when gzipped, at most [`MAX_TELEMETRY_BYTES`] either
-/// way.
-async fn read_body(headers: &HeaderMap, body: Body) -> Result<Vec<u8>, Refusal> {
+/// The gzipped body, unpacked, at most [`MAX_TELEMETRY_BYTES`] either way.
+async fn read_body(body: Body) -> Result<Vec<u8>, Refusal> {
     let too_large = || Refusal::code(StatusCode::PAYLOAD_TOO_LARGE, TelemetryCode::TooLarge);
     let raw = match Limited::new(body, MAX_TELEMETRY_BYTES).collect().await {
         Ok(collected) => collected.to_bytes(),
         Err(err) if err.is::<LengthLimitError>() => return Err(too_large()),
         Err(_) => return Err(Refusal::bad_body()),
     };
-    let gzipped = header_str(headers, header::CONTENT_ENCODING.as_str())
-        .trim()
-        .eq_ignore_ascii_case("gzip");
-    if !gzipped {
-        return Ok(raw.to_vec());
-    }
     // Unpacking is CPU work: off the async threads.
     let unpacked = tokio::task::spawn_blocking(move || {
         let limit = u64::try_from(MAX_TELEMETRY_BYTES).unwrap_or(u64::MAX) + 1;

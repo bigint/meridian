@@ -1,25 +1,21 @@
-//! The board: services by servers, what needs attention, and the filters.
+//! The board: services by servers and what needs attention.
 
-use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 
-use super::common::{NamedRef, StringMap};
+use super::common::StringMap;
 use crate::fleet::State;
 
-// A service as the board and the map show it: its release is the image tag
-// of its newest active deployment.
+// A service as the board and the map show it.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BoardService {
     pub id: Uuid,
     pub name: String,
     pub project_id: Uuid,
     pub project_name: String,
-    #[schema(required)]
-    pub release: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -36,7 +32,7 @@ pub struct BoardServer {
     pub last_seen_at: Option<OffsetDateTime>,
 }
 
-// One service on one server. Blank health, release and version are null.
+// One service on one server. A blank version is null.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BoardCell {
     pub service_id: Uuid,
@@ -45,20 +41,6 @@ pub struct BoardCell {
     pub versions: Vec<String>,
     #[schema(required)]
     pub version: Option<String>,
-    #[schema(required)]
-    pub health: Option<String>,
-    #[schema(required)]
-    pub release: Option<String>,
-}
-
-// `rows` and `columns` are service and server ids, or server and service
-// ids in the servers view.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct BoardGroup {
-    pub name: String,
-    pub rows: Vec<Uuid>,
-    pub columns: Vec<Uuid>,
-    pub cells: Vec<BoardCell>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -68,38 +50,24 @@ pub struct AttentionItem {
     pub service_id: Option<Uuid>,
     #[schema(required)]
     pub server_id: Option<Uuid>,
-    #[schema(value_type = isize)]
     pub count: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum BoardView {
-    Services,
-    Servers,
-}
-
-// `summary` counts cells by state, every state present.
+// Every cell by service name then server name, and only the services and
+// servers they or the attention list name.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Board {
-    #[schema(inline)]
-    pub view: BoardView,
-    #[schema(required)]
-    pub group_by: Option<String>,
-    #[schema(required)]
-    pub state: Option<State>,
-    #[schema(value_type = isize)]
-    pub page: i64,
-    #[schema(value_type = isize)]
-    pub pages: i64,
-    #[schema(value_type = isize)]
-    pub rows: usize,
-    #[schema(value_type = BTreeMap<State, isize>)]
-    pub summary: BTreeMap<State, usize>,
     pub attention: Vec<AttentionItem>,
-    pub groups: Vec<BoardGroup>,
+    pub cells: Vec<BoardCell>,
     pub services: Vec<BoardService>,
     pub servers: Vec<BoardServer>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct BoardPage {
+    #[serde(flatten)]
+    pub board: Board,
+    pub getting_started: GettingStarted,
 }
 
 // What the empty board's first steps have done.
@@ -110,38 +78,9 @@ pub struct GettingStarted {
     pub deploys: bool,
 }
 
-// The board's page: the board, and what its filters choose from.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct BoardPage {
-    #[serde(flatten)]
-    pub board: Board,
-    pub projects: Vec<NamedRef>,
-    pub getting_started: GettingStarted,
-    /// Each server label's values, by label, for the label filters.
-    pub label_values: BTreeMap<String, Vec<String>>,
-    pub filters: StringMap,
-}
-
-// `GET /api/board`. A blank or missing filter is no filter.
+// `GET /api/board`. A missing project is the whole fleet.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct GetBoardParams {
     pub project: Option<Uuid>,
-    /// Part of a service's name, any case.
-    #[serde(default)]
-    pub q: String,
-    #[serde(default)]
-    pub state: String,
-    #[serde(default)]
-    pub group: String,
-    #[serde(default)]
-    pub view: String,
-    #[param(value_type = Option<isize>)]
-    pub page: Option<i64>,
-    #[serde(default)]
-    pub region: String,
-    #[serde(default)]
-    pub provider: String,
-    #[serde(default)]
-    pub role: String,
 }

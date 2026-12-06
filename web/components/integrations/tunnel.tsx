@@ -4,7 +4,7 @@ import type { components } from "@/lib/api/schema";
 import type { Look } from "@/lib/states";
 import { formatNumber, sentenceCase } from "@/lib/text";
 
-type Tunnel = components["schemas"]["IntegrationTunnel"];
+type Tunnel = components["schemas"]["CloudflareTunnel"];
 
 // How Cloudflare's word for a tunnel looks. A word we don't know, or none yet,
 // is quiet.
@@ -17,8 +17,7 @@ const states: Record<string, Omit<Look, "label">> = {
 
 // The Cloudflare card's tunnel rows. No tunnel is a normal state: Meridian
 // makes it once a token is saved.
-export const TunnelFacts = ({ tunnels }: { tunnels: Tunnel[] }) => {
-  const tunnel = tunnels[0];
+export const TunnelFacts = ({ tunnel }: { tunnel: Tunnel | null }) => {
   if (!tunnel) {
     return (
       <>

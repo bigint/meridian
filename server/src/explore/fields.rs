@@ -1,28 +1,11 @@
-//! What the explorer reads: the sources, their tables and columns, and the
-//! filters each takes. These constants are the only names that reach the
+//! What the explorer reads: each source's table and columns, and the values
+//! its filters match. These constants are the only names that reach the
 //! SQL text.
 
+use crate::api::model::{QueryLevel, QuerySource, QueryStatus, QueryStream};
 use crate::clickhouse::{TABLE_BUILD_LOGS, TABLE_HTTP, TABLE_LOGS};
-use uuid::Uuid;
 
-/// A source the explorer reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Source {
-    Logs,
-    BuildLogs,
-    Http,
-}
-
-/// A log line's level.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Level {
-    Debug,
-    Info,
-    Warn,
-    Error,
-}
-
-impl Level {
+impl QueryLevel {
     pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Debug => "debug",
@@ -33,14 +16,7 @@ impl Level {
     }
 }
 
-/// A log line's stream.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stream {
-    Stdout,
-    Stderr,
-}
-
-impl Stream {
+impl QueryStream {
     pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Stdout => "stdout",
@@ -49,16 +25,7 @@ impl Stream {
     }
 }
 
-/// A class of HTTP status: 2xx to 5xx.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StatusClass {
-    S2xx,
-    S3xx,
-    S4xx,
-    S5xx,
-}
-
-impl StatusClass {
+impl QueryStatus {
     /// The class's first status, such as 400.
     pub(super) fn low(self) -> u16 {
         match self {
@@ -70,26 +37,7 @@ impl StatusClass {
     }
 }
 
-/// What rows to keep: a source, and filters on it. A filter a source
-/// doesn't have (a stream on build logs) keeps every row.
-#[derive(Clone, Debug)]
-pub struct Filters {
-    pub source: Source,
-    pub service: Option<Uuid>,
-    pub server: Option<Uuid>,
-    pub deployment: Option<Uuid>,
-    /// The start of a container id; logs and http only.
-    pub replica: String,
-    /// Any of these levels; empty keeps every level.
-    pub levels: Vec<Level>,
-    pub stream: Option<Stream>,
-    /// Any of these classes; empty keeps every status.
-    pub status: Vec<StatusClass>,
-    /// Text the message (or the request's path) holds, any case.
-    pub search: String,
-}
-
-impl Source {
+impl QuerySource {
     pub(super) fn table(self) -> &'static str {
         match self {
             Self::Logs => TABLE_LOGS,
@@ -112,45 +60,6 @@ impl Source {
         match self {
             Self::Logs | Self::BuildLogs => "level",
             Self::Http => "concat(toString(intDiv(status, 100)), 'xx')",
-        }
-    }
-
-    /// A row's fields, in order.
-    pub fn columns(self) -> &'static [&'static str] {
-        match self {
-            Self::Logs => &[
-                "ts",
-                "level",
-                "service",
-                "server",
-                "replica",
-                "deployment",
-                "stream",
-                "message",
-                "attributes",
-            ],
-            Self::BuildLogs => &["ts", "level", "service", "deployment", "message"],
-            Self::Http => &[
-                "ts",
-                "status",
-                "method",
-                "host",
-                "path",
-                "query",
-                "duration_us",
-                "service",
-                "server",
-                "replica",
-                "deployment",
-                "client_ip",
-                "country",
-                "user_agent",
-                "proto",
-                "rx_bytes",
-                "tx_bytes",
-                "cf_ray",
-                "trace",
-            ],
         }
     }
 

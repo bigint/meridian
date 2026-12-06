@@ -3,13 +3,10 @@
 //!
 //! - [`Board`]: every app on every server it is placed on or runs on, each
 //!   a cell whose state is the worst of its roles' ([`State`]), with the
-//!   attention list, rows, pages and groups by label (`layout`). Servers
-//!   that report containers Meridian didn't place there show as stray.
+//!   attention list (`layout`). Servers that report containers Meridian
+//!   didn't place there show as stray.
 //! - [`WorldMap`]: the board's located servers gathered into sites by metro
 //!   area, and links between sites that share apps, for the page's globe.
-//!
-//! The endpoints are in `api::board`, `api::worldmap`, `api::servers`,
-//! `api::agenttokens` and `api::jointokens`.
 
 mod board;
 mod geometry;
@@ -18,6 +15,5 @@ mod state;
 mod worldmap;
 
 pub use board::{Board, Cell, Filters, Host, LABELS};
-pub use layout::View;
 pub use state::State;
 pub use worldmap::{Site, WorldMap};

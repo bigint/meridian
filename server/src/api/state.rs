@@ -1,7 +1,6 @@
 //! What every handler and background task shares: the configuration, the
-//! store, the vault and sign-in, and a handle to each owner's service. Every
-//! field is cheap to clone (an `Arc` inside), so the state is cloned per
-//! request.
+//! store, the vault, sign-in, and the hub, clients and queues. Every field
+//! is cheap to clone (an `Arc` inside), so the state is cloned per request.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,25 +32,24 @@ pub enum StateError {
 pub struct AppState {
     pub config: Arc<Config>,
     pub store: Store,
-    /// Seals and opens secrets; `None` without `MERIDIAN_SECRETS_KEY`, and
-    /// then nothing secret can be kept.
-    pub vault: Option<Vault>,
+    /// Seals and opens secrets.
+    pub vault: Vault,
     pub auth: Auth,
     /// The outbound HTTP client (rustls with aws-lc-rs), with [`HTTP_TIMEOUT`].
     pub http: reqwest::Client,
-    /// The live hub (server-live).
+    /// The live hub.
     pub live: Hub,
-    /// The snapshot queue (server-live).
+    /// The snapshot queue.
     pub ingest: ingest::Queue,
-    /// The Cloudflare reconciler (server-cloudflare).
+    /// The Cloudflare reconciler.
     pub cloudflare: Reconciler,
-    /// ClickHouse, for history (server-obs).
+    /// ClickHouse, for history.
     pub clickhouse: clickhouse::Client,
-    /// The process's GitHub client (server-deploy).
+    /// The process's GitHub client.
     pub git: GitHub,
-    /// Builds' log lines on their way to ClickHouse (server-obs).
+    /// Builds' log lines on their way to ClickHouse.
     pub build_logs: BuildLogs,
-    /// The built web app, when `MERIDIAN_WEB_DIR` names one (server-core).
+    /// The built web app, when `MERIDIAN_WEB_DIR` names one.
     pub web: Option<Files>,
     /// When this process started serving, its store migrated: no node
     /// could reach Meridian before, so a live node's silence, and a
@@ -66,7 +64,7 @@ impl AppState {
         store: Store,
         started: desired::Started,
     ) -> Result<Self, StateError> {
-        let vault = config.secrets_key.as_ref().map(Vault::new);
+        let vault = Vault::new(&config.secrets_key);
         let auth = Auth::new(store.clone(), &config.secret_key, config.https);
         // GitHub refuses requests without a User-Agent.
         let http = reqwest::Client::builder()

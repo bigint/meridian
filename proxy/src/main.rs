@@ -3,9 +3,7 @@
 mod access_log;
 mod cli;
 mod control;
-mod first_bytes;
 mod health;
-mod idle;
 mod limits;
 mod proxy;
 mod remote;
@@ -53,8 +51,7 @@ fn main() -> ExitCode {
 }
 
 /// `meridian-proxy run`: logs on stdout beside the access log, and shuts
-/// down gracefully on SIGINT or SIGTERM. A fallback certificate that won't
-/// load exits 78: starting again won't fix it.
+/// down gracefully on SIGINT or SIGTERM.
 fn serve() -> ExitCode {
     let stdout = match Stdout::start() {
         Ok(stdout) => stdout,

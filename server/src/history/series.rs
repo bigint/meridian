@@ -216,7 +216,7 @@ impl Read {
                 let group = if key.0 { key.1 } else { OTHER.to_owned() };
                 line.key = format!("{name}:{group}");
                 line.label = names.label(by_name(by), &group).await?;
-                // A blank group, such as requests with no country, is null.
+                // A blank group is null.
                 line.group = Some(group).filter(|g| !g.is_empty());
             }
             lines.push(line);

@@ -10,11 +10,12 @@ use serde_json::{Value as Json, json};
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, PrimitiveDateTime};
 
-use super::compile::{Page, Plan};
+use super::compile::Plan;
 use super::cursor::Cursor;
-use super::fields::{Filters, Source};
-use super::{Code, Error};
-use crate::api::model::HistoryWarning;
+use crate::api::model::{
+    HistoryWarning, QueryBucket, QueryError, QueryErrorCode, QueryHistogram, QueryRequest,
+    QueryResult, QuerySource,
+};
 use crate::clickhouse::{self, ClickHouseError};
 use crate::history::{self, Labeler};
 use crate::store::Store;
@@ -24,58 +25,12 @@ pub const HISTOGRAM_BARS: i64 = 60;
 /// How far past now a range may end.
 pub const MAX_AHEAD: time::Duration = time::Duration::HOUR;
 
-/// Filters to read over a range, in a project or the fleet.
-#[derive(Clone, Debug)]
-pub struct Request {
-    /// The project, or `None` for the fleet.
-    pub project: Option<Uuid>,
-    pub filters: Filters,
-    /// Unix seconds.
-    pub from: i64,
-    /// Unix seconds; rows before it.
-    pub to: i64,
-    pub page: Page,
-    /// Whether to count the histogram; without it the answer has its step
-    /// and no buckets.
-    pub histogram: bool,
-}
-
-/// A page of rows, newest first, and the histogram of every row the filters
-/// keep in the range.
-#[derive(Clone, Debug)]
-pub struct Answer {
-    pub source: Source,
-    /// Each row's fields by name; see [`Source::columns`].
-    pub rows: Vec<BTreeMap<String, Json>>,
-    /// The cursor for older rows, when there are more.
-    pub before: Option<String>,
-    /// The cursor for newer rows: the newest row's.
-    pub after: Option<String>,
-    /// The range's start, Unix seconds, once the page reaches it.
-    pub oldest: Option<i64>,
-    /// The range read, after shortening, in Unix seconds.
-    pub from: i64,
-    pub to: i64,
-    /// The histogram's step, in seconds.
-    pub step: i64,
-    pub buckets: Vec<Bucket>,
-    pub warnings: Vec<HistoryWarning>,
-}
-
-/// One step of the histogram: its start in Unix seconds and the rows in it
-/// by level or status class.
-#[derive(Clone, Debug)]
-pub struct Bucket {
-    pub t: i64,
-    pub counts: BTreeMap<String, u64>,
-}
-
 /// Why a run has no answer.
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
     /// The request can't be answered as written; the explorer shows it.
     #[error(transparent)]
-    Query(#[from] Error),
+    Query(#[from] QueryError),
     #[error("read the store")]
     Store(#[from] sqlx::Error),
     /// ClickHouse failed in a way the query can't fix.
@@ -83,37 +38,43 @@ pub enum RunError {
     ClickHouse(#[source] ClickHouseError),
 }
 
-/// Runs `req`.
-pub async fn run(ch: &clickhouse::Client, store: &Store, req: Request) -> Result<Answer, RunError> {
-    let source = req.filters.source;
+/// Runs `req` in `project`, or the fleet for `None`.
+pub async fn run(
+    ch: &clickhouse::Client,
+    store: &Store,
+    project: Option<Uuid>,
+    req: &QueryRequest,
+) -> Result<QueryResult, RunError> {
+    let source = req.source;
+    let histogram = req.histogram.unwrap_or(true);
     let (from, to, warnings) = range(store, source, req.from, req.to).await?;
-    let plan = Plan::prepare(&req.filters, req.project, from, to, &req.page)?;
+    let plan = Plan::prepare(req, project, from, to)?;
     let span = (to - from).whole_seconds();
     let step = ((span + HISTOGRAM_BARS - 1) / HISTOGRAM_BARS).max(1);
 
     // The histogram is read beside the page; either failing stops both.
-    let histogram = async {
-        if !req.histogram {
+    let cells = async {
+        if !histogram {
             return Ok(Vec::new());
         }
         let (sql, params) = plan.histogram_sql(step);
         ch.query::<Cell>(&sql, &params).await
     };
-    let (rows, cells) = tokio::try_join!(read_page(ch, &plan), histogram).map_err(read_error)?;
-    let steps = if req.histogram {
+    let (rows, cells) = tokio::try_join!(read_page(ch, &plan), cells).map_err(read_error)?;
+    let steps = if histogram {
         (span + step - 1) / step
     } else {
         0
     };
     let buckets = buckets(cells, from.unix_timestamp(), step, steps);
 
-    let page = Paged::of(&rows, &plan, &req.page.after, from.unix_timestamp());
+    let page = Paged::of(&rows, &plan, &req.after, from.unix_timestamp());
     let mut names = Labeler::new(store.clone());
     let mut out = Vec::with_capacity(page.rows.len());
     for row in page.rows {
         out.push(row.to_json(source, &mut names).await?);
     }
-    Ok(Answer {
+    Ok(QueryResult {
         source,
         rows: out,
         before: page.before,
@@ -121,8 +82,7 @@ pub async fn run(ch: &clickhouse::Client, store: &Store, req: Request) -> Result
         oldest: page.oldest,
         from: from.unix_timestamp(),
         to: to.unix_timestamp(),
-        step,
-        buckets,
+        histogram: QueryHistogram { step, buckets },
         warnings,
     })
 }
@@ -131,7 +91,7 @@ pub async fn run(ch: &clickhouse::Client, store: &Store, req: Request) -> Result
 /// `source` keeps, with the warnings that says so.
 async fn range(
     store: &Store,
-    source: Source,
+    source: QuerySource,
     from: i64,
     to: i64,
 ) -> Result<(OffsetDateTime, OffsetDateTime, Vec<HistoryWarning>), RunError> {
@@ -139,16 +99,18 @@ async fn range(
     let now = OffsetDateTime::now_utc();
     let (from, to) = (unix(from), unix(to));
     if from >= to {
-        return Err(Error::request(Code::Range, "from must be before to").into());
+        return Err(QueryError::new(QueryErrorCode::Range, "from must be before to").into());
     }
     if to > now + MAX_AHEAD {
-        return Err(Error::request(Code::Range, "to can be at most an hour from now").into());
+        return Err(
+            QueryError::new(QueryErrorCode::Range, "to can be at most an hour from now").into(),
+        );
     }
     let retention = history::retention(store).await?;
     let (from, warnings) = history::shorten(&[table], from, now, Duration::from_secs(1), retention);
     if from >= to {
-        return Err(Error::request(
-            Code::Range,
+        return Err(QueryError::new(
+            QueryErrorCode::Range,
             format!(
                 "{table} is kept for {} days, and this range ends before then. Pick a range after {}.",
                 history::kept_days(table, retention),
@@ -162,9 +124,9 @@ async fn range(
 
 /// The histogram: `steps` steps of `step` seconds from `from`, with the
 /// cells' counts by group.
-fn buckets(cells: Vec<Cell>, from: i64, step: i64, steps: i64) -> Vec<Bucket> {
-    let mut buckets: Vec<Bucket> = (0..steps)
-        .map(|i| Bucket {
+fn buckets(cells: Vec<Cell>, from: i64, step: i64, steps: i64) -> Vec<QueryBucket> {
+    let mut buckets: Vec<QueryBucket> = (0..steps)
+        .map(|i| QueryBucket {
             t: from + i * step,
             counts: BTreeMap::new(),
         })
@@ -281,12 +243,12 @@ fn cursor_at(rows: &[Row], i: usize, cur: Option<Cursor>) -> String {
 }
 
 /// A read's failure as the run answers it. A limit ClickHouse hit is an
-/// [`Error`] that says what to change; ClickHouse's own words aren't passed
+/// [`QueryError`] that says what to change; ClickHouse's own words aren't passed
 /// on. Anything else, such as ClickHouse not answering, comes back as it is.
 fn read_error(err: ClickHouseError) -> RunError {
     match err.limit() {
-        Some(limit) => RunError::Query(Error::request(
-            Code::Limit,
+        Some(limit) => RunError::Query(QueryError::new(
+            QueryErrorCode::Limit,
             format!("{} Narrow the range or pick a service.", limit.says()),
         )),
         None => RunError::ClickHouse(err),
@@ -298,7 +260,7 @@ fn read_error(err: ClickHouseError) -> RunError {
 struct Cell {
     b: i64,
     g: String,
-    n: u64,
+    n: i64,
 }
 
 /// A row as the rows query reads it; a source fills only its own columns.
@@ -339,7 +301,7 @@ impl Row {
     /// named as history names them, beside their ids.
     async fn to_json(
         &self,
-        source: Source,
+        source: QuerySource,
         names: &mut Labeler,
     ) -> Result<BTreeMap<String, Json>, sqlx::Error> {
         let ts = OffsetDateTime::from_unix_timestamp_nanos(i128::from(self.ts))
@@ -365,7 +327,7 @@ impl Row {
         let mut put = |key: &str, value: Json| {
             out.insert(key.to_owned(), value);
         };
-        if source == Source::BuildLogs {
+        if source == QuerySource::BuildLogs {
             put("level", json!(self.level));
             put("message", json!(self.message));
             return Ok(out);
@@ -374,13 +336,13 @@ impl Row {
         put("server_id", json!(self.server_id));
         put("replica", json!(self.replica));
         match source {
-            Source::Logs => {
+            QuerySource::Logs => {
                 put("level", json!(self.level));
                 put("stream", json!(self.stream));
                 put("message", json!(self.message));
                 put("attributes", json!(self.attributes));
             }
-            Source::Http => {
+            QuerySource::Http => {
                 put("status", json!(self.status));
                 put("method", json!(self.method));
                 put("host", json!(self.host));
@@ -396,7 +358,7 @@ impl Row {
                 put("cf_ray", json!(self.cf_ray));
                 put("trace", json!(self.trace));
             }
-            Source::BuildLogs => {}
+            QuerySource::BuildLogs => {}
         }
         Ok(out)
     }

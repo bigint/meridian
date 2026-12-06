@@ -1,6 +1,5 @@
-//! Owned by server-obs: the ClickHouse history is kept in, which the
-//! environment names (`MERIDIAN_CLICKHOUSE_*`, set by the installer and
-//! `bin/dev`). The client talks to ClickHouse's HTTP interface with `reqwest`
+//! The ClickHouse history is kept in, which the environment names
+//! (`MERIDIAN_CLICKHOUSE_*`, set by the installer and `bin/dev`). The client talks to ClickHouse's HTTP interface with `reqwest`
 //! alone: every read is `FORMAT JSON` decoded through serde, every write
 //! `JSONEachRow`, so `Map` columns and the SQL the explorer writes need no row
 //! types of their own.
@@ -8,17 +7,6 @@
 //! Every value reaches ClickHouse as a query parameter (`{name:Type}` in the
 //! SQL, `param_<name>` in the request, formatted by [`ToParam`]), never as
 //! SQL text. Table names come only from the `TABLE_*` constants.
-//!
-//! Interface others use:
-//! - [`Client`]: [`Client::ready`] (it answers and its tables are made),
-//!   [`Client::conn`], and [`Client::query`], rows of any `DeserializeOwned`
-//!   type, for history and the explorer, with [`Params`] filled by [`set`].
-//! - [`Conn`], [`Retention`], the `TABLE_*` names.
-//! - [`ClickHouseError::Unavailable`], and [`ClickHouseError::limit`] for
-//!   a read too big for its [`Limit`]s, which pages turn into their own
-//!   errors.
-//!
-//! Background: keeping the connection ready, in [`spawn`].
 
 mod keeper;
 mod params;
@@ -113,8 +101,6 @@ pub enum ClickHouseError {
     Ttl(&'static str, #[source] Box<ClickHouseError>),
     #[error("truncate {0}")]
     Truncate(&'static str, #[source] Box<ClickHouseError>),
-    #[error("clickhouse: partition {partition:?} of {table}")]
-    Partition { table: String, partition: String },
 }
 
 impl ClickHouseError {

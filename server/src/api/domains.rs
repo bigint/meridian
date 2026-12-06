@@ -1,17 +1,14 @@
-//! A service's public domains.
-//!
-//! - `POST /api/services/{id}/domains` (addServiceDomain): any domain. One
-//!   in a zone the Cloudflare token sees gets Meridian's CNAME to the
-//!   tunnel; any other is served with no record, for someone else to send
-//!   to the tunnel (a Cloudflare for SaaS custom hostname).
-//! - `DELETE /api/services/{id}/domains/{name}` (removeServiceDomain)
+//! A service's public domains. Any domain can be added: one in a zone the
+//! Cloudflare token sees gets Meridian's CNAME to the tunnel; any other is
+//! served with no record, for someone else to send to the tunnel (a
+//! Cloudflare for SaaS custom hostname).
 
 use axum::extract::State;
 use axum::http::StatusCode;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::model::{DomainInput, ErrorBody, FormErrors, IdParams, RemoveServiceDomainParams};
+use super::model::{DomainInput, IdParams, RemoveServiceDomainParams};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::form::FieldErrors;
 use crate::{service, store};
@@ -60,8 +57,6 @@ fn refused(message: &str) -> ApiError {
     request_body = DomainInput,
     responses(
         (status = 204, description = "Added; in a zone the Cloudflare token sees, its record follows within a minute."),
-        (status = 404, description = "No such service.", body = ErrorBody),
-        (status = 422, description = "The domain isn't one, or is taken.", body = FormErrors),
     )
 )]
 async fn add_service_domain(
@@ -130,7 +125,6 @@ async fn add_service_domain(
     params(RemoveServiceDomainParams),
     responses(
         (status = 204, description = "Removed; its record goes within a minute."),
-        (status = 404, description = "No such domain.", body = ErrorBody),
     )
 )]
 async fn remove_service_domain(

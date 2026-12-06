@@ -1,11 +1,5 @@
 //! Projects: the list, making one, one with its services, renaming one,
 //! and deleting one.
-//!
-//! - `GET /api/projects` (listProjects)
-//! - `POST /api/projects` (createProject)
-//! - `GET /api/projects/{id}` (getProject)
-//! - `PATCH /api/projects/{id}` (updateProject)
-//! - `DELETE /api/projects/{id}` (deleteProject)
 
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -20,10 +14,9 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::model::{
-    ErrorBody, FormErrors, IdParams, LastDeploy, NamedRef, Project, ProjectDetail, ProjectInput,
-    ProjectList, ProjectUpdate, ServiceSummary,
+    IdParams, LastDeploy, NamedRef, Project, ProjectDetail, ProjectInput, ProjectList,
+    ProjectUpdate, ServiceSummary,
 };
-use super::services::convert::source_out;
 use super::services::{MSG_BAD_NAME, is_unique};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::deployments::Status;
@@ -80,7 +73,7 @@ async fn list_projects(State(state): State<AppState>) -> Result<Json<ProjectList
                         id: service_id,
                         name: service_name,
                     },
-                    status: status.into(),
+                    status,
                     created_at,
                 };
                 (project_id, last)
@@ -108,7 +101,6 @@ async fn list_projects(State(state): State<AppState>) -> Result<Json<ProjectList
     request_body = ProjectInput,
     responses(
         (status = 201, description = "Made.", body = Project),
-        (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
 async fn create_project(
@@ -155,7 +147,6 @@ async fn create_project(
     params(IdParams),
     responses(
         (status = 200, description = "The project.", body = ProjectDetail),
-        (status = 404, description = "No such project.", body = ErrorBody),
     )
 )]
 async fn get_project(
@@ -198,8 +189,8 @@ async fn get_project(
         services.push(ServiceSummary {
             id,
             name,
-            source: source_out(&settings.source),
-            status: status.map(Into::into),
+            source: settings.0.source,
+            status,
             domain,
         });
     }
@@ -222,8 +213,6 @@ async fn get_project(
     request_body = ProjectUpdate,
     responses(
         (status = 204, description = "Saved."),
-        (status = 404, description = "No such project.", body = ErrorBody),
-        (status = 422, description = "The form has problems, by field: name.", body = FormErrors),
     )
 )]
 async fn update_project(
@@ -282,7 +271,6 @@ async fn rename(
     params(IdParams),
     responses(
         (status = 204, description = "Deleted."),
-        (status = 404, description = "No such project.", body = ErrorBody),
     )
 )]
 async fn delete_project(

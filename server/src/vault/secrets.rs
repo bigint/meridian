@@ -96,7 +96,7 @@ pub async fn delete(db: impl PgExecutor<'_>, secret: Secret) -> Result<bool, Sec
 }
 
 /// Whether the secret is kept, without opening it: for pages that only say
-/// "set" or "not set", which works even without `MERIDIAN_SECRETS_KEY`.
+/// "set" or "not set".
 pub async fn exists(db: impl PgExecutor<'_>, secret: Secret) -> Result<bool, SecretError> {
     let name = secret.name();
     sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM global_secrets WHERE name = $1)")

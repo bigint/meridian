@@ -1,21 +1,12 @@
-//! Owned by server-live: agents' snapshots. `POST /agent/snapshots` takes a
-//! snapshot with the agent's bearer token, checks it in the request, and
+//! Agents' snapshots. `POST /agent/snapshots` takes a snapshot with the agent's bearer token, checks it in the request, and
 //! queues it; one task applies the queue, one write transaction per snapshot
 //! (the server row, its placements, its collector health, the token's
 //! `last_used_at`), then calls `Hub::changed`. A full queue
 //! ([`QUEUE_SIZE`]) answers 429, so a burst never blocks requests or grows
 //! memory.
-//!
-//! Interface others use: [`stale`], [`stale_at`], [`stale_after`],
-//! [`reclaimable`] and [`is_ip`], pure functions the fleet pages and
-//! `servers::short_name` read servers with. [`Queue`] is `AppState::ingest`.
-//!
-//! Routes: `POST /agent/snapshots` in [`routes`], outside
-//! `openapi.yaml`. Background: the queue's applier, in [`spawn`].
 
 mod apply;
 mod handler;
-mod limit;
 mod placements;
 mod snapshot;
 
@@ -72,8 +63,8 @@ pub fn stale_at(
 }
 
 /// Whether a server with services on it has been silent long enough for a
-/// new machine id to take it: past [`RECLAIM_AFTER`], and stale too, since an
-/// agent that reports every 15 minutes is alive between its snapshots.
+/// new machine id to take it: past [`RECLAIM_AFTER`], and stale too, so an
+/// agent with a long interval isn't taken between its snapshots.
 pub fn reclaimable(server: &Server, now: OffsetDateTime) -> bool {
     let quiet = RECLAIM_AFTER.max(stale_after(server.interval_seconds));
     silent_for(server.last_seen_at, quiet, now)
@@ -108,14 +99,13 @@ struct Job {
     token_id: Uuid,
 }
 
-/// The bounded queue snapshots wait in to be applied, and the senders'
-/// rate limits. Cloning it is cheap: clones share the queue.
+/// The bounded queue snapshots wait in to be applied. Cloning it is cheap:
+/// clones share the queue.
 #[derive(Clone, Debug)]
 pub struct Queue {
     jobs: mpsc::Sender<Job>,
     /// The applier's end, taken once by [`spawn`].
     pending: Arc<Mutex<Option<mpsc::Receiver<Job>>>>,
-    limits: Arc<limit::Windows>,
 }
 
 impl Default for Queue {
@@ -124,7 +114,6 @@ impl Default for Queue {
         Self {
             jobs,
             pending: Arc::new(Mutex::new(Some(pending))),
-            limits: Arc::default(),
         }
     }
 }

@@ -6,9 +6,9 @@ import { Pending } from "@/components/pending";
 import { serviceLook } from "@/components/projects/data";
 import { StateWord } from "@/components/projects/parts";
 import { ServiceSummary } from "@/components/projects/service-summary";
-import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
-import { useSearchParams } from "@/lib/navigation";
+import { useIdParam, useSearchParams } from "@/lib/navigation";
+import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 import { imageChoice, repoChoice, SourcePicker } from "../../source-picker";
 import { SourceStep } from "../../source-step";
 
@@ -26,6 +26,7 @@ export const NewServiceView = () => {
     { label: project?.name ?? "Project", href: `/projects/${id}` },
     { label: "Add service", href: base }
   ]);
+  useDocumentTitle(project && titleOf("Add service", project.name, "Project"));
   if (!project) return <Pending queries={[read]} />;
   return (
     <div className="flex flex-col gap-5">

@@ -1,13 +1,6 @@
 //! GitHub: the App Meridian reads repositories as (made by hand on GitHub,
 //! its keys pasted and kept, and forgotten), the accounts it is installed
 //! on, and the repositories and branches it can read.
-//!
-//! - `GET /api/github` (getGitHub)
-//! - `PUT /api/github/app` (saveGitHubApp)
-//! - `DELETE /api/github/app` (deleteGitHubApp)
-//! - `GET /api/github/installations` (listGitHubInstallations)
-//! - `GET /api/github/repos` (listGitHubRepos)
-//! - `GET /api/github/repos/{owner}/{repo}/branches` (listGitHubBranches)
 
 use axum::Json;
 use axum::extract::State;
@@ -16,8 +9,8 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::model::{
-    ErrorBody, FormErrors, GitHubApp, GitHubAppInput, GitHubBranchList, GitHubInstallation,
-    GitHubInstallationList, GitHubRepo, GitHubRepoList, GitHubStatus, ListGitHubBranchesParams,
+    GitHubApp, GitHubAppInput, GitHubBranchList, GitHubInstallation, GitHubInstallationList,
+    GitHubRepo, GitHubRepoList, GitHubStatus, ListGitHubBranchesParams,
 };
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::form::FieldErrors;
@@ -46,11 +39,9 @@ async fn get_github(State(state): State<AppState>) -> Result<Json<GitHubStatus>,
     let app = app::load(state.store.read()).await?;
     Ok(Json(GitHubStatus {
         connected: state.git.app().is_some(),
-        can_keep: state.vault.is_some(),
         app: app.map(|a| GitHubApp {
             install_url: a.install_url(),
             name: a.name,
-            slug: a.slug,
             html_url: a.html_url,
             owner: a.owner,
         }),
@@ -77,7 +68,6 @@ pub(super) fn github_failure(err: GitError) -> ApiError {
     request_body(content = GitHubAppInput, content_type = "application/json"),
     responses(
         (status = 204, description = "Kept."),
-        (status = 422, description = "A field is missing, or GitHub refused the App ID and key or the webhook.", body = FormErrors),
     )
 )]
 async fn save_github_app(
@@ -96,15 +86,9 @@ async fn save_github_app(
             .inspect_err(|err| errors.add("private_key", err.message.clone()))
             .ok()
     });
-    if state.vault.is_none() {
-        errors.add("base", "can't be kept without MERIDIAN_SECRETS_KEY");
-    }
     let (Some(app_id), Some(key)) = (app_id, key) else {
         return Err(ApiError::invalid(errors));
     };
-    if !errors.is_empty() {
-        return Err(ApiError::invalid(errors));
-    }
     let info = state.git.app_info(&key).await.map_err(|err| {
         ApiError::invalid(FieldErrors::one(
             "private_key",
@@ -127,11 +111,11 @@ async fn save_github_app(
             ))
         })?;
     let mut tx = state.store.write().await?;
-    app::save(&mut tx, state.vault.as_ref(), app_id, &info, pem, &secret)
+    app::save(&mut tx, &state.vault, app_id, &info, pem, &secret)
         .await
         .map_err(ApiError::internal)?;
     tx.commit().await?;
-    github::use_app(&state.store, state.vault.as_ref(), &state.git).await;
+    github::use_app(&state.store, &state.vault, &state.git).await;
     tracing::info!(app = info.slug, "kept the GitHub App");
     state.changed();
     Ok(StatusCode::NO_CONTENT)
@@ -153,7 +137,7 @@ async fn delete_github_app(
     let mut tx = state.store.write().await?;
     app::forget(&mut tx).await.map_err(ApiError::internal)?;
     tx.commit().await?;
-    github::use_app(&state.store, state.vault.as_ref(), &state.git).await;
+    github::use_app(&state.store, &state.vault, &state.git).await;
     state.changed();
     Ok(StatusCode::NO_CONTENT)
 }
@@ -165,7 +149,6 @@ async fn delete_github_app(
     operation_id = "listGitHubInstallations",
     responses(
         (status = 200, description = "The installations, by account.", body = GitHubInstallationList),
-        (status = 503, description = "There is no App, or GitHub didn't answer.", body = ErrorBody),
     )
 )]
 async fn list_github_installations(
@@ -194,8 +177,6 @@ async fn list_github_installations(
     operation_id = "listGitHubRepos",
     responses(
         (status = 200, description = "The repositories, by name.", body = GitHubRepoList),
-        (status = 409, description = "The App can't read the repository.", body = ErrorBody),
-        (status = 503, description = "GitHub isn't connected or didn't answer.", body = ErrorBody),
     )
 )]
 async fn list_github_repos(
@@ -224,8 +205,6 @@ async fn list_github_repos(
     params(ListGitHubBranchesParams),
     responses(
         (status = 200, description = "The branches.", body = GitHubBranchList),
-        (status = 409, description = "The App can't read the repository.", body = ErrorBody),
-        (status = 503, description = "GitHub isn't connected or didn't answer.", body = ErrorBody),
     )
 )]
 async fn list_github_branches(

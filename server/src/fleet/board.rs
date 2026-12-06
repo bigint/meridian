@@ -1,8 +1,7 @@
 //! The board's data: every app on every server it targets or runs on,
 //! each a cell with its drift state. It loads with the same fixed set of
 //! queries however large the fleet, in one read transaction so the cells
-//! agree with each other; filtering, grouping and paging happen in memory
-//! (`layout`).
+//! agree with each other. The attention list is in `layout`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
@@ -10,12 +9,12 @@ use uuid::Uuid;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::state::{State, health_rank};
+use super::state::State;
 use crate::ingest;
 use crate::placement::Targets;
 use crate::servers::{Labels, Server};
 
-/// The server labels the board filters and groups by.
+/// The server labels the map filters by.
 pub const LABELS: [&str; 3] = ["region", "provider", "role"];
 
 #[derive(Debug, thiserror::Error)]
@@ -81,10 +80,6 @@ pub struct Cell {
     /// What the server reported running, never the deployment's version
     /// standing in for it. A container without a version counts as blank.
     pub versions: Vec<String>,
-    /// The worst health among its containers; blank when none said.
-    pub health: String,
-    /// The release's version; blank when there is none.
-    pub release: String,
 }
 
 impl Cell {
@@ -109,19 +104,10 @@ pub struct Project {
 #[derive(Clone, Debug, Default)]
 pub struct Filters {
     pub project: Option<Uuid>,
-    /// Part of a service's name, any case.
-    pub app_query: String,
     /// A service's whole name.
     pub service: String,
-    pub state: String,
-    /// A label to group by, "none", or blank for automatic.
-    pub group: String,
-    /// "apps" or "servers".
-    pub view: String,
-    pub page: i64,
     /// Server labels by key (region, provider, role).
     pub labels: Labels,
-    pub app_id: Option<Uuid>,
     pub server_id: Option<Uuid>,
 }
 
@@ -140,12 +126,6 @@ pub struct Board {
     /// whatever the filters.
     pub label_values: BTreeMap<String, Vec<String>>,
     pub(super) all: Vec<Cell>,
-}
-
-/// One container running a service on a server.
-struct Container {
-    version: String,
-    health: String,
 }
 
 impl Board {
@@ -205,6 +185,12 @@ impl Board {
                 board.all.push(cell);
             }
         }
+        let (apps, servers) = (&board.apps, &board.servers);
+        board.all.sort_by_cached_key(|c| {
+            let app = apps[&c.app_id].service.clone();
+            let server = servers[&c.server_id].name().to_owned();
+            (app, server, c.app_id, c.server_id)
+        });
         Ok(board)
     }
 
@@ -214,29 +200,20 @@ impl Board {
         &self,
         (app_id, server_id): (Uuid, Uuid),
         assigned: bool,
-        containers: &[Container],
+        containers: &[String],
     ) -> Option<Cell> {
         let host = self.servers.get(&server_id)?;
         let mut versions = Vec::new();
-        let mut health: Option<(&str, usize)> = None;
-        for c in containers {
-            push_unique(&mut versions, &c.version);
-            if !c.health.is_empty() {
-                let rank = health_rank(&c.health);
-                if health.is_none_or(|(_, worst)| rank < worst) {
-                    health = Some((&c.health, rank));
-                }
-            }
+        for version in containers {
+            push_unique(&mut versions, version);
         }
-        let release = self.releases.get(&app_id).cloned().unwrap_or_default();
-        let state = State::decide(assigned, &versions, &release, host.reporting, host.stale)?;
+        let release = self.releases.get(&app_id).map_or("", String::as_str);
+        let state = State::decide(assigned, &versions, release, host.reporting, host.stale)?;
         Some(Cell {
             app_id,
             server_id,
             state,
             versions,
-            health: health.map_or_default(|(h, _)| h.to_owned()),
-            release,
         })
     }
 }
@@ -265,13 +242,10 @@ async fn apps(
     .await
     .map_err(read("services"))?;
     let targets = Targets::load(&mut *db).await.map_err(read("targets"))?;
-    let query = filters.app_query.to_lowercase();
     let mut apps = HashMap::new();
     for sv in services {
-        if filters.app_id.is_some_and(|id| id != sv.id)
-            || filters.project.is_some_and(|id| id != sv.project_id)
+        if filters.project.is_some_and(|id| id != sv.project_id)
             || (!filters.service.is_empty() && sv.name != filters.service)
-            || (!query.is_empty() && !sv.name.to_lowercase().contains(&query))
         {
             continue;
         }
@@ -310,37 +284,34 @@ async fn releases(
     .collect())
 }
 
-/// The containers running each app on each server, as agents last reported.
+/// The versions of the containers running each app on each server, as
+/// agents last reported.
 async fn running(
     db: &mut PgConnection,
     apps: &HashMap<Uuid, App>,
     servers: &HashMap<Uuid, Host>,
-) -> Result<HashMap<(Uuid, Uuid), Vec<Container>>, FleetError> {
+) -> Result<HashMap<(Uuid, Uuid), Vec<String>>, FleetError> {
     #[derive(sqlx::FromRow)]
     struct Row {
         service_id: Uuid,
         server_id: Uuid,
         version: Option<String>,
-        health: Option<String>,
     }
     let placements = sqlx::query_as::<_, Row>(
-        "SELECT service_id, server_id, version, health
+        "SELECT service_id, server_id, version
            FROM placements WHERE state = 'running' AND service_id IS NOT NULL
            ORDER BY id",
     )
     .fetch_all(db)
     .await
     .map_err(read("placements"))?;
-    let mut running: HashMap<(Uuid, Uuid), Vec<Container>> = HashMap::new();
+    let mut running: HashMap<(Uuid, Uuid), Vec<String>> = HashMap::new();
     for p in placements {
         if apps.contains_key(&p.service_id) && servers.contains_key(&p.server_id) {
             running
                 .entry((p.service_id, p.server_id))
                 .or_default()
-                .push(Container {
-                    version: p.version.unwrap_or_default(),
-                    health: p.health.unwrap_or_default(),
-                });
+                .push(p.version.unwrap_or_default());
         }
     }
     Ok(running)

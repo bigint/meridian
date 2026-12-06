@@ -59,23 +59,7 @@ pub(super) async fn consider(
         image: None,
         actor: None,
     };
-    match deployments::queue_tx(&mut tx, state.vault.as_ref(), &request, now).await {
-        Ok(_) => {}
-        // It can't deploy until MERIDIAN_SECRETS_KEY is set: the head is
-        // recorded, so the next push tries again. Nothing was written
-        // before the variables failed to open.
-        Err(DeployError::NoVault) => {
-            service::set_head(&mut *tx, svc.id, seen.sha, now).await?;
-            tx.commit().await?;
-            tracing::warn!(
-                service = %svc.id,
-                head = seen.sha,
-                "a push can't deploy: the service's variables need MERIDIAN_SECRETS_KEY"
-            );
-            return Ok(());
-        }
-        Err(err) => return Err(err.into()),
-    }
+    deployments::queue_tx(&mut tx, &state.vault, &request, now).await?;
     tx.commit().await?;
     state.live.changed();
     Ok(())

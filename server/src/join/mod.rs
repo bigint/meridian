@@ -1,23 +1,10 @@
-//! Owned by server-live: bringing a server into Meridian. A one-use join
-//! token (made by `meridian join-token` or the Servers page) is traded at
+//! Bringing a server into Meridian. A one-use join token (made by
+//! `meridian join-token` or the Servers page) is traded at
 //! `POST /agent/join` for the server's row, its node index when it is a node
 //! (the lowest free one), and an agent token of its own. Servers reach each
 //! other at their tailnet names; each node's containers have
 //! `10.211.<node>.0/24`, which the node advertises to the tailnet as a
 //! subnet route.
-//!
-//! Interface others use, all implemented here already:
-//! - [`valid_roles`], [`valid_added_roles`], [`create_token`],
-//!   [`TOKEN_TTL`]: the CLI and the join-token endpoint.
-//! - [`delete`] and [`JoinError::NotFound`]: the delete-server endpoint.
-//! - [`server_for`]: the live server whose agent token a request carries,
-//!   for `/agent/desired`, `/agent/reports` and `/agent/builds/*`.
-//! - [`subnet`]: a node's container subnet, for `/agent/desired` and the
-//!   server page.
-//!
-//! - [`bearer`]: the bearer token of an agent's request.
-//!
-//! Routes: `POST /agent/join` in [`routes`], outside `openapi.yaml`.
 
 mod admit;
 mod handler;

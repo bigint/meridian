@@ -20,10 +20,6 @@ struct Cli {
 }
 
 #[derive(Debug, Subcommand)]
-#[expect(
-    clippy::doc_markdown,
-    reason = "clap prints these as help, where backticks would show"
-)]
 enum Command {
     /// Build Meridian's deployments. Reads MERIDIAN_URL, MERIDIAN_TOKEN,
     /// BUILDKIT_HOST, MERIDIAN_REGISTRY and MERIDIAN_REGISTRY_LOCK.

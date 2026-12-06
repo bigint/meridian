@@ -5,9 +5,6 @@
 //! cookie is sent to sign in first ([`sign_in`]). Without it, as in
 //! development, where Vite serves the app and sends the API here, anything
 //! else is a 404.
-//!
-//! Interface others use: [`Files`], made from the config, and [`serve`], the
-//! router's fallback.
 
 mod files;
 mod sign_in;

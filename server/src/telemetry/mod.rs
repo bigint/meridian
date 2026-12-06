@@ -1,18 +1,11 @@
-//! Owned by server-obs: agents' telemetry. `POST /agent/telemetry` takes a
+//! Agents' telemetry. `POST /agent/telemetry` takes a
 //! batch of host and container metrics, logs or HTTP requests while history
 //! is connected and writes it to ClickHouse; [`BuildLogs`] ships builds' log
 //! lines there too, batched.
-//!
-//! Interface others use: [`BuildLogs::append`], called by build jobs (owned
-//! by server-deploy) with each chunk of a build's log.
-//!
-//! Routes: `POST /agent/telemetry` in [`routes`], outside
-//! `openapi.yaml`. Background: the build-log shipper, in [`spawn`].
 
 mod buildlogs;
 mod ingest;
 mod levels;
-mod limit;
 mod resolve;
 mod rows;
 

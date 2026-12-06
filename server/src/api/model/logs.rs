@@ -21,7 +21,6 @@ pub struct LogSource {
     /// The service it runs, if any.
     #[schema(required)]
     pub service_id: Option<Uuid>,
-    #[schema(value_type = isize)]
     pub tone: usize,
 }
 
@@ -58,18 +57,11 @@ pub struct LogView {
     pub grant: String,
     pub sources: Vec<LogSource>,
     pub targets: StringMap,
-    /// The service a service's page is about.
-    #[schema(required)]
-    pub service: Option<NamedRef>,
     #[schema(required)]
     pub placement: Option<LogPlacement>,
-    #[schema(value_type = isize)]
-    pub servers_count: usize,
-    #[schema(value_type = isize)]
     pub proxy_servers: usize,
     /// How many more containers the page is about than it streams: past
     /// the most one page reads at once, the rest are left out.
-    #[schema(value_type = isize)]
     pub hidden: usize,
     /// How many days ClickHouse keeps logs.
     pub log_days: i64,

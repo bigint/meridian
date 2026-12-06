@@ -7,7 +7,7 @@
 # workspace:
 #
 #   docker build -t meridian .
-#   docker run -d -p 127.0.0.1:3000:80 -e MERIDIAN_DATABASE_URL=postgres://… -e MERIDIAN_CLICKHOUSE_URL=http://… -e MERIDIAN_SECRET_KEY=$(openssl rand -hex 64) -e MERIDIAN_URL=http://localhost:3000 meridian
+#   docker run -d -p 127.0.0.1:3000:80 -e MERIDIAN_DATABASE_URL=postgres://… -e MERIDIAN_CLICKHOUSE_URL=http://… -e MERIDIAN_SECRET_KEY=$(openssl rand -hex 64) -e MERIDIAN_SECRETS_KEY=$(openssl rand -base64 32) -e MERIDIAN_URL=http://localhost:3000 meridian
 #
 # The server is cross-compiled to static musl on the build machine's own
 # platform with cargo-zigbuild, so a multi-platform build needs no emulation.
@@ -181,7 +181,7 @@ ENTRYPOINT ["/usr/bin/tini", "--"]
 EXPOSE 80
 CMD ["/meridian/bin/meridian"]
 
-# /up answers 200 once Postgres answers. The host check and the HTTPS
-# redirect leave it out, so a plain local request reaches it.
+# /up answers 200 once Postgres answers. The host check leaves it out, so a
+# plain local request reaches it.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=2m \
   CMD ["/meridian/bin/meridian", "healthcheck"]

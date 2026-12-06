@@ -7,9 +7,7 @@ use axum::http::StatusCode;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::model::{
-    Field, FormErrors, HubLocation, HubLocationRequest, Settings, UserSettingsRequest,
-};
+use super::model::{Field, HubLocation, HubLocationRequest, Settings, UserSettingsRequest};
 use super::servers::check_coordinates;
 use super::session::{auth_failure, user_json};
 use super::{ApiError, AppState, JsonBody, SignedIn};
@@ -60,7 +58,6 @@ async fn get_settings(
     request_body = HubLocationRequest,
     responses(
         (status = 204, description = "Saved."),
-        (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
 async fn update_hub_location(
@@ -117,7 +114,6 @@ async fn update_hub_location(
     request_body = UserSettingsRequest,
     responses(
         (status = 204, description = "Saved. A new password signs out every other session."),
-        (status = 422, description = "The form has problems, current_password among them when it is missing or wrong.", body = FormErrors),
     )
 )]
 async fn update_user_settings(

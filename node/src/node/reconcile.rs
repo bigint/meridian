@@ -98,8 +98,6 @@ pub struct Node {
     pub(super) offline: Option<Arc<Offline>>,
     /// Where [`Node::offline`] is saved.
     offline_store: Store,
-    /// When reports may be sent again, after Meridian asked for a pause.
-    pub(super) reports_paused_until: Option<tokio::time::Instant>,
     /// A report failed this pass: send no more in it.
     pub(super) reports_held: bool,
     /// The tunnel connectors Meridian last took from this process, and
@@ -169,7 +167,6 @@ impl Node {
             last: None,
             offline: offline.map(Arc::new),
             offline_store,
-            reports_paused_until: None,
             reports_held: false,
             connectors_sent: None,
             tailnet_name: crate::env_set("MERIDIAN_TAILNET_NAME"),

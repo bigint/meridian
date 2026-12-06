@@ -1,6 +1,6 @@
 //! Desired state. `GET /agent/desired` tells a server, by its agent token,
-//! what it should run: its container subnet, the Cloudflare tunnel's token, the routes,
-//! the private names' copies on other nodes, a unit for each service that
+//! what it should run: its container subnet, the Cloudflare tunnel's token,
+//! the routes, the private names' copies on other nodes, a unit for each service that
 //! targets it with its variables opened, and what to remove, with its
 //! revision as the ETag so an unchanged answer is a 304.
 //! `POST /agent/reports` keeps how each unit went and settles deployments;
@@ -16,8 +16,7 @@
 //! A service with a volume that moves to another node takes its data along,
 //! through Meridian (see `volumes`).
 //!
-//! Routes: all in [`routes`], outside `openapi.yaml`. The bodies are
-//! `meridian_proto::node`'s.
+//! The bodies are `meridian_proto::node`'s.
 
 mod report;
 mod state;
@@ -42,7 +41,7 @@ use time::OffsetDateTime;
 use crate::api::{ApiError, AppState};
 use crate::cloudflare;
 use crate::ingest;
-use crate::join::{self, JoinError, json_line};
+use crate::join::{self, json_line};
 use crate::placement::PlacementError;
 use crate::servers::Server;
 use crate::service::{CredentialsError, VariablesError};
@@ -53,16 +52,12 @@ pub use self::state::desired_for;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DesiredError {
-    #[error("deployment {0}: its variables need MERIDIAN_SECRETS_KEY")]
-    NoVault(Uuid),
     #[error("deployment {0}: its settings don't fit a unit")]
     Settings(Uuid),
     #[error("desired state")]
     Variables(#[from] VariablesError),
     #[error("desired state")]
     Credentials(#[from] CredentialsError),
-    #[error("desired state")]
-    Join(#[from] JoinError),
     #[error("desired state")]
     Tunnel(#[from] cloudflare::CloudflareError),
     #[error("desired state")]
@@ -108,12 +103,11 @@ async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response 
         Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
         Err(err) => return ApiError::internal(err).into_response(),
     };
-    let desired =
-        match desired_for(&state.store, state.vault.as_ref(), &server, state.started).await {
-            Ok(Some(desired)) => desired,
-            Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
-            Err(err) => return ApiError::internal(err).into_response(),
-        };
+    let desired = match desired_for(&state.store, &state.vault, &server, state.started).await {
+        Ok(Some(desired)) => desired,
+        Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
+        Err(err) => return ApiError::internal(err).into_response(),
+    };
     if let Err(err) = fetched(&state.store, &server, store::now()).await {
         tracing::warn!(
             server_id = %server.id,

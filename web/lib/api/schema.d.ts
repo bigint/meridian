@@ -133,7 +133,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The services by servers grid, what needs attention, and the filters */
+        /** The services by servers grid and what needs attention */
         get: operations["getBoard"];
         put?: never;
         post?: never;
@@ -219,7 +219,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The newest deployments fleet-wide, with their service and project */
+        /** The newest deployments fleet-wide, with their service */
         get: operations["listRecentDeployments"];
         put?: never;
         post?: never;
@@ -253,7 +253,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Agent tokens, and the servers whose agents are silent or never reported */
+        /** Agent tokens */
         get: operations["listAgentTokens"];
         put?: never;
         /** Create a token; it is shown once */
@@ -918,15 +918,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/integrations": {
+    "/api/cloudflare": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** The keys Meridian reaches other services with, and how each one is doing */
-        get: operations["listIntegrations"];
+        /** The token, the tunnel, and every service's domain with its DNS record */
+        get: operations["getCloudflare"];
         put?: never;
         post?: never;
         delete?: never;
@@ -935,7 +935,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/integrations/{key}": {
+    "/api/cloudflare/token": {
         parameters: {
             query?: never;
             header?: never;
@@ -943,11 +943,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Check a key's value with the service it is for, then keep it, sealed when it is secret */
-        put: operations["setIntegration"];
+        /** Check the token with Cloudflare, then keep it sealed */
+        put: operations["setCloudflareToken"];
         post?: never;
-        /** Forget a key; for CLOUDFLARE_API_TOKEN, first delete the tunnel and records Meridian made */
-        delete: operations["deleteIntegration"];
+        /** Forget the token, after deleting the tunnel and records Meridian made */
+        delete: operations["deleteCloudflareToken"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1021,8 +1021,6 @@ export interface components {
              */
             install: string;
             tokens: components["schemas"]["AgentTokenInfo"][];
-            silent: components["schemas"]["ServerSummary"][];
-            never: components["schemas"]["ServerSummary"][];
         };
         AttentionItem: {
             state: components["schemas"]["DriftState"];
@@ -1036,18 +1034,8 @@ export interface components {
             paused: boolean;
         };
         Board: {
-            /** @enum {string} */
-            view: "services" | "servers";
-            group_by: string | null;
-            state: components["schemas"]["DriftState"] | null;
-            page: number;
-            pages: number;
-            rows: number;
-            summary: {
-                [key: string]: number;
-            };
             attention: components["schemas"]["AttentionItem"][];
-            groups: components["schemas"]["BoardGroup"][];
+            cells: components["schemas"]["BoardCell"][];
             services: components["schemas"]["BoardService"][];
             servers: components["schemas"]["BoardServer"][];
         };
@@ -1059,23 +1047,9 @@ export interface components {
             state: components["schemas"]["DriftState"];
             versions: string[];
             version: string | null;
-            health: string | null;
-            release: string | null;
-        };
-        BoardGroup: {
-            name: string;
-            rows: string[];
-            columns: string[];
-            cells: components["schemas"]["BoardCell"][];
         };
         BoardPage: components["schemas"]["Board"] & {
-            projects: components["schemas"]["NamedRef"][];
             getting_started: components["schemas"]["GettingStarted"];
-            /** @description Each server label's values, by label, for the label filters. */
-            label_values: {
-                [key: string]: string[];
-            };
-            filters: components["schemas"]["StringMap"];
         };
         BoardServer: {
             /** Format: uuid */
@@ -1096,13 +1070,11 @@ export interface components {
             /** Format: uuid */
             project_id: string;
             project_name: string;
-            release: string | null;
         };
         BuildLog: {
             log: string;
             /** @description True when the log lost its start to the 1 MiB a deployment keeps: log is the end of it. */
             truncated: boolean;
-            status: components["schemas"]["DeploymentStatus"];
             deployment: components["schemas"]["Deployment"];
             /**
              * Format: int64
@@ -1113,10 +1085,9 @@ export interface components {
         ClickHouseHealth: {
             ready: boolean;
             version: string;
-            address: string;
-            database: string;
-            user: string;
+            /** Format: int64 */
             event_days: number;
+            /** Format: int64 */
             metrics_days: number;
             tables: components["schemas"]["ClickHouseTable"][];
         };
@@ -1126,8 +1097,47 @@ export interface components {
             rows: number;
             /** Format: int64 */
             bytes: number;
+        };
+        Cloudflare: {
+            token_set: boolean;
+            /** @description How it is doing, in a few words; null while the token isn't set. */
+            status: string | null;
+            tone: components["schemas"]["Tone"] | null;
+            problems: string[];
+            tunnel: components["schemas"]["CloudflareTunnel"] | null;
+            /** @description Every service's domains, by name, with their DNS records as Meridian last made them. */
+            domains: components["schemas"]["CloudflareDomain"][];
+        };
+        CloudflareDomain: {
+            name: string;
+            /** Format: uuid */
+            service_id: string;
+            service_name: string;
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            /** @description The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel. For a domain outside the zones, where to send it. */
+            target: string | null;
+            dns: components["schemas"]["DnsState"] | null;
+            dns_error: string | null;
+        };
+        CloudflareRemoved: {
+            left: string[];
+        };
+        CloudflareToken: {
+            value: string;
+        };
+        CloudflareTunnel: {
+            /** @description The name Meridian gave it at Cloudflare. */
+            name: string;
+            /** @description What Cloudflare last said, such as inactive, healthy, degraded or down; null until checked. */
+            status: string | null;
+            /** @description How many connections the nodes' connectors hold open. */
+            connections: number;
+            /** @description Why the last check or make failed. */
+            error: string | null;
             /** Format: date-time */
-            oldest: string | null;
+            checked_at: string | null;
         };
         Database: {
             postgres: components["schemas"]["PostgresHealth"];
@@ -1144,8 +1154,6 @@ export interface components {
             at: number;
             /** Format: uuid */
             deployment_id: string;
-            /** Format: uuid */
-            service_id: string;
             label: string;
         };
         Deployment: {
@@ -1153,7 +1161,10 @@ export interface components {
             id: string;
             /** Format: uuid */
             service_id: string;
-            /** @enum {string} */
+            /**
+             * @description Why a deployment was made.
+             * @enum {string}
+             */
             kind: "push" | "manual" | "rollback" | "redeploy";
             /** @description The commit it builds; null for a deployment of an image. */
             commit_sha: string | null;
@@ -1187,8 +1198,13 @@ export interface components {
         DeploymentList: {
             deployments: components["schemas"]["Deployment"][];
         };
-        /** @enum {string} */
+        /**
+         * @description Where a deployment stands.
+         * @enum {string}
+         */
         DeploymentStatus: "queued" | "building" | "deploying" | "active" | "failed" | "cancelled" | "removed";
+        /** @enum {string} */
+        DnsState: "ok" | "pending" | "problem" | "outside";
         DomainInput: {
             /** @description Such as shop.example.com. */
             name: string;
@@ -1201,9 +1217,6 @@ export interface components {
          * @enum {string}
          */
         DriftState: "in_sync" | "missing" | "stray" | "stale" | "unknown";
-        Error: {
-            error: string;
-        };
         FirstRunRequest: {
             setup_code: string;
             name: string;
@@ -1214,11 +1227,6 @@ export interface components {
             open: boolean;
             /** @description The server's version, such as 0.9.2, or dev. */
             version: string;
-        };
-        FormErrors: {
-            errors: {
-                [key: string]: string[];
-            };
         };
         GeoPoint: {
             /** Format: double */
@@ -1233,7 +1241,6 @@ export interface components {
         };
         GitHubApp: {
             name: string;
-            slug: string;
             /** @description Its page on GitHub. */
             html_url: string;
             /** @description The account that owns it. */
@@ -1272,8 +1279,6 @@ export interface components {
         GitHubStatus: {
             /** @description Whether Meridian has a GitHub App whose key it can open. */
             connected: boolean;
-            /** @description False without `MERIDIAN_SECRETS_KEY`, which seals the App's key. */
-            can_keep: boolean;
             app: components["schemas"]["GitHubApp"] | null;
             /** @description The App's webhook URL: `MERIDIAN_URL`'s `/hooks/github`. */
             webhook_url: string;
@@ -1306,7 +1311,10 @@ export interface components {
              * @description Unix seconds
              */
             to: number;
-            /** @description Seconds */
+            /**
+             * Format: int64
+             * @description Seconds
+             */
             step: number;
             series: components["schemas"]["HistoryLine"][];
             deploys: components["schemas"]["DeployMarker"][];
@@ -1344,20 +1352,10 @@ export interface components {
             /** Format: int64 */
             requests: number;
             /**
-             * Format: int64
-             * @description Responses with status 500 and up
-             */
-            errors: number;
-            /**
              * Format: double
              * @description Milliseconds
              */
             p95: number | null;
-            /**
-             * Format: int64
-             * @description Bytes sent to clients
-             */
-            bytes: number;
         };
         /** @enum {string} */
         HistoryUnit: "cores" | "percent" | "bytes" | "bytes/s" | "load" | "req/min" | "ms" | "count";
@@ -1368,6 +1366,7 @@ export interface components {
             /** @description Such as "http is kept for 14 days" */
             message: string;
             table?: string;
+            /** Format: int64 */
             days?: number;
             metric?: string;
         };
@@ -1385,63 +1384,6 @@ export interface components {
             latitude: number | null;
             /** Format: double */
             longitude: number | null;
-        };
-        Integration: {
-            /** @description Such as CLOUDFLARE_API_TOKEN. */
-            key: string;
-            removable: boolean;
-            set: boolean;
-            /** @description How it is doing, in a few words. */
-            status: string | null;
-            /** @enum {string|null} */
-            tone: "ok" | "warn" | "bad" | null;
-            problems: string[];
-        };
-        IntegrationDomain: {
-            name: string;
-            /** Format: uuid */
-            service_id: string;
-            service_name: string;
-            /** Format: uuid */
-            project_id: string;
-            project_name: string;
-            /** @description The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel. For a domain outside the zones, where to send it. */
-            target: string | null;
-            /**
-             * @description ok: Meridian made the CNAME to the tunnel. pending: not made yet. problem: the last pass couldn't make it (dns_error says why). outside: in no zone the token sees, so served with no record of Meridian's; someone else sends it to the tunnel, such as a Cloudflare for SaaS custom hostname. null while Cloudflare isn't connected.
-             * @enum {string|null}
-             */
-            dns: "ok" | "pending" | "problem" | "outside" | null;
-            dns_error: string | null;
-        };
-        IntegrationList: {
-            keys: components["schemas"]["Integration"][];
-            /** @description False without MERIDIAN_SECRETS_KEY, which seals the secrets. */
-            can_keep: boolean;
-            /** @description The Cloudflare tunnel every node runs a connector of; empty while Cloudflare isn't connected. */
-            tunnels: components["schemas"]["IntegrationTunnel"][];
-            /** @description Every service's domains, by name, with their DNS records as Meridian last made them. */
-            domains: components["schemas"]["IntegrationDomain"][];
-        };
-        IntegrationRemoved: {
-            left: string[];
-        };
-        IntegrationTunnel: {
-            /** @description The name Meridian gave it at Cloudflare. */
-            name: string;
-            /** @description Cloudflare's id for it; null until Cloudflare made it. */
-            id: string | null;
-            /** @description What Cloudflare last said, such as inactive, healthy, degraded or down; null until checked. */
-            status: string | null;
-            /** @description How many connections the nodes' connectors hold open. */
-            connections: number;
-            /** @description Why the last check or make failed. */
-            error: string | null;
-            /** Format: date-time */
-            checked_at: string | null;
-        };
-        IntegrationValue: {
-            value: string;
         };
         JoinTokenCreated: {
             command: string;
@@ -1581,7 +1523,10 @@ export interface components {
             lines?: components["schemas"]["LiveLine"][];
             /** @description The lines are from before the page asked: what the agent kept */
             backlog?: boolean;
-            /** @description Lines the agent dropped since the last batch */
+            /**
+             * Format: int64
+             * @description Lines the agent dropped since the last batch
+             */
             dropped?: number;
             /** @description The container stopped */
             ended?: boolean;
@@ -1640,9 +1585,7 @@ export interface components {
             grant: string;
             sources: components["schemas"]["LogSource"][];
             targets: components["schemas"]["StringMap"];
-            service: components["schemas"]["NamedRef"] | null;
             placement: components["schemas"]["LogPlacement"] | null;
-            servers_count: number;
             proxy_servers: number;
             /**
              * @description How many more containers the page is about than it streams: past
@@ -1723,9 +1666,6 @@ export interface components {
         PostgresHealth: {
             ready: boolean;
             version: string;
-            address: string;
-            database: string;
-            user: string;
             /** Format: int64 */
             bytes: number | null;
         };
@@ -1733,6 +1673,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** Format: int64 */
             services_count: number;
             /** Format: date-time */
             created_at: string;
@@ -1819,7 +1760,10 @@ export interface components {
             before?: string;
             /** @description A cursor from an earlier page: the rows newer than it, the oldest first in the page */
             after?: string;
-            /** @description Rows a page; 100 when left out */
+            /**
+             * Format: int64
+             * @description Rows a page; 100 when left out
+             */
             limit?: number;
             /** @description Whether to count the histogram; true when left out. False skips that read, and the answer's histogram has its step and no buckets. */
             histogram?: boolean;
@@ -1827,8 +1771,6 @@ export interface components {
         QueryResult: {
             /** @enum {string} */
             source: "logs" | "build_logs" | "http";
-            /** @description The rows' fields, in order */
-            columns: string[];
             /** @description Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now, or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica, stream, message and attributes; build_logs rows add level and message; http rows add status, method, host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto, rx_bytes, tx_bytes, cf_ray and trace (X-Meridian-Trace: the Cloudflare location, each node's region, then the ray, `cf-lhr::edge-blr-01::<ray>`). */
             rows: {
                 [key: string]: unknown;
@@ -1861,7 +1803,6 @@ export interface components {
         QueryStream: "stdout" | "stderr";
         RecentDeployment: components["schemas"]["Deployment"] & {
             service: components["schemas"]["NamedRef"];
-            project: components["schemas"]["NamedRef"];
         };
         RecentDeploymentList: {
             deployments: components["schemas"]["RecentDeployment"][];
@@ -1885,7 +1826,9 @@ export interface components {
             username: string;
         };
         RetentionInput: {
+            /** Format: int64 */
             event_days: number;
+            /** Format: int64 */
             metrics_days: number;
         };
         ServerDetail: components["schemas"]["ServerSummary"] & {
@@ -1920,6 +1863,7 @@ export interface components {
             /** Format: double */
             longitude: number | null;
             agent_version: string | null;
+            /** Format: int64 */
             interval_seconds: number | null;
             /** Format: date-time */
             last_seen_at: string | null;
@@ -1935,15 +1879,16 @@ export interface components {
         ServiceCreated: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            deployment_id: string;
         };
         ServiceDetail: {
             /** Format: uuid */
             id: string;
             name: string;
             project: components["schemas"]["NamedRef"];
-            /** @description How many variables it has. Their values are never part of this answer. */
+            /**
+             * Format: int64
+             * @description How many variables it has. Their values are never part of this answer.
+             */
             variables_count: number;
             settings: components["schemas"]["ServiceSettings"];
             draft: components["schemas"]["ServiceSettings"] | null;
@@ -1979,6 +1924,7 @@ export interface components {
             name: string;
             source: components["schemas"]["ServiceSource"];
             /**
+             * Format: int64
              * @description The port it listens on, which Meridian sets PORT to; 8080 when
              *     left out.
              */
@@ -1992,23 +1938,32 @@ export interface components {
              */
             node_ids: string[];
         };
+        /** @description What Docker does when the service's container exits. */
         ServiceRestart: {
             /** @enum {string} */
             policy: "no" | "on-failure" | "always";
+            /** Format: int64 */
             max_retries: number;
         };
+        /**
+         * @description A service's settings, as the UI edits them and a deployment keeps them.
+         *     Unset commands, health path and volume path, and no watch paths, are
+         *     left out.
+         */
         ServiceSettings: {
             source: components["schemas"]["ServiceSource"];
             build_command?: string;
             start_command?: string;
+            /** Format: int64 */
             port: number;
             /**
              * @description The path a new container must answer 2xx or 3xx at, asked for the
-             *     service's public domain, before it takes traffic. None waits only
+             *     service's public domain, before it takes traffic; none waits only
              *     for its port to take connections.
              */
             health_path?: string;
             /**
+             * Format: int64
              * @description How long a new container has to pass its health check, in seconds:
              *     1 to 600.
              */
@@ -2016,40 +1971,53 @@ export interface components {
             restart: components["schemas"]["ServiceRestart"];
             auto_deploy: boolean;
             /**
-             * @description Where the service's volume is mounted in its container, an absolute
-             *     path. A service with a volume runs on one node, and a deploy stops
-             *     it before starting the new one.
+             * @description Where the service's volume is mounted in its container: an absolute
+             *     path, if it has one; with one the service runs on one node, the
+             *     first it names, where its data lives.
              */
             volume_path?: string;
             /**
+             * Format: int64
              * @description The most memory each of its containers may use, in MiB; 0 for no
              *     limit.
              */
             memory_mib: number;
             /**
+             * Format: int64
              * @description The most CPU each of its containers may use, in thousandths of a
              *     core (500 is half a core); 0 for no limit.
              */
             cpu_millicores: number;
             /**
              * @description For a repository service: gitignore-style patterns, `!` before one
-             *     to exclude, of the files a push must change to deploy. None is
+             *     to exclude, of the files a push must change to deploy. Empty is
              *     every file under the root directory.
              */
             watch_paths?: string[];
         };
+        /**
+         * @description Where a service's image comes from: a GitHub repository's branch that
+         *     Meridian builds, or an image someone else built. The parts that don't
+         *     apply are left out.
+         */
         ServiceSource: {
-            /** @enum {string} */
+            /**
+             * @description What kind of source a service has.
+             * @enum {string}
+             */
             kind: "repo" | "image";
+            /** @description `owner/name`. */
             repo?: string;
             branch?: string;
+            /** @description The directory to build in; none is the repository's root. */
             root_dir?: string;
             /**
-             * @description The Dockerfile to build with, relative to the root directory, which
-             *     stays the build's context. None uses the root directory's
-             *     `Dockerfile` when it has one, else Railpack.
+             * @description The Dockerfile to build with, relative to `root_dir`, which stays the
+             *     build's context; none is `Dockerfile` there when it has one, else
+             *     Railpack.
              */
             dockerfile_path?: string;
+            /** @description A full image reference with a tag or a digest. */
             image?: string;
         };
         ServiceSummary: {
@@ -2076,6 +2044,8 @@ export interface components {
         StringMap: {
             [key: string]: string;
         };
+        /** @enum {string} */
+        Tone: "ok" | "warn" | "bad";
         User: {
             /** Format: uuid */
             id: string;
@@ -2112,53 +2082,7 @@ export interface components {
             filters: components["schemas"]["StringMap"];
         };
     };
-    responses: {
-        /** @description A parameter is wrong (E_PARAM). */
-        HistoryInvalid: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["HistoryError"];
-            };
-        };
-        /** @description ClickHouse isn't answering (E_HISTORY_UNAVAILABLE). */
-        HistoryUnavailable: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["HistoryError"];
-            };
-        };
-        /** @description Not signed in. */
-        NotSignedIn: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["Error"];
-            };
-        };
-        /** @description The range is wrong (E_RANGE), the cursor or limit is wrong (E_PAGE), or the read hit a limit (E_LIMIT). */
-        QueryInvalid: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["QueryError"];
-            };
-        };
-        /** @description The request can't be read: its JSON body, or a path or query parameter, is missing or of the wrong type. */
-        Unreadable: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["Error"];
-            };
-        };
-    };
+    responses: never;
     parameters: never;
     requestBodies: never;
     headers: never;
@@ -2177,15 +2101,6 @@ export interface operations {
         responses: {
             /** @description The database answers. */
             200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-            /** @description Not ready yet. */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2213,7 +2128,6 @@ export interface operations {
                     "application/json": components["schemas"]["SessionInfo"];
                 };
             };
-            401: components["responses"]["NotSignedIn"];
         };
     };
     signIn: {
@@ -2236,16 +2150,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            400: components["responses"]["Unreadable"];
-            /** @description Wrong email address or password. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
             };
         };
     };
@@ -2309,25 +2213,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            /** @description A user already exists. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The form has problems. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
     getSettings: {
@@ -2348,7 +2233,6 @@ export interface operations {
                     "application/json": components["schemas"]["Settings"];
                 };
             };
-            401: components["responses"]["NotSignedIn"];
         };
     };
     updateHubLocation: {
@@ -2370,17 +2254,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description The form has problems. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
             };
         };
     };
@@ -2404,17 +2277,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description The form has problems, current_password among them when it is missing or wrong. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
     jump: {
@@ -2437,23 +2299,12 @@ export interface operations {
                     "application/json": components["schemas"]["JumpResults"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
         };
     };
     getBoard: {
         parameters: {
             query?: {
                 project?: string;
-                /** @description Part of a service's name, any case. */
-                q?: string;
-                state?: string;
-                group?: string;
-                view?: string;
-                page?: number;
-                region?: string;
-                provider?: string;
-                role?: string;
             };
             header?: never;
             path?: never;
@@ -2470,16 +2321,12 @@ export interface operations {
                     "application/json": components["schemas"]["BoardPage"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
         };
     };
     getMap: {
         parameters: {
             query?: {
                 project?: string;
-                /** @description Part of a service's name, any case. */
-                q?: string;
                 /** @description A service's whole name. */
                 service?: string;
                 region?: string;
@@ -2501,17 +2348,11 @@ export interface operations {
                     "application/json": components["schemas"]["WorldMap"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
         };
     };
     listServers: {
         parameters: {
-            query?: {
-                q?: string;
-                /** @description Only servers whose agent is not reporting: gone silent, or never heard from. */
-                silent?: boolean;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -2527,8 +2368,6 @@ export interface operations {
                     "application/json": components["schemas"]["ServerList"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
         };
     };
     getServer: {
@@ -2551,17 +2390,6 @@ export interface operations {
                     "application/json": components["schemas"]["ServerDetail"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such server. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     deleteServer: {
@@ -2581,17 +2409,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such server. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
             };
         };
     };
@@ -2617,26 +2434,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such server. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The form has problems. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
     listRecentDeployments: {
@@ -2659,17 +2456,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecentDeploymentList"];
-                };
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description A parameter is wrong. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
                 };
             };
         };
@@ -2696,17 +2482,6 @@ export interface operations {
                     "application/json": components["schemas"]["JoinTokenCreated"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description The form has problems. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
     listAgentTokens: {
@@ -2727,7 +2502,6 @@ export interface operations {
                     "application/json": components["schemas"]["AgentTokenList"];
                 };
             };
-            401: components["responses"]["NotSignedIn"];
         };
     };
     createAgentToken: {
@@ -2752,17 +2526,6 @@ export interface operations {
                     "application/json": components["schemas"]["AgentTokenCreated"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description The form has problems. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
     revokeAgentToken: {
@@ -2782,17 +2545,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such token. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
             };
         };
     };
@@ -2814,17 +2566,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogView"];
-                };
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -2849,17 +2590,6 @@ export interface operations {
                     "application/json": components["schemas"]["LogContainers"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     placementLogs: {
@@ -2880,17 +2610,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogView"];
-                };
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such container. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -2915,17 +2634,6 @@ export interface operations {
                     "application/json": components["schemas"]["LogView"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such project. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     projectLogContainers: {
@@ -2948,17 +2656,6 @@ export interface operations {
                     "application/json": components["schemas"]["LogContainers"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such project. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     fleetTraffic: {
@@ -2979,7 +2676,6 @@ export interface operations {
                     "application/json": components["schemas"]["LogView"];
                 };
             };
-            401: components["responses"]["NotSignedIn"];
         };
     };
     historySeries: {
@@ -2991,7 +2687,7 @@ export interface operations {
                 /** @description Comma list: cpu, cpu_percent, memory, memory_percent, network_rx, network_tx, disk_read, disk_write, load1, disk_used, requests, errors_4xx, errors_5xx, error_rate, p50, p95, p99, egress */
                 metrics: string;
                 range?: "1h" | "6h" | "24h" | "7d" | "30d";
-                by?: "service" | "server" | "replica" | "status_class" | "country";
+                by?: "service" | "server" | "replica" | "status_class";
             };
             header?: never;
             path?: never;
@@ -3008,9 +2704,6 @@ export interface operations {
                     "application/json": components["schemas"]["HistorySeries"];
                 };
             };
-            401: components["responses"]["NotSignedIn"];
-            422: components["responses"]["HistoryInvalid"];
-            503: components["responses"]["HistoryUnavailable"];
         };
     };
     historySummary: {
@@ -3036,9 +2729,6 @@ export interface operations {
                     "application/json": components["schemas"]["HistorySummary"];
                 };
             };
-            401: components["responses"]["NotSignedIn"];
-            422: components["responses"]["HistoryInvalid"];
-            503: components["responses"]["HistoryUnavailable"];
         };
     };
     historyTop: {
@@ -3048,7 +2738,7 @@ export interface operations {
                 /** @description The server, project, service or deployment; not for fleet. */
                 id?: string;
                 range?: "1h" | "6h" | "24h" | "7d" | "30d";
-                by: "service" | "country" | "status" | "client_ip";
+                by: "service" | "country" | "status";
                 limit?: number;
             };
             header?: never;
@@ -3066,9 +2756,6 @@ export interface operations {
                     "application/json": components["schemas"]["HistoryTop"];
                 };
             };
-            401: components["responses"]["NotSignedIn"];
-            422: components["responses"]["HistoryInvalid"];
-            503: components["responses"]["HistoryUnavailable"];
         };
     };
     getDatabase: {
@@ -3089,7 +2776,6 @@ export interface operations {
                     "application/json": components["schemas"]["Database"];
                 };
             };
-            401: components["responses"]["NotSignedIn"];
         };
     };
     updateRetention: {
@@ -3111,17 +2797,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description The form has problems. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
             };
         };
     };
@@ -3145,18 +2820,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description The confirmation doesn't match. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
-            503: components["responses"]["HistoryUnavailable"];
         };
     };
     getGitHub: {
@@ -3177,7 +2840,6 @@ export interface operations {
                     "application/json": components["schemas"]["GitHubStatus"];
                 };
             };
-            401: components["responses"]["NotSignedIn"];
         };
     };
     saveGitHubApp: {
@@ -3200,17 +2862,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description A field is missing, or GitHub refused the App ID and key or the webhook. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
     deleteGitHubApp: {
@@ -3229,7 +2880,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            401: components["responses"]["NotSignedIn"];
         };
     };
     listGitHubInstallations: {
@@ -3250,16 +2900,6 @@ export interface operations {
                     "application/json": components["schemas"]["GitHubInstallationList"];
                 };
             };
-            401: components["responses"]["NotSignedIn"];
-            /** @description There is no App, or GitHub didn't answer. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     listGitHubRepos: {
@@ -3278,25 +2918,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GitHubRepoList"];
-                };
-            };
-            401: components["responses"]["NotSignedIn"];
-            /** @description The App can't read the repository. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description GitHub isn't connected or didn't answer. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -3322,26 +2943,6 @@ export interface operations {
                     "application/json": components["schemas"]["GitHubBranchList"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description The App can't read the repository. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description GitHub isn't connected or didn't answer. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     listProjects: {
@@ -3362,7 +2963,6 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectList"];
                 };
             };
-            401: components["responses"]["NotSignedIn"];
         };
     };
     createProject: {
@@ -3387,17 +2987,6 @@ export interface operations {
                     "application/json": components["schemas"]["Project"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description The form has problems. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
     getProject: {
@@ -3420,17 +3009,6 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectDetail"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such project. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     deleteProject: {
@@ -3450,17 +3028,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such project. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
             };
         };
     };
@@ -3485,26 +3052,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such project. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The form has problems, by field: name. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
             };
         };
     };
@@ -3532,44 +3079,6 @@ export interface operations {
                     "application/json": components["schemas"]["ServiceCreated"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such project. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The branch isn't there, or the token can't read it; the image isn't there, or its registry refused; or registry credentials need MERIDIAN_SECRETS_KEY. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The form has problems, by field: name, repo, branch, root_dir, dockerfile_path, image, port, username or password. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
-            /** @description GitHub, or the image's registry, isn't connected or didn't answer. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     getService: {
@@ -3592,17 +3101,6 @@ export interface operations {
                     "application/json": components["schemas"]["ServiceDetail"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     deleteService: {
@@ -3623,17 +3121,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     discardServiceDraft: {
@@ -3653,17 +3140,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
             };
         };
     };
@@ -3689,26 +3165,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path, health_timeout, max_retries, volume_path, memory_mib, cpu_millicores or watch_paths. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
     applyService: {
@@ -3731,35 +3187,6 @@ export interface operations {
                     "application/json": components["schemas"]["Deployment"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not now; the error says why. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description GitHub, or the image's registry, isn't connected or didn't answer. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     redeployService: {
@@ -3780,35 +3207,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Deployment"];
-                };
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not now; the error says why. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The image's registry didn't answer. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -3842,35 +3240,6 @@ export interface operations {
                     "application/json": components["schemas"]["Deployment"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not now; the error says why. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description GitHub, or the image's registry, isn't connected or didn't answer. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     getServiceVariables: {
@@ -3891,26 +3260,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Variables"];
-                };
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Variables need MERIDIAN_SECRETS_KEY, which isn't set. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -3937,35 +3286,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Variables need MERIDIAN_SECRETS_KEY, which isn't set. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Names that aren't variable names, each under vars.<name>. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
     putServiceRegistry: {
@@ -3990,35 +3310,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The service builds from a repository, which takes no registry credentials; or credentials need MERIDIAN_SECRETS_KEY, which isn't set. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The form has problems, by field: username or password. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
     deleteServiceRegistry: {
@@ -4038,17 +3329,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
             };
         };
     };
@@ -4070,17 +3350,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeploymentList"];
-                };
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -4107,17 +3376,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     putServiceNodes: {
@@ -4142,26 +3400,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The form has problems, by field: node_ids. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
     rollbackDeployment: {
@@ -4182,26 +3420,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Deployment"];
-                };
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such deployment. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not now; the error says why. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -4226,26 +3444,6 @@ export interface operations {
                     "application/json": components["schemas"]["Deployment"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such deployment. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not now; the error says why. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     retryDeployment: {
@@ -4268,26 +3466,6 @@ export interface operations {
                     "application/json": components["schemas"]["Deployment"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such deployment. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description Not now; the error says why. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     getBuildLog: {
@@ -4308,17 +3486,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BuildLog"];
-                };
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such deployment. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
@@ -4345,26 +3512,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such service. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The domain isn't one, or is taken. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
     removeServiceDomain: {
@@ -4386,20 +3533,9 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such domain. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
-    listIntegrations: {
+    getCloudflare: {
         parameters: {
             query?: never;
             header?: never;
@@ -4408,30 +3544,27 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The keys, in a fixed order. */
+            /** @description The token, the tunnel and the domains. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["IntegrationList"];
+                    "application/json": components["schemas"]["Cloudflare"];
                 };
             };
-            401: components["responses"]["NotSignedIn"];
         };
     };
-    setIntegration: {
+    setCloudflareToken: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                key: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["IntegrationValue"];
+                "application/json": components["schemas"]["CloudflareToken"];
             };
         };
         responses: {
@@ -4442,35 +3575,13 @@ export interface operations {
                 };
                 content?: never;
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such key. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description The value is missing, or the service refused it. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
         };
     };
-    deleteIntegration: {
+    deleteCloudflareToken: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                key: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -4481,18 +3592,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["IntegrationRemoved"];
-                };
-            };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such key, or it can't be removed. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
+                    "application/json": components["schemas"]["CloudflareRemoved"];
                 };
             };
         };
@@ -4519,10 +3619,6 @@ export interface operations {
                     "application/json": components["schemas"]["QueryResult"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            422: components["responses"]["QueryInvalid"];
-            503: components["responses"]["HistoryUnavailable"];
         };
     };
     runProjectQuery: {
@@ -4549,19 +3645,6 @@ export interface operations {
                     "application/json": components["schemas"]["QueryResult"];
                 };
             };
-            400: components["responses"]["Unreadable"];
-            401: components["responses"]["NotSignedIn"];
-            /** @description No such project. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            422: components["responses"]["QueryInvalid"];
-            503: components["responses"]["HistoryUnavailable"];
         };
     };
 }

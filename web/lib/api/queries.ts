@@ -200,10 +200,10 @@ export const queries = {
       queryKey: ["github"],
       queryFn: () => data(api.GET("/api/github"))
     }),
-  integrations: () =>
+  cloudflare: () =>
     queryOptions({
-      queryKey: ["integrations"],
-      queryFn: () => data(api.GET("/api/integrations"))
+      queryKey: ["cloudflare"],
+      queryFn: () => data(api.GET("/api/cloudflare"))
     }),
   // The accounts the GitHub App is installed on, asked of GitHub. Its
   // refusal is shown, not retried.

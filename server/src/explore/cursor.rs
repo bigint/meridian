@@ -5,7 +5,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 
 use super::compile::MAX_LIMIT;
-use super::{Code, Error};
+use crate::api::model::{QueryError, QueryErrorCode};
 
 /// The most rows identical to a cursor's that earlier pages may have
 /// returned. A page reads its limit and this many more, so a crafted cursor
@@ -37,10 +37,10 @@ impl Cursor {
 
     /// Reads a cursor [`Cursor::encode`] wrote, sent as `name`: exactly its
     /// 18 bytes, with a count of 1 to [`MAX_DUP`].
-    pub fn decode(name: &str, s: &str) -> Result<Self, Error> {
+    pub fn decode(name: &str, s: &str) -> Result<Self, QueryError> {
         let bad = || {
-            Error::request(
-                Code::Page,
+            QueryError::new(
+                QueryErrorCode::Page,
                 format!("{name} isn't a cursor from an earlier page"),
             )
         };

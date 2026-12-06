@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::convert::{changes, settings_in};
 use super::nodes::{self, MSG_VOLUME_ONE_NODE};
-use crate::api::model::{DraftInput, ErrorBody, FormErrors, IdParams};
+use crate::api::model::{DraftInput, IdParams};
 use crate::api::{ApiError, AppState, JsonBody, Path};
 use crate::form::FieldErrors;
 use crate::{service, store};
@@ -21,8 +21,6 @@ use crate::{service, store};
     request_body = DraftInput,
     responses(
         (status = 204, description = "Staged."),
-        (status = 404, description = "No such service.", body = ErrorBody),
-        (status = 422, description = "The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path, health_timeout, max_retries, volume_path, memory_mib, cpu_millicores or watch_paths.", body = FormErrors),
     )
 )]
 pub(super) async fn update_service_draft(
@@ -60,7 +58,6 @@ pub(super) async fn update_service_draft(
     params(IdParams),
     responses(
         (status = 204, description = "Dropped."),
-        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 pub(super) async fn discard_service_draft(

@@ -48,7 +48,6 @@ pub fn group(table: &str, by: SeriesBy) -> Option<&'static str> {
         SeriesBy::Server => "toString(server_id)",
         SeriesBy::Replica => "concat(toString(server_id), '/', replica)",
         SeriesBy::StatusClass => "concat(toString(intDiv(status, 100)), 'xx')",
-        SeriesBy::Country => "country",
     };
     let has = match table {
         TABLE_HOST_METRICS | TABLE_HOST_METRICS_1M => by == SeriesBy::Server,
@@ -72,7 +71,6 @@ pub fn by_name(by: SeriesBy) -> &'static str {
         SeriesBy::Server => "server",
         SeriesBy::Replica => "replica",
         SeriesBy::StatusClass => "status_class",
-        SeriesBy::Country => "country",
     }
 }
 

@@ -20,7 +20,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
     operation_id = "getUp",
     responses(
         (status = 200, description = "The database answers.", body = String, content_type = "text/plain"),
-        (status = 503, description = "Not ready yet.", body = String, content_type = "text/plain"),
     )
 )]
 async fn get_up(State(state): State<AppState>) -> Response {

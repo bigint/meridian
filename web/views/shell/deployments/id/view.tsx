@@ -26,8 +26,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Truncate } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
-import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
+import { useIdParam } from "@/lib/navigation";
+import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 import { useFollowContainers } from "@/lib/use-live";
 import { shortId } from "@/lib/uuid";
 import {
@@ -67,6 +68,15 @@ export const DeploymentView = () => {
     ...queries.deployments(serviceId ?? ""),
     enabled: serviceId !== undefined
   });
+  // The tab: "Deploy 4f2c1a9 · api · Meridian".
+  const sha = read.data?.deployment.commit_sha;
+  useDocumentTitle(
+    owner.data &&
+      titleOf(
+        sha ? `Deploy ${sha.slice(0, 7)}` : `Deployment ${id}`,
+        owner.data.name
+      )
+  );
   // The deployment as the service's list has it now; as the log read it
   // when it is older than the list's newest 50.
   const d =

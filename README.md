@@ -40,18 +40,18 @@ docker rm -f meridian-agent
 1. **The database is the record.** Every project, service, setting, variable and deployment lives in Meridian's database, set in the UI. There is no file to write and no repository to keep in step. A deployment is an immutable snapshot of its image, settings and variables, so a rollback is exact.
 2. **Builds happen on the builder.** A build runs only on a server with the `builder` role, in BuildKit on a network of its own. Give that role to a server of its own and builds can't slow Meridian or your services; the one-server install above shares it with the control plane and the node. A failed build leaves the previous deployment serving.
 3. **Nodes pull, Meridian never connects in.** Every server connects out to Meridian over HTTPS, and to the others over the tailnet. Meridian holds no SSH key.
-4. **The tailnet is the network.** Meridian, and the servers among themselves, reach every server at its tailnet name, and each node's containers at their own addresses through the node's subnet route. Meridian runs no network of its own, only a firewall around Tailscale's, so no server needs a port opened or forwarded on any router, and Meridian's UI is on the tailnet alone.
+4. **The tailnet is the network.** Meridian, and the servers among themselves, reach every server at its tailnet name, and each node's containers at their own addresses through the node's subnet route. Meridian runs no network of its own, only a firewall around Tailscale's, so no server needs a port opened or forwarded on any router. Meridian's UI reaches the internet through Tailscale Funnel.
 5. **Variables are encrypted at rest.** Only you, signed in, can read them. They never appear in logs, events or build output.
 6. **Generic.** Any provider, any VM or LXC container that runs Tailscale. Nodes need no inbound HTTP or HTTPS: Cloudflare reaches them through the tunnel.
 7. **For one person.** One account, made at first run, does everything. There are no invites and no roles.
-8. **One line to install.** The control server runs Meridian (a Rust server that also serves its React web app), Postgres for its records, ClickHouse for its history and the proxy in front of them, each in its own container. The installer sets them all up.
+8. **One line to install.** The control server runs Meridian (a Rust server that also serves its React web app), Postgres for its records, ClickHouse for its history, each in its own container. The installer sets them all up.
 
 ## How it works
 
 ```
                      ┌───────────────────────┐
   browser ─────────▶ │  control plane        │  Meridian: Rust, React, Postgres,
-  GitHub ◀───poll─── │                       │  ClickHouse; holds every setting, schedules
+  GitHub ──webhook─▶ │                       │  ClickHouse; holds every setting, schedules
                      └──────────┬────────────┘
              the tailnet        │   every server polls the control plane
         ┌───────────────────────┼─────────────────────────┐

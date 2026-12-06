@@ -3,25 +3,21 @@
 //! requests still running are cut off once the drain's time is up, before
 //! the store closes under them.
 
-mod first_bytes;
-
 use std::time::Duration;
 
 use axum::Router;
 use hyper::Request;
 use hyper::body::Incoming;
+use hyper::server::conn::http1;
 use hyper::service::service_fn;
-use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
-use hyper_util::server::conn::auto;
-use hyper_util::server::graceful::GracefulShutdown;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use tower::ServiceExt as _;
 
-use self::first_bytes::FirstBytes;
-
-/// How long a client has to send a request's headers. hyper also holds an
-/// idle keep-alive connection to it.
+/// How long a client has to send a request's headers, the first or the
+/// next on a keep-alive connection; an idle one is closed after it.
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// The pause after a failed accept, most likely out of file descriptors.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
@@ -30,8 +26,12 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 /// flight finish for up to `grace` and cuts off the rest. Upgraded
 /// connections (`WebSocket`s) are their handlers' to close, not the drain's.
 pub async fn serve(listener: TcpListener, app: Router, stop: CancellationToken, grace: Duration) {
-    let builder = builder();
-    let graceful = GracefulShutdown::new();
+    // HTTP/1 only: Tailscale Funnel, Vite's dev proxy and the probes speak it.
+    let mut builder = http1::Builder::new();
+    builder
+        .timer(TokioTimer::new())
+        .header_read_timeout(HEADER_READ_TIMEOUT);
+    let conns = TaskTracker::new();
     let cut = CancellationToken::new();
     loop {
         let (stream, peer) = tokio::select! {
@@ -50,41 +50,32 @@ pub async fn serve(listener: TcpListener, app: Router, stop: CancellationToken, 
 
         let app = app.clone();
         let service = service_fn(move |request: Request<Incoming>| app.clone().oneshot(request));
-        let io = TokioIo::new(FirstBytes::new(stream, HEADER_READ_TIMEOUT));
-        let connection = graceful.watch(
-            builder
-                .serve_connection_with_upgrades(io, service)
-                .into_owned(),
-        );
+        let conn = builder
+            .serve_connection(TokioIo::new(stream), service)
+            .with_upgrades();
+        let stop = stop.clone();
         let cut = cut.clone();
-        tokio::spawn(async move {
-            tokio::select! {
-                served = connection => {
-                    if let Err(err) = served {
-                        tracing::debug!(%peer, error = %err, "connection ended with an error");
+        conns.spawn(async move {
+            tokio::pin!(conn);
+            let served = tokio::select! {
+                served = conn.as_mut() => served,
+                () = stop.cancelled() => {
+                    conn.as_mut().graceful_shutdown();
+                    tokio::select! {
+                        served = conn => served,
+                        () = cut.cancelled() => Ok(()),
                     }
                 }
-                () = cut.cancelled() => {}
+            };
+            if let Err(err) = served {
+                tracing::debug!(%peer, error = %err, "connection ended with an error");
             }
         });
     }
     drop(listener);
-    if tokio::time::timeout(grace, graceful.shutdown())
-        .await
-        .is_err()
-    {
+    conns.close();
+    if tokio::time::timeout(grace, conns.wait()).await.is_err() {
         cut.cancel();
         tracing::warn!("requests were still running; cut them off");
     }
-}
-
-/// HTTP/1 only: the proxy and the probes speak it, and
-/// HTTP/2 without TLS has no header-read deadline to hold a silent peer to.
-fn builder() -> auto::Builder<TokioExecutor> {
-    let mut builder = auto::Builder::new(TokioExecutor::new()).http1_only();
-    builder
-        .http1()
-        .timer(TokioTimer::new())
-        .header_read_timeout(HEADER_READ_TIMEOUT);
-    builder
 }

@@ -3,8 +3,6 @@
 use std::collections::HashMap;
 
 use serde::Deserialize;
-use time::macros::format_description;
-use time::{Date, OffsetDateTime};
 
 use super::{ClickHouseError, Client, Params, TABLES, set};
 
@@ -15,8 +13,6 @@ pub struct TableStats {
     pub rows: u64,
     /// On disk.
     pub bytes: u64,
-    /// The day of its oldest data; `None` while it is empty.
-    pub oldest: Option<OffsetDateTime>,
 }
 
 impl Client {
@@ -29,7 +25,6 @@ impl Client {
             table: String,
             rows: u64,
             bytes: u64,
-            oldest: String,
         }
         #[derive(Deserialize)]
         struct Version {
@@ -39,7 +34,7 @@ impl Client {
         set(&mut params, "tables", TABLES.as_slice());
         let parts: Vec<Part> = self
             .query(
-                "SELECT table, sum(rows) AS rows, sum(bytes_on_disk) AS bytes, min(partition) AS oldest
+                "SELECT table, sum(rows) AS rows, sum(bytes_on_disk) AS bytes
                  FROM system.parts
                  WHERE database = currentDatabase() AND active AND table IN {tables:Array(String)}
                  GROUP BY table",
@@ -56,27 +51,10 @@ impl Client {
             parts.into_iter().map(|p| (p.table.clone(), p)).collect();
         let mut out = Vec::with_capacity(TABLES.len());
         for table in TABLES {
-            let mut stats = TableStats {
-                table,
-                rows: 0,
-                bytes: 0,
-                oldest: None,
-            };
-            if let Some(part) = by_table.remove(table) {
-                stats.rows = part.rows;
-                stats.bytes = part.bytes;
-                if part.rows > 0 {
-                    // Tables are partitioned by day, so a partition is a date.
-                    let day =
-                        Date::parse(&part.oldest, format_description!("[year]-[month]-[day]"))
-                            .map_err(|_| ClickHouseError::Partition {
-                                table: part.table,
-                                partition: part.oldest,
-                            })?;
-                    stats.oldest = Some(day.midnight().assume_utc());
-                }
-            }
-            out.push(stats);
+            let (rows, bytes) = by_table
+                .remove(table)
+                .map_or((0, 0), |part| (part.rows, part.bytes));
+            out.push(TableStats { table, rows, bytes });
         }
         Ok((out, version))
     }

@@ -24,10 +24,6 @@ pub struct HubLocation {
 }
 
 /// Every key is required, so a missing key is a 422 and never a clear. A blank location_name clears it; null latitude and longitude take the hub off the map.
-#[allow(
-    clippy::doc_markdown,
-    reason = "the doc comment is the contract's description, word for word"
-)]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct HubLocationRequest {
     #[serde(default)]
@@ -43,10 +39,6 @@ pub struct HubLocationRequest {
 
 /// Every key but current_password is required, so a missing key is a 422. A blank password keeps the current one. Changing email_address or password needs current_password.
 // No `Debug`: it carries passwords.
-#[allow(
-    clippy::doc_markdown,
-    reason = "the doc comment is the contract's description, word for word"
-)]
 #[derive(Clone, Deserialize, ToSchema)]
 pub struct UserSettingsRequest {
     #[serde(default)]

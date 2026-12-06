@@ -6,7 +6,7 @@ import { isRange, RANGES, type Range } from "./format";
 // useRange is the page's history range, kept in the URL as ?range= so a
 // link or a reload shows the same one. The default leaves the URL bare.
 // Changing it replaces the history entry rather than adding one, and the
-// router follows (Next.js integrates replaceState with useSearchParams).
+// router follows (TanStack's history hears replaceState).
 export const useRange = (
   defaultRange: Range = "24h"
 ): [Range, (range: Range) => void] => {

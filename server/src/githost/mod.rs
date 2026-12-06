@@ -6,9 +6,6 @@
 //!
 //! One client per process, so installation tokens are kept until they near
 //! their end.
-//!
-//! Interface others use: [`GitHub::set_app`] and [`GitHub::app`]
-//! (`github::use_app` points it at the App kept in Settings).
 
 mod app;
 mod hooks;

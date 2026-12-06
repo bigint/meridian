@@ -47,6 +47,10 @@ pub enum ConfigError {
         "MERIDIAN_CLICKHOUSE_URL is required: the ClickHouse Meridian keeps its history in, such as http://localhost:8123"
     )]
     NoClickHouseUrl,
+    #[error(
+        "MERIDIAN_SECRETS_KEY is required: it seals the secrets Meridian keeps (make one with openssl rand -base64 32)"
+    )]
+    NoSecretsKey,
     #[error("PORT must be a port number (got {0:?})")]
     Port(String),
     #[error("MERIDIAN_WEB_DIR must be the built web app, a folder holding index.html (got {0:?})")]
@@ -63,7 +67,8 @@ pub enum ConfigError {
 }
 
 /// The process configuration. Only `MERIDIAN_URL`, `MERIDIAN_SECRET_KEY`,
-/// `MERIDIAN_DATABASE_URL` and `MERIDIAN_CLICKHOUSE_URL` are required.
+/// `MERIDIAN_DATABASE_URL`, `MERIDIAN_CLICKHOUSE_URL` and
+/// `MERIDIAN_SECRETS_KEY` are required.
 #[derive(Clone)]
 pub struct Config {
     /// `MERIDIAN_URL`: where people reach Meridian. Meridian speaks plain
@@ -87,9 +92,8 @@ pub struct Config {
     /// `MERIDIAN_CLICKHOUSE_*`: the ClickHouse the installer (or `bin/dev`)
     /// runs beside Meridian, which keeps history in it.
     pub clickhouse: ClickHouseConfig,
-    /// `MERIDIAN_SECRETS_KEY`, 32 bytes; `None` when unset, and then nothing
-    /// can be sealed.
-    pub secrets_key: Option<[u8; 32]>,
+    /// `MERIDIAN_SECRETS_KEY`, 32 bytes: seals the secrets Meridian keeps.
+    pub secrets_key: [u8; 32],
 }
 
 /// The `MERIDIAN_CLICKHOUSE_*` variables.
@@ -147,8 +151,8 @@ impl Config {
         }
 
         let vault_key = trimmed("MERIDIAN_SECRETS_KEY")
-            .map(|raw| decode_secrets_key(&raw))
-            .transpose()?;
+            .ok_or(ConfigError::NoSecretsKey)
+            .and_then(|raw| decode_secrets_key(&raw))?;
 
         Ok(Self {
             url,

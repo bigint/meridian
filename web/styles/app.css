@@ -1,5 +1,5 @@
 /* Meridian's styles. Tailwind 4 with its default tokens, plus Meridian's
-   semantic colours below. The root layout imports only this file.
+   semantic colours below. main.tsx imports only this file.
 
    The layers are listed first so their order is fixed here, not by the order
    of the imports. */
@@ -13,8 +13,8 @@
 /* icons:size-4 styles the svg inside a button. */
 @custom-variant icons (& svg);
 
-/* Inside the collapsed shell (app/(shell)/layout.tsx sets data-collapsed). The
-   sidebar collapses only from 64rem up, so it is used as lg:collapsed:. */
+/* Inside the collapsed shell (routes/_shell/route.tsx sets data-collapsed).
+   The sidebar collapses only from 64rem up, so it is used as lg:collapsed:. */
 @custom-variant collapsed (&:where([data-collapsed] *));
 
 /* A table's cells, headings and rows, styled from the table
@@ -445,7 +445,7 @@
 }
 
 @layer components {
-  /* Exception: the shell (app/(shell)/layout.tsx, components/sidebar.tsx,
+  /* Exception: the shell (routes/_shell/route.tsx, components/sidebar.tsx,
      topbar.tsx and ui/split.tsx). Utilities can't express these without
      bracketed values or arbitrary properties:
      - the grid's tracks, the sidebar's width beside the page, which the
@@ -690,8 +690,7 @@
   }
 }
 
-/* ── Chart kit (components/charts/) ──────────────────────────────────────
-   Owned by the chart kit; other blocks go above or below, not in it. */
+/* ── Chart kit (components/charts/) ────────────────────────────────────── */
 
 /* The chart hues: the accent first, then three borrowed from the log tones.
    Charts, sparklines, meters and stacked bars only. Axis ticks and deploy

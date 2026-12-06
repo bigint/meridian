@@ -7,7 +7,7 @@ use axum::http::StatusCode;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::api::model::{ErrorBody, FormErrors, IdParams, ServiceNodesInput};
+use crate::api::model::{IdParams, ServiceNodesInput};
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::form::FieldErrors;
 use crate::{servers, service, store};
@@ -46,8 +46,6 @@ pub(super) async fn named(
     request_body = ServiceNodesInput,
     responses(
         (status = 204, description = "Staged."),
-        (status = 404, description = "No such service.", body = ErrorBody),
-        (status = 422, description = "The form has problems, by field: node_ids.", body = FormErrors),
     )
 )]
 pub(super) async fn put_service_nodes(

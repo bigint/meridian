@@ -2,8 +2,8 @@ import { useLayoutEffect, useRef } from "react";
 
 // useVars sets CSS custom properties on an element through the DOM, for the
 // positions and widths utilities read with w-(--share) or left-(--at): the
-// CSP allows no style attribute, and a style prop would render one on the
-// server. The layout effect sets them before the browser paints.
+// CSP allows no style attribute. The layout effect sets them before the
+// browser paints.
 export const useVars = <T extends HTMLElement | SVGElement>(
   vars: Record<`--${string}`, string>
 ) => {

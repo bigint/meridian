@@ -3,7 +3,7 @@
 //! with, and the grant the page's `/live` stream opens with. The endpoints
 //! (`api::logs`) answer with these.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
 use meridian_proto::agent::snapshot::ContainerKind;
@@ -52,18 +52,16 @@ impl Hub {
         service: Uuid,
     ) -> Result<Option<LogView>, PagesError> {
         let db = self.store().read();
-        let Some(named) =
-            sqlx::query_as::<_, NamedRef>("SELECT id, name FROM services WHERE id = $1")
-                .bind(service)
-                .fetch_optional(db)
-                .await?
-        else {
+        if sqlx::query_scalar::<_, Uuid>("SELECT id FROM services WHERE id = $1")
+            .bind(service)
+            .fetch_optional(db)
+            .await?
+            .is_none()
+        {
             return Ok(None);
-        };
+        }
         let rows = service_rows(db, service).await?;
-        let mut view = self.logs_view(user, &rows).await?;
-        view.service = Some(named);
-        Ok(Some(view))
+        Ok(Some(self.logs_view(user, &rows).await?))
     }
 
     /// `GET /api/placements/{id}/logs`: one container. `None` for no such
@@ -207,13 +205,7 @@ impl Hub {
             grant: self.grants().grant(user, subject, crate::store::now()),
             sources: sources(rows),
             targets,
-            service: None,
             placement: None,
-            servers_count: rows
-                .iter()
-                .map(|r| r.server_id)
-                .collect::<HashSet<_>>()
-                .len(),
             proxy_servers: 0,
             hidden: rows.first().map_or(0, |r| {
                 usize::try_from(r.total)

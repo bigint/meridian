@@ -68,19 +68,6 @@ export const ShellError = ({ error, reset }: ErrorComponentProps) => {
   );
 };
 
-// NotFound: an address outside the shell that no route answers.
-export const NotFound = () => {
-  useDocumentTitle(titleOf("Not found"));
-  return (
-    <Alone>
-      <PageTitle>This page doesn&apos;t exist</PageTitle>
-      <ButtonLink href="/" variant="primary" block>
-        Back to Overview
-      </ButtonLink>
-    </Alone>
-  );
-};
-
 // ShellNotFound: a page or a record that doesn't exist (a mistyped or stale
 // address, or a read that answered 404), inside the shell, so the way on is
 // right there.

@@ -25,10 +25,6 @@ struct Cli {
 }
 
 #[derive(Debug, Subcommand)]
-#[expect(
-    clippy::doc_markdown,
-    reason = "clap prints these as help, where backticks would show"
-)]
 enum Command {
     /// Keep this server's containers as Meridian wants them, and run the
     /// agent with container logs on. Reads MERIDIAN_URL, MERIDIAN_TOKEN,

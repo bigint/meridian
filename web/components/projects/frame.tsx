@@ -7,10 +7,11 @@ import { PageHeader } from "@/components/page";
 import { Pending, settled } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { type PathTab, PathTabs } from "@/components/ui/path-tabs";
-import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
+import { useIdParam } from "@/lib/navigation";
 import { pluralize } from "@/lib/text";
+import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 import { healthOf } from "./data";
 import { HealthBadge } from "./parts";
 
@@ -26,11 +27,12 @@ export const useProject = (): Project => {
 };
 
 // useProjectCrumbs names the page: Projects, this project, then the page's
-// own.
+// own, and the tab after them.
 export const useProjectCrumbs = (
   ...more: { label: string; href?: string }[]
 ) => {
   const project = useProject();
+  useDocumentTitle(titleOf(more.at(-1)?.label, project.name, "Project"));
   useCrumbs([
     { label: "Projects", href: "/projects" },
     {
@@ -65,7 +67,7 @@ export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
   const serviceIds = new Set(services.map((s) => s.id));
   const serverIds = [
     ...new Set(
-      (board.data?.groups.flatMap((g) => g.cells) ?? [])
+      (board.data?.cells ?? [])
         .filter((c) => serviceIds.has(c.service_id) && c.state !== "missing")
         .map((c) => c.server_id)
     )

@@ -4,9 +4,10 @@ import { useCrumbs } from "@/components/crumbs";
 import { Pending } from "@/components/pending";
 import type { Deployment } from "@/components/service/deployment";
 import { type PathTab, PathTabs } from "@/components/ui/path-tabs";
-import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
+import { useIdParam } from "@/lib/navigation";
+import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 import { PendingBanner } from "./pending-banner";
 import { ServiceHeader } from "./service-header";
 
@@ -31,11 +32,12 @@ export const useService = (): Service => useFrame().service;
 export const useDeployments = (): Deployment[] => useFrame().deployments;
 
 // useServiceCrumbs names the page: Projects, its project, this service,
-// then the page's own.
+// then the page's own, and the tab after them: "Logs · api · Service".
 export const useServiceCrumbs = (
   ...more: { label: string; href?: string }[]
 ) => {
   const service = useService();
+  useDocumentTitle(titleOf(more.at(-1)?.label, service.name, "Service"));
   useCrumbs([
     { label: "Projects", href: "/projects" },
     {

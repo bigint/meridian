@@ -1,5 +1,4 @@
-//! `GET /api/deployments` (listRecentDeployments): the newest deployments
-//! across every project, for the fleet's activity.
+//! The newest deployments across every project, for the fleet's activity.
 
 use axum::Json;
 use axum::extract::State;
@@ -7,8 +6,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::api::model::{
-    Deployment, FormErrors, ListRecentDeploymentsParams, NamedRef, RecentDeployment,
-    RecentDeploymentList,
+    Deployment, ListRecentDeploymentsParams, NamedRef, RecentDeployment, RecentDeploymentList,
 };
 use crate::api::{ApiError, AppState, Query};
 use crate::auth::display_name;
@@ -18,7 +16,7 @@ use crate::form::FieldErrors;
 const DEFAULT_LIMIT: i64 = 20;
 const MAX_LIMIT: i64 = 100;
 
-/// A deployment as the list reads it, with its service, project and actor.
+/// A deployment as the list reads it, with its service and actor.
 #[derive(sqlx::FromRow)]
 struct Row {
     id: Uuid,
@@ -36,13 +34,11 @@ struct Row {
     started_at: Option<OffsetDateTime>,
     finished_at: Option<OffsetDateTime>,
     service_name: String,
-    project_id: Uuid,
-    project_name: String,
     actor_name: Option<String>,
     actor_email: Option<String>,
 }
 
-/// The newest deployments fleet-wide, with their service and project
+/// The newest deployments fleet-wide, with their service
 #[utoipa::path(
     get,
     path = "/api/deployments",
@@ -50,7 +46,6 @@ struct Row {
     params(ListRecentDeploymentsParams),
     responses(
         (status = 200, description = "The deployments, newest first.", body = RecentDeploymentList),
-        (status = 422, description = "A parameter is wrong.", body = FormErrors),
     )
 )]
 pub(super) async fn list_recent_deployments(
@@ -71,11 +66,9 @@ pub(super) async fn list_recent_deployments(
              d.settings -> 'source' ->> 'branch' AS branch, d.image,
              d.image IS NOT NULL AND d.image_removed_at IS NULL AS image_available,
              d.status, d.error, d.created_at, d.started_at, d.finished_at,
-             s.name AS service_name, p.id AS project_id, p.name AS project_name,
-             u.name AS actor_name, u.email_address AS actor_email
+             s.name AS service_name, u.name AS actor_name, u.email_address AS actor_email
            FROM deployments d
            JOIN services s ON s.id = d.service_id
-           JOIN projects p ON p.id = s.project_id
            LEFT JOIN users u ON u.id = d.actor_id
            WHERE d.status = ANY($1)
            ORDER BY d.id DESC LIMIT $2",
@@ -96,14 +89,14 @@ pub(super) async fn list_recent_deployments(
                 deployment: Deployment {
                     id: r.id,
                     service_id: r.service_id,
-                    kind: r.kind.into(),
+                    kind: r.kind,
                     commit_sha: r.commit_sha,
                     commit_message: r.commit_message,
                     repo: r.repo,
                     branch: r.branch,
                     image: r.image,
                     image_available: r.image_available,
-                    status: r.status.into(),
+                    status: r.status,
                     error: r.error,
                     actor,
                     created_at: r.created_at,
@@ -113,10 +106,6 @@ pub(super) async fn list_recent_deployments(
                 service: NamedRef {
                     id: r.service_id,
                     name: r.service_name,
-                },
-                project: NamedRef {
-                    id: r.project_id,
-                    name: r.project_name,
                 },
             }
         })

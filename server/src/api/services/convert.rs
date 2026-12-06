@@ -1,120 +1,39 @@
-//! A service's settings and its deployments as the API shows them, and back.
+//! A service's settings as sent, and its deployments as the API shows them.
 
-use meridian_proto::node;
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
-use crate::api::model::{
-    self, DeploymentKind, DeploymentStatus, RestartPolicy, ServiceRestart, ServiceSettings,
-    ServiceSource, SourceKind,
-};
+use crate::api::model;
 use crate::auth::display_name;
-use crate::deployments::{Deployment, Kind, Status};
-use crate::service::{self, Restart, Settings, Source};
+use crate::deployments::Deployment;
+use crate::service::{Settings, Source};
 
-impl From<service::SourceKind> for SourceKind {
-    fn from(kind: service::SourceKind) -> Self {
-        match kind {
-            service::SourceKind::Repo => Self::Repo,
-            service::SourceKind::Image => Self::Image,
-        }
+/// `source` as sent, with a blank part as none.
+pub fn source_in(mut source: Source) -> Source {
+    for text in [
+        &mut source.repo,
+        &mut source.branch,
+        &mut source.root_dir,
+        &mut source.dockerfile_path,
+        &mut source.image,
+    ] {
+        text.take_if(|text| text.trim().is_empty());
     }
+    source
 }
 
-impl From<SourceKind> for service::SourceKind {
-    fn from(kind: SourceKind) -> Self {
-        match kind {
-            SourceKind::Repo => Self::Repo,
-            SourceKind::Image => Self::Image,
-        }
+/// `settings` as sent, with a blank text setting as none.
+pub fn settings_in(mut settings: Settings) -> Settings {
+    settings.source = source_in(settings.source);
+    for text in [
+        &mut settings.build_command,
+        &mut settings.start_command,
+        &mut settings.health_path,
+        &mut settings.volume_path,
+    ] {
+        text.take_if(|text| text.trim().is_empty());
     }
-}
-
-impl From<node::RestartPolicy> for RestartPolicy {
-    fn from(policy: node::RestartPolicy) -> Self {
-        match policy {
-            node::RestartPolicy::No => Self::No,
-            node::RestartPolicy::OnFailure => Self::OnFailure,
-            node::RestartPolicy::Always => Self::Always,
-        }
-    }
-}
-
-impl From<RestartPolicy> for node::RestartPolicy {
-    fn from(policy: RestartPolicy) -> Self {
-        match policy {
-            RestartPolicy::No => Self::No,
-            RestartPolicy::OnFailure => Self::OnFailure,
-            RestartPolicy::Always => Self::Always,
-        }
-    }
-}
-
-/// A form's text: a blank field is no value.
-fn given(text: Option<String>) -> Option<String> {
-    text.filter(|text| !text.trim().is_empty())
-}
-
-pub fn source_out(source: &Source) -> ServiceSource {
-    ServiceSource {
-        kind: source.kind.into(),
-        repo: source.repo.clone(),
-        branch: source.branch.clone(),
-        root_dir: source.root_dir.clone(),
-        dockerfile_path: source.dockerfile_path.clone(),
-        image: source.image.clone(),
-    }
-}
-
-pub fn source_in(source: ServiceSource) -> Source {
-    Source {
-        kind: source.kind.into(),
-        repo: given(source.repo),
-        branch: given(source.branch),
-        root_dir: given(source.root_dir),
-        dockerfile_path: given(source.dockerfile_path),
-        image: given(source.image),
-    }
-}
-
-pub fn settings_out(settings: &Settings) -> ServiceSettings {
-    ServiceSettings {
-        source: source_out(&settings.source),
-        build_command: settings.build_command.clone(),
-        start_command: settings.start_command.clone(),
-        port: settings.port,
-        health_path: settings.health_path.clone(),
-        health_timeout: settings.health_timeout,
-        restart: ServiceRestart {
-            policy: settings.restart.policy.into(),
-            max_retries: settings.restart.max_retries,
-        },
-        auto_deploy: settings.auto_deploy,
-        volume_path: settings.volume_path.clone(),
-        memory_mib: settings.memory_mib,
-        cpu_millicores: settings.cpu_millicores,
-        watch_paths: settings.watch_paths.clone(),
-    }
-}
-
-pub fn settings_in(settings: ServiceSettings) -> Settings {
-    Settings {
-        source: source_in(settings.source),
-        build_command: given(settings.build_command),
-        start_command: given(settings.start_command),
-        port: settings.port,
-        health_path: given(settings.health_path),
-        health_timeout: settings.health_timeout,
-        restart: Restart {
-            policy: settings.restart.policy.into(),
-            max_retries: settings.restart.max_retries,
-        },
-        auto_deploy: settings.auto_deploy,
-        volume_path: given(settings.volume_path),
-        memory_mib: settings.memory_mib,
-        cpu_millicores: settings.cpu_millicores,
-        watch_paths: settings.watch_paths,
-    }
+    settings
 }
 
 /// How many settings differ between `old` and `new`; each part of the
@@ -145,44 +64,19 @@ pub fn changes(old: &Settings, new: &Settings) -> usize {
     .count()
 }
 
-impl From<Kind> for DeploymentKind {
-    fn from(kind: Kind) -> Self {
-        match kind {
-            Kind::Push => Self::Push,
-            Kind::Manual => Self::Manual,
-            Kind::Rollback => Self::Rollback,
-            Kind::Redeploy => Self::Redeploy,
-        }
-    }
-}
-
-impl From<Status> for DeploymentStatus {
-    fn from(status: Status) -> Self {
-        match status {
-            Status::Queued => Self::Queued,
-            Status::Building => Self::Building,
-            Status::Deploying => Self::Deploying,
-            Status::Active => Self::Active,
-            Status::Failed => Self::Failed,
-            Status::Cancelled => Self::Cancelled,
-            Status::Removed => Self::Removed,
-        }
-    }
-}
-
 /// `d` as the API shows it; `actor` is who asked, if anyone.
 pub fn deployment_out(d: &Deployment, actor: Option<String>) -> model::Deployment {
     model::Deployment {
         id: d.id,
         service_id: d.service_id,
-        kind: d.kind.into(),
+        kind: d.kind,
         commit_sha: d.commit_sha.clone(),
         commit_message: d.commit_message.clone(),
         repo: d.settings.source.repo.clone(),
         branch: d.settings.source.branch.clone(),
         image: d.image.clone(),
         image_available: d.image.is_some() && d.image_removed_at.is_none(),
-        status: d.status.into(),
+        status: d.status,
         error: d.error.clone(),
         actor,
         created_at: d.created_at,

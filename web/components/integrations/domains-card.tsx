@@ -7,7 +7,7 @@ import { NoValue } from "@/components/ui/text";
 import type { Tone } from "@/components/ui/tone";
 import type { components } from "@/lib/api/schema";
 
-type Domain = components["schemas"]["IntegrationDomain"];
+type Domain = components["schemas"]["CloudflareDomain"];
 
 const dnsLook: Record<
   NonNullable<Domain["dns"]>,

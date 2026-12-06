@@ -1,7 +1,7 @@
 //! Cloudflare, kept in step with Meridian's record. One tunnel that every
-//! node's connector serves (its token sealed for `vault::Binding::TunnelToken`),
-//! and a proxied CNAME to it for each of every service's domains in a zone
-//! the token sees, made and removed only by Meridian (`dns_records`). A
+//! node's connector serves (its token sealed for
+//! `vault::Binding::TunnelToken`), and a proxied CNAME to it for each of
+//! every service's domains in a zone the token sees, made and removed only by Meridian (`dns_records`). A
 //! domain in no such zone is served all the same, with no record: someone
 //! else sends it to the tunnel, such as a Cloudflare for SaaS custom
 //! hostname whose fallback origin is on it. The proxy on the node a request
@@ -11,21 +11,6 @@
 //! The API token is the global secret `cloudflare_api_token`, checked
 //! before it is kept: the zones it sees must all be in one account, where
 //! the tunnel is made ([`Reconciler::save_token`]).
-//!
-//! Interface others use:
-//! - [`Reconciler::kick`] (through `AppState::changed`), [`Reconciler::last`],
-//!   [`Reconciler::client`] and [`Client::list_zones`]: the domains
-//!   endpoints check a domain has a zone.
-//! - [`token`], [`has_token`], [`zone_for`], [`tunnel_target`]: the domains
-//!   and integrations endpoints.
-//! - [`tunnel_token`]: `/agent/desired`, for the nodes' connector.
-//! - [`rows::put_connectors`]: `/agent/reports`, the connectors each node
-//!   runs, by which the reconciler tells whose each of the tunnel's
-//!   connectors is.
-//! - [`CloudflareError::Api`] / [`ApiAnswer`]: an answer Cloudflare refused,
-//!   whose message pages show.
-//!
-//! Background: the reconciler, in [`spawn`].
 
 mod client;
 mod pass;
@@ -53,8 +38,6 @@ pub const EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum CloudflareError {
-    #[error("cloudflare: keeping the token needs MERIDIAN_SECRETS_KEY")]
-    NoVault,
     #[error(transparent)]
     Api(ApiAnswer),
     #[error("cloudflare: can't be reached")]
@@ -160,13 +143,8 @@ pub fn tunnel_target(tunnel_id: &str) -> String {
     format!("{tunnel_id}.cfargotunnel.com")
 }
 
-/// The API token kept in Settings: `None` when there is none, or no vault
-/// to open it with.
-pub async fn token(
-    store: &Store,
-    vault: Option<&Vault>,
-) -> Result<Option<String>, CloudflareError> {
-    let Some(vault) = vault else { return Ok(None) };
+/// The API token kept in Settings: `None` when there is none.
+pub async fn token(store: &Store, vault: &Vault) -> Result<Option<String>, CloudflareError> {
     Ok(secrets::get(store.read(), vault, Secret::CloudflareApiToken).await?)
 }
 
@@ -176,12 +154,11 @@ pub async fn has_token(db: impl PgExecutor<'_>) -> Result<bool, CloudflareError>
 }
 
 /// The token every node's connector runs the tunnel with: `None` while the
-/// tunnel isn't made, or with no vault.
+/// tunnel isn't made.
 pub async fn tunnel_token(
     db: impl PgExecutor<'_>,
-    vault: Option<&Vault>,
+    vault: &Vault,
 ) -> Result<Option<String>, CloudflareError> {
-    let Some(vault) = vault else { return Ok(None) };
     let sealed = sqlx::query_scalar::<_, Option<Vec<u8>>>(
         "SELECT token FROM tunnel WHERE id = 1 AND tunnel_id IS NOT NULL AND token IS NOT NULL",
     )

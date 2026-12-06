@@ -395,18 +395,11 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     let version = config.version.clone();
     let started = desired::Started::now(store.read()).await?;
     let state = AppState::new(config, store, started).context("start")?;
-    if let Some(vault) = &state.vault {
-        vault::check_key(&state.store, vault).await?;
-    }
-    if state.vault.is_none() {
-        tracing::warn!(
-            "MERIDIAN_SECRETS_KEY is unset: variables, tokens and Cloudflare can't be kept"
-        );
-    }
+    vault::check_key(&state.store, &state.vault).await?;
     if !state.auth.has_user().await.context("look for a user")? {
         announce_setup(&state);
     }
-    github::use_app(&state.store, state.vault.as_ref(), &state.git).await;
+    github::use_app(&state.store, &state.vault, &state.git).await;
 
     // Groups stop in the reverse of this order.
     let mut tasks = Tasks::new();

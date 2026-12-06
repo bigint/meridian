@@ -117,8 +117,8 @@ const TAILNET_IN_RULE: [&str; 6] = ["-d", CONTAINER_RANGE, "-i", INTERFACE, "-j"
 /// buildkitd's network, on [`BUILD_BRIDGE`], with whatever code the
 /// repository pulls in: they reach the internet for their packages, but no
 /// server's tailnet address (the registry, another server), no container,
-/// and nothing on the builder's own network: the hypervisor, the router,
-/// the other machines beside it. Shared (CGNAT) addresses, the tailnet's
+/// and nothing on the builder's own network: the router and the other
+/// machines beside it. Shared (CGNAT) addresses, the tailnet's
 /// among them, and link-local ones go too, for a provider's network and a
 /// cloud's metadata server. Dropped on the packet's original
 /// destination, before Docker's NAT sends it to the registry's container.
@@ -189,8 +189,7 @@ fn dns_rule<'a>(bridge: &'a str, protocol: &'static str) -> Vec<&'a str> {
 
 /// Keeps containers off every tailnet address: the builder's registry (no
 /// auth, every service's image), every host's own daemons (sshd and the
-/// like), the home servers' among them, and every other device on the
-/// tailnet. Nothing a container needs listens there: its peers on other
+/// like), and every other device on the tailnet. Nothing a container needs listens there: its peers on other
 /// nodes are other containers, at their own addresses, and image pulls come
 /// from dockerd on the host. Only what a container starts is dropped; its
 /// replies to a connection a server opened into it, masqueraded as that

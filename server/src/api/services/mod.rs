@@ -1,21 +1,5 @@
-//! Services, their variables and deployments.
-//!
-//! - `POST /api/projects/{id}/services` (createService)
-//! - `GET /api/services/{id}` (getService), `DELETE` (deleteService)
-//! - `PATCH /api/services/{id}/draft` (updateServiceDraft), `DELETE`
-//!   (discardServiceDraft)
-//! - `POST /api/services/{id}/apply` (applyService), `POST .../redeploy`
-//!   (redeployService), `POST /api/deployments/{id}/rollback`
-//!   (rollbackDeployment)
-//! - `POST /api/deployments/{id}/cancel` (cancelDeployment)
-//! - `POST /api/services/{id}/auto-deploy` (setServiceAutoDeploy)
-//! - `PUT /api/services/{id}/nodes` (putServiceNodes)
-//! - `GET /api/services/{id}/variables` (getServiceVariables), `PUT`
-//!   (putServiceVariables)
-//! - `PUT /api/services/{id}/registry` (putServiceRegistry), `DELETE`
-//!   (deleteServiceRegistry)
-//! - `GET /api/services/{id}/deployments` (listServiceDeployments)
-//! - `GET /api/deployments/{id}/build-log` (getBuildLog)
+//! Services: making, reading and deleting them, their draft and how it
+//! applies, variables, nodes, registry, deployments and build logs.
 
 pub mod convert;
 mod deploy;
@@ -38,7 +22,7 @@ use crate::deployments::{self, DeployError, Head, Kind, Request, Status};
 use crate::githost::GitError;
 use crate::placement;
 use crate::registry::{self as registries, RegistryError, RegistryErrorKind};
-use crate::service::{CredentialsError, Source, credentials};
+use crate::service::{Source, credentials};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -68,8 +52,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(history::get_build_log))
 }
 
-pub(super) const MSG_NO_VAULT: &str =
-    "Variables need MERIDIAN_SECRETS_KEY: set it in Meridian's environment and restart.";
 /// What a project's or service's name must be.
 pub(super) const MSG_BAD_NAME: &str =
     "use lower case letters, digits and dashes, starting with a letter, at most 31";
@@ -96,7 +78,6 @@ fn deploy_error(err: DeployError, kind: &str) -> ApiError {
         DeployError::NotImage => {
             conflict("This service is built from a repository: it has no image to pull.")
         }
-        DeployError::NoVault => conflict(MSG_NO_VAULT),
         DeployError::SourceChanged => conflict("The source changed; try again."),
         other => ApiError::internal(other),
     }
@@ -191,12 +172,9 @@ async fn pin(state: &AppState, id: Uuid, source: &Source) -> Result<Option<Strin
     let Some(image) = source.image() else {
         return Ok(None);
     };
-    let auth = credentials(state.store.read(), state.vault.as_ref(), id, image)
+    let auth = credentials(state.store.read(), &state.vault, id, image)
         .await
-        .map_err(|err| match err {
-            CredentialsError::NoVault(_) => ApiError::message(StatusCode::CONFLICT, MSG_NO_VAULT),
-            err => ApiError::internal(err),
-        })?;
+        .map_err(ApiError::internal)?;
     pin_with(state, image, auth.as_ref()).await.map(Some)
 }
 

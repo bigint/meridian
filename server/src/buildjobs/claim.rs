@@ -40,7 +40,7 @@ pub(super) async fn claim(
         .ok_or(sqlx::Error::RowNotFound)?;
     let built = match (d.settings.source.branch(), d.commit_sha.as_deref()) {
         (Some((repo, branch)), Some(commit)) => {
-            build_args(state.vault.as_ref(), &d, &svc, (repo, branch, commit))
+            build_args(&state.vault, &d, &svc, (repo, branch, commit))
                 .map(|args| (repo.to_owned(), commit.to_owned(), args))
         }
         _ => Err("it names no repository, branch and commit to build".to_owned()),
@@ -88,18 +88,14 @@ pub(super) async fn claim(
 /// any the user set, as the container's environment has them. Says why when
 /// the variables can't be opened.
 fn build_args(
-    vault: Option<&Vault>,
+    vault: &Vault,
     d: &Deployment,
     svc: &Service,
     (repo, branch, commit): (&str, &str, &str),
 ) -> Result<BTreeMap<String, String>, String> {
     let mut args = match &d.variables {
-        Some(sealed) => {
-            let vault =
-                vault.ok_or("its variables are sealed and MERIDIAN_SECRETS_KEY isn't set")?;
-            service::open_deployment_variables(vault, svc.id, sealed)
-                .map_err(|_| "its variables can't be opened with this MERIDIAN_SECRETS_KEY")?
-        }
+        Some(sealed) => service::open_deployment_variables(vault, svc.id, sealed)
+            .map_err(|_| "its variables can't be opened with this MERIDIAN_SECRETS_KEY")?,
         None => BTreeMap::new(),
     };
     for (name, value) in [

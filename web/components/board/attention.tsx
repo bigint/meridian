@@ -10,7 +10,6 @@ import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
 import { clockUtc } from "@/lib/time";
 import { shortId } from "@/lib/uuid";
-import { byId } from "./cells";
 
 type Board = components["schemas"]["Board"];
 type BoardService = components["schemas"]["BoardService"];
@@ -185,8 +184,14 @@ export const Attention = ({
   board: Board;
   failed?: FailedDeploy[];
 }) => {
-  const services = useMemo(() => byId(board.services), [board]);
-  const servers = useMemo(() => byId(board.servers), [board]);
+  const services = useMemo(
+    () => new Map(board.services.map((s) => [s.id, s])),
+    [board]
+  );
+  const servers = useMemo(
+    () => new Map(board.servers.map((s) => [s.id, s])),
+    [board]
+  );
   const total = board.attention.length + failed.length;
   if (total === 0) return null;
   const now = new Date();

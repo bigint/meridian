@@ -19,6 +19,7 @@ module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 must_use_candidate = "allow"
+doc_markdown = "allow"
 
 # A member lists only dependencies its code uses. Cargo checks this itself,
 # across all of a package's targets; rustc's own unused_crate_dependencies
@@ -52,7 +53,7 @@ http = "1.6.0"
 http-body-util = "0.1.5"
 httpdate = "1.0.3"
 hyper = { version = "1.13.0", features = ["client", "http1", "http2", "server"] }
-hyper-util = { version = "0.1.21", features = ["client-legacy", "http1", "http2", "server-auto", "server-graceful", "tokio"] }
+hyper-util = { version = "0.1.21", features = ["client-legacy", "http1", "tokio"] }
 mimalloc = "0.1.52"
 nix = { version = "0.32.0", default-features = false, features = ["signal"] }
 rand = "0.10.4"

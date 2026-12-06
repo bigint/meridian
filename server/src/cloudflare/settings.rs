@@ -15,10 +15,10 @@ pub(super) struct Settings {
     pub account_id: String,
 }
 
-/// The settings, or `None` while no token is kept (or no vault opens it).
+/// The settings, or `None` while no token is kept.
 pub(super) async fn load(
     store: &Store,
-    vault: Option<&Vault>,
+    vault: &Vault,
 ) -> Result<Option<Settings>, CloudflareError> {
     let Some(token) = token(store, vault).await? else {
         return Ok(None);
@@ -32,12 +32,11 @@ pub(super) async fn load(
 /// zones, so the zones must all be in one. Returns the account's name.
 pub(super) async fn check_and_keep(
     store: &Store,
-    vault: Option<&Vault>,
+    vault: &Vault,
     client: &Client,
     token: &str,
     now: OffsetDateTime,
 ) -> Result<String, CloudflareError> {
-    let vault = vault.ok_or(CloudflareError::NoVault)?;
     let zones = client.list_zones().await?;
     let Some(first) = zones.first() else {
         return Err(CloudflareError::Api(ApiAnswer::refused(

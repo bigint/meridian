@@ -99,8 +99,7 @@ impl Node {
 
     /// Sends every unsent status, in posts of at most
     /// [`MAX_REPORT_UNITS`], and forgets each one Meridian took. A failed
-    /// post leaves the rest for the next pass, or for after Meridian's
-    /// Retry-After. A post Meridian refuses as invalid is sent again a unit
+    /// post leaves the rest for the next pass. A post Meridian refuses as invalid is sent again a unit
     /// at a time, and a unit refused on its own is dropped, so one bad
     /// status never holds back the others. Fails only when the state can't
     /// be saved.
@@ -120,10 +119,7 @@ impl Node {
         let pending = !self.state.unsent.is_empty()
             || (!self.state.proxy_sent && self.state.proxy.is_some())
             || connectors_due;
-        let paused = self
-            .reports_paused_until
-            .is_some_and(|until| tokio::time::Instant::now() < until);
-        if !pending || self.reports_held || paused {
+        if !pending || self.reports_held {
             return self.store.save(&self.state).await;
         }
 
@@ -178,9 +174,6 @@ impl Node {
                 }
                 Some(Err(err)) => {
                     self.reports_held = true;
-                    if let ReportError::RetryAfter { after } = err {
-                        self.reports_paused_until = Some(tokio::time::Instant::now() + after);
-                    }
                     tracing::warn!("report {}: {}", statuses(&sent), report(&err));
                     break;
                 }

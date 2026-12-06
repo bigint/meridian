@@ -7,10 +7,11 @@ import { Badge, PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { type PathTab, PathTabs } from "@/components/ui/path-tabs";
 import { StatusBadge } from "@/components/ui/status";
-import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
+import { useIdParam } from "@/lib/navigation";
 import { driftLook } from "@/lib/states";
+import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 
 type Server = components["schemas"]["ServerDetail"];
 
@@ -23,11 +24,13 @@ export const useServer = (): Server => {
   return server;
 };
 
-// useServerCrumbs names the page: Servers, this server, then the page's own.
+// useServerCrumbs names the page: Servers, this server, then the page's own,
+// and the tab after them.
 export const useServerCrumbs = (
   ...more: { label: string; href?: string }[]
 ) => {
   const server = useServer();
+  useDocumentTitle(titleOf(more.at(-1)?.label, server.short_name, "Server"));
   useCrumbs([
     { label: "Servers", href: "/servers" },
     { label: server.short_name, href: `/servers/${server.id}` },
@@ -56,7 +59,7 @@ export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
     {
       path: "apps",
       label: "Services",
-      count: server.board.groups.flatMap((g) => g.cells).length
+      count: server.board.cells.length
     },
     {
       path: "containers",

@@ -31,7 +31,7 @@ pub struct Request<'a> {
 /// [`queue_tx`] in a write transaction of its own.
 pub async fn queue(
     store: &Store,
-    vault: Option<&Vault>,
+    vault: &Vault,
     request: &Request<'_>,
     now: OffsetDateTime,
 ) -> Result<Deployment, DeployError> {
@@ -52,7 +52,7 @@ pub async fn queue(
 /// was read, is [`DeployError::SourceChanged`]. Pass a write transaction.
 pub async fn queue_tx(
     conn: &mut PgConnection,
-    vault: Option<&Vault>,
+    vault: &Vault,
     request: &Request<'_>,
     now: OffsetDateTime,
 ) -> Result<Deployment, DeployError> {
@@ -66,7 +66,7 @@ pub async fn queue_tx(
 /// push.
 pub(super) async fn enqueue(
     conn: &mut PgConnection,
-    vault: Option<&Vault>,
+    vault: &Vault,
     request: &Request<'_>,
     branch_head: bool,
     now: OffsetDateTime,
@@ -99,7 +99,7 @@ pub(super) async fn enqueue(
             commit_message: request.message.and_then(first_line),
             image,
             settings: &svc.settings,
-            variables: variables.as_deref(),
+            variables: Some(&variables),
             status,
             created_at: now,
         },

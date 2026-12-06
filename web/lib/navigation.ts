@@ -1,12 +1,11 @@
 import {
-  notFound as routeNotFound,
   useLocation,
-  useParams as useRouteParams,
+  useParams,
   useRouter as useTanStackRouter
 } from "@tanstack/react-router";
 import { useMemo } from "react";
 
-// The few navigation hooks the views use, by the names they have always had.
+// The few navigation hooks the views use.
 // An href is a path with its query, as a link's: the router takes it whole.
 
 // scroll: false keeps the page where it is, as a filter that changes the
@@ -44,13 +43,8 @@ export const useSearchParams = (): URLSearchParams => {
   return useMemo(() => new URLSearchParams(search), [search]);
 };
 
-// useParams is the page's path parameters, such as its $id.
-export const useParams = <T extends Record<string, string>>(): T => {
-  const params = useRouteParams({ strict: false });
-  return params as unknown as T;
-};
-
-// notFound gives up on the page: the nearest not-found page shows instead.
-export const notFound = (): never => {
-  throw routeNotFound();
+// useIdParam is the page's $id, lowercased as the API writes ids.
+export const useIdParam = (): string => {
+  const { id = "" } = useParams({ strict: false });
+  return id.toLowerCase();
 };

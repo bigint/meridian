@@ -31,7 +31,7 @@ export const BoardView = () => {
   const projects = useQuery(queries.projects());
   const servers = useQuery(queries.servers());
   const github = useQuery(queries.github());
-  const integrations = useQuery(queries.integrations());
+  const cloudflare = useQuery(queries.cloudflare());
   const recent = useQuery(queries.recentDeployments({ limit: 100 }));
   const running = useQuery(
     queries.recentDeployments({ status: "queued,building,deploying" })
@@ -61,7 +61,7 @@ export const BoardView = () => {
     projects,
     servers,
     github,
-    integrations,
+    cloudflare,
     recent,
     running,
     summary,
@@ -79,9 +79,6 @@ export const BoardView = () => {
 
   // Getting started, in the order the README gives first run. Shown once
   // GitHub and Cloudflare are known, so a finished list doesn't flash.
-  const cloudflare = integrations.data?.keys.find(
-    (it) => it.key === "CLOUDFLARE_API_TOKEN"
-  );
   const steps = [
     {
       title: "Connect GitHub",
@@ -93,7 +90,7 @@ export const BoardView = () => {
       title: "Connect Cloudflare",
       detail: "Add a token so your services can be served on your domains.",
       href: "/settings/cloudflare",
-      done: cloudflare?.set
+      done: cloudflare.data?.token_set
     },
     {
       title: "Add a server",
@@ -142,7 +139,7 @@ export const BoardView = () => {
         updatedAt={read.dataUpdatedAt}
       />
 
-      {github.data && integrations.data && !steps.every((s) => s.done) && (
+      {github.data && cloudflare.data && !steps.every((s) => s.done) && (
         <Section aria-labelledby="section-getting-started">
           <SectionHeader>
             <SectionTitle id="section-getting-started">

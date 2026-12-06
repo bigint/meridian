@@ -32,7 +32,7 @@ pub struct Reconciler {
 #[derive(Debug)]
 struct Inner {
     store: Store,
-    vault: Option<Vault>,
+    vault: Vault,
     http: reqwest::Client,
     kick: Notify,
     /// Held through a pass, a token being kept, or a disconnect. Async, as
@@ -55,7 +55,7 @@ pub struct Passed {
 
 impl Reconciler {
     /// The reconciler for Cloudflare's API.
-    pub fn new(store: Store, vault: Option<Vault>, http: reqwest::Client) -> Self {
+    pub fn new(store: Store, vault: Vault, http: reqwest::Client) -> Self {
         Self {
             inner: Arc::new(Inner {
                 store,
@@ -127,17 +127,17 @@ impl Reconciler {
     pub async fn pass(&self) -> Passed {
         let mut turn = self.inner.turn.lock().await;
         let store = &self.inner.store;
-        let loaded = settings::load(store, self.inner.vault.as_ref()).await;
-        let (settings, vault) = match (loaded, self.inner.vault.as_ref()) {
-            (Ok(Some(settings)), Some(vault)) => (settings, vault),
-            (Ok(_), _) => {
+        let vault = &self.inner.vault;
+        let settings = match settings::load(store, vault).await {
+            Ok(Some(settings)) => settings,
+            Ok(None) => {
                 self.set_last(Status::default());
                 return Passed {
                     moved: false,
                     error: None,
                 };
             }
-            (Err(err), _) => {
+            Err(err) => {
                 return Passed {
                     moved: false,
                     error: Some(err),
@@ -164,7 +164,7 @@ impl Reconciler {
         let account = {
             let _turn = self.inner.turn.lock().await;
             let client = self.client(token);
-            let vault = self.inner.vault.as_ref();
+            let vault = &self.inner.vault;
             settings::check_and_keep(&self.inner.store, vault, &client, token, store::now()).await?
         };
         self.kick();
@@ -183,7 +183,7 @@ impl Reconciler {
             .await?
             .and_then(|t| t.tunnel_id.clone().map(|id| (t, id)));
         let mut left = Vec::new();
-        match token(store, self.inner.vault.as_ref()).await? {
+        match token(store, &self.inner.vault).await? {
             None => {
                 left.extend(records.iter().map(|r| format!("DNS record {}", r.name)));
                 if let Some((t, _)) = &tunnel {

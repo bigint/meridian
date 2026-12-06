@@ -70,7 +70,7 @@ export const LiveServer = ({
     lastFrameAt: null
   });
   // Ticks each second so "live" turns "paused" when frames stop. Null until
-  // mounted, so the server's render and the first client render agree.
+  // the first tick.
   const [clock, setClock] = useState<{ start: number; now: number } | null>(
     null
   );

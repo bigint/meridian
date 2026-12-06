@@ -1,5 +1,5 @@
-//! Top lists: a scope's busiest services, countries, statuses or clients over a
-//! range, from the stored requests.
+//! Top lists: a scope's busiest services, countries or statuses over a range,
+//! from the stored requests.
 
 use serde::Deserialize;
 
@@ -14,8 +14,8 @@ use crate::store::Store;
 pub const MAX_TOP: i64 = 50;
 
 /// The groups ranked by requests.
-const TOP: &str = "SELECT $key AS key, count() AS requests, countIf(status >= 500) AS errors,
-  quantile(0.95)(duration_us) / 1000 AS p95, sum(tx_bytes) AS bytes
+const TOP: &str =
+    "SELECT $key AS key, count() AS requests, quantile(0.95)(duration_us) / 1000 AS p95
 FROM $table
 WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
 GROUP BY key ORDER BY requests DESC, key LIMIT {limit:UInt32}";
@@ -34,9 +34,7 @@ pub async fn top(
     struct Row {
         key: String,
         requests: i64,
-        errors: i64,
         p95: Option<f64>,
-        bytes: i64,
     }
     let limit = match limit.unwrap_or(0) {
         0 => 10,
@@ -47,7 +45,6 @@ pub async fn top(
         TopBy::Service => "toString(service_id)",
         TopBy::Country => "country",
         TopBy::Status => "toString(status)",
-        TopBy::ClientIp => "client_ip",
     };
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let window = Window::new(range, now);
@@ -75,9 +72,7 @@ pub async fn top(
             key: r.key,
             label,
             requests: r.requests,
-            errors: r.errors,
             p95: r.p95,
-            bytes: r.bytes,
         });
     }
     Ok(HistoryTop {

@@ -6,27 +6,14 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::cursor::Cursor;
-use super::fields::{Filters, Source};
 use super::sql::Binds;
-use super::{Code, Error};
+use crate::api::model::{QueryError, QueryErrorCode, QueryRequest, QuerySource};
 use crate::clickhouse::Params;
 
 /// Rows a page when the request leaves the limit out.
 pub const DEFAULT_LIMIT: u16 = 100;
 /// The most rows a page.
 pub const MAX_LIMIT: u16 = 1000;
-
-/// Which page of rows to read: those older than `before`, those newer than
-/// `after`, or the newest; at most `limit` of them.
-#[derive(Clone, Debug, Default)]
-pub struct Page {
-    /// A cursor from an earlier page, or blank.
-    pub before: String,
-    /// A cursor from an earlier page, or blank.
-    pub after: String,
-    /// 1 to [`MAX_LIMIT`]; `None` or 0 is [`DEFAULT_LIMIT`].
-    pub limit: Option<i64>,
-}
 
 /// A page's limit and cursor, checked.
 #[derive(Clone, Copy, Debug)]
@@ -37,37 +24,43 @@ pub(super) struct Checked {
     pub after: bool,
 }
 
-impl Page {
-    pub(super) fn check(&self) -> Result<Checked, Error> {
-        let limit = match self.limit {
-            None | Some(0) => DEFAULT_LIMIT,
-            Some(n) => u16::try_from(n)
-                .ok()
-                .filter(|n| (1..=MAX_LIMIT).contains(n))
-                .ok_or_else(|| {
-                    Error::request(Code::Page, format!("limit is 1 to {MAX_LIMIT} rows a page"))
-                })?,
-        };
-        let (cursor, after) = match (self.before.is_empty(), self.after.is_empty()) {
-            (false, false) => {
-                return Err(Error::request(Code::Page, "send before or after, not both"));
-            }
-            (false, true) => (Some(Cursor::decode("before", &self.before)?), false),
-            (true, false) => (Some(Cursor::decode("after", &self.after)?), true),
-            (true, true) => (None, false),
-        };
-        Ok(Checked {
-            limit,
-            cursor,
-            after,
-        })
-    }
+/// Which page of rows `req` asks for: those older than `before`, those newer
+/// than `after`, or the newest; at most `limit` of them.
+fn check(req: &QueryRequest) -> Result<Checked, QueryError> {
+    let limit = match req.limit {
+        None | Some(0) => DEFAULT_LIMIT,
+        Some(n) => u16::try_from(n)
+            .ok()
+            .filter(|n| (1..=MAX_LIMIT).contains(n))
+            .ok_or_else(|| {
+                QueryError::new(
+                    QueryErrorCode::Page,
+                    format!("limit is 1 to {MAX_LIMIT} rows a page"),
+                )
+            })?,
+    };
+    let (cursor, after) = match (req.before.is_empty(), req.after.is_empty()) {
+        (false, false) => {
+            return Err(QueryError::new(
+                QueryErrorCode::Page,
+                "send before or after, not both",
+            ));
+        }
+        (false, true) => (Some(Cursor::decode("before", &req.before)?), false),
+        (true, false) => (Some(Cursor::decode("after", &req.after)?), true),
+        (true, true) => (None, false),
+    };
+    Ok(Checked {
+        limit,
+        cursor,
+        after,
+    })
 }
 
 /// Filters compiled for a range, a project and a page.
 #[derive(Clone, Debug)]
 pub struct Plan {
-    source: Source,
+    source: QuerySource,
     /// Every parameter the condition and the cursor use.
     binds: Binds,
     /// The range, scope, filter and search.
@@ -79,15 +72,14 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// Compiles `f` for `from..to` in `project` (or the fleet) and `page`.
+    /// Compiles `f` for `from..to` in `project` (or the fleet).
     pub fn prepare(
-        f: &Filters,
+        f: &QueryRequest,
         project: Option<Uuid>,
         from: OffsetDateTime,
         to: OffsetDateTime,
-        page: &Page,
-    ) -> Result<Self, Error> {
-        let page = page.check()?;
+    ) -> Result<Self, QueryError> {
+        let page = check(f)?;
         let mut binds = Binds::default();
         let cond = condition(&mut binds, f, project, from, to);
         let mut paged = cond.clone();
@@ -193,7 +185,7 @@ impl Plan {
 /// The condition that keeps `f`'s rows from `from` to `to` in `project`.
 fn condition(
     b: &mut Binds,
-    f: &Filters,
+    f: &QueryRequest,
     project: Option<Uuid>,
     from: OffsetDateTime,
     to: OffsetDateTime,
@@ -212,8 +204,8 @@ fn condition(
     if let Some(deployment) = id(f.deployment) {
         parts.push(format!("deployment_id = {}", b.uuid(deployment)));
     }
-    let logs = matches!(f.source, Source::Logs | Source::BuildLogs);
-    if f.source != Source::BuildLogs {
+    let logs = matches!(f.source, QuerySource::Logs | QuerySource::BuildLogs);
+    if f.source != QuerySource::BuildLogs {
         if let Some(server) = id(f.server) {
             parts.push(format!("server_id = {}", b.uuid(server)));
         }
@@ -226,12 +218,12 @@ fn condition(
         let levels: Vec<&str> = f.levels.iter().map(|l| l.as_str()).collect();
         parts.push(format!("has({}, level)", b.strings(&levels)));
     }
-    if f.source == Source::Logs
+    if f.source == QuerySource::Logs
         && let Some(stream) = f.stream
     {
         parts.push(format!("stream = {}", b.string(stream.as_str())));
     }
-    if f.source == Source::Http && !f.status.is_empty() {
+    if f.source == QuerySource::Http && !f.status.is_empty() {
         let any: Vec<String> = f
             .status
             .iter()

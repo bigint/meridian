@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use utoipa::{IntoParams, ToSchema};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::board::Board;
@@ -17,10 +17,8 @@ pub struct ServerSummary {
     /// Any of control, builder and node.
     pub roles: Vec<String>,
     /// How many containers run on it, as its agent last reported.
-    #[schema(value_type = isize)]
     pub running: usize,
     /// How many services run on it that Meridian didn't place there: its board cells in the stray state. 0 while it isn't reporting or has gone silent, as the board judges no cell stray there.
-    #[schema(value_type = isize)]
     pub stray: usize,
     pub id: Uuid,
     pub name: String,
@@ -33,7 +31,7 @@ pub struct ServerSummary {
     pub longitude: Option<f64>,
     #[schema(required)]
     pub agent_version: Option<String>,
-    #[schema(value_type = Option<isize>, required)]
+    #[schema(required)]
     pub interval_seconds: Option<i64>,
     #[serde(with = "time::serde::rfc3339::option")]
     #[schema(required)]
@@ -119,15 +117,4 @@ pub struct LocationRequest {
     #[serde(default)]
     #[schema(value_type = Option<f64>, required)]
     pub longitude: Field<f64>,
-}
-
-// `GET /api/servers`.
-#[derive(Debug, Clone, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct ListServersParams {
-    #[serde(default)]
-    pub q: String,
-    /// Only servers whose agent is not reporting: gone silent, or never heard from.
-    #[serde(default)]
-    pub silent: bool,
 }

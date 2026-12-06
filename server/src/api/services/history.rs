@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::convert::deployment_with_actor;
-use crate::api::model::{self, BuildLog, DeploymentList, ErrorBody, IdParams};
+use crate::api::model::{self, BuildLog, DeploymentList, IdParams};
 use crate::api::{ApiError, AppState, Path};
 use crate::auth::display_name;
 use crate::deployments::{self, Kind, Status};
@@ -45,7 +45,6 @@ struct Row {
     params(IdParams),
     responses(
         (status = 200, description = "The deployments.", body = DeploymentList),
-        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 pub(super) async fn list_service_deployments(
@@ -75,14 +74,14 @@ pub(super) async fn list_service_deployments(
         .map(|r| model::Deployment {
             id: r.id,
             service_id: r.service_id,
-            kind: r.kind.into(),
+            kind: r.kind,
             commit_sha: r.commit_sha,
             commit_message: r.commit_message,
             repo: r.repo,
             branch: r.branch,
             image: r.image,
             image_available: r.image_available,
-            status: r.status.into(),
+            status: r.status,
             error: r.error,
             actor: r
                 .actor_email
@@ -103,7 +102,6 @@ pub(super) async fn list_service_deployments(
     params(IdParams),
     responses(
         (status = 200, description = "The log.", body = BuildLog),
-        (status = 404, description = "No such deployment.", body = ErrorBody),
     )
 )]
 pub(super) async fn get_build_log(
@@ -117,7 +115,6 @@ pub(super) async fn get_build_log(
     Ok(Json(BuildLog {
         log,
         truncated: d.build_log_cut,
-        status: d.status.into(),
         deployment: deployment_with_actor(&mut *conn, &d).await?,
         log_days: crate::history::retention(&state.store).await?.event_days,
     }))

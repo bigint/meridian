@@ -15,9 +15,8 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http::header::{
-    CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, FORWARDED, HOST, HeaderMap, HeaderName,
-    HeaderValue, PROXY_AUTHENTICATE, PROXY_AUTHORIZATION, TE, TRAILER, TRANSFER_ENCODING, UPGRADE,
-    USER_AGENT,
+    CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, FORWARDED, HOST, HeaderMap, HeaderName, HeaderValue,
+    PROXY_AUTHENTICATE, PROXY_AUTHORIZATION, TE, TRAILER, TRANSFER_ENCODING, UPGRADE, USER_AGENT,
 };
 use http::request::Parts;
 use http::uri::PathAndQuery;
@@ -404,7 +403,6 @@ impl Proxy {
         } = *to;
         let (mut parts, body) = req.into_parts();
         parts.uri = upstream_uri(&parts.uri, target)?;
-        let from_h2 = parts.version == Version::HTTP_2;
         parts.version = Version::HTTP_11;
         parts.extensions = Extensions::new();
 
@@ -417,11 +415,6 @@ impl Proxy {
         if let Some(protocol) = upgrade {
             headers.insert(CONNECTION, HeaderValue::from_static("upgrade"));
             headers.insert(UPGRADE, protocol);
-        }
-        if from_h2 {
-            // HTTP/2 has no Host header and may split Cookie; HTTP/1.1
-            // wants one of each.
-            join_cookies(headers);
         }
         // The backend sees the host the proxy routed by, never another: an
         // absolute URI's authority wins over the Host header, as in routing.
@@ -903,8 +896,8 @@ fn plain(status: StatusCode, body: &'static [u8]) -> Response<ProxyBody> {
     response
 }
 
-/// The host a request is for: the URI's authority (HTTP/2, or an absolute
-/// URI), else the Host header.
+/// The host a request is for: an absolute URI's authority, else the Host
+/// header.
 fn request_host<B>(req: &Request<B>) -> &str {
     req.uri().authority().map_or_else(
         || header(req.headers(), &HOST),
@@ -982,21 +975,6 @@ fn joined(headers: &HeaderMap, name: &HeaderName) -> Option<String> {
     (!values.is_empty()).then(|| values.join(", "))
 }
 
-/// Joins the Cookie headers into one, as HTTP/1.1 wants.
-fn join_cookies(headers: &mut HeaderMap) {
-    if headers.get_all(COOKIE).iter().count() < 2 {
-        return;
-    }
-    let cookies: Vec<&[u8]> = headers
-        .get_all(COOKIE)
-        .iter()
-        .map(HeaderValue::as_bytes)
-        .collect();
-    if let Ok(value) = HeaderValue::from_bytes(&cookies.join(&b"; "[..])) {
-        headers.insert(COOKIE, value);
-    }
-}
-
 /// The first value of `name` as text; empty when absent or not text.
 fn header<'a>(headers: &'a HeaderMap, name: &HeaderName) -> &'a str {
     headers
@@ -1007,10 +985,7 @@ fn header<'a>(headers: &'a HeaderMap, name: &HeaderName) -> &'a str {
 
 fn proto(version: Version) -> &'static str {
     match version {
-        Version::HTTP_09 => "HTTP/0.9",
         Version::HTTP_10 => "HTTP/1.0",
-        Version::HTTP_2 => "HTTP/2.0",
-        Version::HTTP_3 => "HTTP/3.0",
         _ => "HTTP/1.1",
     }
 }

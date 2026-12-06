@@ -8,15 +8,12 @@ use meridian_proto::node::RegistryAuth;
 use sqlx::types::Json as Stored;
 use uuid::Uuid;
 
-use super::convert::{changes, deployment_with_actor, settings_out, source_in};
-use super::registry::{credentials_error, credentials_in};
-use super::{
-    MSG_BAD_NAME, MSG_NO_VAULT, Target, deployed, head, is_foreign_key, is_unique, nodes, pin_with,
-};
+use super::convert::{changes, deployment_with_actor, source_in};
+use super::registry::credentials_in;
+use super::{MSG_BAD_NAME, Target, deployed, head, is_foreign_key, is_unique, nodes, pin_with};
 use crate::api::github::github_failure;
 use crate::api::model::{
-    ErrorBody, FormErrors, IdParams, NamedRef, RegistrySignIn, ServiceCreated, ServiceDetail,
-    ServiceInput,
+    IdParams, NamedRef, RegistrySignIn, ServiceCreated, ServiceDetail, ServiceInput,
 };
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::deployments::{self, Kind};
@@ -34,10 +31,6 @@ use crate::store;
     request_body = ServiceInput,
     responses(
         (status = 201, description = "Made.", body = ServiceCreated),
-        (status = 404, description = "No such project.", body = ErrorBody),
-        (status = 422, description = "The form has problems, by field: name, repo, branch, root_dir, dockerfile_path, image, port, username or password.", body = FormErrors),
-        (status = 409, description = "The branch isn't there, or the token can't read it; the image isn't there, or its registry refused; or registry credentials need MERIDIAN_SECRETS_KEY.", body = ErrorBody),
-        (status = 503, description = "GitHub, or the image's registry, isn't connected or didn't answer.", body = ErrorBody),
     )
 )]
 pub(super) async fn create_service(
@@ -72,10 +65,6 @@ pub(super) async fn create_service(
         }
         _ => None,
     };
-    let vault = match (&auth, state.vault.as_ref()) {
-        (Some(_), None) => return Err(ApiError::message(StatusCode::CONFLICT, MSG_NO_VAULT)),
-        (_, vault) => vault,
-    };
     let target = first(&state, &settings, auth.as_ref()).await?;
 
     let now = store::now();
@@ -102,21 +91,18 @@ pub(super) async fn create_service(
         Err(err) if is_foreign_key(&err) => return Err(ApiError::not_found("project")),
         Err(err) => return Err(err.into()),
     };
-    if let (Some(auth), Some(vault), Some(image)) = (&auth, vault, settings.source.image()) {
-        service::set_credentials(&mut *tx, vault, service_id, image, auth, now)
+    if let (Some(auth), Some(image)) = (&auth, settings.source.image()) {
+        service::set_credentials(&mut *tx, &state.vault, service_id, image, auth, now)
             .await
-            .map_err(credentials_error)?;
+            .map_err(ApiError::internal)?;
     }
     let request = target.request(service_id, Kind::Manual, user.id);
-    let d = deployments::queue_tx(&mut tx, state.vault.as_ref(), &request, now)
+    let d = deployments::queue_tx(&mut tx, &state.vault, &request, now)
         .await
         .map_err(ApiError::internal)?;
     tx.commit().await?;
     deployed(&state, &d).await;
-    let created = ServiceCreated {
-        id: service_id,
-        deployment_id: d.id,
-    };
+    let created = ServiceCreated { id: service_id };
     Ok((StatusCode::CREATED, Json(created)).into_response())
 }
 
@@ -150,7 +136,6 @@ async fn first(
     params(IdParams),
     responses(
         (status = 200, description = "The service.", body = ServiceDetail),
-        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 pub(super) async fn get_service(
@@ -161,7 +146,7 @@ pub(super) async fn get_service(
     let svc = service::get(&mut *conn, id)
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
-    let settings = settings_out(&svc.settings);
+    let settings = svc.settings.0.clone();
     let domains = service::domains(&mut *conn, svc.id).await?;
     let registry = service::registry_account(&mut *conn, svc.id)
         .await?
@@ -175,14 +160,14 @@ pub(super) async fn get_service(
     let draft = match &svc.draft {
         Some(draft) => {
             pending_changes = changes(&svc.settings, draft);
-            Some(settings_out(draft))
+            Some(draft.0.clone())
         }
         None => None,
     };
     if svc.draft_nodes.is_some() {
         pending_changes += 1;
     }
-    let variables_changed = deployments::pending_variables(&mut conn, state.vault.as_ref(), &svc)
+    let variables_changed = deployments::pending_variables(&mut conn, &state.vault, &svc)
         .await
         .map_err(ApiError::internal)?;
     if variables_changed {
@@ -234,7 +219,6 @@ pub(super) async fn get_service(
     params(IdParams),
     responses(
         (status = 204, description = "Deleted."),
-        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 pub(super) async fn delete_service(

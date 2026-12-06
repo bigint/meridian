@@ -41,9 +41,9 @@ const useCounts = (): Partial<
     select: (data) => data.servers.length
   });
   const silent = useQuery({
-    ...queries.agentTokens(),
+    ...queries.servers(),
     ...REFRESH,
-    select: (data) => data.silent.length
+    select: (data) => data.servers.filter((s) => s.reporting && s.stale).length
   }).data;
   return {
     projects:
@@ -203,8 +203,8 @@ const saveCollapsed = (from: HTMLElement | null, collapsed: boolean) => {
 // The navigation. A drawer on phones (a popover that slides in and out, see
 // lib/use-popover.ts); from 64rem up a sidebar that
 // the toggle collapses to a rail of icons. The drawer's backdrop and the rail's
-// width are the shell exception in app.css. The choice is a cookie, so the server renders
-// the same width on the next page with no flicker.
+// width are the shell exception in app.css. The choice is a cookie, read before
+// the first render, so a reload shows the same width with no flicker.
 export const Sidebar = ({ collapsed: initial }: { collapsed: boolean }) => {
   const pathname = usePathname();
   const counts = useCounts();

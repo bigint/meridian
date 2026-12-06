@@ -7,7 +7,6 @@ import { Icon } from "@/components/icon";
 import { Badge } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { SettingsTab } from "@/components/settings/layout";
-import { Alert } from "@/components/ui/alert";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
@@ -16,77 +15,25 @@ import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { ApiError } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
-import { toSentence } from "@/lib/text";
 import { deleteGitHubApp, saveGitHubApp } from "@/views/shell/settings/changes";
-import { NoSecretsKey } from "./tabs";
+import { FormProblems, noManager, Title } from "./parts";
 
 type GitHubApp = components["schemas"]["GitHubApp"];
 
 const external =
   "font-medium text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current";
 
-// The card's title: the icon, the name, what it is for.
-const Title = ({ name }: { name: string }) => {
-  return (
-    <>
-      <span
-        className="inline-flex size-8 items-center justify-center rounded-lg bg-raised"
-        aria-hidden="true"
-      >
-        <Icon name="git_host" />
-      </span>
-      <span className="flex flex-col leading-tight">
-        {name}
-        <span className="text-xs font-normal text-ink-muted">
-          Repos to build, pushes to deploy
-        </span>
-      </span>
-    </>
-  );
-};
-
-// What a form shows that none of its fields do.
-const FormProblems = ({
-  error,
-  fields
-}: {
-  error: unknown;
-  fields: string[];
-}) => {
-  const state = problemsOf(error);
-  const others = Object.entries(state.errors ?? {}).filter(
-    ([name]) => !fields.includes(name)
-  );
-  if (!state.error && others.length === 0) return null;
-  return (
-    <Alert tone="bad" title="Not done.">
-      {state.error && <p>{state.error}</p>}
-      {others.map(([name, messages]) => (
-        <p key={name}>
-          {name === "base" ? "" : `${name} `}
-          {toSentence(messages)}
-        </p>
-      ))}
-    </Alert>
-  );
-};
-
-// Password managers leave these fields alone.
-const noManager = {
-  "data-1p-ignore": "",
-  "data-lpignore": "true",
-  "data-bwignore": ""
-} as const;
+const title = (
+  <Title
+    icon="git_host"
+    name="GitHub"
+    purpose="Repos to build, pushes to deploy"
+  />
+);
 
 // AddApp keeps an App made by hand on GitHub: what to set there, then its
 // id and private key. Meridian gives the webhook its secret.
-const AddApp = ({
-  webhookUrl,
-  canKeep
-}: {
-  webhookUrl: string;
-  canKeep: boolean;
-}) => {
+const AddApp = ({ webhookUrl }: { webhookUrl: string }) => {
   const save = useAction({
     run: saveGitHubApp,
     done: () => ({ notice: "GitHub App kept. Install it on an account." })
@@ -94,7 +41,7 @@ const AddApp = ({
   const state = problemsOf(save.error);
   return (
     <Card className="flex flex-col">
-      <CardHeader title={<Title name="GitHub" />}>
+      <CardHeader title={title}>
         <Badge tone="mute">
           <Icon name="unknown" />
           Not connected
@@ -123,6 +70,7 @@ const AddApp = ({
             </p>
             <CodeBlock label="Webhook URL" code={webhookUrl} />
             <FormProblems
+              title="Not done."
               error={save.error}
               fields={["app_id", "private_key"]}
             />
@@ -169,7 +117,7 @@ const AddApp = ({
               type="submit"
               variant="primary"
               size="small"
-              disabled={!canKeep || save.isPending}
+              disabled={save.isPending}
             >
               {save.isPending && (
                 <Icon name="spinner" className="motion-safe:animate-spin" />
@@ -246,7 +194,7 @@ const AppCard = ({
   });
   return (
     <Card className="flex flex-col">
-      <CardHeader title={<Title name="GitHub" />}>
+      <CardHeader title={title}>
         {connected ? (
           <Badge tone="ok">
             <Icon name="in_sync" />
@@ -326,22 +274,14 @@ export const GitHubTab = () => {
       <AutoRefresh />
       {!read.data ? (
         <Pending queries={[read]} />
+      ) : read.data.app ? (
+        <AppCard
+          app={read.data.app}
+          connected={read.data.connected}
+          webhookUrl={read.data.webhook_url}
+        />
       ) : (
-        <>
-          {!read.data.can_keep && <NoSecretsKey />}
-          {read.data.app ? (
-            <AppCard
-              app={read.data.app}
-              connected={read.data.connected}
-              webhookUrl={read.data.webhook_url}
-            />
-          ) : (
-            <AddApp
-              webhookUrl={read.data.webhook_url}
-              canKeep={read.data.can_keep}
-            />
-          )}
-        </>
+        <AddApp webhookUrl={read.data.webhook_url} />
       )}
     </SettingsTab>
   );

@@ -8,11 +8,10 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use meridian_proto::node::RegistryAuth;
 
-use super::MSG_NO_VAULT;
-use crate::api::model::{ErrorBody, FormErrors, IdParams, RegistryCredentials};
+use crate::api::model::{IdParams, RegistryCredentials};
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::form::FieldErrors;
-use crate::service::{self, CredentialsError};
+use crate::service;
 use crate::store;
 
 /// The longest username or password kept, in bytes.
@@ -37,15 +36,6 @@ pub(super) fn credentials_in(input: RegistryCredentials) -> Result<RegistryAuth,
     Ok(auth)
 }
 
-/// Credentials that can't be kept: 409 without a vault (no
-/// `MERIDIAN_SECRETS_KEY`), else 500.
-pub(super) fn credentials_error(err: CredentialsError) -> ApiError {
-    match err {
-        CredentialsError::NoVault(_) => ApiError::message(StatusCode::CONFLICT, MSG_NO_VAULT),
-        err => ApiError::internal(err),
-    }
-}
-
 /// Keep the credentials the service's image registry takes; they apply at once
 #[utoipa::path(
     put,
@@ -55,9 +45,6 @@ pub(super) fn credentials_error(err: CredentialsError) -> ApiError {
     request_body = RegistryCredentials,
     responses(
         (status = 204, description = "Saved, for the registry of the service's image: the staged one when there is one."),
-        (status = 404, description = "No such service.", body = ErrorBody),
-        (status = 409, description = "The service builds from a repository, which takes no registry credentials; or credentials need MERIDIAN_SECRETS_KEY, which isn't set.", body = ErrorBody),
-        (status = 422, description = "The form has problems, by field: username or password.", body = FormErrors),
     )
 )]
 pub(super) async fn put_service_registry(
@@ -67,10 +54,6 @@ pub(super) async fn put_service_registry(
     JsonBody(input): JsonBody<RegistryCredentials>,
 ) -> Result<StatusCode, ApiError> {
     let auth = credentials_in(input)?;
-    let vault = state
-        .vault
-        .as_ref()
-        .ok_or_else(|| credentials_error(CredentialsError::NoVault(id)))?;
     let now = store::now();
     let mut tx = state.store.write().await?;
     let svc = service::get(&mut *tx, id)
@@ -85,9 +68,9 @@ pub(super) async fn put_service_registry(
             "This service builds from a repository: only an image service pulls with registry credentials.",
         ));
     };
-    service::set_credentials(&mut *tx, vault, svc.id, image, &auth, now)
+    service::set_credentials(&mut *tx, &state.vault, svc.id, image, &auth, now)
         .await
-        .map_err(credentials_error)?;
+        .map_err(ApiError::internal)?;
     tx.commit().await?;
     state.changed();
     Ok(StatusCode::NO_CONTENT)
@@ -101,7 +84,6 @@ pub(super) async fn put_service_registry(
     params(IdParams),
     responses(
         (status = 204, description = "Forgotten."),
-        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 pub(super) async fn delete_service_registry(

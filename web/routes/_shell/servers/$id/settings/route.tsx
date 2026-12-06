@@ -1,17 +1,29 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
-import { ShellNotFound } from "@/components/route-states";
-import { ServerSettingsFrame } from "@/views/shell/servers/id/settings/frame";
+import {
+  SettingsFrame,
+  type SettingsSection
+} from "@/components/settings/layout";
+import { useIdParam } from "@/lib/navigation";
+
+// A server's settings sections, each a page of its own; the first opens.
+const sections: SettingsSection[] = [
+  ["location", "Location", "pin"],
+  ["danger", "Danger zone", "trash"]
+];
 
 // A server's settings: the section nav around every section.
 const Layout = () => {
   return (
-    <ServerSettingsFrame>
+    <SettingsFrame
+      base={`/servers/${useIdParam()}/settings`}
+      sections={sections}
+      label="Server settings sections"
+    >
       <Outlet />
-    </ServerSettingsFrame>
+    </SettingsFrame>
   );
 };
 
 export const Route = createFileRoute("/_shell/servers/$id/settings")({
-  component: Layout,
-  notFoundComponent: ShellNotFound
+  component: Layout
 });

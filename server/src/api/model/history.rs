@@ -3,14 +3,11 @@
 
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::RefOr;
-use utoipa::openapi::response::Response;
 use utoipa::openapi::schema::{
     ArrayBuilder, KnownFormat, ObjectBuilder, Schema, SchemaFormat, SchemaType, Type,
 };
-use utoipa::{IntoParams, PartialSchema, ToResponse, ToSchema};
+use utoipa::{IntoParams, PartialSchema, ToSchema};
 use uuid::Uuid;
-
-use super::schema::{enum_with_default, json_response};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 pub enum HistoryErrorCode {
@@ -27,27 +24,6 @@ pub struct HistoryError {
     #[schema(inline)]
     pub code: HistoryErrorCode,
     pub message: String,
-}
-
-// The 503 answer of every route that reads ClickHouse.
-pub struct HistoryUnavailable;
-
-impl<'r> ToResponse<'r> for HistoryUnavailable {
-    fn response() -> (&'r str, RefOr<Response>) {
-        json_response::<HistoryError>(
-            "HistoryUnavailable",
-            "ClickHouse isn't answering (E_HISTORY_UNAVAILABLE).",
-        )
-    }
-}
-
-// The 422 answer of every history read.
-pub struct HistoryInvalid;
-
-impl<'r> ToResponse<'r> for HistoryInvalid {
-    fn response() -> (&'r str, RefOr<Response>) {
-        json_response::<HistoryError>("HistoryInvalid", "A parameter is wrong (E_PARAM).")
-    }
 }
 
 // `[t, v]`: `t` in Unix seconds, `v` null where nothing was kept. A tuple
@@ -108,7 +84,6 @@ pub struct DeployMarker {
     /// Unix seconds
     pub at: i64,
     pub deployment_id: Uuid,
-    pub service_id: Uuid,
     pub label: String,
 }
 
@@ -121,10 +96,6 @@ pub enum HistoryWarningCode {
 }
 
 /// What an answer left out, said for people in message: W_RANGE_SHORTENED when table keeps only days of data, so the range starts later; W_METRIC_UNAVAILABLE when metric can't be read as asked.
-#[allow(
-    clippy::doc_markdown,
-    reason = "the doc comment is the contract's description, word for word"
-)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct HistoryWarning {
     #[schema(inline)]
@@ -135,7 +106,7 @@ pub struct HistoryWarning {
     #[schema(nullable = false)]
     pub table: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<isize>, nullable = false)]
+    #[schema(nullable = false)]
     pub days: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
@@ -173,7 +144,6 @@ pub struct HistorySeries {
     /// Unix seconds
     pub to: i64,
     /// Seconds
-    #[schema(value_type = isize)]
     pub step: i64,
     pub series: Vec<HistoryLine>,
     pub deploys: Vec<DeployMarker>,
@@ -218,13 +188,9 @@ pub struct HistoryTopRow {
     /// How the key reads: a service's name, else the key as it is
     pub label: String,
     pub requests: i64,
-    /// Responses with status 500 and up
-    pub errors: i64,
     /// Milliseconds
     #[schema(required)]
     pub p95: Option<f64>,
-    /// Bytes sent to clients
-    pub bytes: i64,
 }
 
 // The rows, busiest first.
@@ -269,7 +235,6 @@ pub enum SeriesBy {
     Server,
     Replica,
     StatusClass,
-    Country,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
@@ -278,14 +243,9 @@ pub enum TopBy {
     Service,
     Country,
     Status,
-    ClientIp,
 }
 
 // `GET /api/history/series`.
-#[allow(
-    clippy::doc_markdown,
-    reason = "the doc comments are the contract's descriptions, word for word"
-)]
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct HistorySeriesParams {
@@ -296,7 +256,7 @@ pub struct HistorySeriesParams {
     /// Comma list: cpu, cpu_percent, memory, memory_percent, network_rx, network_tx, disk_read, disk_write, load1, disk_used, requests, errors_4xx, errors_5xx, error_rate, p50, p95, p99, egress
     pub metrics: String,
     #[serde(default)]
-    #[param(schema_with = enum_with_default::<HistoryRange>)]
+    #[param(inline)]
     pub range: HistoryRange,
     #[param(inline)]
     pub by: Option<SeriesBy>,
@@ -311,7 +271,7 @@ pub struct HistorySummaryParams {
     /// The server, project, service or deployment; not for fleet.
     pub id: Option<Uuid>,
     #[serde(default)]
-    #[param(schema_with = enum_with_default::<HistoryRange>)]
+    #[param(inline)]
     pub range: HistoryRange,
 }
 
@@ -324,10 +284,10 @@ pub struct HistoryTopParams {
     /// The server, project, service or deployment; not for fleet.
     pub id: Option<Uuid>,
     #[serde(default)]
-    #[param(schema_with = enum_with_default::<HistoryRange>)]
+    #[param(inline)]
     pub range: HistoryRange,
     #[param(inline)]
     pub by: TopBy,
-    #[param(value_type = Option<isize>, minimum = 1, maximum = 50)]
+    #[param(minimum = 1, maximum = 50)]
     pub limit: Option<i64>,
 }

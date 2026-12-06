@@ -8,10 +8,9 @@ export const titleOf = (...parts: (string | null | undefined)[]): string => {
 };
 
 // useDocumentTitle names the tab after what the page shows once the browser
-// has read it ("api · Service · Meridian"); until then the page's metadata
-// title stands. Page metadata can't name a record: the server never reads
-// the API. Leaving, it puts the metadata title back, unless the next page
-// has already set its own.
+// has read it ("api · Service · Meridian"); until then the route's title
+// stands (RouteTitle). Leaving, it puts the route's title back, unless the
+// next page has already set its own.
 export const useDocumentTitle = (title: string | null | undefined): void => {
   useEffect(() => {
     if (!title) return;

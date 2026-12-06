@@ -1,9 +1,5 @@
-//! Owned by server-fleet: agent tokens.
-//!
-//! - `GET /api/agent-tokens` (listAgentTokens)
-//! - `POST /api/agent-tokens` (createAgentToken): `agents::create`.
-//! - `DELETE /api/agent-tokens/{id}` (revokeAgentToken): `agents::revoke`,
-//!   then `Hub::disconnect_token`.
+//! Agent tokens: listing, making and revoking them. Revoking one also
+//! disconnects the agents using it.
 
 use axum::Json;
 use axum::extract::State;
@@ -15,10 +11,8 @@ use uuid::Uuid;
 
 use super::jointokens::release;
 use super::model::{
-    AgentTokenCreated, AgentTokenInfo, AgentTokenInput, AgentTokenList, ErrorBody, FormErrors,
-    IdParams, NamedRef,
+    AgentTokenCreated, AgentTokenInfo, AgentTokenInput, AgentTokenList, IdParams, NamedRef,
 };
-use super::servers::Fleet;
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::agents::{self, AgentTokenError};
 use crate::config::Config;
@@ -31,7 +25,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(revoke_agent_token))
 }
 
-/// Agent tokens, and the servers whose agents are silent or never reported
+/// Agent tokens
 #[utoipa::path(
     get,
     path = "/api/agent-tokens",
@@ -68,18 +62,9 @@ async fn list_agent_tokens(
         created_at: t.created_at,
     })
     .collect();
-    let fleet = Fleet::load(&mut db, store::now()).await?;
-    drop(db);
-
-    let (never, silent) = fleet
-        .hosts()
-        .filter(|h| !h.reporting || h.stale)
-        .partition::<Vec<_>, _>(|h| !h.reporting);
     Ok(Json(AgentTokenList {
         install: install_line(&state.config),
         tokens,
-        silent: silent.into_iter().map(|h| fleet.summary(h)).collect(),
-        never: never.into_iter().map(|h| fleet.summary(h)).collect(),
     }))
 }
 
@@ -124,7 +109,6 @@ fn install_line(config: &Config) -> String {
     request_body = AgentTokenInput,
     responses(
         (status = 201, description = "Created.", body = AgentTokenCreated),
-        (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
 async fn create_agent_token(
@@ -166,7 +150,6 @@ async fn create_agent_token(
     params(IdParams),
     responses(
         (status = 204, description = "Revoked."),
-        (status = 404, description = "No such token.", body = ErrorBody),
     )
 )]
 async fn revoke_agent_token(

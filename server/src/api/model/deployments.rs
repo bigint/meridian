@@ -6,34 +6,14 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::NamedRef;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum DeploymentKind {
-    Push,
-    Manual,
-    Rollback,
-    Redeploy,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum DeploymentStatus {
-    Queued,
-    Building,
-    Deploying,
-    Active,
-    Failed,
-    Cancelled,
-    Removed,
-}
+use crate::deployments::{Kind, Status};
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Deployment {
     pub id: Uuid,
     pub service_id: Uuid,
     #[schema(inline)]
-    pub kind: DeploymentKind,
+    pub kind: Kind,
     /// The commit it builds; null for a deployment of an image.
     #[schema(required)]
     pub commit_sha: Option<String>,
@@ -53,7 +33,7 @@ pub struct Deployment {
     /// Whether its image can run again: it has one, and its builder's
     /// registry hasn't given it up.
     pub image_available: bool,
-    pub status: DeploymentStatus,
+    pub status: Status,
     #[schema(required)]
     pub error: Option<String>,
     /// Who asked for it; null for Meridian itself
@@ -80,7 +60,6 @@ pub struct BuildLog {
     pub log: String,
     /// True when the log lost its start to the 1 MiB a deployment keeps: log is the end of it.
     pub truncated: bool,
-    pub status: DeploymentStatus,
     pub deployment: Deployment,
     /// How many days ClickHouse keeps logs.
     pub log_days: i64,
@@ -91,7 +70,6 @@ pub struct RecentDeployment {
     #[serde(flatten)]
     pub deployment: Deployment,
     pub service: NamedRef,
-    pub project: NamedRef,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -107,6 +85,6 @@ pub struct ListRecentDeploymentsParams {
     /// Comma list of statuses
     #[serde(default)]
     pub status: String,
-    #[param(value_type = Option<isize>, minimum = 1, maximum = 100)]
+    #[param(minimum = 1, maximum = 100)]
     pub limit: Option<i64>,
 }

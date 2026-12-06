@@ -1,13 +1,7 @@
-//! Owned by server-obs: history's charts.
-//!
-//! - `GET /api/history/series` (historySeries)
-//! - `GET /api/history/summary` (historySummary)
-//! - `GET /api/history/top` (historyTop)
-//!
-//! Each answers 503 `E_HISTORY_UNAVAILABLE` while ClickHouse isn't
-//! answering, and 422 `E_PARAM` with a message for a parameter history can't
-//! use, one it can't read among them (where other routes answer 400), or a
-//! range too long for ClickHouse's read limits.
+//! History's charts. Each answers 503 `E_HISTORY_UNAVAILABLE` while
+//! ClickHouse isn't answering, and 422 `E_PARAM` with a message for a
+//! parameter history can't use, one it can't read among them (where other
+//! routes answer 400), or a range too long for ClickHouse's read limits.
 
 use axum::Json;
 use axum::extract::{FromRequestParts, State};
@@ -20,8 +14,8 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::model::{
-    HistoryError, HistoryErrorCode, HistoryInvalid, HistorySeries, HistorySeriesParams,
-    HistorySummary, HistorySummaryParams, HistoryTop, HistoryTopParams, HistoryUnavailable,
+    HistoryError, HistoryErrorCode, HistorySeries, HistorySeriesParams, HistorySummary,
+    HistorySummaryParams, HistoryTop, HistoryTopParams,
 };
 use super::{ApiError, AppState, SignedIn};
 use crate::clickhouse::{ClickHouseError, Client};
@@ -138,8 +132,6 @@ fn scope(scope: super::model::HistoryScope, id: Option<Uuid>) -> Result<Scope, H
     params(HistorySeriesParams),
     responses(
         (status = 200, description = "The series. Times are Unix seconds.", body = HistorySeries),
-        (status = 422, response = HistoryInvalid),
-        (status = 503, response = HistoryUnavailable),
     )
 )]
 async fn history_series(
@@ -175,8 +167,6 @@ async fn history_series(
     params(HistorySummaryParams),
     responses(
         (status = 200, description = "The tiles. Times are Unix seconds.", body = HistorySummary),
-        (status = 422, response = HistoryInvalid),
-        (status = 503, response = HistoryUnavailable),
     )
 )]
 async fn history_summary(
@@ -200,8 +190,6 @@ async fn history_summary(
     params(HistoryTopParams),
     responses(
         (status = 200, description = "The rows, busiest first.", body = HistoryTop),
-        (status = 422, response = HistoryInvalid),
-        (status = 503, response = HistoryUnavailable),
     )
 )]
 async fn history_top(

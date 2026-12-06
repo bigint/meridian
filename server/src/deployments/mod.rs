@@ -37,8 +37,10 @@ pub use self::trim::trim;
 pub use self::variables::{pending_variables, set_variables, variables};
 
 /// Why a deployment was made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type, serde::Serialize, utoipa::ToSchema)]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+#[schema(as = DeploymentKind)]
 pub enum Kind {
     /// A new commit on the branch.
     Push,
@@ -51,8 +53,10 @@ pub enum Kind {
 }
 
 /// Where a deployment stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type, serde::Serialize, utoipa::ToSchema)]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+#[schema(as = DeploymentStatus)]
 pub enum Status {
     /// Waiting for a builder.
     Queued,
@@ -109,10 +113,6 @@ impl fmt::Display for Status {
 pub enum DeployError {
     #[error("deployments: no such deployment or service")]
     NotFound,
-    /// The service has variables, but Meridian has no `MERIDIAN_SECRETS_KEY`
-    /// to open them.
-    #[error("deployments: variables need MERIDIAN_SECRETS_KEY")]
-    NoVault,
     /// A rollback to a deployment that never went live, so no image of it
     /// ever ran, or whose image its builder's registry has since given up.
     #[error("deployments: no image to roll back to")]

@@ -1,26 +1,18 @@
-//! Owned by server-obs: the logs and traffic pages' JSON. The live hub
-//! (server-live, `live::Hub`) builds each view: the containers the page
-//! merges, their labels and tones, the names the proxy's request lines are read
-//! with, and the grant the page's `/live` stream opens with. The grant's
-//! subject is exactly what the page shows:
+//! The logs and traffic pages' JSON. The live hub (`live::Hub`) builds each
+//! view: the containers the page merges, their labels and tones, the names
+//! the proxy's request lines are read with, and the grant the page's `/live`
+//! stream opens with. The grant's subject is exactly what the page shows:
 //!
 //! - `["logs", "<placement id>", …]`: the service's, placement's or
-//!   project's containers, in decimal.
+//!   project's containers.
 //! - `["traffic", "fleet"]`: every server's proxy.
-//!
-//! - `GET /api/services/{id}/logs` (serviceLogs)
-//! - `GET /api/services/{id}/logs/containers` (serviceLogContainers)
-//! - `GET /api/placements/{id}/logs` (placementLogs)
-//! - `GET /api/projects/{id}/logs` (projectLogs)
-//! - `GET /api/projects/{id}/logs/containers` (projectLogContainers)
-//! - `GET /api/traffic` (fleetTraffic)
 
 use axum::Json;
 use axum::extract::State;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::model::{ErrorBody, IdParams, LogContainers, LogView};
+use super::model::{IdParams, LogContainers, LogView};
 use super::{ApiError, AppState, Path, SignedIn};
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -41,7 +33,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
     params(IdParams),
     responses(
         (status = 200, description = "What the page streams, and the grant to stream it.", body = LogView),
-        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 async fn service_logs(
@@ -66,7 +57,6 @@ async fn service_logs(
     params(IdParams),
     responses(
         (status = 200, description = "The containers its view would name if read now.", body = LogContainers),
-        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 async fn service_log_containers(
@@ -91,7 +81,6 @@ async fn service_log_containers(
     params(IdParams),
     responses(
         (status = 200, description = "What the page streams, and the grant to stream it.", body = LogView),
-        (status = 404, description = "No such container.", body = ErrorBody),
     )
 )]
 async fn placement_logs(
@@ -116,7 +105,6 @@ async fn placement_logs(
     params(IdParams),
     responses(
         (status = 200, description = "What the page streams, and the grant to stream it.", body = LogView),
-        (status = 404, description = "No such project.", body = ErrorBody),
     )
 )]
 async fn project_logs(
@@ -141,7 +129,6 @@ async fn project_logs(
     params(IdParams),
     responses(
         (status = 200, description = "The containers its view would name if read now.", body = LogContainers),
-        (status = 404, description = "No such project.", body = ErrorBody),
     )
 )]
 async fn project_log_containers(

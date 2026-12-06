@@ -61,8 +61,6 @@ pub enum StoreError {
 pub struct Store {
     read: PgPool,
     write: PgPool,
-    /// Where it connects: `host:port`, or the socket's path.
-    address: String,
 }
 
 /// What Postgres says about itself, for Settings → Database.
@@ -70,8 +68,6 @@ pub struct Store {
 pub struct About {
     /// Its version, such as `18.1`.
     pub version: String,
-    pub database: String,
-    pub user: String,
     /// The database's size on disk.
     pub bytes: i64,
 }
@@ -82,10 +78,6 @@ impl Store {
     pub async fn open(url: &str) -> Result<Self, StoreError> {
         let options: PgConnectOptions = url.parse().map_err(StoreError::Url)?;
         let options = options.application_name("meridian");
-        let address = options.get_socket().map_or_else(
-            || format!("{}:{}", options.get_host(), options.get_port()),
-            |socket| socket.display().to_string(),
-        );
 
         let write = PgPoolOptions::new()
             .max_connections(WRITERS)
@@ -103,11 +95,7 @@ impl Store {
         let read = PgPoolOptions::new()
             .max_connections(READERS)
             .connect_lazy_with(options.options(READER_LIMITS));
-        Ok(Self {
-            read,
-            write,
-            address,
-        })
+        Ok(Self { read, write })
     }
 
     /// The read pool. A query that changes anything fails here: writes go
@@ -132,16 +120,10 @@ impl Store {
         sqlx::query("SELECT 1").execute(&self.read).await.map(drop)
     }
 
-    /// Where the store connects: `host:port`, or the socket's path.
-    pub fn address(&self) -> &str {
-        &self.address
-    }
-
-    /// Asks Postgres its version, the database, the user and its size.
+    /// Asks Postgres its version and its size.
     pub async fn about(&self) -> Result<About, sqlx::Error> {
-        let (version, database, user, bytes) = sqlx::query_as::<_, (String, String, String, i64)>(
-            "SELECT current_setting('server_version'), current_database()::text,
-                 current_user::text, pg_database_size(current_database())",
+        let (version, bytes) = sqlx::query_as::<_, (String, i64)>(
+            "SELECT current_setting('server_version'), pg_database_size(current_database())",
         )
         .fetch_one(&self.read)
         .await?;
@@ -151,12 +133,7 @@ impl Store {
             .next()
             .unwrap_or_default()
             .to_owned();
-        Ok(About {
-            version,
-            database,
-            user,
-            bytes,
-        })
+        Ok(About { version, bytes })
     }
 
     /// Closes every connection, waiting for the ones in use.

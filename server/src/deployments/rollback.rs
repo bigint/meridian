@@ -21,7 +21,7 @@ use crate::vault::Vault;
 /// its builder's registry gave up.
 pub async fn rollback(
     store: &Store,
-    vault: Option<&Vault>,
+    vault: &Vault,
     deployment_id: Uuid,
     actor: Uuid,
     now: OffsetDateTime,
@@ -40,10 +40,7 @@ pub async fn rollback(
         .await?
         .ok_or(DeployError::NotFound)?;
     let vars = match &old.variables {
-        Some(sealed) => {
-            let vault = vault.ok_or(DeployError::NoVault)?;
-            service::open_deployment_variables(vault, svc.id, sealed)?
-        }
+        Some(sealed) => service::open_deployment_variables(vault, svc.id, sealed)?,
         None => BTreeMap::default(),
     };
     service::set_settings(&mut *tx, svc.id, &old.settings, now).await?;

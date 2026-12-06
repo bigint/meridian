@@ -43,28 +43,20 @@ export const saveUser = (user: {
   return done(api.PUT("/api/settings/user", { body: user }));
 };
 
-// setIntegration checks key's value with the service it is for and keeps it.
-// The value goes to the API and nowhere else, and the API never sends it
-// back: the caller reads it from its input, never from mutation variables.
-export const setIntegration = async (
-  key: string,
-  value: string
-): Promise<void> => {
+// saveCloudflareToken checks the token with Cloudflare and keeps it. The
+// value goes to the API and nowhere else, and the API never sends it back:
+// the caller reads it from its input, never from mutation variables.
+export const saveCloudflareToken = async (value: string): Promise<void> => {
   if (value.trim() === "") throw new Invalid({ value: ["can't be blank"] });
   await done(
-    api.PUT("/api/integrations/{key}", {
-      params: { path: { key } },
-      body: { value: value.trim() }
-    })
+    api.PUT("/api/cloudflare/token", { body: { value: value.trim() } })
   );
 };
 
-// deleteIntegration forgets key, and returns what Cloudflare refused to
-// delete.
-export const deleteIntegration = async (key: string): Promise<string[]> => {
-  const { left } = await data(
-    api.DELETE("/api/integrations/{key}", { params: { path: { key } } })
-  );
+// deleteCloudflareToken forgets the token, and returns what Cloudflare
+// refused to delete.
+export const deleteCloudflareToken = async (): Promise<string[]> => {
+  const { left } = await data(api.DELETE("/api/cloudflare/token"));
   return left;
 };
 

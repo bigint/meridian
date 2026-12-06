@@ -24,32 +24,8 @@ pub enum State {
 }
 
 impl State {
-    /// Every state, in the order the strip shows them.
-    pub const ALL: [Self; 5] = [
-        Self::InSync,
-        Self::Missing,
-        Self::Stray,
-        Self::Stale,
-        Self::Unknown,
-    ];
-
     /// The states that need a person, most urgent first.
     pub const ATTENTION: [Self; 3] = [Self::Missing, Self::Stray, Self::Stale];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::InSync => "in_sync",
-            Self::Missing => "missing",
-            Self::Stray => "stray",
-            Self::Stale => "stale",
-            Self::Unknown => "unknown",
-        }
-    }
-
-    /// The state a word names, if any.
-    pub fn parse(word: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|s| s.as_str() == word)
-    }
 
     /// Where it sorts in the attention list: the urgent ones in their order,
     /// then everything else together.
@@ -104,16 +80,4 @@ impl State {
 /// The state that needs attention first among several; `None` for none.
 pub fn worst(states: impl IntoIterator<Item = State>) -> Option<State> {
     states.into_iter().min_by_key(|s| s.severity())
-}
-
-/// Container health, worst first: a cell shows the worst among its
-/// containers, and one it doesn't know ranks after these.
-const HEALTH: [&str; 3] = ["unhealthy", "starting", "healthy"];
-
-/// Where a health sorts: lower is worse.
-pub fn health_rank(health: &str) -> usize {
-    HEALTH
-        .iter()
-        .position(|h| *h == health)
-        .unwrap_or(HEALTH.len())
 }

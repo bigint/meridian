@@ -1,16 +1,13 @@
 //! The node's endpoints on Meridian: the desired state it polls, the
 //! reports it sends back, and a moving volume's data.
 
-use std::time::Duration;
-
 use meridian_proto::node::{
     DESIRED_PATH, Desired, MAX_DESIRED_BYTES, REPORTS_PATH, Report, VOLUMES_PATH, etag,
 };
-use reqwest::header::{IF_NONE_MATCH, RETRY_AFTER};
+use reqwest::header::IF_NONE_MATCH;
 use reqwest::{Body, Method, Response, StatusCode};
 use uuid::Uuid;
 
-use crate::backoff::retry_after;
 use crate::meridian::{BodyEnd, Meridian, MeridianError, read_answer, read_body, refusal_reason};
 
 #[derive(Debug, thiserror::Error)]
@@ -33,9 +30,6 @@ pub enum ReportError {
     /// work.
     #[error("POST {REPORTS_PATH}: status {status}: {message}")]
     Rejected { status: u16, message: String },
-    /// Meridian wants no report for this long.
-    #[error("POST {REPORTS_PATH}: status 429, retry after {}s", after.as_secs())]
-    RetryAfter { after: Duration },
 }
 
 /// [`Meridian`] with the node's endpoints.
@@ -112,30 +106,11 @@ impl NodeApi {
             .request(Method::POST, REPORTS_PATH)?
             .json(report);
         let response = send(request, Method::POST, REPORTS_PATH).await?;
-        let status = response.status();
-        if status == StatusCode::TOO_MANY_REQUESTS {
-            // A wrong header can't stop reports for longer than the most
-            // any backoff waits.
-            let after = retry_after(
-                response
-                    .headers()
-                    .get(RETRY_AFTER)
-                    .and_then(|value| value.to_str().ok()),
-            );
-            if !after.is_zero() {
-                return Err(ReportError::RetryAfter { after });
-            }
-        }
-        if matches!(
-            status,
-            StatusCode::BAD_REQUEST
-                | StatusCode::PAYLOAD_TOO_LARGE
-                | StatusCode::UNPROCESSABLE_ENTITY
-        ) {
+        if response.status() == StatusCode::BAD_REQUEST {
             // The refusal's reason, when it can be read: the status alone
             // still says enough.
             return Err(ReportError::Rejected {
-                status: status.as_u16(),
+                status: StatusCode::BAD_REQUEST.as_u16(),
                 message: refusal_reason(&read_answer(response).await),
             });
         }

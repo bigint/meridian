@@ -1,10 +1,4 @@
-//! Owned by server-fleet: the servers pages and the fleet-wide lists.
-//!
-//! - `GET /api/servers` (listServers)
-//! - `GET /api/servers/{id}` (getServer)
-//! - `PUT /api/servers/{id}/location` (updateServerLocation)
-//! - `GET /api/deployments` (listRecentDeployments): the fleet's recent
-//!   deployments.
+//! The servers pages and the fleet's recent deployments.
 
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
@@ -20,18 +14,15 @@ use utoipa_axum::routes;
 
 use super::board::board_json;
 use super::model::{
-    ErrorBody, FormErrors, IdParams, ListServersParams, LocationRequest, LogShipping,
-    PlacementInfo, ServerDetail, ServerList, ServerSummary, StringMap,
+    IdParams, LocationRequest, LogShipping, PlacementInfo, ServerDetail, ServerList, ServerSummary,
+    StringMap,
 };
-use super::{ApiError, AppState, JsonBody, Path, Query, SignedIn};
+use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::fleet::{Board, Filters, Host};
 use crate::form::FieldErrors;
 use crate::{join, servers, store};
 
 pub mod recent;
-
-/// The longest search kept, in characters.
-const MAX_QUERY: usize = 100;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -46,28 +37,14 @@ pub fn routes() -> OpenApiRouter<AppState> {
     get,
     path = "/api/servers",
     operation_id = "listServers",
-    params(ListServersParams),
     responses(
         (status = 200, description = "The servers.", body = ServerList),
     )
 )]
-async fn list_servers(
-    State(state): State<AppState>,
-    Query(params): Query<ListServersParams>,
-) -> Result<Json<ServerList>, ApiError> {
-    let query = search(&params.q).to_lowercase();
+async fn list_servers(State(state): State<AppState>) -> Result<Json<ServerList>, ApiError> {
     let mut db = state.store.read().begin().await?;
     let fleet = Fleet::load(&mut db, store::now()).await?;
-    let servers = fleet
-        .hosts()
-        .filter(|h| {
-            query.is_empty()
-                || h.server.name.to_lowercase().contains(&query)
-                || h.server.hostname.to_lowercase().contains(&query)
-        })
-        .filter(|h| !params.silent || !h.reporting || h.stale)
-        .map(|h| fleet.summary(h))
-        .collect();
+    let servers = fleet.hosts().map(|h| fleet.summary(h)).collect();
     Ok(Json(ServerList { servers }))
 }
 
@@ -79,7 +56,6 @@ async fn list_servers(
     params(IdParams),
     responses(
         (status = 200, description = "The server.", body = ServerDetail),
-        (status = 404, description = "No such server.", body = ErrorBody),
     )
 )]
 async fn get_server(
@@ -114,7 +90,6 @@ async fn get_server(
     .await?;
     let filters = Filters {
         server_id: Some(id),
-        group: "none".to_owned(),
         ..Filters::default()
     };
     let board = Board::load(&mut db, filters, now)
@@ -205,8 +180,6 @@ struct PlacementRow {
     request_body = LocationRequest,
     responses(
         (status = 204, description = "Saved."),
-        (status = 404, description = "No such server.", body = ErrorBody),
-        (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
 async fn update_server_location(
@@ -269,14 +242,6 @@ pub(super) fn check_coordinates(
     }
 }
 
-/// A search as typed: trimmed, and its first [`MAX_QUERY`] characters.
-fn search(q: &str) -> &str {
-    let q = q.trim();
-    q.char_indices()
-        .nth(MAX_QUERY)
-        .map_or(q, |(at, _)| &q[..at])
-}
-
 /// Every server with what its summary counts: the board of the whole fleet
 /// (its stray cells), and the containers running on each.
 pub(super) struct Fleet {
@@ -297,11 +262,7 @@ impl Fleet {
         .into_iter()
         .map(|(server_id, running)| (server_id, usize::try_from(running).unwrap_or_default()))
         .collect();
-        let filters = Filters {
-            group: "none".to_owned(),
-            ..Filters::default()
-        };
-        let board = Board::load(db, filters, now)
+        let board = Board::load(db, Filters::default(), now)
             .await
             .map_err(ApiError::internal)?;
         let stray = board.stray_counts();

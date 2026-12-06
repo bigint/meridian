@@ -1,6 +1,7 @@
 //! Build jobs: the control plane's side of building. A builder's
-//! `meridian-builder` claims the oldest queued deployment, fetches its source through
-//! Meridian, streams its log, and says how it ended; then the image deploys.
+//! `meridian-builder` claims the oldest queued deployment, fetches its
+//! source through Meridian, streams its log, and says how it ended; then the
+//! image deploys.
 //! The paths and bodies are `meridian_proto::build`'s.
 //!
 //! At start, builds claimed before a restart and never heard from go back to
@@ -10,8 +11,6 @@
 //! it still holds go back to the queue, or fail once they have a log.
 //! Between builds, a builder asks which images its registry may let go of
 //! (`prune`).
-//!
-//! Routes: the six in [`routes`], outside `openapi.yaml`.
 
 mod claim;
 mod finish;

@@ -4,15 +4,12 @@ import { usePathname, useRouter } from "@/lib/navigation";
 
 // useFilter changes the page's query the way every filter bar does: it
 // replaces the URL (no history entry per keystroke or pick) and keeps the
-// scroll, so focus stays on the control. A filter change goes back to the
-// first page.
+// scroll, so focus stays on the control.
 export const useFilter = (query: Record<string, string | undefined>) => {
   const router = useRouter();
   const path = usePathname();
   return (changes: Record<string, string | undefined>) => {
-    router.replace(pathWith(path, query, { ...changes, page: undefined }), {
-      scroll: false
-    });
+    router.replace(pathWith(path, query, changes), { scroll: false });
   };
 };
 

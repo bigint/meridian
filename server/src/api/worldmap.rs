@@ -1,10 +1,7 @@
-//! Owned by server-fleet: the world map.
-//!
-//! - `GET /api/map` (getMap): sites, links between them and flows to the hub,
-//!   by latitude and longitude for the page's globe.
+//! The world map: sites, links between them and flows to the hub, by
+//! latitude and longitude for the page's globe.
 
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 use uuid::Uuid;
 
 use axum::Json;
@@ -44,9 +41,7 @@ async fn get_map(
 ) -> Result<Json<WorldMap>, ApiError> {
     let filters = Filters {
         project: params.project.filter(|id| !id.is_nil()),
-        app_query: params.q.trim().to_owned(),
         service: params.service,
-        group: "none".to_owned(),
         labels: label_filters(params.region, params.provider, params.role),
         ..Filters::default()
     };
@@ -87,7 +82,7 @@ async fn get_map(
     let links = links_json(&board, &map);
 
     let f = &board.filters;
-    let filters = echo(f, &[("q", &f.app_query), ("service", &f.service)]);
+    let filters = echo(f, &[("service", &f.service)]);
     Ok(Json(WorldMap {
         hub,
         sites: drawn.sites,
@@ -264,32 +259,10 @@ fn link_weight(apps: usize) -> f64 {
     ((1.5 + (shared - 1.0) * (1.5 / 7.0)) * 100.0 + 0.5).trunc() / 100.0
 }
 
-/// Where a site links to: its one server, else the overview for its region,
-/// else the overview.
+/// Where a site links to: its one server, else the overview.
 fn place_path(site: &Site) -> String {
-    if let [only] = site.servers.as_slice() {
-        return format!("/servers/{}", only.id());
+    match site.servers.as_slice() {
+        [only] => format!("/servers/{}", only.id()),
+        _ => "/".to_owned(),
     }
-    match site.label_value("region") {
-        "" => "/".to_owned(),
-        region => format!("/?region={}", query_escape(region)),
-    }
-}
-
-/// `s` escaped for a URL's query: letters, digits and `-_.~` stay, a space
-/// is `+`, every other byte is `%XX`.
-fn query_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for byte in s.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(char::from(byte));
-            }
-            b' ' => out.push('+'),
-            _ => {
-                let _ = write!(out, "%{byte:02X}");
-            }
-        }
-    }
-    out
 }

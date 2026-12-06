@@ -409,10 +409,12 @@ async fn release_machine_id(
 }
 
 async fn has_services(db: &mut PgConnection, server: Uuid) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM services WHERE server_id = $1)")
-        .bind(server)
-        .fetch_one(db)
-        .await
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM service_nodes WHERE server_id = $1)",
+    )
+    .bind(server)
+    .fetch_one(db)
+    .await
 }
 
 async fn by_machine_id(

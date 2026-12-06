@@ -12,8 +12,6 @@
 //! start (`AppState::started`), so nothing times out before the nodes are
 //! back. The scheduler's group is cancelled before HTTP drains, so no
 //! job starts while requests finish.
-//!
-//! Background: [`spawn`], in the "scheduler" group.
 
 use std::future::Future;
 use std::time::Duration;

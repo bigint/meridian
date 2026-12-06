@@ -116,7 +116,6 @@ pub(super) async fn deploys(
             (from..to).contains(&at).then(|| DeployMarker {
                 at,
                 deployment_id: r.id,
-                service_id: r.service_id,
                 label: format!("{} #{}", r.service_name, short_id(r.id)),
             })
         })

@@ -42,7 +42,7 @@ pub struct AccessLine {
     /// Response body bytes actually written.
     pub resp_content_length: u64,
     pub user_agent: String,
-    /// `HTTP/1.1` or `HTTP/2.0`.
+    /// `HTTP/1.1` or `HTTP/1.0`.
     pub proto: String,
     /// `http` or `https`.
     pub scheme: String,

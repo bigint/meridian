@@ -9,6 +9,7 @@ mod watch;
 
 use meridian_proto::node;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::form::FieldErrors;
 
@@ -50,20 +51,27 @@ const MEMORY_MIB: std::ops::RangeInclusive<i64> = 6..=1 << 20;
 const CPU_MILLICORES: std::ops::RangeInclusive<i64> = 10..=1_000_000;
 
 /// A service's settings, as the UI edits them and a deployment keeps them.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Unset commands, health path and volume path, and no watch paths, are
+/// left out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = ServiceSettings)]
 pub struct Settings {
     pub source: Source,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub build_command: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub start_command: Option<String>,
     pub port: i64,
     /// The path a new container must answer 2xx or 3xx at, asked for the
     /// service's public domain, before it takes traffic; none waits only
     /// for its port to take connections.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub health_path: Option<String>,
-    /// How long a new container has to pass its health check, in seconds.
+    /// How long a new container has to pass its health check, in seconds:
+    /// 1 to 600.
     pub health_timeout: i64,
     pub restart: Restart,
     pub auto_deploy: bool,
@@ -71,40 +79,49 @@ pub struct Settings {
     /// path, if it has one; with one the service runs on one node, the
     /// first it names, where its data lives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub volume_path: Option<String>,
     /// The most memory each of its containers may use, in MiB; 0 for no
     /// limit.
     pub memory_mib: i64,
     /// The most CPU each of its containers may use, in thousandths of a
-    /// core; 0 for no limit.
+    /// core (500 is half a core); 0 for no limit.
     pub cpu_millicores: i64,
-    /// For a repository service: gitignore-style patterns of the files a
-    /// push must change to deploy (see `watch`). Empty is every file under
-    /// `root_dir`.
+    /// For a repository service: gitignore-style patterns, `!` before one
+    /// to exclude, of the files a push must change to deploy. Empty is
+    /// every file under the root directory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub watch_paths: Vec<String>,
 }
 
 /// Where a service's image comes from: a GitHub repository's branch that
-/// Meridian builds, or an image someone else built.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Meridian builds, or an image someone else built. The parts that don't
+/// apply are left out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = ServiceSource)]
 pub struct Source {
+    #[schema(inline)]
     pub kind: SourceKind,
     /// `owner/name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub repo: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub branch: Option<String>,
     /// The directory to build in; none is the repository's root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub root_dir: Option<String>,
     /// The Dockerfile to build with, relative to `root_dir`, which stays the
     /// build's context; none is `Dockerfile` there when it has one, else
     /// Railpack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub dockerfile_path: Option<String>,
     /// A full image reference with a tag or a digest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub image: Option<String>,
 }
 
@@ -133,7 +150,7 @@ impl Source {
 }
 
 /// What kind of source a service has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum SourceKind {
     /// A GitHub repository's branch, which Meridian builds.
@@ -143,8 +160,10 @@ pub enum SourceKind {
 }
 
 /// What Docker does when the service's container exits.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = ServiceRestart)]
 pub struct Restart {
+    #[schema(value_type = crate::api::model::RestartPolicy, inline)]
     pub policy: node::RestartPolicy,
     pub max_retries: i64,
 }

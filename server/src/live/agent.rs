@@ -5,8 +5,8 @@
 //! reading them. Only containers on the agent's own server are relayed.
 //!
 //! A request with an `Authorization` header is an agent and nothing else:
-//! there is no fallback to a session cookie. So no Origin is checked: the
-//! agent sends one, but a site can't make a browser send the token.
+//! there is no fallback to a session cookie. So no Origin is checked: a
+//! site can't make a browser send the token.
 //!
 //! Besides the line's own pings, the hub sends WebSocket pings, which the
 //! agent's socket answers by itself; a line that has heard nothing for

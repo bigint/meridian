@@ -1,8 +1,5 @@
 //! The explorer: a source and filters over a range, answered as a page of
-//! rows and a histogram.
-//!
-//! - `POST /api/query` (runFleetQuery)
-//! - `POST /api/projects/{id}/query` (runProjectQuery)
+//! rows and a histogram, for the fleet or one project.
 
 use axum::Json;
 use axum::extract::State;
@@ -15,15 +12,9 @@ use uuid::Uuid;
 use super::error::ApiError;
 use super::extract::{JsonBody, Path};
 use super::history::HistoryFailure;
-use super::model::{
-    ErrorBody, HistoryUnavailable, IdParams, QueryBucket, QueryError, QueryErrorCode,
-    QueryHistogram, QueryInvalid, QueryLevel, QueryRequest, QueryResult, QuerySource, QueryStatus,
-    QueryStream,
-};
+use super::model::{IdParams, QueryRequest, QueryResult};
 use super::state::AppState;
-use crate::explore::{
-    self, Code, Filters, Level, Page, Request, RunError, Source, StatusClass, Stream,
-};
+use crate::explore::{self, RunError};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -39,8 +30,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
     request_body = QueryRequest,
     responses(
         (status = 200, description = "A page of rows, newest first, and the histogram of every row the filters keep.", body = QueryResult),
-        (status = 422, response = QueryInvalid),
-        (status = 503, response = HistoryUnavailable),
     )
 )]
 async fn run_fleet_query(
@@ -59,9 +48,6 @@ async fn run_fleet_query(
     request_body = QueryRequest,
     responses(
         (status = 200, description = "A page of rows, newest first, and the histogram of every row the filters keep.", body = QueryResult),
-        (status = 404, description = "No such project.", body = ErrorBody),
-        (status = 422, response = QueryInvalid),
-        (status = 503, response = HistoryUnavailable),
     )
 )]
 async fn run_project_query(
@@ -90,114 +76,13 @@ async fn answer(
     if let Err(down) = HistoryFailure::check(ch) {
         return Ok(down.into_response());
     }
-    let req = Request {
-        project,
-        filters: filters(&body),
-        from: body.from,
-        to: body.to,
-        page: Page {
-            before: body.before,
-            after: body.after,
-            limit: body.limit,
-        },
-        histogram: body.histogram.unwrap_or(true),
-    };
     // A ClickHouse failure answers as history's do.
-    match explore::run(ch, &state.store, req).await {
-        Ok(answer) => Ok(Json(result(answer)).into_response()),
-        Err(RunError::Query(err)) => Ok(invalid(&err)),
+    match explore::run(ch, &state.store, project, &body).await {
+        Ok(result) => Ok(Json(result).into_response()),
+        Err(RunError::Query(err)) => {
+            Ok((StatusCode::UNPROCESSABLE_ENTITY, Json(err)).into_response())
+        }
         Err(RunError::ClickHouse(err)) => Ok(HistoryFailure::of(ch, err).into_response()),
         Err(err) => Err(ApiError::internal(err)),
-    }
-}
-
-fn filters(body: &QueryRequest) -> Filters {
-    Filters {
-        source: match body.source {
-            QuerySource::Logs => Source::Logs,
-            QuerySource::BuildLogs => Source::BuildLogs,
-            QuerySource::Http => Source::Http,
-        },
-        service: body.service,
-        server: body.server,
-        deployment: body.deployment,
-        replica: body.replica.clone(),
-        levels: body
-            .levels
-            .iter()
-            .map(|l| match l {
-                QueryLevel::Debug => Level::Debug,
-                QueryLevel::Info => Level::Info,
-                QueryLevel::Warn => Level::Warn,
-                QueryLevel::Error => Level::Error,
-            })
-            .collect(),
-        stream: body.stream.map(|s| match s {
-            QueryStream::Stdout => Stream::Stdout,
-            QueryStream::Stderr => Stream::Stderr,
-        }),
-        status: body
-            .status
-            .iter()
-            .map(|c| match c {
-                QueryStatus::S2xx => StatusClass::S2xx,
-                QueryStatus::S3xx => StatusClass::S3xx,
-                QueryStatus::S4xx => StatusClass::S4xx,
-                QueryStatus::S5xx => StatusClass::S5xx,
-            })
-            .collect(),
-        search: body.search.clone(),
-    }
-}
-
-/// 422 with what is wrong with the request.
-fn invalid(err: &explore::Error) -> Response {
-    let code = match err.code {
-        Code::Range => QueryErrorCode::Range,
-        Code::Page => QueryErrorCode::Page,
-        Code::Limit => QueryErrorCode::Limit,
-    };
-    let body = QueryError {
-        code,
-        message: err.message.clone(),
-    };
-    (StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response()
-}
-
-fn result(answer: explore::Answer) -> QueryResult {
-    QueryResult {
-        source: match answer.source {
-            Source::Logs => QuerySource::Logs,
-            Source::BuildLogs => QuerySource::BuildLogs,
-            Source::Http => QuerySource::Http,
-        },
-        columns: answer
-            .source
-            .columns()
-            .iter()
-            .map(|&c| c.to_owned())
-            .collect(),
-        rows: answer.rows,
-        before: answer.before,
-        after: answer.after,
-        oldest: answer.oldest,
-        from: answer.from,
-        to: answer.to,
-        histogram: QueryHistogram {
-            step: answer.step,
-            buckets: answer
-                .buckets
-                .into_iter()
-                .map(|b| QueryBucket {
-                    t: b.t,
-                    counts: b
-                        .counts
-                        .into_iter()
-                        .map(|(g, n)| (g, i64::try_from(n).unwrap_or(i64::MAX)))
-                        .collect(),
-                })
-                .collect(),
-        },
-        warnings: answer.warnings,
     }
 }

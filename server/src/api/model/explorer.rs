@@ -5,18 +5,10 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
-use utoipa::openapi::RefOr;
-use utoipa::openapi::response::Response;
-use utoipa::{ToResponse, ToSchema};
+use utoipa::ToSchema;
 
 use super::history::HistoryWarning;
-use super::schema::json_response;
-
 // Blank cursors, missing filters and a missing limit or histogram are left out.
-#[allow(
-    clippy::doc_markdown,
-    reason = "the doc comments are the contract's descriptions, word for word"
-)]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct QueryRequest {
     #[schema(inline)]
@@ -58,7 +50,7 @@ pub struct QueryRequest {
     #[serde(default)]
     pub after: String,
     /// Rows a page; 100 when left out
-    #[schema(value_type = Option<isize>, nullable = false, minimum = 1, maximum = 1000)]
+    #[schema(nullable = false, minimum = 1, maximum = 1000)]
     pub limit: Option<i64>,
     /// Whether to count the histogram; true when left out. False skips that read, and the answer's histogram has its step and no buckets.
     #[schema(nullable = false)]
@@ -102,16 +94,10 @@ pub enum QueryStatus {
 }
 
 // Each row is the source's own columns; keys are written sorted.
-#[allow(
-    clippy::doc_markdown,
-    reason = "the doc comments are the contract's descriptions, word for word"
-)]
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct QueryResult {
     #[schema(inline)]
     pub source: QuerySource,
-    /// The rows' fields, in order
-    pub columns: Vec<String>,
     /// Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now, or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica, stream, message and attributes; build_logs rows add level and message; http rows add status, method, host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto, rx_bytes, tx_bytes, cf_ray and trace (X-Meridian-Trace: the Cloudflare location, each node's region, then the ray, `cf-lhr::edge-blr-01::<ray>`).
     pub rows: Vec<BTreeMap<String, serde_json::Value>>,
     /// The cursor for older rows; absent when this page reaches the start of the range
@@ -135,10 +121,6 @@ pub struct QueryResult {
 }
 
 /// Every row the filters keep in the range, about 60 steps, by level (logs, build_logs) or status class (http).
-#[allow(
-    clippy::doc_markdown,
-    reason = "the doc comment is the contract's description, word for word"
-)]
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct QueryHistogram {
     /// Seconds
@@ -164,21 +146,19 @@ pub enum QueryErrorCode {
     Limit,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema, thiserror::Error)]
+#[error("{message}")]
 pub struct QueryError {
     #[schema(inline)]
     pub code: QueryErrorCode,
     pub message: String,
 }
 
-// The 422 answer of every explorer read.
-pub struct QueryInvalid;
-
-impl<'r> ToResponse<'r> for QueryInvalid {
-    fn response() -> (&'r str, RefOr<Response>) {
-        json_response::<QueryError>(
-            "QueryInvalid",
-            "The range is wrong (E_RANGE), the cursor or limit is wrong (E_PAGE), or the read hit a limit (E_LIMIT).",
-        )
+impl QueryError {
+    pub fn new(code: QueryErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
     }
 }

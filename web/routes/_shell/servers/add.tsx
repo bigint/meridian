@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { PageHeader } from "@/components/page";
-import { ShellNotFound } from "@/components/route-states";
 import { ButtonLink } from "@/components/ui/button";
 import { JoinForm } from "@/views/shell/servers/add/join-form";
 
@@ -20,6 +19,5 @@ const Page = () => {
 
 export const Route = createFileRoute("/_shell/servers/add")({
   staticData: { title: "Add server · Meridian" },
-  component: Page,
-  notFoundComponent: ShellNotFound
+  component: Page
 });

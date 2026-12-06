@@ -6,14 +6,13 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::common::NamedRef;
-use super::deployments::DeploymentStatus;
 use super::services::ServiceSummary;
+use crate::deployments::Status;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Project {
     pub id: Uuid,
     pub name: String,
-    #[schema(value_type = isize)]
     pub services_count: i64,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -27,7 +26,7 @@ pub struct Project {
 pub struct LastDeploy {
     pub id: Uuid,
     pub service: NamedRef,
-    pub status: DeploymentStatus,
+    pub status: Status,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }

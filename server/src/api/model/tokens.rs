@@ -7,7 +7,6 @@ use uuid::Uuid;
 
 use super::common::NamedRef;
 use super::field::Field;
-use super::servers::ServerSummary;
 
 // A fleet token is any server's; another is its server's own.
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -33,8 +32,6 @@ pub struct AgentTokenList {
     /// in. The agent gets full access to Docker on that host.
     pub install: String,
     pub tokens: Vec<AgentTokenInfo>,
-    pub silent: Vec<ServerSummary>,
-    pub never: Vec<ServerSummary>,
 }
 
 /// Every key is required, so a missing key is a 422.

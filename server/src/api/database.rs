@@ -1,23 +1,17 @@
-//! Owned by server-obs: Settings → Database. Both databases are run beside
-//! Meridian by the installer, so the page only reads their health; what it
-//! changes is how long ClickHouse keeps history, and emptying it.
-//!
-//! - `GET /api/database` (getDatabase)
-//! - `PUT /api/database/retention` (updateRetention)
-//! - `DELETE /api/database/history` (deleteHistory)
+//! Settings → Database. Both databases are run beside Meridian by the
+//! installer, so the page only reads their health; what it changes is how
+//! long ClickHouse keeps history, and emptying it.
 
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use meridian_proto::runtime::report;
-use url::Url;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::history::HistoryFailure;
 use super::model::{
-    ClickHouseHealth, ClickHouseTable, Database, DeleteHistoryInput, FormErrors,
-    HistoryUnavailable, PostgresHealth, RetentionInput,
+    ClickHouseHealth, ClickHouseTable, Database, DeleteHistoryInput, PostgresHealth, RetentionInput,
 };
 use super::{ApiError, AppState, JsonBody, SignedIn};
 use crate::clickhouse::Retention;
@@ -43,17 +37,12 @@ async fn postgres(state: &AppState) -> PostgresHealth {
     let mut out = PostgresHealth {
         ready: false,
         version: String::new(),
-        address: store.address().to_owned(),
-        database: String::new(),
-        user: String::new(),
         bytes: None,
     };
     match store.about().await {
         Ok(about) => {
             out.ready = true;
             out.version = about.version;
-            out.database = about.database;
-            out.user = about.user;
             out.bytes = Some(about.bytes);
         }
         Err(err) => {
@@ -68,13 +57,9 @@ async fn postgres(state: &AppState) -> PostgresHealth {
 async fn clickhouse(state: &AppState) -> Result<ClickHouseHealth, ApiError> {
     let retention = history::retention(&state.store).await?;
     let clickhouse = &state.clickhouse;
-    let conn = clickhouse.conn();
     let mut out = ClickHouseHealth {
         ready: false,
         version: String::new(),
-        address: address_of(&conn.url),
-        database: conn.database.clone(),
-        user: conn.user.clone(),
         event_days: retention.event_days,
         metrics_days: retention.metrics_days,
         tables: Vec::new(),
@@ -92,7 +77,6 @@ async fn clickhouse(state: &AppState) -> Result<ClickHouseHealth, ApiError> {
                     table: t.table.to_owned(),
                     rows: i64::try_from(t.rows).unwrap_or(i64::MAX),
                     bytes: i64::try_from(t.bytes).unwrap_or(i64::MAX),
-                    oldest: t.oldest,
                 })
                 .collect();
         }
@@ -103,19 +87,6 @@ async fn clickhouse(state: &AppState) -> Result<ClickHouseHealth, ApiError> {
         }
     }
     Ok(out)
-}
-
-/// `host[:port]` of ClickHouse's URL, as the page says where it is; the
-/// URL as given when it isn't one.
-fn address_of(raw: &str) -> String {
-    let Ok(url) = Url::parse(raw) else {
-        return raw.to_owned();
-    };
-    let host = url.host_str().unwrap_or_default();
-    match url.port() {
-        Some(port) => format!("{host}:{port}"),
-        None => host.to_owned(),
-    }
 }
 
 /// The health of Postgres and ClickHouse, ClickHouse's retention and its tables
@@ -146,7 +117,6 @@ async fn get_database(
     request_body(content = RetentionInput, content_type = "application/json"),
     responses(
         (status = 204, description = "Saved."),
-        (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
 async fn update_retention(
@@ -197,8 +167,6 @@ async fn update_retention(
     request_body(content = DeleteHistoryInput, content_type = "application/json"),
     responses(
         (status = 204, description = "Deleted."),
-        (status = 422, description = "The confirmation doesn't match.", body = FormErrors),
-        (status = 503, response = HistoryUnavailable),
     )
 )]
 async fn delete_history(

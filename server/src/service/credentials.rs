@@ -15,8 +15,6 @@ use crate::vault::{Binding, Vault, VaultError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CredentialsError {
-    #[error("service {0}: its registry credentials need MERIDIAN_SECRETS_KEY")]
-    NoVault(Uuid),
     #[error("service {service}: registry credentials")]
     Vault {
         service: Uuid,
@@ -31,7 +29,7 @@ pub enum CredentialsError {
 /// when it has none for the image's registry.
 pub async fn credentials(
     db: impl PgExecutor<'_>,
-    vault: Option<&Vault>,
+    vault: &Vault,
     service: Uuid,
     image: &str,
 ) -> Result<Option<RegistryAuth>, CredentialsError> {
@@ -46,7 +44,6 @@ pub async fn credentials(
     else {
         return Ok(None);
     };
-    let vault = vault.ok_or(CredentialsError::NoVault(service))?;
     let password = vault
         .open_str(Binding::Registry { service }, &sealed)
         .map_err(|source| CredentialsError::Vault { service, source })?;

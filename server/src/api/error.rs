@@ -1,13 +1,12 @@
 //! The API's failures, as the frontend expects them: a status and a JSON
-//! body, always one of the contract's four shapes:
+//! body, always one of four shapes:
 //!
-//! - `Error` `{"error": "<sentence>"}`: everything but the three below.
-//! - `FormErrors` `{"errors": {"<field>": ["<message>", ...]}}`: 422 for a
-//!   form with problems.
+//! - `{"error": "<sentence>"}`: everything but the three below.
+//! - `{"errors": {"<field>": ["<message>", ...]}}`: 422 for a form with
+//!   problems.
 //! - `HistoryError` `{"code", "message"}`: history's 422 and 503
 //!   (`api::history`).
-//! - `QueryError` `{"code", "message", "pos"}`: the explorer's 422
-//!   (`api::query`).
+//! - `QueryError` `{"code", "message"}`: the explorer's 422 (`api::query`).
 //!
 //! Every one carries a sentence for people: `error`, or `message` (the web's
 //! `messageOf` reads both). The one exception is the plain-text 403 for a

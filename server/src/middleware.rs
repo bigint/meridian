@@ -3,8 +3,7 @@
 //! check against `MERIDIAN_URL`, HSTS when it is HTTPS, and the Origin
 //! check on changes to `/api`. The session gate (`api::gate`) runs inside
 //! all of these, and the JSON extractor caps `/api` bodies at 1 MiB.
-//! Meridian speaks plain HTTP: HTTPS, and any redirect to it, is the job of
-//! whatever is in front.
+//! Meridian speaks plain HTTP: Tailscale Funnel, in front, serves HTTPS.
 //!
 //! The health check (`GET` or `HEAD /up`) passes the host check, gets no
 //! HSTS and writes no log line: load balancers send it with any `Host`, over
@@ -148,8 +147,7 @@ async fn hsts(State(site): State<Arc<Site>>, request: Request, next: Next) -> Re
 }
 
 /// Refuses changes to `/api` from any origin but `MERIDIAN_URL`'s. Every
-/// change comes from a browser on this origin: the Next.js server never
-/// calls the API.
+/// change comes from a browser on this origin.
 async fn require_origin(State(site): State<Arc<Site>>, request: Request, next: Next) -> Response {
     let safe = matches!(
         *request.method(),
@@ -190,8 +188,8 @@ fn is_agent(method: &Method, path: &str) -> bool {
     }
 }
 
-/// The host the request is for: the URI's authority (HTTP/2, or an absolute
-/// URI), else the `Host` header.
+/// The host the request is for: an absolute URI's authority, else the
+/// `Host` header.
 fn request_host(request: &Request) -> &str {
     request
         .uri()

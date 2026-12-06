@@ -1,19 +1,22 @@
 import { Icon } from "@/components/icon";
+import { ShellNotFound } from "@/components/route-states";
 import { Button } from "@/components/ui/button";
 import { isStatus } from "@/lib/api/client";
-import { notFound } from "@/lib/navigation";
 
 type Read = { data: unknown; error: unknown; refetch: () => unknown };
 
 // Pending stands in for a page while its reads have no data yet: a spinner
-// while they load, the not-found page on a 404, and why it failed with a
-// way to try again on any other failure. A 401 keeps the spinner: the query
-// client is already on its way to the sign-in page.
+// while they load, the not-found card on a 404 or a 400 (an id that isn't
+// one), and why it failed with a way to try again on any other failure. A
+// 401 keeps the spinner: the query client is already on its way to the
+// sign-in page.
 export const Pending = ({ queries }: { queries: Read[] }) => {
   const failed = queries.find(
     (q) => q.data === undefined && q.error && !isStatus(q.error, 401)
   );
-  if (failed && isStatus(failed.error, 404)) notFound();
+  if (failed && (isStatus(failed.error, 404) || isStatus(failed.error, 400))) {
+    return <ShellNotFound />;
+  }
   if (failed) {
     const why = failed.error instanceof Error ? failed.error.message : "";
     return (

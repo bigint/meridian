@@ -37,7 +37,7 @@ use crate::vault::Vault;
 /// running what it has while the rest of its state still reaches it.
 pub async fn desired_for(
     store: &Store,
-    vault: Option<&Vault>,
+    vault: &Vault,
     server: &Server,
     started: Started,
 ) -> Result<Option<Desired>, DesiredError> {
@@ -310,7 +310,7 @@ async fn elsewhere(
 /// has no image to run.
 async fn unit(
     conn: &mut PgConnection,
-    vault: Option<&Vault>,
+    vault: &Vault,
     svc: &Service,
     volume_from: Option<Uuid>,
 ) -> Result<Option<Unit>, DesiredError> {
@@ -321,10 +321,7 @@ async fn unit(
         return Ok(None);
     };
     let vars = match &d.variables {
-        Some(sealed) => {
-            let vault = vault.ok_or(DesiredError::NoVault(d.id))?;
-            service::open_deployment_variables(vault, svc.id, sealed)?
-        }
+        Some(sealed) => service::open_deployment_variables(vault, svc.id, sealed)?,
         None => BTreeMap::new(),
     };
     let domains = service::domains(&mut *conn, svc.id).await?;
@@ -337,7 +334,7 @@ async fn unit(
             .await
             .map_err(|err| match err {
                 CredentialsError::Store(err) => DesiredError::Store(err),
-                err => err.into(),
+                err @ CredentialsError::Vault { .. } => err.into(),
             })?
     } else {
         None

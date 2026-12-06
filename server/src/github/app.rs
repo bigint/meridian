@@ -15,8 +15,6 @@ pub const WEBHOOK_PATH: &str = "/hooks/github";
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
-    #[error("github app: keeping it needs MERIDIAN_SECRETS_KEY")]
-    NoVault,
     #[error("github app")]
     Store(#[from] sqlx::Error),
     #[error("github app")]
@@ -54,13 +52,12 @@ pub async fn load(db: impl PgExecutor<'_>) -> Result<Option<AppRecord>, sqlx::Er
 /// in place of any before. Pass a write transaction.
 pub async fn save(
     conn: &mut PgConnection,
-    vault: Option<&Vault>,
+    vault: &Vault,
     app_id: i64,
     info: &AppInfo,
     pem: &str,
     webhook_secret: &str,
 ) -> Result<(), AppError> {
-    let vault = vault.ok_or(AppError::NoVault)?;
     let now = store::now();
     sqlx::query(
         "INSERT INTO github_app (id, app_id, slug, name, html_url, owner, created_at, updated_at)
@@ -100,8 +97,7 @@ pub async fn forget(conn: &mut PgConnection) -> Result<(), AppError> {
 }
 
 /// The App's id and key, when there is an App and the vault opens its key.
-async fn key(store: &Store, vault: Option<&Vault>) -> Result<Option<AppKey>, String> {
-    let Some(vault) = vault else { return Ok(None) };
+async fn key(store: &Store, vault: &Vault) -> Result<Option<AppKey>, String> {
     let Some(app) = load(store.read()).await.map_err(|e| report(&e))? else {
         return Ok(None);
     };
@@ -119,7 +115,7 @@ async fn key(store: &Store, vault: Option<&Vault>) -> Result<Option<AppKey>, Str
 /// Points `git` at the App kept in Settings, or at none. One whose key
 /// can't be opened, such as after `MERIDIAN_SECRETS_KEY` changed, is logged
 /// and passed over, so Meridian still starts and Settings can take another.
-pub async fn use_app(store: &Store, vault: Option<&Vault>, git: &GitHub) {
+pub async fn use_app(store: &Store, vault: &Vault, git: &GitHub) {
     let app = match key(store, vault).await {
         Ok(app) => app,
         Err(err) => {
@@ -135,8 +131,7 @@ pub async fn use_app(store: &Store, vault: Option<&Vault>, git: &GitHub) {
 }
 
 /// What GitHub signs the App's deliveries with, when there is one.
-pub async fn webhook_secret(store: &Store, vault: Option<&Vault>) -> Option<String> {
-    let vault = vault?;
+pub async fn webhook_secret(store: &Store, vault: &Vault) -> Option<String> {
     match secrets::get(store.read(), vault, Secret::GitHubWebhook).await {
         Ok(secret) => secret.filter(|s| !s.is_empty()),
         Err(err) => {

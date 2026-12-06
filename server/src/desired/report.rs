@@ -7,8 +7,8 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use meridian_proto::node::{
-    Connector, MAX_CONNECTORS, MAX_ERROR_BYTES, MAX_KEY_BYTES, PROXY_PEER_PORT, Report,
-    UNIT_TIMEOUT, UnitReport, UnitStatus, tailnet_name,
+    Connector, MAX_CONNECTORS, MAX_ERROR_BYTES, PROXY_PEER_PORT, Report, UNIT_TIMEOUT, UnitReport,
+    UnitStatus, tailnet_name,
 };
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -77,9 +77,6 @@ pub async fn record(
     }
     let mut settling = BTreeSet::new();
     for unit in &report.units {
-        if unit.key.is_empty() || unit.key.len() > MAX_KEY_BYTES {
-            continue;
-        }
         let Some((status, placed)) = units.status(&mut tx, unit).await? else {
             continue;
         };

@@ -1,6 +1,5 @@
 //! The hashes that identify a unit and a desired state. Meridian computes
-//! both and a node compares them, so the encoding below must stay as it is:
-//! changing it makes every node redeploy each unit whose bytes changed.
+//! both and a node compares them.
 
 use super::{Desired, Unit};
 use crate::sha256_hex;

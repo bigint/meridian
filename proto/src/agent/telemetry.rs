@@ -7,7 +7,7 @@
 //! [`MACHINE_HEADER`]. Meridian answers:
 //!
 //! - 204: taken; [`SKIPPED_HEADER`] counts rows it skipped as invalid.
-//! - 429, or 503 with `Retry-After`: send the same batch again later.
+//! - 503 with `Retry-After`: send the same batch again later.
 //! - 401, 404, or 403 for any other reason than [`TelemetryCode::WrongServer`]:
 //!   a setup problem, not bad rows; retry.
 //! - any other 4xx: the batch is refused; drop it. A 403 with

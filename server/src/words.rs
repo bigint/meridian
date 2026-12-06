@@ -1,5 +1,4 @@
-//! How Meridian names things in sentences: a list of names, and a machine
-//! word made readable.
+//! Lists of names as prose.
 
 /// Joins items as prose: "a", "a and b", "a, b, and c".
 pub fn sentence<S: AsRef<str>>(items: &[S]) -> String {

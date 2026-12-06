@@ -27,7 +27,6 @@ pub struct MapSite {
     pub state: State,
     pub stale: bool,
     pub deploying: bool,
-    #[schema(value_type = isize)]
     pub servers_count: usize,
     pub regions: String,
     pub href: String,
@@ -58,7 +57,6 @@ pub struct MapHub {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ServiceCount {
     pub service: String,
-    #[schema(value_type = isize)]
     pub count: usize,
 }
 
@@ -85,9 +83,6 @@ pub struct WorldMap {
 #[into_params(parameter_in = Query)]
 pub struct GetMapParams {
     pub project: Option<Uuid>,
-    /// Part of a service's name, any case.
-    #[serde(default)]
-    pub q: String,
     /// A service's whole name.
     #[serde(default)]
     pub service: String,

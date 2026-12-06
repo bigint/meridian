@@ -44,13 +44,13 @@ docker rm -f meridian-agent
 5. **Variables are encrypted at rest.** Only you, signed in, can read them. They never appear in logs, events or build output.
 6. **Generic.** Any provider, any VM or LXC container that runs Tailscale. Nodes need no inbound HTTP or HTTPS: Cloudflare reaches them through the tunnel.
 7. **For one person.** One account, made at first run, does everything. There are no invites and no roles.
-8. **One line to install.** The control server runs Meridian (a Rust server and a Next.js app), Postgres for its records, ClickHouse for its history and the proxy in front of them, each in its own container. The installer sets them all up.
+8. **One line to install.** The control server runs Meridian (a Rust server that also serves its React web app), Postgres for its records, ClickHouse for its history and the proxy in front of them, each in its own container. The installer sets them all up.
 
 ## How it works
 
 ```
                      ┌───────────────────────┐
-  browser ─────────▶ │  control plane        │  Meridian: Rust, Next.js, Postgres,
+  browser ─────────▶ │  control plane        │  Meridian: Rust, React, Postgres,
   GitHub ◀───poll─── │                       │  ClickHouse; holds every setting, schedules
                      └──────────┬────────────┘
              the tailnet        │   every server polls the control plane

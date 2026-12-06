@@ -3,10 +3,12 @@ import { formatValue } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { Meter } from "@/components/charts/meter";
 import { Flag } from "@/components/flag";
+import { Link } from "@/components/link";
 import { Badge } from "@/components/page";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import type { components } from "@/lib/api/schema";
 import { countryName } from "@/lib/country";
+import { asId } from "@/lib/uuid";
 import { Panel } from "./panel";
 import { statusTone } from "./requests";
 import { windowLabel } from "./series";
@@ -24,6 +26,87 @@ const Share = ({ value, total }: { value: number; total: number }) => {
         {formatValue(share * 100, "percent")}
       </span>
     </div>
+  );
+};
+
+// Services by requests, the rest of the range's total as "others".
+export const TopServices = ({
+  read,
+  total,
+  range
+}: {
+  read: TopRead;
+  // Every request in the range, from the summary.
+  total: number | null;
+  range: string;
+}) => {
+  return (
+    <Panel
+      title="Top services"
+      note={`by requests · ${windowLabel(range, read.data?.warnings)}`}
+      warnings={read.data?.warnings}
+    >
+      <HistoryState query={read}>
+        {(top) => {
+          const listed = top.rows.reduce((n, r) => n + r.requests, 0);
+          const all = Math.max(total ?? listed, listed);
+          const others = all - listed;
+          return (
+            <TableWrap>
+              <Table>
+                <thead>
+                  <tr>
+                    <th scope="col">Service</th>
+                    <th scope="col" className="text-end">
+                      Requests
+                    </th>
+                    <th scope="col" className="w-2/5">
+                      Share
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {top.rows.length === 0 && (
+                    <EmptyRow columns={3}>No requests in this range.</EmptyRow>
+                  )}
+                  {top.rows.map((r) => {
+                    const id = asId(r.key);
+                    return (
+                      <tr key={r.key}>
+                        <td>
+                          {id ? (
+                            <Link href={`/services/${id}`}>{r.label}</Link>
+                          ) : (
+                            r.label
+                          )}
+                        </td>
+                        <td className="text-end">
+                          {formatValue(r.requests, "count")}
+                        </td>
+                        <td>
+                          <Share value={r.requests} total={all} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {others > 0 && (
+                    <tr>
+                      <td className="text-ink-muted">Others</td>
+                      <td className="text-end">
+                        {formatValue(others, "count")}
+                      </td>
+                      <td>
+                        <Share value={others} total={all} />
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </Table>
+            </TableWrap>
+          );
+        }}
+      </HistoryState>
+    </Panel>
   );
 };
 

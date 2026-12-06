@@ -1,11 +1,11 @@
-//! Top lists: a scope's busiest countries, statuses or clients over a
+//! Top lists: a scope's busiest services, countries, statuses or clients over a
 //! range, from the stored requests.
 
 use serde::Deserialize;
 
 use super::metrics::Family;
 use super::ranges::{Scope, Window};
-use super::{ParamError, ReadError, fill_in, retention, shorten_secs};
+use super::{Labeler, ParamError, ReadError, fill_in, retention, shorten_secs};
 use crate::api::model::{HistoryRange, HistoryTop, HistoryTopRow, TopBy};
 use crate::clickhouse::{Client, Params, TABLE_HTTP, set};
 use crate::store::Store;
@@ -44,6 +44,7 @@ pub async fn top(
         _ => return Err(ParamError::new(format!("limit must be 1–{MAX_TOP}")).into()),
     };
     let key = match by {
+        TopBy::Service => "toString(service_id)",
         TopBy::Country => "country",
         TopBy::Status => "toString(status)",
         TopBy::ClientIp => "client_ip",
@@ -63,17 +64,24 @@ pub async fn top(
     set(&mut params, "limit", limit);
     scope.bind(&mut params);
     let rows: Vec<Row> = clickhouse.query(&sql, &params).await?;
+    let mut names = Labeler::new(store.clone());
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows {
+        let label = match by {
+            TopBy::Service => names.label("service", &r.key).await?,
+            _ => r.key.clone(),
+        };
+        out.push(HistoryTopRow {
+            key: r.key,
+            label,
+            requests: r.requests,
+            errors: r.errors,
+            p95: r.p95,
+            bytes: r.bytes,
+        });
+    }
     Ok(HistoryTop {
-        rows: rows
-            .into_iter()
-            .map(|r| HistoryTopRow {
-                key: r.key,
-                requests: r.requests,
-                errors: r.errors,
-                p95: r.p95,
-                bytes: r.bytes,
-            })
-            .collect(),
+        rows: out,
         warnings,
     })
 }

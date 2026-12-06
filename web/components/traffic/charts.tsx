@@ -52,7 +52,6 @@ const StatusChart = ({ data, range }: { data: Series; range: Range }) => {
       range={range}
       from={data.from}
       to={data.to}
-      deploys={data.deploys}
       series={series}
     />
   );
@@ -85,7 +84,6 @@ const LatencyChart = ({
       range={range}
       from={data.from}
       to={data.to}
-      deploys={data.deploys}
       series={series}
     />
   );
@@ -123,7 +121,6 @@ const ServiceChart = ({ data, range }: { data: Series; range: Range }) => {
       range={range}
       from={data.from}
       to={data.to}
-      deploys={data.deploys}
       series={series}
     />
   );
@@ -150,7 +147,6 @@ const BandwidthChart = ({ data, range }: { data: Series; range: Range }) => {
       range={range}
       from={data.from}
       to={data.to}
-      deploys={data.deploys}
       series={lines}
     />
   );
@@ -169,8 +165,7 @@ export const TrafficCharts = ({
   range: Range;
   status: Read;
   latency: Read;
-  // Left out when the page is narrowed to one service.
-  service: Read | null;
+  service: Read;
   egress: Read;
   // The range's p95 from the summary, so it matches the tile.
   p95: number | null;
@@ -183,11 +178,9 @@ export const TrafficCharts = ({
       <HistoryState query={latency}>
         {(data) => <LatencyChart data={data} range={range} p95={p95} />}
       </HistoryState>
-      {service && (
-        <HistoryState query={service}>
-          {(data) => <ServiceChart data={data} range={range} />}
-        </HistoryState>
-      )}
+      <HistoryState query={service}>
+        {(data) => <ServiceChart data={data} range={range} />}
+      </HistoryState>
       <HistoryState query={egress}>
         {(data) => <BandwidthChart data={data} range={range} />}
       </HistoryState>

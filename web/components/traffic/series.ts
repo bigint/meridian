@@ -39,25 +39,6 @@ export const averageRate = (
   return count / Math.max((answer.to - answer.from) / 60, 1);
 };
 
-// A line's mean weighted by another's (the requests in each step), so a busy
-// minute counts for more than a quiet one. Both lines share their times.
-export const weightedMean = (
-  points: Points,
-  weights: Points
-): number | null => {
-  const weight = new Map<number, number>();
-  for (const [t, v] of weights) if (t != null && v != null) weight.set(t, v);
-  let sum = 0;
-  let total = 0;
-  for (const [t, v] of points) {
-    const w = t == null ? undefined : weight.get(t);
-    if (v == null || w == null) continue;
-    sum += v * w;
-    total += w;
-  }
-  return total > 0 ? sum / total : null;
-};
-
 // A line's values divided by a number (bytes per step into bytes a second).
 export const divide = (
   points: Points,

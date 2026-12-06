@@ -1,6 +1,4 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useState } from "react";
-import { Icon } from "@/components/icon";
 import { usePose, useRevealVariants } from "@/lib/motion";
 
 // Reveal is a block that opens in place, under what asked for it (a confirm
@@ -52,48 +50,5 @@ export const Appear = ({
         </motion.div>
       )}
     </AnimatePresence>
-  );
-};
-
-// Disclosure is a quiet toggle ("Filters") over a body that folds open and
-// shut. The body stays in the page while shut (a form inside keeps what was
-// typed) but is inert. open is only where it starts.
-export const Disclosure = ({
-  summary,
-  open: initial = false,
-  children
-}: {
-  summary: string;
-  open?: boolean;
-  children: React.ReactNode;
-}) => {
-  const [open, setOpen] = useState(initial);
-  const variants = useRevealVariants();
-  const id = useId();
-  return (
-    <div>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen((was) => !was)}
-        className="group inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium text-ink-muted select-none hover:text-ink"
-      >
-        <Icon
-          name="chevron"
-          className="size-3.5 -rotate-90 transition-transform duration-150 group-aria-expanded:rotate-0 motion-reduce:transition-none"
-        />
-        {summary}
-      </button>
-      <motion.div
-        id={id}
-        variants={variants}
-        initial={false}
-        animate={open ? "open" : "closed"}
-        inert={!open}
-      >
-        <div className="pt-3">{children}</div>
-      </motion.div>
-    </div>
   );
 };

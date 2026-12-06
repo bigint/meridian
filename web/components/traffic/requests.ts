@@ -193,15 +193,12 @@ const otherHalf = (
 // - a forward and the row of the node that served it become that row, with
 //   the forwarding node as via; a forward whose other half hasn't come
 //   shows on its own, marked forwarded.
-// ids numbers new rows. shown says which rows the page shows (a service's,
-// when it is narrowed to one): past KEEP of those the oldest go, and rows it
-// doesn't show never push one out (they are kept up to KEEP of their own,
-// to pair with). A whole batch merges in one pass and one sort.
+// ids numbers new rows. Past KEEP rows the oldest go. A whole batch merges
+// in one pass and one sort.
 export const mergeRequests = (
   list: Request[],
   incoming: Incoming[],
-  ids: { next: number },
-  shown: (r: Request) => boolean = () => true
+  ids: { next: number }
 ): Merged => {
   const rows = list.slice();
   const fresh: Request[] = [];
@@ -253,24 +250,6 @@ export const mergeRequests = (
   // in the order they came (the sort is stable).
   const merged = rows.concat(fresh).sort((a, b) => b.at - a.at);
 
-  const kept: Request[] = [];
-  let visible = 0;
-  let hidden = 0;
-  let dropped = 0;
-  for (const r of merged) {
-    if (shown(r)) {
-      if (visible === KEEP) dropped++;
-      else {
-        visible++;
-        kept.push(r);
-      }
-    } else if (visible < KEEP && hidden < KEEP) {
-      hidden++;
-      kept.push(r);
-    }
-  }
-  return {
-    rows: kept.length === merged.length ? merged : kept,
-    dropped
-  };
+  if (merged.length <= KEEP) return { rows: merged, dropped: 0 };
+  return { rows: merged.slice(0, KEEP), dropped: merged.length - KEEP };
 };

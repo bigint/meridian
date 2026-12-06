@@ -26,14 +26,12 @@ const problemOf = (error: unknown): string | null => {
 // Requests: one list, newest first. Each request the proxy serves streams in
 // at the top as it happens; the requests ClickHouse keeps page in below,
 // back to the oldest it keeps. A request shows once, whichever way it came,
-// and a forwarded one shows as the node that served it. The parent keys
-// this on the service, so choosing another starts it over.
+// and a forwarded one shows as the node that served it.
 export const RequestsView = ({
   view,
   error,
   onRetry,
-  names,
-  serviceId
+  names
 }: {
   // The live stream's grant and sources; undefined while it loads.
   view: LogView | undefined;
@@ -42,7 +40,6 @@ export const RequestsView = ({
   onRetry?: () => void;
   // Service names by id, to say "web" for the proxy's "svc-<id>-web".
   names: ReadonlyMap<string, string>;
-  serviceId: string | null;
 }) => {
   const {
     rows,
@@ -56,33 +53,29 @@ export const RequestsView = ({
     stored,
     onBatch,
     loadOlder
-  } = useRequests({ view, serviceId });
+  } = useRequests({ view });
   const [only, setOnly] = useState<Class>("all");
   const [query, setQuery] = useState("");
   // Typing stays quick: the table catches up with the filter after it.
   const needle = useDeferredValue(query).trim().toLowerCase();
 
-  // The rows the page shows (a service's, when narrowed to one; the list
-  // also holds forwards it keeps only to pair), and how many of each class.
-  const { mine, counts } = useMemo(() => {
-    const mine = rows.filter(
-      (r) => serviceId == null || r.serviceId === serviceId
-    );
+  // How many of each class.
+  const counts = useMemo(() => {
     const counts = new Map<Class, number>();
-    for (const r of mine) {
+    for (const r of rows) {
       const c = classOf(r.status);
       counts.set(c, (counts.get(c) ?? 0) + 1);
     }
-    return { mine, counts };
-  }, [rows, serviceId]);
+    return counts;
+  }, [rows]);
   const shown = useMemo(
     () =>
-      mine.filter(
+      rows.filter(
         (r) =>
           (only === "all" || classOf(r.status) === only) &&
           (needle === "" || `${r.host}${r.path}`.toLowerCase().includes(needle))
       ),
-    [mine, only, needle]
+    [rows, only, needle]
   );
 
   const n = view?.sources.length ?? 0;
@@ -116,7 +109,7 @@ export const RequestsView = ({
 
   const code = historyCode(stored.error);
   const problem = problemOf(stored.error);
-  const full = mine.length >= KEEP;
+  const full = rows.length >= KEEP;
 
   const nameOf = useCallback(
     (r: Request) => {
@@ -168,7 +161,7 @@ export const RequestsView = ({
       <RequestsToolbar
         only={only}
         onOnly={setOnly}
-        total={mine.length}
+        total={rows.length}
         counts={counts}
         query={query}
         onQuery={setQuery}
@@ -198,7 +191,7 @@ export const RequestsView = ({
       )}
       <RequestsTable
         shown={shown}
-        any={mine.length > 0}
+        any={rows.length > 0}
         nameOf={nameOf}
         countryOf={serverCountry}
         stored={stored}

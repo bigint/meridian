@@ -6,7 +6,7 @@ import { BoardView } from "@/views/shell/board-view";
 const Page = () => {
   return (
     <ServersGate title="Overview" href="/">
-      <BoardView path="/" />
+      <BoardView />
     </ServersGate>
   );
 };

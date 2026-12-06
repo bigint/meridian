@@ -41,15 +41,8 @@ const resumeFrom = (rows: Request[]): Next => {
 
 // useRequests is the requests list and how it fills: the proxy's live lines
 // at the top as they come (held back while paused), the stored ones paged in
-// below, back to the oldest ClickHouse keeps. Narrowed to a service, only its rows
-// count toward the rows the list keeps.
-export const useRequests = ({
-  view,
-  serviceId
-}: {
-  view: LogView | undefined;
-  serviceId: string | null;
-}) => {
+// below, back to the oldest ClickHouse keeps.
+export const useRequests = ({ view }: { view: LogView | undefined }) => {
   const client = useQueryClient();
   const [rows, setRows] = useState<Request[]>([]);
   const [dropped, setDropped] = useState(0);
@@ -86,12 +79,7 @@ export const useRequests = ({
   // the next stored page starts again from the oldest row still held.
   const take = useCallback(
     (incoming: Incoming[]) => {
-      const merged = mergeRequests(
-        current.current,
-        incoming,
-        ids.current,
-        (r) => serviceId == null || r.serviceId === serviceId
-      );
+      const merged = mergeRequests(current.current, incoming, ids.current);
       current.current = merged.rows;
       setRows(merged.rows);
       if (merged.dropped > 0) {
@@ -99,7 +87,7 @@ export const useRequests = ({
         if (nextRef.current !== undefined) setNext(resumeFrom(merged.rows));
       }
     },
-    [serviceId, setNext]
+    [setNext]
   );
 
   const onBatch = useCallback(
@@ -119,12 +107,7 @@ export const useRequests = ({
           if (oldest !== undefined) seen.current.delete(oldest);
         }
         const r = parseRequest(line, source.server);
-        // A forward's service is the other node's; keep it to pair it.
-        if (
-          r &&
-          (serviceId == null || r.forwarded || r.serviceId === serviceId)
-        )
-          incoming.push(r);
+        if (r) incoming.push(r);
       }
       if (incoming.length === 0) return;
       if (pausedRef.current) {
@@ -135,7 +118,7 @@ export const useRequests = ({
           held.current.splice(0, held.current.length - KEEP);
       } else take(incoming);
     },
-    [view, serviceId, take]
+    [view, take]
   );
 
   // Reads the next stored page and takes its rows. The first ends at the
@@ -156,7 +139,6 @@ export const useRequests = ({
       const result = await client.fetchQuery({
         ...queries.runQuery(null, {
           source: "http",
-          service: serviceId ?? undefined,
           // From the start: the API reads back only as far as it keeps.
           from: 0,
           to: Math.min(next.to, Math.floor(Date.now() / 1000)),
@@ -182,7 +164,7 @@ export const useRequests = ({
     } finally {
       busy.current = false;
     }
-  }, [client, serviceId, take, setNext]);
+  }, [client, take, setNext]);
 
   // The first stored page loads with the view.
   const first = useRef(false);

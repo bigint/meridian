@@ -210,8 +210,8 @@ export const RequestsTable = ({
                     </span>
                   ) : full ? (
                     <span className="text-ink-faint">
-                      Holding the most this view keeps. Narrow it by service, or
-                      read older requests in the explorer.
+                      Holding the most this view keeps. Read older requests in
+                      the explorer.
                     </span>
                   ) : (
                     <Button type="button" size="small" onClick={onLoadOlder}>

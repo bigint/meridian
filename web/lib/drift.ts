@@ -1,28 +1,10 @@
-// The drift states, in the order the board shows them, with their words.
-export const STATES = [
-  "in_sync",
-  "missing",
-  "stray",
-  "stale",
-  "unknown"
-] as const;
-
+// The drift states' words.
 export const LABELS: Record<string, string> = {
   in_sync: "In sync",
   missing: "Missing",
   stray: "Stray",
   stale: "Stale",
   unknown: "Unknown"
-};
-
-export const MEANINGS: Record<string, string> = {
-  in_sync: "Running as Meridian placed it.",
-  missing: "Meridian places it here, but nothing is running.",
-  stray: "Running here, but Meridian doesn't place it here.",
-  stale:
-    "The server's agent stopped reporting, so its last report may be out of date.",
-  unknown:
-    "Nothing to compare yet: no agent on the server, or no active deployment."
 };
 
 // pathWith is a path with its query changed: undefined or "" drops a key.

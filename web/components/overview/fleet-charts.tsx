@@ -80,7 +80,6 @@ export const FleetCharts = ({
   summary: HistorySummary | undefined;
 }) => {
   const at = { range, from: series.from, to: series.to };
-  const deploys = series.deploys;
 
   // The charts' inputs are kept between renders, so a chart redraws only
   // when its data changes.
@@ -138,7 +137,6 @@ export const FleetCharts = ({
         kind="bars"
         unit="req/min"
         series={statuses}
-        deploys={deploys}
         {...at}
       />
       <Chart
@@ -157,7 +155,6 @@ export const FleetCharts = ({
         unit="percent"
         max={100}
         series={busiest.length ? busiest : NONE}
-        deploys={deploys}
         {...at}
       />
       <Chart
@@ -173,7 +170,6 @@ export const FleetCharts = ({
         max={now?.total}
         limit={limit}
         series={memorySeries}
-        deploys={deploys}
         {...at}
       />
       <Chart
@@ -187,7 +183,6 @@ export const FleetCharts = ({
         kind="line"
         unit="ms"
         series={latency}
-        deploys={deploys}
         {...at}
       />
     </ChartGrid>

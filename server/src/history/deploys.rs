@@ -1,4 +1,7 @@
-//! Deploy markers: when deployments of a scope went live in a range.
+//! Deploy markers: when a service's deployments went live in a range. Only
+//! a service's or a deployment's charts have them: one spanning many services
+//! (the fleet, a server, a project) can see far more deploys than a chart can
+//! mark.
 //!
 //! Deployments don't keep when they went live once they are replaced: an
 //! active one's `finished_at` is that moment, and a removed one's is when it
@@ -15,7 +18,6 @@ use time::OffsetDateTime;
 use super::ranges::Scope;
 use crate::api::model::{DeployMarker, short_id};
 use crate::deployments::Status;
-use crate::desired;
 use crate::store::Store;
 
 /// The most markers a range shows, the newest.
@@ -43,19 +45,17 @@ struct Live {
     service_name: String,
 }
 
-/// The deployments of `scope` that went live in `[from, to)`, oldest first.
+/// The deployments of `scope` that went live in `[from, to)`, oldest first:
+/// none for a scope of many services.
 pub(super) async fn deploys(
     store: &Store,
     scope: Scope,
     from: i64,
     to: i64,
 ) -> Result<Vec<DeployMarker>, sqlx::Error> {
-    let (mut service, mut project, mut server, mut only) = (None, None, None, None);
-    match scope {
-        Scope::Fleet => {}
-        Scope::Server(id) => server = Some(id),
-        Scope::Project(id) => project = Some(id),
-        Scope::Service(id) => service = Some(id),
+    let (service, only) = match scope {
+        Scope::Fleet | Scope::Server(_) | Scope::Project(_) => return Ok(Vec::new()),
+        Scope::Service(id) => (id, None),
         Scope::Deployment(id) => {
             // Its service's, to find when it went live.
             let of =
@@ -66,32 +66,21 @@ pub(super) async fn deploys(
             let Some(of) = of else {
                 return Ok(Vec::new());
             };
-            (service, only) = (Some(of), Some(id));
+            (of, Some(id))
         }
-    }
-    // No scope id doesn't filter; a server's are those of the services
-    // whose unit (`desired::key`) it reported, placed there. The newest
-    // 2,000.
+    };
+    // The newest 2,000.
     let rows: Vec<Live> = sqlx::query_as::<_, Row>(
         "SELECT deployments.id, deployments.service_id, deployments.status,
              deployments.created_at, deployments.started_at, deployments.finished_at,
              services.name AS service_name
            FROM deployments JOIN services ON services.id = deployments.service_id
            WHERE deployments.status IN ('active', 'removed') AND deployments.finished_at >= to_timestamp($1::bigint)
-             AND ($2::uuid IS NULL OR deployments.service_id = $2)
-             AND ($3::uuid IS NULL OR services.project_id = $3)
-             AND ($4::uuid IS NULL OR EXISTS (
-               SELECT 1 FROM unit_reports
-               WHERE unit_reports.server_id = $4
-                 AND unit_reports.unit_key = 'svc-' || services.id || '-0'
-                 AND unit_reports.error IS DISTINCT FROM $5))
+             AND deployments.service_id = $2
            ORDER BY deployments.id DESC LIMIT 2000",
     )
     .bind(from)
     .bind(service)
-    .bind(project)
-    .bind(server)
-    .bind(desired::NOT_PLACED)
     .fetch_all(store.read())
     .await?
     .into_iter()

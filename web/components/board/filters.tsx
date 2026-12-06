@@ -1,5 +1,4 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { Field } from "@/components/ui/field";
 import { pathWith } from "@/lib/drift";
 import { usePathname, useRouter } from "@/lib/navigation";
 
@@ -47,69 +46,4 @@ export const useTypedFilter = (
     return () => clearTimeout(timer);
   }, [text, value]);
   return [text, setText] as const;
-};
-
-// A text filter with its label, applied as you type (useTypedFilter).
-export const TextFilter = ({
-  id,
-  label,
-  value,
-  placeholder,
-  onChange
-}: {
-  id: string;
-  label: string;
-  value: string;
-  placeholder?: string;
-  onChange: (value: string) => void;
-}) => {
-  const [text, setText] = useTypedFilter(value, onChange);
-  return (
-    <Field label={label} name={id}>
-      <input
-        type="search"
-        id={id}
-        name={id}
-        value={text}
-        onChange={(e) => setText(e.currentTarget.value)}
-        placeholder={placeholder}
-      />
-    </Field>
-  );
-};
-
-// A select filter that applies as soon as it changes.
-export const SelectFilter = ({
-  id,
-  label,
-  value,
-  all = "All",
-  options,
-  onChange
-}: {
-  id: string;
-  label: string;
-  value: string;
-  // The first option, for no filter.
-  all?: string;
-  options: { value: string; label: string }[];
-  onChange: (value: string) => void;
-}) => {
-  return (
-    <Field label={label} name={id}>
-      <select
-        id={id}
-        name={id}
-        value={value}
-        onChange={(e) => onChange(e.currentTarget.value)}
-      >
-        <option value="">{all}</option>
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </Field>
-  );
 };

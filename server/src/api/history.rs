@@ -192,7 +192,7 @@ async fn history_summary(
         .map_err(|err| HistoryFailure::read(&state.clickhouse, err))
 }
 
-/// The busiest countries, statuses or clients over a range
+/// The busiest services, countries, statuses or clients over a range
 #[utoipa::path(
     get,
     path = "/api/history/top",

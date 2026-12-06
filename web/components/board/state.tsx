@@ -1,13 +1,11 @@
 import { Icon, iconOf } from "@/components/icon";
-import { Chip } from "@/components/ui/chip";
 import { StatusBadge } from "@/components/ui/status";
 import { NoValue } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
-import { LABELS, MEANINGS, STATES } from "@/lib/drift";
+import { LABELS } from "@/lib/drift";
 import { driftLook } from "@/lib/states";
 
-type Board = components["schemas"]["Board"];
 type BoardService = components["schemas"]["BoardService"];
 type BoardServer = components["schemas"]["BoardServer"];
 type BoardCell = components["schemas"]["BoardCell"];
@@ -86,81 +84,5 @@ export const VersionCell = ({
         {text.slice(0, SHORT)}
       </span>
     </span>
-  );
-};
-
-// The key under the board: each state's cell look, with what it means on
-// hover.
-export const CellKey = () => {
-  const shown = ["in_sync", "missing", "stray", "stale"];
-  const words: Record<string, string> = {
-    in_sync: "solid · in sync",
-    missing: "dashed · missing",
-    stray: "dotted · stray",
-    stale: "grey · stale"
-  };
-  return (
-    <div className="flex flex-wrap items-center gap-4 border-t border-line px-4 py-2.5 text-xs text-ink-muted">
-      <span>
-        Cells show the version each server runs. Border style repeats the
-        colour:
-      </span>
-      {shown.map((state) => (
-        <span
-          key={state}
-          className={cellClass(state, { fit: false })}
-          data-tooltip={MEANINGS[state]}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reads what the state means
-          tabIndex={0}
-        >
-          {words[state]}
-        </span>
-      ))}
-    </div>
-  );
-};
-
-// The state chips: All, then every state, each a filter. Unknown shows only
-// when some cell is.
-export const StateChips = ({
-  board,
-  href,
-  note
-}: {
-  board: Board;
-  href: (state: string | undefined) => string;
-  // What the grid shows, at the far end.
-  note?: React.ReactNode;
-}) => {
-  const total = Object.values(board.summary).reduce((a, b) => a + b, 0);
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: a group of links, not form controls, so not a fieldset
-    <div
-      className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3"
-      data-summary=""
-      role="group"
-      aria-label="Filter by state"
-    >
-      <Chip count={total} current={!board.state} href={href(undefined)}>
-        All
-      </Chip>
-      {STATES.map((state) => {
-        const count = board.summary[state] ?? 0;
-        if (state === "unknown" && count === 0 && board.state !== state)
-          return null;
-        return (
-          <Chip
-            key={state}
-            tone={driftLook(state).tone}
-            count={count}
-            current={board.state === state}
-            href={href(board.state === state ? undefined : state)}
-          >
-            {LABELS[state] ?? state}
-          </Chip>
-        );
-      })}
-      {note && <span className="ms-auto text-xs text-ink-muted">{note}</span>}
-    </div>
   );
 };

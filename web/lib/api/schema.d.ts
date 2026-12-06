@@ -424,7 +424,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The busiest countries, statuses or clients over a range */
+        /** The busiest services, countries, statuses or clients over a range */
         get: operations["historyTop"];
         put?: never;
         post?: never;
@@ -1336,6 +1336,8 @@ export interface components {
         };
         HistoryTopRow: {
             key: string;
+            /** @description How the key reads: a service's name, else the key as it is */
+            label: string;
             /** Format: int64 */
             requests: number;
             /**
@@ -3038,7 +3040,7 @@ export interface operations {
                 /** @description The server, project, service or deployment; not for fleet. */
                 id?: string;
                 range?: "1h" | "6h" | "24h" | "7d" | "30d";
-                by: "country" | "status" | "client_ip";
+                by: "service" | "country" | "status" | "client_ip";
                 limit?: number;
             };
             header?: never;

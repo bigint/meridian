@@ -49,7 +49,6 @@ export const FleetLoad = ({
 
   const { coresUsed: used, cores } = fleet;
   const shared = {
-    deploys: trend.data?.deploys,
     range,
     from: trend.data?.from,
     to: trend.data?.to

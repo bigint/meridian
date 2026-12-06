@@ -215,6 +215,8 @@ pub struct HistorySummary {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct HistoryTopRow {
     pub key: String,
+    /// How the key reads: a service's name, else the key as it is
+    pub label: String,
     pub requests: i64,
     /// Responses with status 500 and up
     pub errors: i64,
@@ -273,6 +275,7 @@ pub enum SeriesBy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TopBy {
+    Service,
     Country,
     Status,
     ClientIp,

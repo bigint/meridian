@@ -112,7 +112,7 @@ export const HostTiles = ({ id, range }: { id: string; range: Range }) => {
   );
 };
 
-// The host's charts, with the deploys to this server marked.
+// The host's charts.
 export const HostCharts = ({ id, range }: { id: string; range: Range }) => {
   const host = useHost(id, range);
   return (
@@ -156,7 +156,6 @@ const HostChartGrid = ({ series, range }: { series: Series; range: Range }) => {
     [h.memoryTotal]
   );
   const shared = {
-    deploys: series.deploys,
     range,
     from: series.from,
     to: series.to

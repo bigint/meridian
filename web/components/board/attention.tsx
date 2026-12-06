@@ -18,7 +18,7 @@ type BoardServer = components["schemas"]["BoardServer"];
 type AttentionItem = components["schemas"]["AttentionItem"];
 
 // How long, roughly: "40 min", "3 h", "2 days".
-export const silentFor = (from: Date, now: Date): string => {
+const silentFor = (from: Date, now: Date): string => {
   const s = Math.max(Math.round((now.getTime() - from.getTime()) / 1000), 0);
   if (s < 3600) return `${Math.max(Math.floor(s / 60), 1)} min`;
   if (s < 86400) return `${Math.floor(s / 3600)} h`;

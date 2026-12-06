@@ -9,7 +9,6 @@ import { ChartGrid } from "@/components/charts/stat-tile";
 import { EmptyState } from "@/components/page";
 import { Spinner, settled } from "@/components/pending";
 import { nowOf } from "@/components/service/window";
-import { dotClass } from "@/components/ui/status";
 import { queries } from "@/lib/api/queries";
 import { useProject, useProjectCrumbs } from "./frame";
 import { ProjectStats } from "./project-stats";
@@ -93,10 +92,6 @@ export const ProjectMetrics = () => {
       <div className="flex flex-wrap items-center gap-3">
         <RangePicker value={range} onChange={setRange} />
         <span className="text-xs text-ink-muted">{RANGE_NOTE[range]}</span>
-        <span className="ms-auto inline-flex items-center gap-2 text-xs text-ink-muted">
-          <span className={dotClass("accent")} aria-hidden="true" />
-          Deploys marked on every chart
-        </span>
       </div>
 
       {/* The figures and the charts show together, once both reads (and
@@ -125,7 +120,6 @@ export const ProjectMetrics = () => {
                         kind={c.metric === "memory" ? "area" : "line"}
                         unit={c.unit}
                         series={byMetric[c.metric] ?? []}
-                        deploys={data.deploys}
                         range={range}
                         from={data.from}
                         to={data.to}

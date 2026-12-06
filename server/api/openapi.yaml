@@ -867,7 +867,7 @@ paths:
     get:
       tags:
       - History
-      summary: The busiest countries, statuses or clients over a range
+      summary: The busiest services, countries, statuses or clients over a range
       operationId: historyTop
       parameters:
       - name: scope
@@ -906,6 +906,7 @@ paths:
         schema:
           type: string
           enum:
+          - service
           - country
           - status
           - client_ip
@@ -3116,6 +3117,7 @@ components:
       type: object
       required:
       - key
+      - label
       - requests
       - errors
       - p95
@@ -3123,6 +3125,9 @@ components:
       properties:
         key:
           type: string
+        label:
+          type: string
+          description: 'How the key reads: a service''s name, else the key as it is'
         requests:
           type: integer
           format: int64

@@ -43,11 +43,6 @@ const DomainRow = ({
         >
           {name}
         </a>
-        <span className="text-xs text-ink-muted">
-          {isPublic
-            ? "Its public domain: MERIDIAN_PUBLIC_DOMAIN is set to it."
-            : "Served through the shared tunnel."}
-        </span>
         {outside && (
           <span className="text-xs text-ink-muted">
             In no zone the Cloudflare token sees, so Meridian makes no DNS

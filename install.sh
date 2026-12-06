@@ -22,11 +22,13 @@
 # server that isn't a node never connects to a container, so it doesn't.
 #
 # Meridian speaks plain HTTP, on the control server's 127.0.0.1:80. A
-# control server serves it on the tailnet with Tailscale Serve, at
+# control server puts it on the internet with Tailscale Funnel, at
 # https://<its tailnet name>, unless --url names another address for HTTPS
 # in front of it on this server (a Cloudflare Tunnel or another proxy).
 # Servers reach Meridian there, checking its certificate like any HTTPS
-# client. Tailscale Serve needs HTTPS certificates on in the tailnet.
+# client, and so does GitHub, with pushes. Funnel needs HTTPS certificates
+# on in the tailnet and the funnel attribute for the control server in the
+# tailnet policy.
 #
 # Flags:
 #   --role R[,R…]     control, builder and node, in any mix, set when the
@@ -588,13 +590,11 @@ control() {
     [ $i -lt 120 ] || die "Meridian didn't start: journalctl -u meridian-server${backup:+. The records from before the upgrade are in $backup}"
     sleep 1
   done
-  # At its tailnet name, Tailscale Serve is the HTTPS in front, with the
-  # tailnet's certificate. One already there is left alone: it may be a
-  # Funnel, putting Meridian on the internet, which Serve would undo.
-  if [ "$join_url" = "https://$tailnet_name" ] &&
-    ! tailscale serve status 2>/dev/null | grep -q 'proxy http://127.0.0.1:80$'; then
-    tailscale serve --bg http://127.0.0.1:80 >/dev/null ||
-      die "Tailscale Serve won't serve Meridian at $join_url: turn HTTPS certificates on in Tailscale's admin console (DNS), then run this again"
+  # At its tailnet name, Tailscale Funnel is the HTTPS in front, with the
+  # tailnet's certificate, on the internet: GitHub sends pushes there.
+  if [ "$join_url" = "https://$tailnet_name" ]; then
+    tailscale funnel --bg http://127.0.0.1:80 >/dev/null ||
+      die "Tailscale Funnel won't serve Meridian at $join_url: turn HTTPS certificates on in Tailscale's admin console (DNS), give this server the funnel attribute in the tailnet policy, then run this again"
   fi
 
   if [ -z "$(setting MERIDIAN_TOKEN)" ]; then

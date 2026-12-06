@@ -68,7 +68,7 @@ pub enum ConfigError {
 #[derive(Clone)]
 pub struct Config {
     /// `MERIDIAN_URL`: where people reach Meridian. Meridian speaks plain
-    /// HTTP; an `https://` URL means something in front (Tailscale Serve, a
+    /// HTTP; an `https://` URL means something in front (Tailscale Funnel, a
     /// Cloudflare Tunnel, another proxy) does HTTPS.
     pub url: Url,
     /// Whether `url` is HTTPS: cookies are Secure and responses carry HSTS.

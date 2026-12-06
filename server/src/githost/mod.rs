@@ -1,16 +1,20 @@
-//! A service's source repository on GitHub, read through its API, never by
-//! cloning: a branch's newest commit, the files a push changed, a tarball
-//! of a commit, and the repositories and branches there are to pick from.
+//! A service's source repository on GitHub, read through its API as the
+//! GitHub App, never by cloning: a branch's newest commit, the files a push
+//! changed, a tarball of a commit, and the repositories and branches there
+//! are to pick from; and the App's own calls (its installations, its
+//! webhook and the deliveries it made).
 //!
 //! One client per process, so a hold after GitHub says "too many requests"
-//! applies to every service on that token, and answers are cached by ETag.
+//! applies to every call, installation tokens are kept until they near
+//! their end, and answers are cached by ETag.
 //!
 //! Interface others use: [`GitHub::set_config`] and [`GitHub::config`]
-//! (`github::use_github` points it at the current token), and
-//! [`GitHubConfig::mode`].
+//! (`github::use_app` points it at the App kept in Settings).
 
+mod app;
 mod cache;
 mod hold;
+mod hooks;
 mod send;
 
 use std::sync::{Arc, Mutex, RwLock};
@@ -19,52 +23,23 @@ use meridian_proto::runtime::report;
 use serde::Deserialize;
 use url::Url;
 
+pub use self::app::AppKey;
+use self::app::{As, Installs};
 use self::cache::Cache;
 use self::hold::Hold;
+pub use self::hooks::{Delivery, MadeApp};
 use self::send::Clients;
 
 /// GitHub's API.
 pub const API_URL: &str = "https://api.github.com/";
 
-/// How Meridian reaches GitHub: one personal access token.
-#[derive(Clone, Default, PartialEq, Eq)]
+/// What every call says when there is no App.
+const NOT_CONNECTED: &str = "GitHub isn't connected: create the GitHub App in Settings → GitHub";
+
+/// How Meridian reaches GitHub: the App, once made.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GitHubConfig {
-    pub token: String,
-}
-
-// By hand, so the token never reaches a log line.
-impl std::fmt::Debug for GitHubConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GitHubConfig")
-            .field("token", &if self.token.is_empty() { "" } else { "…" })
-            .finish()
-    }
-}
-
-/// Whether Meridian has a token for GitHub.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Token,
-    None,
-}
-
-impl Mode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Token => "token",
-            Self::None => "none",
-        }
-    }
-}
-
-impl GitHubConfig {
-    pub fn mode(&self) -> Mode {
-        if self.token.is_empty() {
-            Mode::None
-        } else {
-            Mode::Token
-        }
-    }
+    pub app: Option<AppKey>,
 }
 
 /// The process's GitHub client. Cloning it is cheap: clones share the
@@ -81,6 +56,7 @@ struct Inner {
     // an await.
     hold: Mutex<Hold>,
     cache: Mutex<Cache>,
+    installs: Mutex<Installs>,
     /// `None` when the HTTP clients couldn't be made; every call then says
     /// so.
     clients: Option<Clients>,
@@ -99,7 +75,7 @@ pub struct GitError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GitErrorKind {
     Other,
-    /// The repository, branch or commit isn't there, or the token may not
+    /// The repository, branch or commit isn't there, or the App may not
     /// read it.
     NotFound,
     /// GitHub's rate limit is used up; nothing is sent until it resets.
@@ -156,17 +132,20 @@ impl GitHub {
                 config: RwLock::new(config),
                 hold: Mutex::new(Hold::default()),
                 cache: Mutex::new(Cache::default()),
+                installs: Mutex::new(Installs::default()),
                 clients,
             }),
         }
     }
 
-    /// Points the client at other credentials, such as a token just saved
-    /// in Settings: later calls use them.
+    /// Points the client at other credentials, such as an App just made in
+    /// Settings: later calls use them, and the installations of the App
+    /// before are forgotten.
     pub fn set_config(&self, config: GitHubConfig) {
         if let Ok(mut current) = self.inner.config.write() {
             *current = config;
         }
+        self.forget_installations();
     }
 
     /// The credentials in use.
@@ -196,7 +175,7 @@ impl GitHub {
         }
         let (owner, name) = split_repo(repo)?;
         let url = Self::endpoint(&["repos", owner, name, "branches", branch]);
-        let (branch, _): (Branch, _) = self.get_json(url).await?;
+        let (branch, _): (Branch, _) = self.get_json(url, As::Owner(owner)).await?;
         Ok(Commit {
             sha: branch.commit.sha,
             message: branch.commit.commit.message,
@@ -229,7 +208,7 @@ impl GitHub {
         // The files are on the first page whatever its size; one commit a
         // page keeps the answer small.
         url.query_pairs_mut().append_pair("per_page", "1");
-        let (comparison, _): (Comparison, _) = self.get_json(url).await?;
+        let (comparison, _): (Comparison, _) = self.get_json(url, As::Owner(owner)).await?;
         if comparison.files.len() >= MAX_COMPARED_FILES {
             return Ok(None);
         }
@@ -242,8 +221,14 @@ impl GitHub {
         ))
     }
 
-    /// The repositories the token can read, by name, at most 1,000.
+    /// The repositories the App can read on every account it is installed
+    /// on, by name, at most 1,000 an account.
     pub async fn repos(&self) -> Result<Vec<RepoInfo>, GitError> {
+        #[derive(Deserialize)]
+        struct Page {
+            #[serde(default)]
+            repositories: Vec<Listed>,
+        }
         #[derive(Deserialize)]
         struct Listed {
             full_name: String,
@@ -252,17 +237,27 @@ impl GitHub {
             #[serde(default)]
             private: bool,
         }
-        let mut url = Self::endpoint(&["user", "repos"]);
-        url.query_pairs_mut().append_pair("per_page", "100");
-        let listed: Vec<Listed> = self.get_pages(url).await?;
-        let mut repos: Vec<RepoInfo> = listed
-            .into_iter()
-            .map(|r| RepoInfo {
-                full_name: r.full_name,
-                default_branch: r.default_branch,
-                private: r.private,
-            })
-            .collect();
+        let mut repos = Vec::new();
+        for install in self.installations().await? {
+            let who = As::Installation(install.id);
+            let mut next = Some(Self::endpoint(&["installation", "repositories"]));
+            if let Some(url) = next.as_mut() {
+                url.query_pairs_mut().append_pair("per_page", "100");
+            }
+            for _ in 0..MAX_PAGES {
+                let Some(url) = next.take() else { break };
+                let (page, link): (Page, _) = self.get_json(url.clone(), who).await?;
+                repos.extend(page.repositories.into_iter().map(|r| RepoInfo {
+                    full_name: r.full_name,
+                    default_branch: r.default_branch,
+                    private: r.private,
+                }));
+                next = link
+                    .as_deref()
+                    .and_then(send::next_page)
+                    .filter(|n| same_origin(n, &url));
+            }
+        }
         repos.sort_by(|a, b| a.full_name.cmp(&b.full_name));
         Ok(repos)
     }
@@ -276,7 +271,7 @@ impl GitHub {
         let (owner, name) = split_repo(repo)?;
         let mut url = Self::endpoint(&["repos", owner, name, "branches"]);
         url.query_pairs_mut().append_pair("per_page", "100");
-        let listed: Vec<Listed> = self.get_pages(url).await?;
+        let listed: Vec<Listed> = self.get_pages(url, As::Owner(owner)).await?;
         Ok(listed.into_iter().map(|b| b.name).collect())
     }
 
@@ -295,12 +290,13 @@ impl GitHub {
     async fn get_pages<T: serde::de::DeserializeOwned>(
         &self,
         url: Url,
+        who: As<'_>,
     ) -> Result<Vec<T>, GitError> {
         let mut out = Vec::new();
         let mut next = Some(url);
         for _ in 0..MAX_PAGES {
             let Some(url) = next.take() else { break };
-            let (page, link): (Vec<T>, _) = self.get_json(url.clone()).await?;
+            let (page, link): (Vec<T>, _) = self.get_json(url.clone(), who).await?;
             out.extend(page);
             next = link
                 .as_deref()

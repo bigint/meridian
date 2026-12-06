@@ -9,52 +9,20 @@ import { DomainsCard } from "./domains-card";
 import { ServiceCard } from "./service-card";
 import { TunnelFacts } from "./tunnel";
 
-// Without MERIDIAN_SECRETS_KEY Meridian can't read the tokens it stored.
-const NoSecretsKey = () => {
+// Without MERIDIAN_SECRETS_KEY Meridian can't read the keys it stored.
+export const NoSecretsKey = () => {
   return (
     <Alert
       tone="bad"
-      title="MERIDIAN_SECRETS_KEY is not set, so Meridian can't read the tokens it stored"
+      title="MERIDIAN_SECRETS_KEY is not set, so Meridian can't read the keys it stored"
     >
       <p>
         GitHub and Cloudflare are off until it is back: no builds from repos, no
         new domains. Set the same key you started with in the meridian
         container&apos;s environment, then restart it. If the key is lost, set a
-        new one and set both tokens again.
+        new one, make the GitHub App again and set the Cloudflare token again.
       </p>
     </Alert>
-  );
-};
-
-// Settings · GitHub: the token Meridian reads your repositories with.
-export const GitHubTab = () => {
-  useCrumbs([
-    { label: "Settings", href: "/settings" },
-    { label: "GitHub", href: "/settings/github" }
-  ]);
-  const read = useQuery(queries.integrations());
-  const github = read.data?.keys.find((it) => it.key === "GITHUB_PAT");
-  return (
-    <SettingsTab title="GitHub">
-      <AutoRefresh />
-      {!read.data ? (
-        <Pending queries={[read]} />
-      ) : (
-        <>
-          {!read.data.can_keep && <NoSecretsKey />}
-          {github && (
-            <ServiceCard
-              it={github}
-              name="GitHub"
-              purpose="Repos to build, push events to deploy"
-              icon="git_host"
-              removeNote="Removing stops builds from repos; running services stay up."
-              canKeep={read.data.can_keep}
-            />
-          )}
-        </>
-      )}
-    </SettingsTab>
   );
 };
 

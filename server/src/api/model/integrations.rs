@@ -33,7 +33,7 @@ pub enum DnsState {
 )]
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Integration {
-    /// Such as GITHUB_PAT.
+    /// Such as CLOUDFLARE_API_TOKEN.
     pub key: String,
     pub removable: bool,
     pub set: bool,

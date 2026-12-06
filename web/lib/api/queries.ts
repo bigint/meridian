@@ -205,7 +205,15 @@ export const queries = {
       queryKey: ["integrations"],
       queryFn: () => data(api.GET("/api/integrations"))
     }),
-  // The repositories GITHUB_PAT can read. GitHub's refusal is shown, not
+  // The accounts the GitHub App is installed on, asked of GitHub. Its
+  // refusal is shown, not retried.
+  githubInstallations: () =>
+    queryOptions({
+      queryKey: ["github", "installations"],
+      queryFn: () => data(api.GET("/api/github/installations")),
+      retry: false
+    }),
+  // The repositories the GitHub App can read. GitHub's refusal is shown, not
   // retried.
   githubRepos: () =>
     queryOptions({

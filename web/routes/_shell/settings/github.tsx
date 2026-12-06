@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { GitHubTab } from "@/components/integrations/tabs";
+import { GitHubTab } from "@/components/integrations/github";
 import { ShellNotFound } from "@/components/route-states";
 
 const Page = () => {

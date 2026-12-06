@@ -11,7 +11,7 @@
 //! A read is bounded: [`READ_TIMEOUT`] for all of it, a manifest of at
 //! most [`MAX_MANIFEST`] and a sign-in's token answer of at most
 //! [`MAX_TOKEN`], so a registry that is down or hostile fails it
-//! fast rather than holding up a deploy or the poll for pushes.
+//! fast rather than holding up a deploy or the poll of image tags.
 
 use std::collections::HashMap;
 use std::time::Duration;

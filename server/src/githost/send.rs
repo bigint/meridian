@@ -1,5 +1,6 @@
-//! Sending a request to GitHub's API with the token: the hold and the ETag
-//! cache around it, and its failures as messages people can read.
+//! Sending a request to GitHub's API as the App or one of its installations:
+//! the hold and the ETag cache around it, and its failures as messages
+//! people can read.
 
 use std::time::Duration;
 
@@ -7,13 +8,14 @@ use bytes::Bytes;
 use meridian_proto::runtime::{report, version};
 use reqwest::header::{ACCEPT, ETAG, HeaderMap, IF_NONE_MATCH, LINK, LOCATION};
 use reqwest::redirect::{Attempt, Policy};
-use reqwest::{Client, Response, StatusCode};
+use reqwest::{Client, Method, Response, StatusCode};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use time::OffsetDateTime;
 use time::macros::format_description;
 use url::Url;
 
+use super::app::As;
 use super::cache::{Answer, ENTRY_LIMIT};
 use super::hold::{Limit, limit};
 use super::{GitError, GitErrorKind, GitHub, same_origin, split_repo};
@@ -28,14 +30,12 @@ const DOWNLOAD_HEADER_TIMEOUT: Duration = Duration::from_secs(30);
 /// The most redirects followed.
 const MAX_REDIRECTS: usize = 10;
 
-const NOT_CONNECTED: &str = "GitHub isn't connected: set GITHUB_PAT in Settings → GitHub";
-
 #[derive(Debug, thiserror::Error)]
 enum RedirectError {
     #[error("stopped after {MAX_REDIRECTS} redirects")]
     TooMany,
-    /// The token goes with every request the API client sends, so a
-    /// redirect elsewhere would carry it there.
+    /// The credentials go with every request the API client sends, so a
+    /// redirect elsewhere would carry them there.
     #[error("refused a redirect to another host")]
     OtherHost,
 }
@@ -46,7 +46,7 @@ pub(super) struct Clients {
     /// API calls: redirects only to where they came from.
     api: Client,
     /// The tarball call, whose redirect is a pre-signed download URL fetched
-    /// without the token.
+    /// without credentials.
     api_no_redirect: Client,
     /// Downloads, with no credentials and no overall timeout.
     download: Client,
@@ -179,30 +179,46 @@ impl GitHub {
             .ok_or_else(|| GitError::other("GitHub's HTTP client couldn't be made"))
     }
 
-    /// GETs `url` with the token. While a hold is in force nothing is sent;
-    /// an answer that says to stop starts one. A kept answer's ETag goes as
-    /// `If-None-Match`, and a 304 is answered with what was kept.
-    async fn send(&self, client: &Client, url: &Url) -> Result<Reply, GitError> {
-        let token = self.config().token;
-        if token.is_empty() {
-            return Err(GitError::other(NOT_CONNECTED));
-        }
-        if let Some(until) = self
+    /// Nothing is sent while a hold is in force.
+    fn check_hold(&self) -> Result<(), GitError> {
+        match self
             .inner
             .hold
             .lock()
             .ok()
             .and_then(|mut h| h.check(OffsetDateTime::now_utc()))
         {
-            return Err(rate_limited(until));
+            Some(until) => Err(rate_limited(until)),
+            None => Ok(()),
         }
-        let key = format!("etag:{url}");
-        let cached = self.inner.cache.lock().ok().and_then(|mut c| c.get(&key));
+    }
+
+    /// A request to `url` with GitHub's headers, carrying `bearer`.
+    fn request(
+        client: &Client,
+        method: Method,
+        url: &Url,
+        bearer: Option<String>,
+    ) -> reqwest::RequestBuilder {
         let mut request = client
-            .get(url.clone())
-            .bearer_auth(token)
+            .request(method, url.clone())
             .header(ACCEPT, "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28");
+        if let Some(bearer) = bearer {
+            request = request.bearer_auth(bearer);
+        }
+        request
+    }
+
+    /// GETs `url` as `who`. While a hold is in force nothing is sent; an
+    /// answer that says to stop starts one. A kept answer's ETag goes as
+    /// `If-None-Match`, and a 304 is answered with what was kept.
+    async fn send(&self, client: &Client, url: &Url, who: As<'_>) -> Result<Reply, GitError> {
+        self.check_hold()?;
+        let key = format!("etag:{}:{url}", who.cache_key());
+        let cached = self.inner.cache.lock().ok().and_then(|mut c| c.get(&key));
+        let bearer = self.bearer(who).await?;
+        let mut request = Self::request(client, Method::GET, url, bearer);
         if let Some(answer) = &cached {
             request = request.header(IF_NONE_MATCH, &answer.etag);
         }
@@ -261,12 +277,73 @@ impl GitHub {
             .map_or(now, |mut h| h.start(headers, now))
     }
 
-    /// GETs `url` and reads its JSON, with the answer's `Link` header.
+    /// Sends `method` to `url` as `who` with `body` as JSON, past the ETag
+    /// cache: for changes. While a hold is in force nothing is sent. Gives
+    /// the answer's JSON, or `None` for an answer with no body, such as a
+    /// 204.
+    pub(super) async fn change_json<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        url: Url,
+        who: As<'_>,
+        body: Option<&serde_json::Value>,
+    ) -> Result<Option<T>, GitError> {
+        let bearer = self.bearer(who).await?;
+        self.change_json_with(method, url, bearer, body).await
+    }
+
+    /// [`Self::change_json`] carrying `bearer`, for the call that gets an
+    /// installation's token, which can't ask for one.
+    pub(super) async fn change_json_with<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        url: Url,
+        bearer: Option<String>,
+        body: Option<&serde_json::Value>,
+    ) -> Result<Option<T>, GitError> {
+        self.check_hold()?;
+        let mut request = Self::request(&self.clients()?.api, method.clone(), &url, bearer);
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let response = request.send().await.map_err(|e| unanswered(&url, e))?;
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = Bytes::from(read_capped(&url, response).await?);
+        match limit(status, &headers, &message(&body)) {
+            Limit::Fine => {}
+            Limit::Exhausted => {
+                self.start_hold(&headers);
+            }
+            Limit::Refused => return Err(rate_limited(self.start_hold(&headers))),
+        }
+        if !status.is_success() {
+            let reply = Reply {
+                status,
+                headers,
+                link: None,
+                body,
+            };
+            let mut err = refused(&url, &reply);
+            err.message = err.message.replacen("GET", method.as_str(), 1);
+            return Err(unreadable(err, status));
+        }
+        if body.is_empty() {
+            return Ok(None);
+        }
+        serde_json::from_slice(&body)
+            .map(Some)
+            .map_err(|err| GitError::other(format!("{method} {url}: {err}")))
+    }
+
+    /// GETs `url` as `who` and reads its JSON, with the answer's `Link`
+    /// header.
     pub(super) async fn get_json<T: DeserializeOwned>(
         &self,
         url: Url,
+        who: As<'_>,
     ) -> Result<(T, Option<String>), GitError> {
-        let reply = self.send(&self.clients()?.api, &url).await?;
+        let reply = self.send(&self.clients()?.api, &url, who).await?;
         if !reply.status.is_success() {
             return Err(refused(&url, &reply));
         }
@@ -277,14 +354,16 @@ impl GitHub {
 
     /// Streams the gzip tar of `repo` at `sha`. GitHub answers the API call
     /// with a redirect to a pre-signed download URL, which is fetched without
-    /// the token. Only the wait for the download's headers is bounded: the
+    /// credentials. Only the wait for the download's headers is bounded: the
     /// caller bounds the body. No error quotes the download URL's query,
     /// which is a short-lived credential.
     pub async fn tarball(&self, repo: &str, sha: &str) -> Result<Response, GitError> {
         let (owner, name) = split_repo(repo)?;
         let url = Self::endpoint(&["repos", owner, name, "tarball", sha]);
         let clients = self.clients()?;
-        let reply = self.send(&clients.api_no_redirect, &url).await?;
+        let reply = self
+            .send(&clients.api_no_redirect, &url, As::Owner(owner))
+            .await?;
         match reply.status {
             StatusCode::FOUND => {}
             StatusCode::OK => {
@@ -333,7 +412,7 @@ impl GitHub {
 }
 
 /// A 403 is [`GitErrorKind::NotFound`] too: GitHub answers 403 for a
-/// repository the token wasn't granted, and 404 for one it can't see. A 403
+/// repository the App wasn't granted, and 404 for one it can't see. A 403
 /// for the rate limit never gets here: it became a hold.
 fn unreadable(mut err: GitError, status: StatusCode) -> GitError {
     if err.kind == GitErrorKind::Other

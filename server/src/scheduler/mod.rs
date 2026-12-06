@@ -1,6 +1,7 @@
 //! Meridian's recurring work, in the server's own process: deleting expired
-//! sessions and trimming old deployments every hour, polling GitHub and image registries for pushes
-//! every minute, settling
+//! sessions, trimming old deployments and asking GitHub to send again the
+//! pushes it couldn't deliver every hour, polling image registries for new
+//! images every minute, settling
 //! deployments no node's report moves every 15 seconds, and failing builds
 //! whose builder went quiet every minute, after giving builds claimed before
 //! a restart back to the queue.
@@ -29,6 +30,8 @@ use crate::{buildjobs, deployments, desired, github, store};
 pub const SESSIONS_EVERY: Duration = Duration::from_hours(1);
 /// How often old deployments are trimmed.
 pub const TRIM_EVERY: Duration = Duration::from_hours(1);
+/// How long after start GitHub is first asked for missed deliveries.
+const REDELIVER_AFTER: Duration = Duration::from_mins(1);
 
 /// Starts the scheduled jobs in the "scheduler" group.
 pub fn spawn(state: &AppState, tasks: &mut Tasks) {
@@ -61,19 +64,17 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
             }
         }
     });
-    // Branches and images apart: a registry that is down never holds up a
-    // push to a repository.
-    every(group, "poll for pushes", github::POLL_INTERVAL, {
-        let state = state.clone();
-        move || {
+    // A minute in, so Meridian is listening when GitHub sends them.
+    every_after(
+        group,
+        "redeliver missed pushes",
+        REDELIVER_AFTER,
+        github::REDELIVER_EVERY,
+        {
             let state = state.clone();
-            async move {
-                if let Err(err) = github::poll_repos(&state).await {
-                    tracing::warn!(error = report(&err), "poll for pushes");
-                }
-            }
-        }
-    });
+            move || redeliver(state.clone())
+        },
+    );
 
     every(group, "poll image tags", github::POLL_INTERVAL, {
         let state = state.clone();
@@ -139,6 +140,15 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
     });
 }
 
+/// Asks GitHub to send again the deliveries Meridian missed.
+async fn redeliver(state: AppState) {
+    match github::redeliver_missed(&state).await {
+        Ok(0) => {}
+        Ok(count) => tracing::info!(count, "asked GitHub to send missed deliveries again"),
+        Err(err) => tracing::warn!(error = report(&err), "redeliver missed pushes"),
+    }
+}
+
 /// Runs `job` in `group` now and every `period` until the group stops.
 fn every<F, Fut>(group: &Group, name: &'static str, period: Duration, job: F)
 where
@@ -146,6 +156,21 @@ where
     Fut: Future<Output = ()> + Send + 'static,
 {
     group.spawn(run(group.token(), name, period, job));
+}
+
+/// [`every`], but first after `delay`.
+fn every_after<F, Fut>(group: &Group, name: &'static str, delay: Duration, period: Duration, job: F)
+where
+    F: Fn() -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    let cancel = group.token();
+    group.spawn(async move {
+        tokio::select! {
+            () = cancel.cancelled() => {}
+            () = tokio::time::sleep(delay) => run(cancel, name, period, job).await,
+        }
+    });
 }
 
 /// Runs `job` now and every `period` until `cancel`. A run that outlasts its

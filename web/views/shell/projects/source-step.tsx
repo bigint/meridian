@@ -54,8 +54,8 @@ const RepoStep = ({
   if (first === undefined) {
     return (
       <p className="text-ink-muted">
-        GITHUB_PAT can&apos;t read any repositories yet.{" "}
-        <Link href="/settings/github">Check it in Settings</Link>, then come
+        The GitHub App isn&apos;t installed on any repositories yet.{" "}
+        <Link href="/settings/github">Install it from Settings</Link>, then come
         back.
       </p>
     );
@@ -75,9 +75,8 @@ const NoGithub = () => {
   return (
     <Alert tone="warn" title="Connect GitHub first">
       <p>
-        Meridian reads your repositories with a GitHub personal access token,
-        and there isn&apos;t one yet.{" "}
-        <Link href="/settings/github">Set GITHUB_PAT in Settings</Link>, then
+        Meridian reads your repositories as a GitHub App, and there isn&apos;t
+        one yet. <Link href="/settings/github">Make it in Settings</Link>, then
         come back. Docker images and empty projects work without it.
       </p>
     </Alert>

@@ -68,7 +68,9 @@ pub use explorer::{
 };
 pub use field::Field;
 pub use github::{
-    GitHubBranchList, GitHubRepo, GitHubRepoList, GitHubStatus, ListGitHubBranchesParams,
+    GitHubApp, GitHubAppInput, GitHubBranchList, GitHubInstallation, GitHubInstallationList,
+    GitHubManifest, GitHubManifestInput, GitHubRepo, GitHubRepoList, GitHubStatus,
+    GitHubWebhookInput, ListGitHubBranchesParams,
 };
 pub use history::{
     DeployMarker, HistoryError, HistoryErrorCode, HistoryInvalid, HistoryLine, HistoryPoint,
@@ -174,6 +176,13 @@ pub use tokens::{
         DeploymentList,
         BuildLog,
         GitHubStatus,
+        GitHubApp,
+        GitHubInstallation,
+        GitHubInstallationList,
+        GitHubManifestInput,
+        GitHubManifest,
+        GitHubAppInput,
+        GitHubWebhookInput,
         GitHubRepo,
         GitHubRepoList,
         GitHubBranchList,

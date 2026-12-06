@@ -12,28 +12,23 @@ export type Integration = components["schemas"]["Integration"];
 
 // What each key is, in a few words.
 export const what: Record<string, string> = {
-  GITHUB_PAT: "GitHub personal access token",
   CLOUDFLARE_API_TOKEN: "Cloudflare API token"
 };
 
 // What a key unlocks, by key: the modal's description.
 export const unlocks: Record<string, string> = {
-  GITHUB_PAT:
-    "Lets Meridian list your repositories, build them, and deploy on a push.",
   CLOUDFLARE_API_TOKEN:
     "Lets Meridian make the shared tunnel and keep a DNS record for every domain you add to a service."
 };
 
 // What an empty value looks like, by key.
 export const examples: Record<string, string> = {
-  GITHUB_PAT: "github_pat_…",
   CLOUDFLARE_API_TOKEN: "Cloudflare API token"
 };
 
 // What removing a key does, by key: the confirm's detail under "Remove
 // KEY?".
 export const removing: Record<string, string> = {
-  GITHUB_PAT: "Meridian can't read repositories until it is set again.",
   CLOUDFLARE_API_TOKEN:
     "Meridian deletes the tunnel and DNS records it made, and services lose their domains."
 };

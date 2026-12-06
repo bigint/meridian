@@ -1,6 +1,7 @@
 //! Settings' integrations tab: the keys Meridian reaches other services
-//! with (the GitHub token and the Cloudflare API token), how each is doing,
-//! and the Cloudflare tunnel and every service's domain with its DNS record.
+//! with (the Cloudflare API token), how each is doing, and the Cloudflare
+//! tunnel and every service's domain with its DNS record. GitHub is a
+//! GitHub App, made in `api::github`.
 //!
 //! - `GET /api/integrations` (listIntegrations)
 //! - `PUT /api/integrations/{key}` (setIntegration): the value is checked
@@ -25,11 +26,7 @@ use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::cloudflare::rows::{self, TunnelRow};
 use crate::cloudflare::{self, CloudflareError};
 use crate::form::FieldErrors;
-use crate::github;
-use crate::vault::{Secret, secrets};
 
-/// The key of the GitHub token.
-const GITHUB: &str = "GITHUB_PAT";
 /// The key of the Cloudflare API token.
 const CLOUDFLARE: &str = "CLOUDFLARE_API_TOKEN";
 
@@ -58,10 +55,11 @@ async fn list_integrations(
         .await
         .map_err(ApiError::internal)?;
     let last = state.cloudflare.last();
-    let keys = vec![
-        github_integration(&state).await?,
-        cloudflare_integration(connected, tunnel.as_ref(), last.problems),
-    ];
+    let keys = vec![cloudflare_integration(
+        connected,
+        tunnel.as_ref(),
+        last.problems,
+    )];
     let target = tunnel
         .as_ref()
         .and_then(|t| t.tunnel_id.as_deref())
@@ -127,20 +125,6 @@ fn secret_key(key: &str) -> Integration {
         tone: None,
         problems: Vec::new(),
     }
-}
-
-/// The GitHub token kept in Settings, which can be removed even when it no
-/// longer opens.
-async fn github_integration(state: &AppState) -> Result<Integration, ApiError> {
-    let set = github::has_token(&state.store, state.vault.as_ref()).await;
-    let kept = secrets::exists(state.store.read(), Secret::GitHubToken)
-        .await
-        .map_err(ApiError::internal)?;
-    Ok(Integration {
-        set,
-        removable: kept,
-        ..secret_key(GITHUB)
-    })
 }
 
 /// The Cloudflare token, with the tunnel's state and the last pass's
@@ -211,7 +195,7 @@ async fn set_integration(
     JsonBody(body): JsonBody<IntegrationValue>,
 ) -> Result<StatusCode, ApiError> {
     let value = body.value.trim();
-    if key != GITHUB && key != CLOUDFLARE {
+    if key != CLOUDFLARE {
         return Err(ApiError::not_found("key"));
     }
     if value.is_empty() {
@@ -220,23 +204,11 @@ async fn set_integration(
     if state.vault.is_none() {
         return Err(value_error("can't be kept without MERIDIAN_SECRETS_KEY"));
     }
-    if key == GITHUB {
-        github::check_token(&state.http, value)
-            .await
-            .map_err(|err| value_error(err.to_string()))?;
-        let mut tx = state.store.write().await?;
-        github::save_token(&mut tx, state.vault.as_ref(), value)
-            .await
-            .map_err(ApiError::internal)?;
-        tx.commit().await?;
-        use_github(&state).await;
-    } else {
-        state
-            .cloudflare
-            .save_token(value)
-            .await
-            .map_err(|err| refused(&err))?;
-    }
+    state
+        .cloudflare
+        .save_token(value)
+        .await
+        .map_err(|err| refused(&err))?;
     state.changed();
     Ok(StatusCode::NO_CONTENT)
 }
@@ -290,15 +262,6 @@ async fn delete_integration(
     Path(IntegrationKeyParams { key }): Path<IntegrationKeyParams>,
 ) -> Result<Json<IntegrationRemoved>, ApiError> {
     let left = match key.as_str() {
-        GITHUB => {
-            let mut tx = state.store.write().await?;
-            github::delete_token(&mut tx)
-                .await
-                .map_err(ApiError::internal)?;
-            tx.commit().await?;
-            use_github(&state).await;
-            Vec::new()
-        }
         CLOUDFLARE => state
             .cloudflare
             .disconnect()
@@ -308,9 +271,4 @@ async fn delete_integration(
     };
     state.changed();
     Ok(Json(IntegrationRemoved { left }))
-}
-
-/// Points the process's GitHub client at the token in use now.
-async fn use_github(state: &AppState) {
-    github::use_github(&state.store, state.vault.as_ref(), &state.git).await;
 }

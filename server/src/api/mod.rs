@@ -69,6 +69,11 @@
 //! | `PUT /api/database/retention` | updateRetention | `api::database` | server-obs |
 //! | `DELETE /api/database/history` | deleteHistory | `api::database` | server-obs |
 //! | `GET /api/github` | getGitHub | `api::github` | server-deploy |
+//! | `POST /api/github/manifest` | createGitHubManifest | `api::github` | server-deploy |
+//! | `POST /api/github/app` | createGitHubApp | `api::github` | server-deploy |
+//! | `DELETE /api/github/app` | deleteGitHubApp | `api::github` | server-deploy |
+//! | `PUT /api/github/app/webhook` | updateGitHubWebhook | `api::github` | server-deploy |
+//! | `GET /api/github/installations` | listGitHubInstallations | `api::github` | server-deploy |
 //! | `GET /api/github/repos` | listGitHubRepos | `api::github` | server-deploy |
 //! | `GET /api/github/repos/{owner}/{repo}/branches` | listGitHubBranches | `api::github` | server-deploy |
 //! | `GET /api/projects` | listProjects | `api::projects` | server-deploy |
@@ -108,6 +113,7 @@
 //! | `POST /agent/builds/{id}/log` | | `buildjobs` | server-deploy |
 //! | `POST /agent/builds/{id}/finish` | | `buildjobs` | server-deploy |
 //! | `POST /agent/telemetry` | | `telemetry` | server-obs |
+//! | `POST /hooks/github` | | `github` | server-deploy |
 //! | anything else | | `web::serve` | server-core |
 //!
 //! Under `/api/`, an unknown path or a method a path doesn't serve is 404
@@ -215,6 +221,7 @@ pub fn undocumented() -> Router<AppState> {
         .merge(desired::routes())
         .merge(buildjobs::routes())
         .merge(telemetry::routes())
+        .merge(crate::github::routes())
 }
 
 /// The document `meridian openapi` prints and `server/api/openapi.yaml`

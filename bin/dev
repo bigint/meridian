@@ -2,8 +2,9 @@
 # Runs the Rust server and the Vite dev server together: open
 # http://localhost:3000. Ctrl-C stops both. Run bin/setup once first.
 #
-# To build real repositories, set a GitHub personal access token in
-# Settings → GitHub: the server reads branches and commits from GitHub.
+# To build real repositories, make the GitHub App in Settings → GitHub and
+# install it: the server reads branches and commits from GitHub as the App.
+# Pushes reach it only if GitHub can reach its /hooks/github.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

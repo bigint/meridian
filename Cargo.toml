@@ -32,6 +32,8 @@ meridian-proto = { path = "proto" }
 aes-gcm = "0.11.1"
 anyhow = "1.0.105"
 arc-swap = "1.9.5"
+# RS256 for the GitHub App's JWTs; already in the tree under rustls.
+aws-lc-rs = "1.19.0"
 argon2 = "0.6.0"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
 base64 = "0.23.1"

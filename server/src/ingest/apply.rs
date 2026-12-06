@@ -1,8 +1,7 @@
 //! Which server a snapshot speaks for, and recording it there.
 //!
 //! A snapshot finds its server in this order: the token's own server, the
-//! server with its machine id, then an unclaimed server it matches (made on
-//! a page before its agent ran), else a new one. A machine rebuilt under a
+//! server with its machine id, else a new one. A machine rebuilt under a
 //! new machine id joins as a new server; once the old one has been
 //! silent long enough, what was its moves to the new one and the old one is
 //! removed (see [`take_over`]). A token bound to one server can't report
@@ -16,7 +15,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::snapshot::Snapshot;
-use super::{is_ip, placements, reclaimable, stale};
+use super::{placements, reclaimable, stale};
 use crate::agents::{self, AgentToken, AgentTokenError};
 use crate::join::{self, JoinError};
 use crate::servers::{self, Server};
@@ -262,8 +261,7 @@ async fn create(
         .ok_or(sqlx::Error::RowNotFound)
 }
 
-/// The token's server, else the server with this machine id, else an
-/// unclaimed one.
+/// The token's server, else the server with this machine id.
 async fn find(
     db: &mut PgConnection,
     snapshot: &Snapshot,
@@ -274,68 +272,7 @@ async fn find(
     {
         return Ok(Some(server));
     }
-    if let Some(server) = by_machine_id(db, &snapshot.machine_id).await? {
-        return Ok(Some(server));
-    }
-    unclaimed(db, snapshot).await
-}
-
-/// An unclaimed server (no machine id yet) with exactly this hostname, then
-/// this name; then the one unclaimed server whose name shares the host's
-/// first DNS label.
-async fn unclaimed(
-    db: &mut PgConnection,
-    snapshot: &Snapshot,
-) -> Result<Option<Server>, IngestError> {
-    let host = snapshot.hostname.as_str();
-    let by_host = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM servers
-           WHERE machine_id IS NULL AND deleted_at IS NULL AND hostname = $1
-           ORDER BY id LIMIT 1",
-    )
-    .bind(host)
-    .fetch_optional(&mut *db)
-    .await?;
-    let by_name = match by_host {
-        Some(id) => Some(id),
-        None => {
-            sqlx::query_scalar::<_, Uuid>(
-                "SELECT id FROM servers
-                   WHERE machine_id IS NULL AND deleted_at IS NULL AND name = $1
-                   ORDER BY id LIMIT 1",
-            )
-            .bind(host)
-            .fetch_optional(&mut *db)
-            .await?
-        }
-    };
-    if let Some(id) = by_name {
-        return Ok(servers::get(&mut *db, id).await?);
-    }
-    if is_ip(host) {
-        return Ok(None);
-    }
-    let candidates = sqlx::query_as::<_, (Uuid, String, String)>(
-        "SELECT id, name, hostname FROM servers
-           WHERE machine_id IS NULL AND deleted_at IS NULL ORDER BY id",
-    )
-    .fetch_all(&mut *db)
-    .await?;
-    let label = first_label(host);
-    let mut matches = candidates.into_iter().filter(|(_, name, hostname)| {
-        [hostname, name]
-            .into_iter()
-            .any(|name| !is_ip(name) && first_label(name) == label)
-    });
-    match (matches.next(), matches.next()) {
-        (Some((only, _, _)), None) => Ok(servers::get(&mut *db, only).await?),
-        _ => Ok(None),
-    }
-}
-
-/// "web-1" for "web-1.example.com".
-fn first_label(host: &str) -> &str {
-    host.split('.').next().unwrap_or(host)
+    Ok(by_machine_id(db, &snapshot.machine_id).await?)
 }
 
 /// A node known by exactly this host (hostname first, then name), on

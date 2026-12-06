@@ -27,7 +27,6 @@ use tokio::net::TcpListener;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
-use tracing::level_filters::LevelFilter;
 
 use crate::api::AppState;
 use crate::auth::AuthError;
@@ -344,12 +343,12 @@ fn serve_command() -> ExitCode {
     let config = match Config::from_env() {
         Ok(config) => config,
         Err(err) => {
-            init_tracing(&log_filter(LevelFilter::INFO));
+            init_tracing("info");
             tracing::error!(error = %err, "can't start: fix the configuration");
             return ExitCode::from(EXIT_CONFIG);
         }
     };
-    init_tracing(&log_filter(config.log_level));
+    init_tracing("info");
     // reqwest is built without a crypto provider: aws-lc-rs is the process's.
     meridian_proto::tls::install_provider();
     match block_on(serve(config)).and_then(|served| served) {
@@ -365,17 +364,6 @@ fn serve_command() -> ExitCode {
             }
         }
     }
-}
-
-/// The log's filter unless `RUST_LOG` sets one: `level` for Meridian's own
-/// targets and at most info for its libraries'.
-fn log_filter(level: LevelFilter) -> String {
-    let lower = |level: LevelFilter| level.to_string().to_ascii_lowercase();
-    format!(
-        "{},meridian={}",
-        lower(level.min(LevelFilter::INFO)),
-        lower(level)
-    )
 }
 
 /// Opens the store, serves, and closes the store however serving ended.

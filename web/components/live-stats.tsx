@@ -190,8 +190,7 @@ export const LiveServer = ({
           Host numbers need the agent&apos;s /proc mount.
         </p>
         <p className="text-xs text-ink-muted" hidden={!waiting}>
-          Nothing yet. The agent needs MERIDIAN_LIVE on, and a reachable
-          /agent/live.
+          Nothing yet. The agent needs to reach /agent/live.
         </p>
       </Section>
       <Latest value={latest}>{children}</Latest>

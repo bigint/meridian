@@ -1,33 +1,24 @@
 //! The `meridian-node` and `meridian-builder` commands, and what they share:
-//! usage errors exit 2, configuration errors 78 and other failures 1, each
-//! said in the log once it runs, else as `<binary>: <error>` on stderr.
+//! configuration errors exit 78 and other failures 1, each said in the log
+//! once it runs, else as `<binary>: <error>` on stderr. clap exits 2 on a
+//! wrong command line.
 
 pub mod builder;
 pub mod node;
 
 use std::io::{self, Write as _};
 use std::process::ExitCode;
-use std::time::Duration;
 
-use meridian_proto::duration::format_duration;
 use meridian_proto::runtime::{EXIT_CONFIG, report, shutdown_signal};
 use tokio_util::sync::CancellationToken;
 
-const EXIT_USAGE: u8 = 2;
-
 /// How a command failed.
 pub enum Exit {
-    /// The command line is wrong: exits 2.
-    Usage(anyhow::Error),
     /// A setting in the environment is wrong, which starting again won't
     /// fix: exits 78.
     Config(anyhow::Error),
     /// Anything else: exits 1.
     Failure(anyhow::Error),
-}
-
-pub fn usage(err: impl Into<anyhow::Error>) -> Exit {
-    Exit::Usage(err.into())
 }
 
 pub fn config(err: impl Into<anyhow::Error>) -> Exit {
@@ -43,7 +34,6 @@ pub fn failure(err: impl Into<anyhow::Error>) -> Exit {
 pub fn exit_code(binary: &str, result: Result<(), Exit>) -> ExitCode {
     let (err, code) = match result {
         Ok(()) => return ExitCode::SUCCESS,
-        Err(Exit::Usage(err)) => (err, ExitCode::from(EXIT_USAGE)),
         Err(Exit::Config(err)) => (err, ExitCode::from(EXIT_CONFIG)),
         Err(Exit::Failure(err)) => (err, ExitCode::FAILURE),
     };
@@ -58,17 +48,6 @@ pub fn exit_code(binary: &str, result: Result<(), Exit>) -> ExitCode {
 /// `line` and a newline on stdout.
 pub fn print(line: &str) -> Result<(), Exit> {
     writeln!(io::stdout(), "{line}").map_err(failure)
-}
-
-/// The interval, when it is positive.
-pub fn checked_interval(interval: Duration) -> Result<Duration, Exit> {
-    if interval.is_zero() {
-        return Err(usage(anyhow::anyhow!(
-            "--interval must be positive (got {})",
-            format_duration(interval)
-        )));
-    }
-    Ok(interval)
 }
 
 /// Runs `command` on a multi-threaded runtime until it ends, cancelling its

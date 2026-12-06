@@ -30,7 +30,6 @@ const BACKLOG_TIMEOUT: Duration = Duration::from_secs(15);
 
 const REFUSED_NOT_FOUND: &str = "container not found";
 const REFUSED_NOT_OURS: &str = "not a Meridian container";
-const REFUSED_SELF: &str = "the agent's own container";
 const REFUSED_DOCKER: &str = "cannot read the container's logs";
 
 /// What a tail's tasks share.
@@ -77,15 +76,10 @@ pub async fn refuse(outbox: &Outbox, container: &str, why: &str) {
 /// and the container no longer runs. A stream closed under a running
 /// container is reopened after the last line it carried. A tail that was
 /// stopped says nothing.
-pub async fn follow(
-    cx: TailContext,
-    backlog: u32,
-    own_id: Option<String>,
-    admitted: watch::Sender<bool>,
-) {
+pub async fn follow(cx: TailContext, backlog: u32, admitted: watch::Sender<bool>) {
     let admission = tokio::select! {
         () = cx.stop.cancelled() => return,
-        admission = admit(&cx, own_id.as_deref()) => admission,
+        admission = admit(&cx) => admission,
     };
     let inspected = match admission {
         Ok(inspected) => inspected,
@@ -169,12 +163,10 @@ async fn finish(cx: &TailContext, batcher: &mut Batcher) {
     }
 }
 
-/// The check Meridian's say-so never replaces: the container exists, is
-/// Meridian's, and isn't the agent itself. The error is what to refuse with.
-async fn admit(cx: &TailContext, own_id: Option<&str>) -> Result<Inspected, &'static str> {
-    if own_id.is_some_and(|own| cx.id.starts_with(own)) {
-        return Err(REFUSED_SELF);
-    }
+/// The check Meridian's say-so never replaces: the container exists and is
+/// Meridian's, an app or the proxy, so never the agent's own. The error is
+/// what to refuse with.
+async fn admit(cx: &TailContext) -> Result<Inspected, &'static str> {
     let inspected = match cx.docker.inspect(&cx.id).await {
         Ok(inspected) => inspected,
         Err(DockerError::NotFound) => return Err(REFUSED_NOT_FOUND),

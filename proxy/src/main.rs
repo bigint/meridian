@@ -1,4 +1,4 @@
-//! The proxy, Meridian's reverse proxy, and the CLI that controls it.
+//! The proxy, Meridian's reverse proxy.
 
 mod access_log;
 mod cli;
@@ -18,9 +18,7 @@ mod trace;
 mod trust;
 mod upstream;
 
-use std::env;
 use std::io::{self, Write as _};
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -29,9 +27,8 @@ use clap::Parser as _;
 use tokio_util::sync::CancellationToken;
 
 use crate::access_log::AccessLog;
-use crate::cli::{Cli, Command, RunArgs};
+use crate::cli::{Cli, Command};
 use crate::stdout::Stdout;
-use meridian_proto::proxy::client::ControlClient;
 use meridian_proto::runtime::{LogFormat, init_tracing_to, report, shutdown_signal, version};
 
 /// How long the last log lines get to reach stdout on the way out.
@@ -41,15 +38,10 @@ const STDOUT_FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
-    let client = || ControlClient::new(socket_path());
-    let done = match cli.command {
-        Command::Run(args) => return serve(args),
+    let done = match Cli::parse().command {
+        Command::Run => return serve(),
         Command::Version => writeln!(io::stdout(), "{}", version()).map_err(anyhow::Error::from),
-        Command::Deploy(args) => block_on(cli::deploy(&client(), args)),
-        Command::Remove { service } => block_on(cli::remove(&client(), &service)),
-        Command::List => block_on(cli::list(&client())),
-        Command::Remote(args) => block_on(cli::remote(&client(), args)),
+        Command::List => block_on(cli::list()),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -63,7 +55,7 @@ fn main() -> ExitCode {
 /// `meridian-proxy run`: logs on stdout beside the access log, and shuts
 /// down gracefully on SIGINT or SIGTERM. A fallback certificate that won't
 /// load exits 78: starting again won't fix it.
-fn serve(args: RunArgs) -> ExitCode {
+fn serve() -> ExitCode {
     let stdout = match Stdout::start() {
         Ok(stdout) => stdout,
         Err(err) => {
@@ -86,7 +78,7 @@ fn serve(args: RunArgs) -> ExitCode {
                     signalled.await;
                     on_signal.cancel();
                 });
-                serve::run(args, AccessLog::new(stdout.clone()), shutdown)
+                serve::run(AccessLog::new(stdout.clone()), shutdown)
                     .await
                     .map_err(anyhow::Error::from)
             });
@@ -108,21 +100,10 @@ fn serve(args: RunArgs) -> ExitCode {
 }
 
 /// Runs a client command on a single-threaded runtime.
-fn block_on<E>(command: impl Future<Output = Result<(), E>>) -> anyhow::Result<()>
-where
-    E: Into<anyhow::Error>,
-{
+fn block_on(command: impl Future<Output = anyhow::Result<()>>) -> anyhow::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .context("start the async runtime")?;
-    runtime.block_on(command).map_err(Into::into)
-}
-
-/// The control socket the client commands use: `MERIDIAN_PROXY_SOCKET`, else the
-/// default.
-fn socket_path() -> PathBuf {
-    env::var_os("MERIDIAN_PROXY_SOCKET")
-        .filter(|socket| !socket.is_empty())
-        .map_or_else(|| PathBuf::from(cli::DEFAULT_SOCKET), PathBuf::from)
+    runtime.block_on(command)
 }

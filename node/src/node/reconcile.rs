@@ -16,12 +16,14 @@
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
 use meridian_proto::node::{self, Desired, MAX_ERROR_BYTES, PROXY_PEER_PORT, Unit, UnitStatus};
 use meridian_proto::proxy::client::ControlClient;
+use meridian_proto::proxy::{Mesh, SOCKET};
 use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
@@ -34,7 +36,7 @@ use super::proxy::{self, NETWORK, Proxy, ProxyError};
 use super::revive;
 use super::state::{self, Lock, Offline, Outcome, State, StateError, Store, UnitRecord};
 use super::tunnel;
-use super::{Config, NodeError, user_agent};
+use super::{Config, NodeError, STATE_PATH, user_agent};
 use crate::meridian::{Meridian, cut};
 use crate::network::{Firewall, NetworkError};
 
@@ -72,7 +74,6 @@ pub struct Node {
     proxy_image: String,
     /// The proxy's control socket.
     proxy_control: ControlClient,
-    cloudflared_image: String,
     pub(super) shutdown: CancellationToken,
     pub(super) store: Store,
     pub(super) state: State,
@@ -105,12 +106,8 @@ pub struct Node {
     /// The bridge the last successful firewall apply let the private DNS's
     /// questions in from, and when.
     firewall_applied: Option<(Option<String>, tokio::time::Instant)>,
-    /// The remote routes the proxy last took from this process.
-    routes_applied: Option<BTreeMap<String, Vec<String>>>,
-    /// The peers the proxy last took from this process.
-    peers_applied: Option<Vec<IpAddr>>,
-    /// The region the proxy last took from this process.
-    region_applied: Option<String>,
+    /// The mesh the proxy last took from this process.
+    mesh_applied: Option<Mesh>,
     /// The private DNS, on a node.
     dns: Dns,
     /// The units' network's gateway, where the private DNS listens, which
@@ -142,13 +139,11 @@ impl Node {
             config.hostname,
             std::process::id()
         );
-        let lock = Lock::take(&config.state_path, holder).await?;
-        let (offline_store, offline) = Store::load_disposable::<Option<Offline>>(state::beside(
-            &config.state_path,
-            ".offline",
-        ))
-        .await;
-        let (store, state) = Store::load(config.state_path).await?;
+        let state_path = Path::new(STATE_PATH);
+        let lock = Lock::take(state_path, holder).await?;
+        let (offline_store, offline) =
+            Store::load_disposable::<Option<Offline>>(state::beside(state_path, ".offline")).await;
+        let (store, state) = Store::load(state_path.to_owned()).await?;
         let engine = Engine::new(docker);
         Ok(Self {
             api: NodeApi::new(meridian),
@@ -160,8 +155,7 @@ impl Node {
             volumes_dropped: BTreeSet::new(),
             volumes_kept: HashMap::new(),
             proxy_image: config.proxy_image,
-            proxy_control: ControlClient::new(config.proxy_socket),
-            cloudflared_image: config.cloudflared_image,
+            proxy_control: ControlClient::new(PathBuf::from(SOCKET)),
             shutdown,
             store,
             state,
@@ -176,9 +170,7 @@ impl Node {
             tailscale: None,
             tailscale_at: None,
             firewall_applied: None,
-            routes_applied: None,
-            peers_applied: None,
-            region_applied: None,
+            mesh_applied: None,
         })
     }
 
@@ -187,10 +179,7 @@ impl Node {
             engine: &self.engine,
             image: &self.proxy_image,
             control: &self.proxy_control,
-            peers: self
-                .offline
-                .as_deref()
-                .map(|offline| offline.proxy_peers.as_slice()),
+            offline: self.offline.as_deref(),
             address: self
                 .offline
                 .as_deref()
@@ -488,13 +477,7 @@ impl Node {
             self.state.held.clear();
             self.store.save(&self.state).await?;
         }
-        let applied = tunnel::apply(
-            &self.engine,
-            &self.cloudflared_image,
-            desired.tunnel.as_ref(),
-            &self.shutdown,
-        )
-        .await;
+        let applied = tunnel::apply(&self.engine, desired.tunnel.as_ref(), &self.shutdown).await;
         if let Err(err) = applied {
             self.check_cancelled()?;
             tracing::warn!("tunnel: {}", report(&err));
@@ -961,26 +944,18 @@ impl Node {
     /// [`Node::apply_routes`] with `offline`'s. A failure is only logged:
     /// the proxy keeps the routes it had, and the next pass tries again.
     async fn push_routes(&mut self, offline: &Offline) -> Result<(), PassError> {
-        if let Err(err) = self
-            .apply_routes(&offline.routes, &offline.proxy_peers, &offline.region)
-            .await
-        {
+        if let Err(err) = self.apply_routes(offline.mesh()).await {
             self.check_cancelled()?;
             tracing::warn!("routes: {}", report(&err));
         }
         Ok(())
     }
 
-    /// Gives the proxy the remote routes, the peers and the region when
-    /// they changed, and notes the proxy's peer listener for the next report. A
-    /// node without a running proxy has nothing to give them to: its first
-    /// deploy, or its tunnel connector, makes one.
-    async fn apply_routes(
-        &mut self,
-        routes: &BTreeMap<String, Vec<String>>,
-        peers: &[IpAddr],
-        region: &str,
-    ) -> Result<(), ProxyError> {
+    /// Gives the proxy the mesh (the remote routes, the peers and the
+    /// region) when it changed, and notes the proxy's peer listener for the
+    /// next report. A node without a running proxy has nothing to give it
+    /// to: its first deploy, or its tunnel connector, makes one.
+    async fn apply_routes(&mut self, mesh: Mesh) -> Result<(), ProxyError> {
         let Some(proxy) = self
             .engine
             .inspect(meridian_proto::container::PROXY_NAME)
@@ -998,23 +973,15 @@ impl Node {
                 self.state.proxy_sent = false;
             }
         }
-        if self.peers_applied.as_deref() != Some(peers) {
-            self.proxy().set_peers(peers).await?;
-            self.peers_applied = Some(peers.to_vec());
+        if self.mesh_applied.as_ref() != Some(&mesh) {
+            self.proxy().set_mesh(&mesh).await?;
             tracing::info!(
-                "the proxy trusts {} address(es) of other nodes",
-                peers.len()
+                region = mesh.region,
+                "the proxy routes {} domain(s) to other nodes and trusts {} address(es) of theirs",
+                mesh.routes.len(),
+                mesh.peers.len()
             );
-        }
-        if self.region_applied.as_deref() != Some(region) {
-            self.proxy().set_region(region).await?;
-            self.region_applied = Some(region.to_owned());
-            tracing::info!(region, "the proxy traces requests through this region");
-        }
-        if self.routes_applied.as_ref() != Some(routes) {
-            self.proxy().set_remote(routes).await?;
-            self.routes_applied = Some(routes.clone());
-            tracing::info!("the proxy routes {} domain(s) to other nodes", routes.len());
+            self.mesh_applied = Some(mesh);
         }
         Ok(())
     }

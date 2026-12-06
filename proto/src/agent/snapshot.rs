@@ -18,7 +18,7 @@ pub const SNAPSHOTS_PATH: &str = "/agent/snapshots";
 /// end until its snapshot fits, and says so with [`Snapshot::truncated`].
 pub const MAX_SNAPSHOT_BYTES: usize = 1 << 20;
 
-/// How often an agent snapshots unless told otherwise.
+/// How often an agent snapshots.
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(15);
 
 /// The longest interval Meridian takes from a snapshot: past a day the

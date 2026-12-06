@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use meridian_proto::agent::snapshot::{MAX_SNAPSHOT_BYTES, SNAPSHOTS_PATH};
+use meridian_proto::agent::snapshot::{DEFAULT_INTERVAL, MAX_SNAPSHOT_BYTES, SNAPSHOTS_PATH};
 use meridian_proto::agent::telemetry::{SourceHealth, Table};
 use meridian_proto::runtime::report;
 use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
@@ -44,7 +44,7 @@ pub struct Reporter {
     docker: Docker,
     meridian: Meridian,
     endpoint: Url,
-    /// None with `MERIDIAN_LOGS` off: then the agent never collects.
+    /// None with container logs off: then the agent never collects.
     collection: Option<Collection>,
 }
 
@@ -93,24 +93,11 @@ impl Reporter {
                     );
                 }
             }
-            let delay = self.delay_after(result.err().as_ref(), failures);
+            let delay = delay_after(result.err().as_ref(), failures);
             tokio::select! {
                 () = shutdown.cancelled() => return,
                 () = tokio::time::sleep(delay) => {}
             }
-        }
-    }
-
-    /// The jittered interval, doubled per failure; after a 429 never sooner
-    /// than Meridian's `Retry-After`, jittered up to 20% later so a fleet
-    /// told the same wait doesn't come back at once.
-    fn delay_after(&self, err: Option<&TickError>, failures: u32) -> Duration {
-        let delay = next_delay(self.config.interval, failures, unit());
-        match err {
-            Some(TickError::Busy { after, .. }) => {
-                delay.max(after.mul_f64(1.0 + 0.2 * unit()).min(MAX_BACKOFF))
-            }
-            _ => delay,
         }
     }
 
@@ -155,9 +142,22 @@ impl Reporter {
     }
 }
 
+/// The jittered interval, doubled per failure; after a 429 never sooner
+/// than Meridian's `Retry-After`, jittered up to 20% later so a fleet told
+/// the same wait doesn't come back at once.
+fn delay_after(err: Option<&TickError>, failures: u32) -> Duration {
+    let delay = next_delay(DEFAULT_INTERVAL, failures, unit());
+    match err {
+        Some(TickError::Busy { after, .. }) => {
+            delay.max(after.mul_f64(1.0 + 0.2 * unit()).min(MAX_BACKOFF))
+        }
+        _ => delay,
+    }
+}
+
 /// One snapshot of `docker`'s containers, with each history source's
 /// `health`.
-pub async fn snapshot(
+async fn snapshot(
     docker: &Docker,
     config: &Config,
     health: BTreeMap<Table, SourceHealth>,

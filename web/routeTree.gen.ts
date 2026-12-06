@@ -29,7 +29,6 @@ import { Route as ShellServicesIdRouteRouteImport } from './routes/_shell/servic
 import { Route as ShellSettingsIndexRouteImport } from './routes/_shell/settings/index'
 import { Route as ShellSettingsAboutRouteImport } from './routes/_shell/settings/about'
 import { Route as ShellSettingsAccountRouteImport } from './routes/_shell/settings/account'
-import { Route as ShellSettingsAppearanceRouteImport } from './routes/_shell/settings/appearance'
 import { Route as ShellSettingsCloudflareRouteImport } from './routes/_shell/settings/cloudflare'
 import { Route as ShellSettingsDatabaseRouteImport } from './routes/_shell/settings/database'
 import { Route as ShellSettingsGithubRouteImport } from './routes/_shell/settings/github'
@@ -161,11 +160,6 @@ const ShellSettingsAboutRoute = ShellSettingsAboutRouteImport.update({
 const ShellSettingsAccountRoute = ShellSettingsAccountRouteImport.update({
   id: '/account',
   path: '/account',
-  getParentRoute: () => ShellSettingsRouteRoute,
-} as any)
-const ShellSettingsAppearanceRoute = ShellSettingsAppearanceRouteImport.update({
-  id: '/appearance',
-  path: '/appearance',
   getParentRoute: () => ShellSettingsRouteRoute,
 } as any)
 const ShellSettingsCloudflareRoute = ShellSettingsCloudflareRouteImport.update({
@@ -376,7 +370,6 @@ export interface FileRoutesByFullPath {
   '/servers/add': typeof ShellServersAddRoute
   '/settings/about': typeof ShellSettingsAboutRoute
   '/settings/account': typeof ShellSettingsAccountRoute
-  '/settings/appearance': typeof ShellSettingsAppearanceRoute
   '/settings/cloudflare': typeof ShellSettingsCloudflareRoute
   '/settings/database': typeof ShellSettingsDatabaseRoute
   '/settings/github': typeof ShellSettingsGithubRoute
@@ -428,7 +421,6 @@ export interface FileRoutesByTo {
   '/servers/add': typeof ShellServersAddRoute
   '/settings/about': typeof ShellSettingsAboutRoute
   '/settings/account': typeof ShellSettingsAccountRoute
-  '/settings/appearance': typeof ShellSettingsAppearanceRoute
   '/settings/cloudflare': typeof ShellSettingsCloudflareRoute
   '/settings/database': typeof ShellSettingsDatabaseRoute
   '/settings/github': typeof ShellSettingsGithubRoute
@@ -482,7 +474,6 @@ export interface FileRoutesById {
   '/_shell/servers/add': typeof ShellServersAddRoute
   '/_shell/settings/about': typeof ShellSettingsAboutRoute
   '/_shell/settings/account': typeof ShellSettingsAccountRoute
-  '/_shell/settings/appearance': typeof ShellSettingsAppearanceRoute
   '/_shell/settings/cloudflare': typeof ShellSettingsCloudflareRoute
   '/_shell/settings/database': typeof ShellSettingsDatabaseRoute
   '/_shell/settings/github': typeof ShellSettingsGithubRoute
@@ -539,7 +530,6 @@ export interface FileRouteTypes {
     | '/servers/add'
     | '/settings/about'
     | '/settings/account'
-    | '/settings/appearance'
     | '/settings/cloudflare'
     | '/settings/database'
     | '/settings/github'
@@ -591,7 +581,6 @@ export interface FileRouteTypes {
     | '/servers/add'
     | '/settings/about'
     | '/settings/account'
-    | '/settings/appearance'
     | '/settings/cloudflare'
     | '/settings/database'
     | '/settings/github'
@@ -644,7 +633,6 @@ export interface FileRouteTypes {
     | '/_shell/servers/add'
     | '/_shell/settings/about'
     | '/_shell/settings/account'
-    | '/_shell/settings/appearance'
     | '/_shell/settings/cloudflare'
     | '/_shell/settings/database'
     | '/_shell/settings/github'
@@ -829,13 +817,6 @@ declare module '@tanstack/react-router' {
       path: '/account'
       fullPath: '/settings/account'
       preLoaderRoute: typeof ShellSettingsAccountRouteImport
-      parentRoute: typeof ShellSettingsRouteRoute
-    }
-    '/_shell/settings/appearance': {
-      id: '/_shell/settings/appearance'
-      path: '/appearance'
-      fullPath: '/settings/appearance'
-      preLoaderRoute: typeof ShellSettingsAppearanceRouteImport
       parentRoute: typeof ShellSettingsRouteRoute
     }
     '/_shell/settings/cloudflare': {
@@ -1096,7 +1077,6 @@ const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(
 interface ShellSettingsRouteRouteChildren {
   ShellSettingsAboutRoute: typeof ShellSettingsAboutRoute
   ShellSettingsAccountRoute: typeof ShellSettingsAccountRoute
-  ShellSettingsAppearanceRoute: typeof ShellSettingsAppearanceRoute
   ShellSettingsCloudflareRoute: typeof ShellSettingsCloudflareRoute
   ShellSettingsDatabaseRoute: typeof ShellSettingsDatabaseRoute
   ShellSettingsGithubRoute: typeof ShellSettingsGithubRoute
@@ -1107,7 +1087,6 @@ interface ShellSettingsRouteRouteChildren {
 const ShellSettingsRouteRouteChildren: ShellSettingsRouteRouteChildren = {
   ShellSettingsAboutRoute: ShellSettingsAboutRoute,
   ShellSettingsAccountRoute: ShellSettingsAccountRoute,
-  ShellSettingsAppearanceRoute: ShellSettingsAppearanceRoute,
   ShellSettingsCloudflareRoute: ShellSettingsCloudflareRoute,
   ShellSettingsDatabaseRoute: ShellSettingsDatabaseRoute,
   ShellSettingsGithubRoute: ShellSettingsGithubRoute,

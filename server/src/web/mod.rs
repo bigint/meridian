@@ -2,9 +2,9 @@
 //!
 //! In production `MERIDIAN_WEB_DIR` is the built app, which [`files`] serves:
 //! `index.html` for every page, and the files it loads. Without it, as in
-//! development, [`proxy`] hands each request to the dev server at
-//! `MERIDIAN_WEB_ADDR`. Either way a page load with no session cookie is
-//! sent to sign in first ([`sign_in`]).
+//! development, [`proxy`] hands each request to the web app's dev server.
+//! Either way a page load with no session cookie is sent to sign in first
+//! ([`sign_in`]).
 //!
 //! Interface others use: [`Web`], made from the config, and [`serve`], the
 //! router's fallback.
@@ -35,7 +35,7 @@ pub enum Web {
 impl Web {
     pub fn from_config(config: &Config) -> Self {
         if config.web_dir.is_empty() {
-            Self::Dev(DevProxy::new(&config.web_addr))
+            Self::Dev(DevProxy::new())
         } else {
             Self::Files(Files::new(Path::new(&config.web_dir)))
         }

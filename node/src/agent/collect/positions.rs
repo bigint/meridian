@@ -1,15 +1,15 @@
 //! The shipped positions: per followed container, the stamp of the last log
 //! line Meridian took, so a restart resumes after it.
 //!
-//! They are kept in memory and saved to `<MERIDIAN_STATE_DIR>/ship.json`
+//! They are kept in memory and saved to [`FILE`]
 //! (`{"containers": {<id>: <RFC 3339 stamp>}}`) at most every two seconds,
-//! atomically. A state dir that can't be written costs a warning; positions
-//! are then kept only until the agent restarts.
+//! atomically. A file that can't be written costs a warning; positions are
+//! then kept only until the agent restarts.
 
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read as _};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -21,14 +21,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent::containers::is_container_id;
 
-const FILE: &str = "ship.json";
+const FILE: &str = "/var/lib/meridian-node/ship.json";
 const SAVE_EVERY: Duration = Duration::from_secs(2);
 const MAX_FILE: u64 = 16 << 20;
 
 /// The positions. Cheap to clone; every clone shares them.
 #[derive(Debug, Clone)]
 pub struct Positions {
-    path: Arc<PathBuf>,
     /// A mutex, because the follower reads positions where it decides where
     /// a stream starts while the shipper moves them as batches land; never
     /// held across an await.
@@ -46,14 +45,10 @@ struct State {
 impl Positions {
     /// Reads the saved positions. A missing or unreadable file is an empty
     /// set: followers then start where they would for a new container.
-    pub async fn load(dir: &Path) -> Self {
-        let path = dir.join(FILE);
-        let read = {
-            let path = path.clone();
-            tokio::task::spawn_blocking(move || read_file(&path))
-                .await
-                .unwrap_or_else(|err| Err(io::Error::other(err)))
-        };
+    pub async fn load() -> Self {
+        let read = tokio::task::spawn_blocking(|| read_file(Path::new(FILE)))
+            .await
+            .unwrap_or_else(|err| Err(io::Error::other(err)));
         let stamps = match read {
             Ok(Some(text)) => match serde_json::from_str::<Saved<String>>(&text) {
                 Ok(saved) => saved
@@ -68,7 +63,7 @@ impl Positions {
                     .collect(),
                 Err(err) => {
                     tracing::warn!(
-                        path = %path.display(),
+                        path = FILE,
                         error = %err,
                         "shipped positions are not valid JSON; starting without them"
                     );
@@ -78,7 +73,7 @@ impl Positions {
             Ok(None) => HashMap::new(),
             Err(err) => {
                 tracing::warn!(
-                    path = %path.display(),
+                    path = FILE,
                     error = %err,
                     "cannot read the shipped positions; starting without them"
                 );
@@ -86,7 +81,6 @@ impl Positions {
             }
         };
         Self {
-            path: Arc::new(path),
             state: Arc::new(Mutex::new(State {
                 stamps,
                 ..State::default()
@@ -155,18 +149,19 @@ impl Positions {
                 .collect();
             serde_json::to_vec(&Saved::<&str> { containers })
         };
-        let path = Arc::clone(&self.path);
         let written = match document {
-            Ok(document) => tokio::task::spawn_blocking(move || write_atomic(&path, &document))
-                .await
-                .unwrap_or_else(|err| Err(io::Error::other(err))),
+            Ok(document) => {
+                tokio::task::spawn_blocking(move || write_atomic(Path::new(FILE), &document))
+                    .await
+                    .unwrap_or_else(|err| Err(io::Error::other(err)))
+            }
             Err(err) => Err(io::Error::other(err)),
         };
         let mut state = self.lock();
         match written {
             Ok(()) => {
                 if state.warned {
-                    tracing::info!(path = %self.path.display(), "shipped positions saved again");
+                    tracing::info!(path = FILE, "shipped positions saved again");
                     state.warned = false;
                 }
             }
@@ -175,7 +170,7 @@ impl Positions {
                 state.dirty = true;
                 if !state.warned {
                     tracing::warn!(
-                        path = %self.path.display(),
+                        path = FILE,
                         error = report(&err),
                         "cannot save the shipped positions; a restart will re-read logs from where they were last saved"
                     );

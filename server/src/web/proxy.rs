@@ -50,16 +50,19 @@ const HOP_BY_HOP: [HeaderName; 9] = [
     UPGRADE,
 ];
 
-/// The dev server at `MERIDIAN_WEB_ADDR`, with a pooled HTTP/1.1 client to
-/// it. Cloning it is cheap: clones share the connections.
+/// Where the web app's dev server listens, as `web/package.json`'s `dev`
+/// script starts it.
+const DEV_ADDR: &str = "127.0.0.1:3001";
+
+/// The dev server at [`DEV_ADDR`], with a pooled HTTP/1.1 client to it.
+/// Cloning it is cheap: clones share the connections.
 #[derive(Clone, Debug)]
 pub struct DevProxy {
     client: Client<HttpConnector, Body>,
-    addr: String,
 }
 
 impl DevProxy {
-    pub fn new(addr: &str) -> Self {
+    pub fn new() -> Self {
         let mut connector = HttpConnector::new();
         connector.set_connect_timeout(Some(Duration::from_secs(10)));
         connector.set_nodelay(true);
@@ -67,10 +70,7 @@ impl DevProxy {
             .pool_timer(TokioTimer::new())
             .pool_idle_timeout(Duration::from_secs(90))
             .build(connector);
-        Self {
-            client,
-            addr: addr.to_owned(),
-        }
+        Self { client }
     }
 
     /// Hands the request to the dev server. While it can't be reached,
@@ -81,7 +81,7 @@ impl DevProxy {
         let path = request.uri().path().to_owned();
         let upgrade = upgrade_protocol(&request);
         let client_upgrade = upgrade.is_some().then(|| hyper::upgrade::on(&mut request));
-        let outgoing = match outgoing(request, &self.addr, public_https, upgrade) {
+        let outgoing = match outgoing(request, public_https, upgrade) {
             Ok(outgoing) => outgoing,
             Err(err) => {
                 tracing::warn!(%method, path, error = report(&err), "web server request failed");
@@ -122,7 +122,6 @@ impl DevProxy {
 /// the hop-by-hop headers dropped and the forwarding headers set.
 fn outgoing(
     request: Request,
-    web_addr: &str,
     public_https: bool,
     upgrade: Option<HeaderValue>,
 ) -> Result<Request, axum::http::Error> {
@@ -135,7 +134,7 @@ fn outgoing(
     let path = parts.uri.path_and_query().map_or("/", PathAndQuery::as_str);
     parts.uri = Uri::builder()
         .scheme("http")
-        .authority(web_addr)
+        .authority(DEV_ADDR)
         .path_and_query(path)
         .build()?;
     let from_h2 = parts.version == Version::HTTP_2;

@@ -136,27 +136,23 @@ pub struct Peer {
 }
 
 impl Proxy {
-    /// An untrusted plain-HTTP proxy with no remote routes.
+    /// A proxy that believes the forwarding headers of `trust`'s peers,
+    /// with no remote routes.
     pub fn new(
         table: Arc<Table>,
         region: Arc<Region>,
         client: UpstreamClient,
         log: AccessLog,
+        trust: Trust,
     ) -> Self {
         Self {
             table,
             remote: None,
-            trust: Arc::new(Trust::Nobody),
+            trust: Arc::new(trust),
             region,
             log,
             client,
         }
-    }
-
-    #[must_use]
-    pub fn trusting(mut self, trust: Trust) -> Self {
-        self.trust = Arc::new(trust);
-        self
     }
 
     #[must_use]

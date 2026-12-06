@@ -282,7 +282,7 @@ impl GitHub {
     /// which is a short-lived credential.
     pub async fn tarball(&self, repo: &str, sha: &str) -> Result<Response, GitError> {
         let (owner, name) = split_repo(repo)?;
-        let url = self.endpoint(&["repos", owner, name, "tarball", sha])?;
+        let url = Self::endpoint(&["repos", owner, name, "tarball", sha]);
         let clients = self.clients()?;
         let reply = self.send(&clients.api_no_redirect, &url).await?;
         match reply.status {

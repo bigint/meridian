@@ -4,7 +4,6 @@
 //! wrong ends up in its log and its result.
 
 use std::io;
-use std::path::PathBuf;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -137,7 +136,7 @@ async fn build_image(
     log: &BuildLog,
     cancel: &CancellationToken,
 ) -> Result<String, JobError> {
-    let work = work_dir(config.work_dir.clone(), job.id).await?;
+    let work = work_dir(job.id).await?;
     let built = async {
         let dir = work.path();
         log.line(format_args!("Fetching {} at {}", job.repo, job.commit));
@@ -150,13 +149,11 @@ async fn build_image(
             log.line(format_args!("$ {step}"));
             command::run(step, dir, &config.buildkit_host, log, cancel).await?;
         }
-        let lock = config.registry_lock.as_deref();
-        let registry = config.registry.as_deref();
         Ok(push::push(
             &plan::image_dir(dir),
             &job.image,
-            registry,
-            lock,
+            &config.registry,
+            &config.registry_lock,
             log,
             cancel,
         )
@@ -167,17 +164,12 @@ async fn build_image(
     built
 }
 
-/// A new directory for build `id` in `parent`, or the system's temporary
-/// directory.
-async fn work_dir(parent: Option<PathBuf>, id: Uuid) -> Result<TempDir, JobError> {
+/// A new directory for build `id` in the system's temporary directory.
+async fn work_dir(id: Uuid) -> Result<TempDir, JobError> {
     tokio::task::spawn_blocking(move || {
-        let prefix = format!("meridian-build-{id}-");
-        let mut builder = tempfile::Builder::new();
-        builder.prefix(&prefix);
-        match parent {
-            Some(parent) => builder.tempdir_in(parent),
-            None => builder.tempdir(),
-        }
+        tempfile::Builder::new()
+            .prefix(&format!("meridian-build-{id}-"))
+            .tempdir()
     })
     .await
     .map_err(JobError::WorkDirTask)?

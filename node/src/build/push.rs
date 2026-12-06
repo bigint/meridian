@@ -92,21 +92,20 @@ struct Document {
 }
 
 /// Pushes the image in the OCI layout `layout` as `image`, `host:port/
-/// repository:tag`, to `registry` (`host:port`) when there is one, the
-/// builder's own on its loopback, which nodes reach as `image`'s host
-/// through Tailscale Serve, else to `image`'s host. Holds the registry's
-/// lock at `lock` when there is one, and returns the image's digest: the
+/// repository:tag`, to `registry` (`host:port`), the builder's own on its
+/// loopback, which nodes reach as `image`'s host through Tailscale Serve.
+/// Holds the registry's lock at `lock`, and returns the image's digest: the
 /// top manifest's, or its index's.
 pub(super) async fn push(
     layout: &Path,
     image: &str,
-    registry: Option<&str>,
-    lock: Option<&Path>,
+    registry: &str,
+    lock: &Path,
     log: &BuildLog,
     cancel: &CancellationToken,
 ) -> Result<String, PushError> {
     let target = ImageRef::parse(image)?;
-    let registry = Registry::new(registry.unwrap_or(&target.registry), &super::user_agent())?;
+    let registry = Registry::new(registry, &super::user_agent())?;
     let index: Document = read_json(&layout.join("index.json")).await?;
     let [top] = index.manifests.as_slice() else {
         return Err(PushError::Layout(format!(
@@ -115,10 +114,7 @@ pub(super) async fn push(
         )));
     };
 
-    let _held = match lock {
-        Some(path) => Some(hold_lock(path, log, cancel).await?),
-        None => None,
-    };
+    let _held = hold_lock(lock, log, cancel).await?;
     log.line(format_args!("Pushing {image}"));
     let mut push = Push {
         registry: &registry,

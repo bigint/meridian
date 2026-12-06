@@ -5,6 +5,7 @@ import { ChartGrid } from "@/components/charts/stat-tile";
 import { averageRate } from "@/components/traffic/series";
 import { pluralize } from "@/lib/text";
 import {
+  fleetNow,
   type HistoryLine,
   type HistorySeries,
   type HistorySummary,
@@ -14,7 +15,7 @@ import {
   tile,
   values
 } from "./figures";
-import { useFleetNow } from "./fleet-now";
+import { useFleetHour } from "./fleet-now";
 
 const NONE: ChartSeries[] = [];
 
@@ -104,7 +105,7 @@ export const FleetCharts = ({
     [memory]
   );
   // Used and total now, from the same read as the sidebar's.
-  const now = useFleetNow()?.memory;
+  const now = fleetNow(useFleetHour())?.memory;
   const total = now?.total;
   const limit = useMemo(
     () =>

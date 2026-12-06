@@ -12,9 +12,8 @@ use uuid::Uuid;
 use crate::desired;
 use crate::store::Store;
 
-/// How long an answer is remembered, and how many of each.
+/// How long an answer is remembered.
 const TTL: Duration = Duration::from_mins(1);
-const LIMIT: usize = 10_000;
 
 /// A remembered answer: nil ids for one that doesn't exist.
 #[derive(Clone, Copy, Debug)]
@@ -105,16 +104,8 @@ fn get<K: Hash + Eq, V: Copy>(cache: &Mutex<HashMap<K, Entry<V>>>, id: &K) -> Op
 fn put<K: Hash + Eq, V>(cache: &Mutex<HashMap<K, Entry<V>>>, id: K, value: V) {
     let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
     let now = Instant::now();
-    if cache.len() >= LIMIT {
-        cache.retain(|_, entry| now < entry.until);
-        if cache.len() >= LIMIT {
-            // Full of live answers: forget the oldest tenth, not everything,
-            // so the next rows don't all ask the store at once.
-            let mut untils: Vec<Instant> = cache.values().map(|entry| entry.until).collect();
-            let (_, &mut cutoff, _) = untils.select_nth_unstable(LIMIT / 10);
-            cache.retain(|_, entry| entry.until > cutoff);
-        }
-    }
+    // Lapsed answers go as new ones come, so the map holds only live ones.
+    cache.retain(|_, entry| now < entry.until);
     cache.insert(
         id,
         Entry {

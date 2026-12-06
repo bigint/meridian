@@ -1,7 +1,6 @@
 //! Which containers are Meridian's, and the ids they carry in their labels.
 
 use std::collections::HashMap;
-use std::fs;
 use uuid::Uuid;
 
 use meridian_proto::agent::snapshot::ContainerKind;
@@ -67,34 +66,3 @@ pub fn is_hex(s: &str) -> bool {
 }
 
 pub use crate::docker::short;
-
-/// The id of the container the agent runs in, never to be tailed: the full
-/// id when the mounts show it (Docker bind-mounts `hostname`, `hosts` and
-/// `resolv.conf` from `/var/lib/docker/containers/<id>/`), else the 12
-/// digits of Docker's default hostname. None when neither says.
-pub fn own_container_id() -> Option<String> {
-    let from_mounts = fs::read_to_string("/proc/self/mountinfo")
-        .ok()
-        .and_then(|mounts| mounts.lines().find_map(mounted_id).map(str::to_owned));
-    from_mounts.or_else(|| {
-        fs::read_to_string("/proc/sys/kernel/hostname")
-            .ok()
-            .map(|name| name.trim().to_owned())
-            .filter(|name| name.len() == 12 && is_hex(name))
-    })
-}
-
-/// The container id in a mountinfo line that mounts one of Docker's
-/// per-container files on `/etc/`.
-fn mounted_id(line: &str) -> Option<&str> {
-    line.match_indices("/containers/").find_map(|(at, marker)| {
-        let rest = &line[at + marker.len()..];
-        let id = rest.get(..64).filter(|id| is_hex(id))?;
-        let file = rest[64..].strip_prefix('/')?;
-        ["hostname ", "hosts ", "resolv.conf "]
-            .iter()
-            .find_map(|name| file.strip_prefix(name))
-            .filter(|mount| mount.starts_with("/etc/"))
-            .map(|_| id)
-    })
-}

@@ -1,5 +1,5 @@
-//! `meridian-builder` builds Meridian's deployments on a builder: every interval
-//! it claims the oldest queued build, fetches the commit's source through
+//! `meridian-builder` builds Meridian's deployments on a builder: every
+//! [`INTERVAL`] it claims the oldest queued build, fetches the commit's source through
 //! Meridian, builds it with its Dockerfile or Railpack on BuildKit, pushes
 //! the image BuildKit exported to the builder's registry itself, streams the
 //! log as it goes and says how the build ended. A 409 or 404 on the log
@@ -33,6 +33,9 @@ use self::registry::RegistryError;
 use crate::env_or;
 use crate::meridian::{self, Meridian, MeridianError};
 
+/// How often to ask Meridian for a build.
+const INTERVAL: Duration = Duration::from_secs(3);
+
 /// buildkitd as the installer runs it: its unix socket, in the volume the
 /// installer shares between `meridian-buildkitd` and `meridian-builder`.
 pub const DEFAULT_BUILDKIT_HOST: &str = "unix:///run/buildkit/buildkitd.sock";
@@ -42,43 +45,43 @@ pub fn user_agent() -> String {
     format!("meridian-builder/{}", crate::version())
 }
 
-/// What `meridian-builder` needs, from its flag and the environment.
+/// What `meridian-builder` needs, from the environment.
 #[derive(Debug)]
 pub struct Config {
     pub meridian: meridian::Config,
-    /// `--interval`: how often to ask Meridian for a build.
-    pub interval: Duration,
     /// `BUILDKIT_HOST`, passed on to `buildctl`.
     pub buildkit_host: String,
-    /// `MERIDIAN_BUILD_DIR`: where builds unpack; none for the system's
-    /// temporary directory.
-    pub work_dir: Option<PathBuf>,
     /// `MERIDIAN_REGISTRY`: the builder's registry on its loopback,
     /// `host:port`, which builds push to and which is cleaned up between
-    /// builds; none pushes to the registry each image names, and never
-    /// cleans it.
-    pub registry: Option<String>,
+    /// builds.
+    pub registry: String,
     /// `MERIDIAN_REGISTRY_LOCK`: the file whose lock a push holds, shared,
-    /// so the registry's garbage collector never runs during one; none
-    /// pushes without it.
-    pub registry_lock: Option<PathBuf>,
+    /// so the registry's garbage collector never runs during one.
+    pub registry_lock: PathBuf,
+}
+
+/// A missing or malformed `meridian-builder` setting.
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error(transparent)]
+    Meridian(#[from] meridian::ConfigError),
+    #[error("{0} is required")]
+    Required(&'static str),
 }
 
 impl Config {
-    pub fn from_env(interval: Duration) -> Result<Self, meridian::ConfigError> {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        let required = |name| {
+            std::env::var(name)
+                .ok()
+                .filter(|value| !value.is_empty())
+                .ok_or(ConfigError::Required(name))
+        };
         Ok(Self {
             meridian: meridian::Config::from_env()?,
-            interval,
             buildkit_host: env_or("BUILDKIT_HOST", DEFAULT_BUILDKIT_HOST),
-            work_dir: std::env::var_os("MERIDIAN_BUILD_DIR")
-                .filter(|dir| !dir.is_empty())
-                .map(PathBuf::from),
-            registry: std::env::var("MERIDIAN_REGISTRY")
-                .ok()
-                .filter(|address| !address.is_empty()),
-            registry_lock: std::env::var_os("MERIDIAN_REGISTRY_LOCK")
-                .filter(|path| !path.is_empty())
-                .map(PathBuf::from),
+            registry: required("MERIDIAN_REGISTRY")?,
+            registry_lock: required("MERIDIAN_REGISTRY_LOCK")?.into(),
         })
     }
 }
@@ -98,10 +101,7 @@ pub async fn run(config: Config, shutdown: CancellationToken) -> Result<(), Buil
     // No overall timeout: each request sets its own, as a source download
     // may take minutes.
     let api = api::Api::new(Meridian::new(&config.meridian, &user_agent(), None)?);
-    let registry = match &config.registry {
-        Some(address) => Some(registry::Registry::new(address, &user_agent())?),
-        None => None,
-    };
+    let registry = registry::Registry::new(&config.registry, &user_agent())?;
     let mut prune_at = Instant::now() + prune::PRUNE_FIRST;
     loop {
         let claimed = tokio::select! {
@@ -121,11 +121,9 @@ pub async fn run(config: Config, shutdown: CancellationToken) -> Result<(), Buil
                 continue;
             }
             Ok(None) => {
-                if let Some(registry) = &registry
-                    && Instant::now() >= prune_at
-                {
+                if Instant::now() >= prune_at {
                     tokio::select! {
-                        pruned = prune::prune(&api, registry) => if let Err(err) = pruned {
+                        pruned = prune::prune(&api, &registry) => if let Err(err) = pruned {
                             tracing::warn!("registry cleanup: {}", report(&err));
                         },
                         () = shutdown.cancelled() => return Ok(()),
@@ -136,7 +134,7 @@ pub async fn run(config: Config, shutdown: CancellationToken) -> Result<(), Buil
             Err(err) => tracing::warn!("{}", report(&err)),
         }
         tokio::select! {
-            () = tokio::time::sleep(config.interval) => {}
+            () = tokio::time::sleep(INTERVAL) => {}
             () = shutdown.cancelled() => return Ok(()),
         }
     }

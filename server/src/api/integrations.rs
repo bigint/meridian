@@ -236,7 +236,7 @@ async fn set_integration(
         return Err(value_error("can't be kept without MERIDIAN_SECRETS_KEY"));
     }
     if key == GITHUB {
-        github::check_token(&state.http, &state.config.github_api_url, value)
+        github::check_token(&state.http, value)
             .await
             .map_err(|err| value_error(err.to_string()))?;
         let mut tx = state.store.write().await?;

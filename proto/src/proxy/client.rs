@@ -1,8 +1,7 @@
 //! The control API's client side, used by meridian-node and the proxy's
-//! CLI: one HTTP/1 connection over the Unix socket per call.
+//! `list`: one HTTP/1 connection over the Unix socket per call.
 
 use std::io;
-use std::net::IpAddr;
 use std::path::PathBuf;
 
 use bytes::Bytes;
@@ -14,7 +13,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::net::UnixStream;
 
-use super::{DeployRequest, ErrorBody, Routes, Service};
+use super::{DeployRequest, ErrorBody, Mesh, Service};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ControlError {
@@ -67,32 +66,9 @@ impl ControlClient {
         decode(&self.call::<()>(Method::GET, "/services", None).await?)
     }
 
-    /// Replaces every remote route.
-    pub async fn set_remote(&self, routes: &Routes) -> Result<(), ControlError> {
-        self.call(Method::PUT, "/remote", Some(routes))
-            .await
-            .map(drop)
-    }
-
-    /// Every remote route.
-    pub async fn remote(&self) -> Result<Routes, ControlError> {
-        decode(&self.call::<()>(Method::GET, "/remote", None).await?)
-    }
-
-    /// Replaces the addresses whose forwarding headers the peer listener
-    /// believes.
-    pub async fn set_peers(&self, peers: &[IpAddr]) -> Result<(), ControlError> {
-        self.call(Method::PUT, "/peers", Some(peers))
-            .await
-            .map(drop)
-    }
-
-    /// Replaces the node's region, its hop in each request's
-    /// `X-Meridian-Trace`; empty for none.
-    pub async fn set_region(&self, region: &str) -> Result<(), ControlError> {
-        self.call(Method::PUT, "/region", Some(region))
-            .await
-            .map(drop)
+    /// Replaces the remote routes, the peers and the region.
+    pub async fn set_mesh(&self, mesh: &Mesh) -> Result<(), ControlError> {
+        self.call(Method::PUT, "/mesh", Some(mesh)).await.map(drop)
     }
 
     /// Makes one call and returns the body of a 2xx answer.

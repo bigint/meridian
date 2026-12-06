@@ -15,7 +15,6 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::config::Config;
-use crate::agent::containers::own_container_id;
 use crate::agent::docker::Docker;
 use crate::agent::hub::StatsHub;
 use line::Line;
@@ -35,7 +34,7 @@ pub fn start(
 ) -> Result<JoinHandle<()>, TlsError> {
     let (line, leases) = Line::new(config, server)?;
     let sampler = Sampler::new(hub, leases.outbox.clone());
-    let tailer = Tailer::new(docker, leases.outbox, config.logs, own_container_id());
+    let tailer = Tailer::new(docker, leases.outbox, config.logs);
     Ok(tokio::spawn(async move {
         tokio::join!(
             line.run(shutdown.clone()),

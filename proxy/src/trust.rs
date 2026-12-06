@@ -27,8 +27,6 @@ const LOOKUP_TIMEOUT: Duration = Duration::from_secs(2);
 /// Whose forwarding headers a listener believes.
 #[derive(Debug)]
 pub enum Trust {
-    /// Nobody's: the peer is the visitor.
-    Nobody,
     /// The Cloudflare Tunnel connector's alone.
     Connector(Connector),
     /// Other nodes' proxies', on the mesh listener: see [`MeshPeers`].
@@ -39,7 +37,6 @@ impl Trust {
     /// Whether a connection from `peer` is believed.
     pub async fn trusts(&self, peer: IpAddr) -> bool {
         match self {
-            Self::Nobody => false,
             Self::Connector(connector) => connector.is(peer).await,
             Self::Mesh(peers) => peers.has(peer),
         }

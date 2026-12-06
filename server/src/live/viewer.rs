@@ -112,11 +112,11 @@ pub async fn serve(
     if let Err(refused) = socket::check_origin(&headers, &origin) {
         return refused;
     }
-    let reader = (user.id, session.id);
+    let session = session.id;
     upgrade
         .max_message_size(MAX_MESSAGE)
         .max_frame_size(MAX_MESSAGE)
-        .on_upgrade(move |ws| hub.view(ws, stream, reader))
+        .on_upgrade(move |ws| hub.view(ws, stream, session))
 }
 
 /// The first value of `key` in a query string.
@@ -211,7 +211,7 @@ impl Hub {
 
     /// Runs one page's stream until it closes, its session ends or the hub
     /// stops.
-    async fn view(self, mut ws: WebSocket, stream: Stream, (user, session): (Uuid, Uuid)) {
+    async fn view(self, mut ws: WebSocket, stream: Stream, session: Uuid) {
         let id = self.next_id();
         let (outbox, mut outgoing) = Outbox::new(self.shutdown());
         let mut refreshes = matches!(stream, Stream::Refresh).then(|| self.refreshes());
@@ -219,7 +219,6 @@ impl Hub {
             id,
             &stream,
             Reader {
-                user,
                 session,
                 outbox: outbox.clone(),
             },

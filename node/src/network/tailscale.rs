@@ -3,16 +3,12 @@
 //! tailnet address, which goes in every report.
 
 use std::net::Ipv4Addr;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::env_or;
-
-/// Where `tailscaled` listens unless `MERIDIAN_TAILSCALE_SOCKET` says
-/// otherwise.
-pub const DEFAULT_SOCKET: &str = "/var/run/tailscale/tailscaled.sock";
+/// Where `tailscaled` listens.
+const SOCKET: &str = "/var/run/tailscale/tailscaled.sock";
 /// The host name the local API answers to.
 const STATUS_URL: &str = "http://local-tailscaled.sock/localapi/v0/status?peers=false";
 /// How long one question may take.
@@ -37,12 +33,11 @@ struct Me {
     ips: Vec<String>,
 }
 
-/// Asks `tailscaled` at `MERIDIAN_TAILSCALE_SOCKET` how this server stands;
+/// Asks `tailscaled` at [`SOCKET`] how this server stands;
 /// `None`, logged at debug, when it couldn't be asked or didn't answer
 /// with a status, such as with no socket mounted.
 pub async fn status() -> Option<Status> {
-    let socket = PathBuf::from(env_or("MERIDIAN_TAILSCALE_SOCKET", DEFAULT_SOCKET));
-    match ask(socket).await {
+    match ask().await {
         Ok(status) => Some(status),
         Err(err) => {
             tracing::debug!(error = %err, "tailscale status");
@@ -51,9 +46,9 @@ pub async fn status() -> Option<Status> {
     }
 }
 
-async fn ask(socket: PathBuf) -> Result<Status, reqwest::Error> {
+async fn ask() -> Result<Status, reqwest::Error> {
     let client = reqwest::Client::builder()
-        .unix_socket(socket)
+        .unix_socket(SOCKET)
         .timeout(TIMEOUT)
         .build()?;
     let wire: Wire = client

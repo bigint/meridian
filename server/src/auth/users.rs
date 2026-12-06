@@ -345,17 +345,6 @@ impl Auth {
             .write()
             .await
             .map_err(AuthError::store("update user"))?;
-        let other = sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE email_address = $1")
-            .bind(&email)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(AuthError::store("find user by email"))?;
-        if other.is_some_and(|id| id != user_id) {
-            return Err(AuthError::Invalid(FieldErrors::one(
-                "email_address",
-                "has already been taken",
-            )));
-        }
         let user = sqlx::query_as::<_, User>(
             "UPDATE users SET name = $1, email_address = $2, updated_at = $3 WHERE id = $4
              RETURNING id, name, email_address",

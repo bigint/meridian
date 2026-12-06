@@ -166,7 +166,7 @@ async fn update_user_settings(
     // A new password signed every other session out: their streams close
     // too.
     if new_password {
-        state.live.end_other_sessions(user.id, session.id);
+        state.live.end_other_sessions(session.id);
     }
     Ok(StatusCode::NO_CONTENT)
 }

@@ -405,23 +405,18 @@ current() {
 #   --wants U    start U too, and after it
 #   --pre CMD    an ExecStartPre line, run before the container starts, whose
 #                failure doesn't stop it; none when CMD is empty
-#   --post CMD   an ExecStartPost line
-#   --pre-stop CMD  an ExecStop line, run before the container is stopped
 #   --stop S     seconds docker stop gives it to finish, default 15
-#   --watch F    restart it when file F changes; --env-file files always count
+# The files its --env-file arguments name count as files it reads at start.
 unit() {
   what="$1" name="$2"
   shift 2
-  after="" wants="" pre="" post="" pre_stop="" stop=15 watch=""
+  after="" wants="" pre="" stop=15 watch=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --after) after="$after $2"; shift 2 ;;
       --pre) pre="$2"; shift 2 ;;
       --wants) wants="$wants $2"; after="$after $2"; shift 2 ;;
-      --post) post="$2"; shift 2 ;;
-      --pre-stop) pre_stop="$2"; shift 2 ;;
       --stop) stop="$2"; shift 2 ;;
-      --watch) watch="$watch $2"; shift 2 ;;
       --) shift; break ;;
       *) die "unit $what: unknown option $1" ;;
     esac
@@ -446,8 +441,6 @@ unit() {
     printf 'ExecStart=%s run --rm --name %s --log-opt max-size=10m --log-opt max-file=3' "$DOCKER" "$name"
     for a in "$@"; do printf ' %s' "$a"; done
     printf '\n'
-    [ -z "$post" ] || printf 'ExecStartPost=%s\n' "$post"
-    [ -z "$pre_stop" ] || printf 'ExecStop=%s\n' "$pre_stop"
     printf 'ExecStop=%s stop -t %s %s\nTimeoutStopSec=%s\n' "$DOCKER" "$stop" "$name" "$((stop + 15))"
     # Meridian's binaries exit 78 (EX_CONFIG) on a setting a restart can't
     # fix: the unit stops there.
@@ -762,7 +755,7 @@ run_on_every_server() {
   # both mount, and asks tailscaled how this server stands on the tailnet,
   # on its socket, whose directory outlives tailscaled's restarts.
   unit node meridian-node --after tailscaled.service --pre "$(dns_ready)" --stop 30 -- --network host --cap-add NET_ADMIN \
-    --env-file "$CLIENT_ENV" -e MERIDIAN_LOGS=1 -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" \
+    --env-file "$CLIENT_ENV" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$NODE_STATE:$NODE_STATE" \
     -v meridian_proxy_run:/run/meridian-proxy -v /var/run/tailscale:/var/run/tailscale:ro \
     -v /proc:/host/proc:ro \
@@ -892,7 +885,6 @@ main() {
       --join) [ $# -ge 2 ] || usage; join_url="${2%/}"; shift 2 ;;
       --url) [ $# -ge 2 ] || usage; url="${2%/}"; shift 2 ;;
       --version) [ $# -ge 2 ] || usage; version="$2"; shift 2 ;;
-      --public-ip | --mesh-port) die "$1 is gone: every server is on the tailnet, and the others reach it at its tailnet name" ;;
       -h | --help) usage ;;
       *) die "unknown flag $1" ;;
     esac

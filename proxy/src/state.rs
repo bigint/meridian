@@ -1,6 +1,7 @@
-//! The proxy's state on disk: the services it routes, the remote routes,
-//! the mesh's peers and the node's region, so a restarted proxy serves what
-//! it served before.
+//! The proxy's state on disk, in the volume meridian-node mounts: the
+//! services it routes, and its part in the mesh (the remote routes, the
+//! peers and the node's region), so a restarted proxy serves what it served
+//! before.
 //!
 //! Each file is written atomically ([`write_atomic`]), so a crash leaves
 //! either the old file or the new one.
@@ -9,12 +10,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use meridian_proto::fs::write_atomic;
-use meridian_proto::proxy::Peers;
+use meridian_proto::proxy::Mesh;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::remote::Routes;
 use crate::service::Service;
+
+const SERVICES: &str = "/var/lib/meridian-proxy/state.json";
+const MESH: &str = "/var/lib/meridian-proxy/mesh.json";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StateError {
@@ -33,44 +36,24 @@ pub enum StateError {
     Join(#[from] tokio::task::JoinError),
 }
 
-/// The services saved at `path`; none when the file doesn't exist.
-pub async fn load_services(path: &Path) -> Result<Vec<Service>, StateError> {
-    load(path).await
+/// The services saved; none when the file doesn't exist.
+pub async fn load_services() -> Result<Vec<Service>, StateError> {
+    load(Path::new(SERVICES)).await
 }
 
-/// Saves `services` to `path`.
-pub async fn save_services(path: &Path, services: &[Service]) -> Result<(), StateError> {
-    save(path, &services).await
+/// Saves `services`.
+pub async fn save_services(services: &[Service]) -> Result<(), StateError> {
+    save(Path::new(SERVICES), &services).await
 }
 
-/// The remote routes saved at `path`; none when the file doesn't exist.
-pub async fn load_remote(path: &Path) -> Result<Routes, StateError> {
-    load(path).await
+/// The mesh saved; an empty one when the file doesn't exist.
+pub async fn load_mesh() -> Result<Mesh, StateError> {
+    load(Path::new(MESH)).await
 }
 
-/// Saves `routes` to `path`.
-pub async fn save_remote(path: &Path, routes: &Routes) -> Result<(), StateError> {
-    save(path, routes).await
-}
-
-/// The mesh's peers saved at `path`; none when the file doesn't exist.
-pub async fn load_peers(path: &Path) -> Result<Peers, StateError> {
-    load(path).await
-}
-
-/// Saves `peers` to `path`.
-pub async fn save_peers(path: &Path, peers: &Peers) -> Result<(), StateError> {
-    save(path, peers).await
-}
-
-/// The region saved at `path`; empty when the file doesn't exist.
-pub async fn load_region(path: &Path) -> Result<String, StateError> {
-    load(path).await
-}
-
-/// Saves `region` to `path`.
-pub async fn save_region(path: &Path, region: &str) -> Result<(), StateError> {
-    save(path, region).await
+/// Saves `mesh`.
+pub async fn save_mesh(mesh: &Mesh) -> Result<(), StateError> {
+    save(Path::new(MESH), mesh).await
 }
 
 async fn load<T: DeserializeOwned + Default>(path: &Path) -> Result<T, StateError> {

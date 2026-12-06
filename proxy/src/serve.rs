@@ -2,9 +2,8 @@
 //!
 //! | Listener | Trusted | Remote routes | Services |
 //! |---|---|---|---|
-//! | `--http` | no | no | every one |
-//! | `--tunnel`, for this node's Cloudflare Tunnel connector | the connector only | yes | every one |
-//! | `--mesh`, for other nodes' proxy | other nodes' proxies only | no | every one |
+//! | `:8080`, for this node's Cloudflare Tunnel connector | the connector only | yes | every one |
+//! | `:8081`, for other nodes' proxies | other nodes' proxies only | no | every one |
 //!
 //! The proxy speaks plain HTTP only: HTTPS is the job of Cloudflare, in
 //! front. meridian-node publishes none of its ports, so the services reach
@@ -12,17 +11,18 @@
 //!
 //! The mesh listener serves only this node's own services, so a request
 //! forwarded through a remote route never goes round. Its peers are the
-//! addresses meridian-node last set, saved in `peers.json`; a proxy that
+//! addresses meridian-node last set, saved in `mesh.json`; a proxy that
 //! has none yet trusts no peer there.
 //!
-//! Client connections are capped as [`Budget`] has it: half for the public
-//! listeners, a quarter each for the tunnel and the mesh, so a flood on
-//! the public ports can't shut out Cloudflare's traffic or other nodes'.
+//! Client connections are capped as [`Budget`] has it: three quarters for
+//! the tunnel, which carries every visitor that reaches this node, and a
+//! quarter for the mesh, so a flood through Cloudflare can't shut out other
+//! nodes' traffic, nor theirs this node's own.
 
 use std::convert::Infallible;
 use std::fs::Permissions;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -42,7 +42,6 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::access_log::AccessLog;
-use crate::cli::RunArgs;
 use crate::control::server::{ControlState, router};
 use crate::first_bytes::FirstBytes;
 use crate::health::HealthClient;
@@ -54,9 +53,14 @@ use crate::state::{self, StateError};
 use crate::table::Table;
 use crate::trace::Region;
 use crate::trust::{Connector, MeshPeers, Trust};
-use meridian_proto::proxy::SHUTDOWN_GRACE;
+use meridian_proto::node::PROXY_PEER_PORT;
+use meridian_proto::proxy::{SHUTDOWN_GRACE, SOCKET};
 use meridian_proto::runtime::{report, version};
 
+/// The listener for this node's Cloudflare Tunnel connector.
+const TUNNEL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 8080);
+/// The listener other nodes forward their remote routes to.
+const MESH: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), PROXY_PEER_PORT);
 /// How long a client has to send a request's headers, or to finish a TLS
 /// handshake. hyper also holds an idle HTTP/1 keep-alive connection to it.
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
@@ -101,56 +105,49 @@ pub enum ServeError {
 /// [`SHUTDOWN_GRACE`] and removes the control socket. Should the control
 /// socket's server stop first, it shuts down the same way and fails, so
 /// its supervisor starts it again.
-pub async fn run(
-    args: RunArgs,
-    log: AccessLog,
-    shutdown: CancellationToken,
-) -> Result<(), ServeError> {
+pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), ServeError> {
     // Restored without health checks: the containers may still be starting.
     let table = Arc::new(Table::new());
-    for service in state::load_services(&args.state).await? {
+    for service in state::load_services().await? {
         table.swap(service);
     }
-    let remote_path = args.state.with_file_name("remote.json");
+    let mesh = state::load_mesh().await?;
     let remote = Arc::new(Remote::new());
-    remote.set(state::load_remote(&remote_path).await?);
-    let peers_path = args.state.with_file_name("peers.json");
-    let peers = Arc::new(MeshPeers::new(state::load_peers(&peers_path).await?));
-    let region_path = args.state.with_file_name("region.json");
-    let region = Arc::new(Region::new(&state::load_region(&region_path).await?));
+    remote.set(mesh.routes);
+    let peers = Arc::new(MeshPeers::new(mesh.peers));
+    let region = Arc::new(Region::new(&mesh.region));
 
     let budget = Budget::raise();
-    let control = bind_socket(&args.socket).await?;
-    let http = bind(args.http).await?;
-    let tunnel = bind(args.tunnel).await?;
-    let mesh = bind(args.mesh).await?;
+    let control = bind_socket(Path::new(SOCKET)).await?;
+    let tunnel = bind(TUNNEL).await?;
+    let mesh = bind(MESH).await?;
 
     let backends = Arc::new(Semaphore::new(budget.backends));
-    let proxy = Proxy::new(
+    let client = upstream_client(backends);
+    let listening = Listening::new(budget, shutdown.child_token());
+    let tunnel_proxy = Arc::new(
+        Proxy::new(
+            Arc::clone(&table),
+            Arc::clone(&region),
+            client.clone(),
+            log.clone(),
+            Trust::Connector(Connector::default()),
+        )
+        .with_remote(Arc::clone(&remote)),
+    );
+    let mesh_proxy = Arc::new(Proxy::new(
         Arc::clone(&table),
         Arc::clone(&region),
-        upstream_client(backends),
+        client,
         log,
-    );
-    let listening = Listening::new(budget, shutdown.child_token());
-    let edge = Arc::new(proxy.clone());
-    let tunnel_proxy = Arc::new(
-        proxy
-            .clone()
-            .trusting(Trust::Connector(Connector::default()))
-            .with_remote(Arc::clone(&remote)),
-    );
-    let mesh_proxy = Arc::new(proxy.trusting(Trust::Mesh(Arc::clone(&peers))));
+        Trust::Mesh(Arc::clone(&peers)),
+    ));
 
     let control_state = ControlState {
         table,
         remote,
         peers,
         region,
-        state_path: args.state.clone(),
-        remote_path,
-        peers_path,
-        region_path,
         health: HealthClient::new(),
         changes: Arc::default(),
         services: Arc::default(),
@@ -163,10 +160,9 @@ pub async fn run(
 
     tracing::info!(
         version = version(),
-        http = %args.http,
-        tunnel = %args.tunnel,
-        mesh = %args.mesh,
-        socket = %args.socket.display(),
+        tunnel = %TUNNEL,
+        mesh = %MESH,
+        socket = SOCKET,
         clients = budget.clients,
         backends = budget.backends,
         "meridian-proxy started",
@@ -175,7 +171,7 @@ pub async fn run(
     // The listeners stop on `shutdown`, or when the control server stops
     // by itself; their connections then finish what they have in flight.
     let control_ended = {
-        let serving = listening.serve((http, edge), (tunnel, tunnel_proxy), (mesh, mesh_proxy));
+        let serving = listening.serve((tunnel, tunnel_proxy), (mesh, mesh_proxy));
         tokio::pin!(serving);
         tokio::select! {
             () = &mut serving => None,
@@ -189,7 +185,7 @@ pub async fn run(
     // At shutdown it ends beside the listeners; before, it failed.
     let control_failed = control_ended.is_some() && !shutdown.is_cancelled();
     close(listening.conns, control_ended, control).await;
-    match tokio::fs::remove_file(&args.socket).await {
+    match tokio::fs::remove_file(SOCKET).await {
         Err(err) if err.kind() != io::ErrorKind::NotFound => {
             tracing::warn!(error = %report(&err), "remove control socket");
         }
@@ -276,13 +272,12 @@ async fn bind_socket(path: &Path) -> Result<UnixListener, ServeError> {
 }
 
 /// What every listener shares: how to serve a connection, the connections
-/// open, the signal to stop, and the connection slots: half for the public
-/// listeners, a quarter each for the tunnel and the mesh.
+/// open, the signal to stop, and the connection slots: three quarters for
+/// the tunnel, a quarter for the mesh.
 struct Listening {
     builder: auto::Builder<TokioExecutor>,
     conns: TaskTracker,
     stop: CancellationToken,
-    public: Arc<Semaphore>,
     tunnel: Arc<Semaphore>,
     mesh: Arc<Semaphore>,
 }
@@ -293,8 +288,7 @@ impl Listening {
             builder: server_builder(),
             conns: TaskTracker::new(),
             stop,
-            public: Arc::new(Semaphore::new(budget.clients / 2)),
-            tunnel: Arc::new(Semaphore::new(budget.clients / 4)),
+            tunnel: Arc::new(Semaphore::new(budget.clients - budget.clients / 4)),
             mesh: Arc::new(Semaphore::new(budget.clients / 4)),
         }
     }
@@ -302,12 +296,10 @@ impl Listening {
     /// Serves every listener, each with its proxy, until told to stop.
     async fn serve(
         &self,
-        (http, edge): (TcpListener, Arc<Proxy>),
         (tunnel, tunnel_proxy): (TcpListener, Arc<Proxy>),
         (mesh, mesh_proxy): (TcpListener, Arc<Proxy>),
     ) {
         tokio::join!(
-            self.accept(http, edge, Arc::clone(&self.public)),
             self.accept(tunnel, tunnel_proxy, Arc::clone(&self.tunnel)),
             self.accept(mesh, mesh_proxy, Arc::clone(&self.mesh)),
         );

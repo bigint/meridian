@@ -3,15 +3,15 @@
 //! services. The socket's directory is a volume meridian-node and the proxy
 //! both mount.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::net::{IpAddr, Ipv4Addr};
+use std::collections::{HashMap, HashSet};
+use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use meridian_proto::container::PROXY_NAME;
 use meridian_proto::duration::format_duration;
 use meridian_proto::proxy::client::{ControlClient, ControlError};
 use meridian_proto::proxy::{
-    DRAIN_TIMEOUT as DRAIN, DeployRequest, Routes, STOP_TIMEOUT as PROXY_STOP_TIMEOUT, Service,
+    DRAIN_TIMEOUT as DRAIN, DeployRequest, Mesh, STOP_TIMEOUT as PROXY_STOP_TIMEOUT, Service,
 };
 use meridian_proto::runtime::report;
 use meridian_proto::sha256_hex;
@@ -19,6 +19,7 @@ use reqwest::StatusCode;
 use tokio_util::sync::CancellationToken;
 
 use super::docker::{DockerError, Engine, Limits, Restart, Spec, State, last_host};
+use super::state::Offline;
 use crate::docker::short;
 
 /// The bridge the proxy and every unit's container join. On a node it is
@@ -33,7 +34,7 @@ pub const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a fresh proxy has to answer on its control socket.
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const READY_INTERVAL: Duration = Duration::from_millis(500);
-/// How long a list or remote-routes call may take: a proxy whose control
+/// How long a list or mesh call may take: a proxy whose control
 /// socket accepts but never answers mustn't hold up the pass.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -100,10 +101,10 @@ pub struct Proxy<'a> {
     pub engine: &'a Engine,
     pub image: &'a str,
     pub control: &'a ControlClient,
-    /// The peers a proxy is given as soon as it is made, since a fresh
-    /// one trusts none; none before Meridian has said, when a new proxy
-    /// keeps those it saved.
-    pub peers: Option<&'a [IpAddr]>,
+    /// What Meridian last said of the mesh, which a proxy is given as soon
+    /// as it is made; none before Meridian has said, when a new proxy keeps
+    /// the mesh it saved.
+    pub offline: Option<&'a Offline>,
     /// Its address on [`NETWORK`], [`address`]; none on a server with no
     /// subnet, or before Meridian has said, when Docker picks one.
     pub address: Option<Ipv4Addr>,
@@ -237,8 +238,8 @@ impl Proxy<'_> {
         self.engine.start(&id).await?;
         tracing::info!("started {PROXY_NAME} ({image})");
         self.wait_ready(shutdown).await?;
-        if let Some(peers) = self.peers {
-            self.set_peers(peers).await?;
+        if let Some(offline) = self.offline {
+            self.set_mesh(&offline.mesh()).await?;
         }
         Ok(())
     }
@@ -332,9 +333,8 @@ impl Proxy<'_> {
             target: switch.target.to_owned(),
             hosts: switch.hosts.to_vec(),
             health_path: switch.health_path.map(str::to_owned),
-            health_timeout: Some(format_duration(switch.health_timeout)),
-            drain_timeout: Some(format_duration(DRAIN)),
-            wait: Some(format_duration(bound.saturating_sub(DRAIN + WAIT_MARGIN))),
+            health_timeout_ms: Some(millis(switch.health_timeout)),
+            wait_ms: Some(millis(bound.saturating_sub(DRAIN + WAIT_MARGIN))),
         };
         let service = || switch.service.to_owned();
         let call = tokio::time::timeout(bound, self.control.deploy(switch.service, &request));
@@ -399,30 +399,9 @@ impl Proxy<'_> {
         Ok(())
     }
 
-    /// Replaces the proxy's remote routes with `routes`.
-    pub async fn set_remote(
-        &self,
-        routes: &BTreeMap<String, Vec<String>>,
-    ) -> Result<(), ProxyError> {
-        let routes: Routes = routes
-            .iter()
-            .map(|(host, addrs)| (host.clone(), addrs.clone()))
-            .collect();
-        self.control("remote", CONTROL_TIMEOUT, self.control.set_remote(&routes))
-            .await
-    }
-
-    /// Replaces the addresses whose forwarding headers the proxy's peer
-    /// listener believes.
-    pub async fn set_peers(&self, peers: &[IpAddr]) -> Result<(), ProxyError> {
-        self.control("peers", CONTROL_TIMEOUT, self.control.set_peers(peers))
-            .await
-    }
-
-    /// Replaces the node's region, its hop in each request's
-    /// `X-Meridian-Trace`.
-    pub async fn set_region(&self, region: &str) -> Result<(), ProxyError> {
-        self.control("region", CONTROL_TIMEOUT, self.control.set_region(region))
+    /// Replaces the proxy's remote routes, peers and region.
+    pub async fn set_mesh(&self, mesh: &Mesh) -> Result<(), ProxyError> {
+        self.control("mesh", CONTROL_TIMEOUT, self.control.set_mesh(mesh))
             .await
     }
 
@@ -438,4 +417,9 @@ impl Proxy<'_> {
             .map_err(|_| ProxyError::TimedOut { call, after })?
             .map_err(|source| ProxyError::Control { call, source })
     }
+}
+
+/// `duration` in whole milliseconds, as the control API takes it.
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }

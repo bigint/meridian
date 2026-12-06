@@ -89,11 +89,9 @@ pub enum RegistryError {
     },
 }
 
-/// Where an image goes: its registry, repository and tag.
+/// Where an image goes in the registry: its repository and tag.
 #[derive(Debug)]
 pub(super) struct ImageRef {
-    /// `host:port`.
-    pub registry: String,
     pub repository: String,
     pub tag: String,
 }
@@ -102,12 +100,11 @@ impl ImageRef {
     /// `host:port/repository:tag`, as Meridian names a build's image.
     pub(super) fn parse(image: &str) -> Result<Self, RegistryError> {
         let bad = || RegistryError::Reference(image.to_owned());
-        let (registry, rest) = image.split_once('/').ok_or_else(bad)?;
+        let (_registry, rest) = image.split_once('/').ok_or_else(bad)?;
         let (repository, tag) = rest.rsplit_once(':').ok_or_else(bad)?;
         check_repository(repository).map_err(|_| bad())?;
         check_tag(tag).map_err(|_| bad())?;
         Ok(Self {
-            registry: registry.to_owned(),
             repository: repository.to_owned(),
             tag: tag.to_owned(),
         })

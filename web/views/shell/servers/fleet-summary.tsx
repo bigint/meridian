@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { deltaOf, formatValue, type Range } from "@/components/charts/format";
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";
+import { useFleetHour } from "@/components/overview/fleet-now";
+import { fleetHost } from "@/components/servers/stats";
 import { NoValue } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { pluralize } from "@/lib/text";
-import { useFleetHost, useServersNow } from "./use-fleet";
+import { useServersNow } from "./use-fleet";
 
 type Server = components["schemas"]["ServerSummary"];
 
@@ -28,7 +30,7 @@ export const FleetSummary = ({
   range: Range;
 }) => {
   const now = useServersNow();
-  const fleet = useFleetHost();
+  const fleet = fleetHost(useFleetHour());
   const summary = useQuery(queries.historySummary({ scope: "fleet", range }));
   const total = useQuery(
     queries.historySeries({ scope: "fleet", metrics: "disk_used", range })

@@ -18,9 +18,8 @@ use tokio_util::sync::CancellationToken;
 use super::docker::{DockerError, Engine, ImageRef, Limits, Restart, Spec, State, Summary};
 use super::proxy::NETWORK;
 
-/// The connector run without `MERIDIAN_CLOUDFLARED_IMAGE`, by digest: it
-/// holds the tunnel's token.
-pub const DEFAULT_IMAGE: &str = "cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254";
+/// The connector's image, by digest: it holds the tunnel's token.
+const IMAGE: &str = "cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254";
 /// Holds a hash of what the connector was made with, so a new token or
 /// image replaces it. Only a container carrying it is meridian-node's to remove.
 const HASH_LABEL: &str = "meridian.tunnel.hash";
@@ -74,7 +73,7 @@ pub struct Running {
     pub connector: Connector,
 }
 
-/// Runs the connector `tunnel` asks for, from `image`, or removes meridian-node's
+/// Runs the connector `tunnel` asks for, from [`IMAGE`], or removes meridian-node's
 /// connectors when there is no tunnel. The caller makes the proxy run first,
 /// so the connector always has somewhere to send Cloudflare's requests.
 ///
@@ -87,7 +86,6 @@ pub struct Running {
 /// carries the network alias [`NAME`], which the proxy trusts.
 pub async fn apply(
     engine: &Engine,
-    image: &str,
     tunnel: Option<&Tunnel>,
     shutdown: &CancellationToken,
 ) -> Result<(), TunnelError> {
@@ -106,7 +104,7 @@ pub async fn apply(
         return Err(TunnelError::InTheWay);
     }
 
-    let want = hash(image, &tunnel.token);
+    let want = hash(IMAGE, &tunnel.token);
     let (current, stale): (Vec<Summary>, Vec<Summary>) = ours
         .into_iter()
         .partition(|container| container.labels.get(HASH_LABEL) == Some(&want));
@@ -121,7 +119,7 @@ pub async fn apply(
         Some(container) => (container.id.clone(), 0),
         None => {
             let since = now();
-            (create(engine, image, tunnel, &want, shutdown).await?, since)
+            (create(engine, tunnel, &want, shutdown).await?, since)
         }
     };
     if stale.is_empty() {
@@ -158,20 +156,19 @@ fn made_by_meridian(labels: &HashMap<String, String>) -> bool {
     labels.get(HASH_LABEL).is_some_and(|hash| !hash.is_empty())
 }
 
-/// Makes and starts the connector `tunnel` asks for, from `image`, whose
-/// hash is `want`, and gives its id.
+/// Makes and starts the connector `tunnel` asks for, from [`IMAGE`],
+/// whose hash is `want`, and gives its id.
 async fn create(
     engine: &Engine,
-    image: &str,
     tunnel: &Tunnel,
     want: &str,
     shutdown: &CancellationToken,
 ) -> Result<String, DockerError> {
-    engine.pull(image, None, shutdown).await?;
+    engine.pull(IMAGE, None, shutdown).await?;
     engine.ensure_network(NETWORK, None).await?;
     let name = format!("{NAME}-{}", want.get(..12).unwrap_or(want));
     let spec = Spec {
-        image: ImageRef::parse(image).pinned(),
+        image: ImageRef::parse(IMAGE).pinned(),
         cmd: COMMAND.map(str::to_owned).to_vec(),
         env: vec![format!("TUNNEL_TOKEN={}", tunnel.token)],
         labels: [
@@ -191,7 +188,7 @@ async fn create(
     };
     let id = engine.create(&name, spec).await?;
     engine.start(&id).await?;
-    tracing::info!("tunnel connector {name} started ({image})");
+    tracing::info!("tunnel connector {name} started ({IMAGE})");
     Ok(id)
 }
 

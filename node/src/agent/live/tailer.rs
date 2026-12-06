@@ -39,11 +39,9 @@ pub const REFUSED_CAP: &str = "too many containers are being tailed";
 pub struct Tailer {
     docker: Docker,
     outbox: Outbox,
-    /// `MERIDIAN_LOGS`: with it off, every tail is answered `off`.
+    /// Whether container logs are on: with them off, every tail is
+    /// answered `off`.
     enabled: bool,
-    /// The agent's own container, never tailed: its full id or first 12
-    /// digits.
-    own_id: Option<String>,
     active: HashMap<String, Tail>,
     /// Spaces the batches of every history fetch.
     history: Arc<Pacer>,
@@ -63,12 +61,11 @@ struct Tail {
 }
 
 impl Tailer {
-    pub fn new(docker: Docker, outbox: Outbox, enabled: bool, own_id: Option<String>) -> Self {
+    pub fn new(docker: Docker, outbox: Outbox, enabled: bool) -> Self {
         Self {
             docker,
             outbox,
             enabled,
-            own_id,
             active: HashMap::new(),
             history: Arc::new(Pacer::new(
                 Duration::from_secs(1) / HISTORY_BATCHES_PER_SECOND,
@@ -149,12 +146,9 @@ impl Tailer {
             history: Arc::clone(&self.history),
         };
         let (admit, admitted) = watch::channel(false);
-        let task = self.tasks.spawn(tail::follow(
-            context.clone(),
-            request.backlog,
-            self.own_id.clone(),
-            admit,
-        ));
+        let task = self
+            .tasks
+            .spawn(tail::follow(context.clone(), request.backlog, admit));
         let mut lease = Lease::default();
         lease.watch(request.seconds);
         self.active.insert(

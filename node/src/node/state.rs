@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use meridian_proto::fs::write_atomic;
 use meridian_proto::node::{Desired, UnitReport, UnitStatus};
+use meridian_proto::proxy::Mesh;
 use meridian_proto::runtime::report;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -111,6 +112,17 @@ pub struct Offline {
 pub struct Private {
     pub project: Uuid,
     pub name: String,
+}
+
+impl Offline {
+    /// What the proxy is told of the mesh.
+    pub fn mesh(&self) -> Mesh {
+        Mesh {
+            routes: self.routes.clone().into_iter().collect(),
+            peers: self.proxy_peers.clone(),
+            region: self.region.clone(),
+        }
+    }
 }
 
 impl From<&Desired> for Offline {

@@ -6,7 +6,7 @@ use serde::Deserialize;
 use sqlx::PgConnection;
 
 use crate::config::Config;
-use crate::githost::{GitHub, GitHubConfig};
+use crate::githost::{API_URL, GitHub, GitHubConfig};
 use crate::store::{self, Store};
 use crate::vault::{Secret, Vault, secrets};
 
@@ -28,18 +28,14 @@ pub enum GitHubError {
 }
 
 /// Asks GitHub whose `token` it is: their login, or an error a person can
-/// read. `api_url` is GitHub's API, such as `https://api.github.com/`.
-pub async fn check_token(
-    http: &reqwest::Client,
-    api_url: &str,
-    token: &str,
-) -> Result<String, GitHubError> {
+/// read.
+pub async fn check_token(http: &reqwest::Client, token: &str) -> Result<String, GitHubError> {
     #[derive(Deserialize)]
     struct User {
         #[serde(default)]
         login: String,
     }
-    let url = format!("{}/user", api_url.trim_end_matches('/'));
+    let url = format!("{API_URL}user");
     let mut response = http
         .get(url)
         .header("Accept", "application/vnd.github+json")
@@ -137,10 +133,7 @@ pub async fn use_github(store: &Store, vault: Option<&Vault>, git: &GitHub, conf
     let (token, from) = token(store, vault, config)
         .await
         .map_or((String::new(), None), |(token, from)| (token, Some(from)));
-    let github = GitHubConfig {
-        token,
-        api_url: config.github_api_url.clone(),
-    };
+    let github = GitHubConfig { token };
     match from {
         Some(TokenFrom::Settings) => {
             tracing::info!(github = "token", token = "settings", "Git host");

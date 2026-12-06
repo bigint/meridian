@@ -79,7 +79,6 @@ impl AppState {
         let clickhouse = clickhouse::Client::new(clickhouse::Conn::from(&config.clickhouse));
         let git = GitHub::new(GitHubConfig {
             token: config.github_token.clone(),
-            api_url: config.github_api_url.clone(),
         });
         let build_logs = BuildLogs::new(clickhouse.clone());
         let web = Web::from_config(&config);

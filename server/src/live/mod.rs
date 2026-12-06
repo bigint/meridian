@@ -177,13 +177,13 @@ impl Hub {
 
     /// Closes the browser streams of a session that ended.
     pub fn end_session(&self, session_id: Uuid) {
-        self.close_readers(|_, session| session == session_id);
+        self.close_readers(|session| session == session_id);
     }
 
-    /// Closes the browser streams of the user's other sessions, after a
-    /// password change ended them.
-    pub fn end_other_sessions(&self, user_id: Uuid, keep_session_id: Uuid) {
-        self.close_readers(|user, session| user == user_id && session != keep_session_id);
+    /// Closes the browser streams of every session but `keep_session_id`,
+    /// after a password change ended them.
+    pub fn end_other_sessions(&self, keep_session_id: Uuid) {
+        self.close_readers(|session| session != keep_session_id);
     }
 
     /// Sends a build's new log text to the pages that watch the deployment.
@@ -251,9 +251,9 @@ impl Hub {
         );
     }
 
-    fn close_readers(&self, matches: impl Fn(Uuid, Uuid) -> bool) {
+    fn close_readers(&self, matches: impl Fn(Uuid) -> bool) {
         for reader in self.registry().readers.values() {
-            if matches(reader.user, reader.session) {
+            if matches(reader.session) {
                 reader.outbox.close();
             }
         }

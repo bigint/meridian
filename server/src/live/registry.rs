@@ -134,7 +134,6 @@ impl<K: Eq + Hash> Sets<K> {
 /// Whose a browser stream is, so signing out closes it.
 #[derive(Clone, Debug)]
 pub struct Reader {
-    pub user: Uuid,
     pub session: Uuid,
     pub outbox: Outbox,
 }

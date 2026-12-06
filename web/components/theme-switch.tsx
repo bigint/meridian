@@ -1,10 +1,9 @@
-import { useSyncExternalStore } from "react";
+import { useState } from "react";
 import { cx } from "@/lib/cx";
-import { themeFrom } from "@/lib/theme";
 import { Icon, type IconName } from "./icon";
 import { Segmented, segmentClass } from "./ui/segmented";
 
-export type Theme = "light" | "dark" | null;
+type Theme = "light" | "dark" | null;
 
 const OPTIONS: { name: string; value: Theme; icon: IconName }[] = [
   { name: "System", value: null, icon: "system" },
@@ -26,30 +25,22 @@ const saveTheme = (value: Theme) => {
   }
 };
 
-// The choice lives on <html data-theme>, so every switch on the page reads it
-// from there and they never disagree. The prop is only what the server
-// rendered, until the page is hydrated.
-const subscribe = (changed: () => void) => {
-  const watch = new MutationObserver(changed);
-  watch.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-theme"]
-  });
-  return () => watch.disconnect();
-};
-
+// chosen is the theme on <html data-theme>, which public/theme.js sets from
+// the cookie before the page paints, or null for the system's.
 const chosen = (): Theme => {
-  return themeFrom(document.documentElement.dataset.theme);
+  const value = document.documentElement.dataset.theme;
+  return value === "light" || value === "dark" ? value : null;
 };
 
 // System, light or dark. The page's color-scheme decides every colour (see
-// app.css); a cookie remembers the choice so the server renders it with no
+// app.css); a cookie remembers the choice so the next load paints it with no
 // flash. System clears both and follows the operating system again.
-export const ThemeSwitch = ({ theme: rendered }: { theme: Theme }) => {
-  const theme = useSyncExternalStore(subscribe, chosen, () => rendered);
+export const ThemeSwitch = () => {
+  const [theme, setTheme] = useState(chosen);
 
   const pick = (value: Theme) => {
     saveTheme(value);
+    setTheme(value);
   };
 
   return (

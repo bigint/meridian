@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { avatarTone, soft, type Tone } from "@/components/ui/tone";
-import { crc32 } from "@/lib/crc32";
+import { soft } from "@/components/ui/tone";
 import { cx } from "@/lib/cx";
 
 // initials returns the first letters of a name's first two words, or the first
@@ -19,17 +18,11 @@ const initials = (name: string): string => {
   return letters.toUpperCase() || "?";
 };
 
-// tone picks one of five tints; the same name always gets the same one.
-const tone = (name: string): number => {
-  return crc32(name) % 5;
-};
-
-// avatarClass is a round tint: a person's, or a drift state's when the avatar
-// stands for a problem. A number picks a person's tint, a tone a state's.
-const avatarClass = (tint: number | Tone, small = false): string => {
+// avatarClass is a round accent tint.
+const avatarClass = (small = false): string => {
   return cx(
     "relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full text-xs font-semibold",
-    typeof tint === "number" ? avatarTone[tint] : soft[tint],
+    soft.accent,
     small ? "size-6 icons:size-3.5" : "size-8"
   );
 };
@@ -65,7 +58,7 @@ const useGravatar = (email?: string): string | null => {
   return url;
 };
 
-// Avatar shows a person's initials on their tint, and their Gravatar over the
+// Avatar shows a person's initials on the accent tint, and their Gravatar over the
 // initials when an email is given and it has one. It is decoration: the name
 // is always written beside it.
 export const Avatar = ({
@@ -80,7 +73,7 @@ export const Avatar = ({
   const url = useGravatar(email);
   const [failed, setFailed] = useState<string | null>(null);
   return (
-    <span className={avatarClass(tone(name), small)} aria-hidden="true">
+    <span className={avatarClass(small)} aria-hidden="true">
       {initials(name)}
       {url && failed !== url && (
         // biome-ignore lint/performance/noImgElement: a 32px picture from Gravatar needs no optimizer round trip

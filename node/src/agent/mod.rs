@@ -3,12 +3,13 @@
 //! containers through the Docker API and posts a snapshot of them to
 //! Meridian on a jittered interval. While someone has the server's page
 //! open it streams live stats over an outbound WebSocket, and with
-//! `MERIDIAN_LOGS` on, the logs someone is reading. With `MERIDIAN_LOGS` on,
+//! container logs on, the logs someone is reading. With container logs on,
 //! and while Meridian asks, it also ships metrics, logs and requests for
 //! Meridian's history.
 //!
-//! `meridian-node run` runs it with the rest; `meridian-node agent` runs it
-//! alone, for a server watched with an agent token but not joined.
+//! `meridian-node run` runs it with the rest, container logs on;
+//! `meridian-node agent` runs it alone, container logs off, for a server
+//! watched with an agent token but not joined.
 
 mod collect;
 mod config;
@@ -20,12 +21,9 @@ mod live;
 mod reporter;
 mod snapshot;
 
-use std::collections::BTreeMap;
-use std::io::{self, Write as _};
 use std::time::Duration;
 
 use anyhow::Context as _;
-use meridian_proto::runtime::report;
 use tokio_util::sync::CancellationToken;
 
 pub use self::config::Config;
@@ -64,34 +62,21 @@ impl Agent {
             docker,
         } = self;
         tracing::info!(
-            interval = meridian_proto::duration::format_duration(config.interval),
             machine_id = config.machine_id,
             hostname = config.hostname,
-            live = config.live,
             logs = config.logs,
             "agent starting"
         );
 
         let hub = StatsHub::new(docker.clone());
-        let live = if config.live {
-            Some(
-                live::start(
-                    &config,
-                    &server,
-                    docker.clone(),
-                    hub.clone(),
-                    shutdown.clone(),
-                )
-                .context("start the live line")?,
-            )
-        } else {
-            if config.logs {
-                tracing::warn!(
-                    "MERIDIAN_LOGS is on but MERIDIAN_LIVE is off: live log tailing rides the live line, so it is off; logs are still collected for history"
-                );
-            }
-            None
-        };
+        let live = live::start(
+            &config,
+            &server,
+            docker.clone(),
+            hub.clone(),
+            shutdown.clone(),
+        )
+        .context("start the live line")?;
         let (collection, collecting) = if config.logs {
             let (collection, task) =
                 collect::start(&config, &server, docker.clone(), hub, shutdown.clone())
@@ -107,10 +92,8 @@ impl Agent {
             .run(shutdown)
             .await;
 
-        if let Some(live) = live {
-            // Let the live line say goodbye, but never hold up shutdown.
-            let _ = tokio::time::timeout(LIVE_GOODBYE, live).await;
-        }
+        // Let the live line say goodbye, but never hold up shutdown.
+        let _ = tokio::time::timeout(LIVE_GOODBYE, live).await;
         if let Some(collecting) = collecting {
             // Saves the shipped positions.
             collecting.await.context("collection")?;
@@ -118,17 +101,4 @@ impl Agent {
         tracing::info!("agent stopped");
         Ok(())
     }
-}
-
-/// Takes one snapshot and writes it to stdout, posting nothing.
-pub async fn print(config: Config, docker: bollard::Docker) -> anyhow::Result<()> {
-    let mut body = reporter::snapshot(&Docker::new(docker), &config, BTreeMap::new())
-        .await
-        .map_err(|err| anyhow::anyhow!("snapshot failed: {}", report(&err)))?
-        .body;
-    body.push(b'\n');
-    io::stdout()
-        .write_all(&body)
-        .context("write the snapshot")?;
-    Ok(())
 }

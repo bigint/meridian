@@ -5,10 +5,10 @@ import { formatValue, type Range } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { RangePicker } from "@/components/charts/range-picker";
 import { ChartGrid } from "@/components/charts/stat-tile";
-import { shortNames } from "@/components/servers/stats";
+import { useFleetHour } from "@/components/overview/fleet-now";
+import { fleetHost, shortNames } from "@/components/servers/stats";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
-import { useFleetHost } from "./use-fleet";
 
 type Server = components["schemas"]["ServerSummary"];
 
@@ -23,7 +23,7 @@ export const FleetLoad = ({
   range: Range;
   onRange: (range: Range) => void;
 }) => {
-  const fleet = useFleetHost();
+  const fleet = fleetHost(useFleetHour());
   const trend = useQuery(
     queries.historySeries({
       scope: "fleet",

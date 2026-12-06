@@ -8,6 +8,7 @@ import {
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";
 import type { components } from "@/lib/api/schema";
 import {
+  fleetNow,
   type HistorySeries,
   type HistorySummary,
   last,
@@ -18,7 +19,7 @@ import {
   values,
   week
 } from "./figures";
-import { useFleetNow } from "./fleet-now";
+import { useFleetHour } from "./fleet-now";
 
 type TopRow = components["schemas"]["HistoryTopRow"];
 // The fleet's headline figures over the range, and the week's deploys.
@@ -63,7 +64,7 @@ export const FleetTiles = ({
   const p50 = last(values(line(series, "p50")));
   const p99 = last(values(line(series, "p99")));
   // CPU and memory now, from the same read as the sidebar's.
-  const fleet = useFleetNow();
+  const fleet = fleetNow(useFleetHour());
   const memory = fleet?.memory;
   const deploys = deployments && week(deployments, now);
 

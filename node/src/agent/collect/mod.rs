@@ -1,4 +1,4 @@
-//! Telemetry for Meridian's history, with `MERIDIAN_LOGS` on: host and
+//! Telemetry for Meridian's history, with container logs on: host and
 //! container metrics every 10 seconds, container logs and the proxy's requests.
 
 mod budget;
@@ -49,7 +49,7 @@ pub async fn start(
     shutdown: CancellationToken,
 ) -> Result<(Collection, JoinHandle<()>), MeridianError> {
     let sender = Sender::new(config, server)?;
-    let positions = Positions::load(&config.state_dir).await;
+    let positions = Positions::load().await;
     let (shipper, shipping) = shipper::shipper(sender, positions.clone(), shutdown.clone());
     let metrics = Metrics::new(docker.clone(), hub, shipper.clone());
     let follower = Follower::new(docker, shipper.clone(), positions.clone());

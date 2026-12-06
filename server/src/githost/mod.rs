@@ -23,15 +23,13 @@ use self::cache::Cache;
 use self::hold::Hold;
 use self::send::Clients;
 
-/// GitHub's own API, used when none is configured.
-pub const DEFAULT_API_URL: &str = "https://api.github.com/";
+/// GitHub's API.
+pub const API_URL: &str = "https://api.github.com/";
 
 /// How Meridian reaches GitHub: one personal access token.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct GitHubConfig {
     pub token: String,
-    /// `GITHUB_API_URL`; empty is [`DEFAULT_API_URL`].
-    pub api_url: String,
 }
 
 // By hand, so the token never reaches a log line.
@@ -39,7 +37,6 @@ impl std::fmt::Debug for GitHubConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GitHubConfig")
             .field("token", &if self.token.is_empty() { "" } else { "…" })
-            .field("api_url", &self.api_url)
             .finish()
     }
 }
@@ -67,19 +64,6 @@ impl GitHubConfig {
         } else {
             Mode::Token
         }
-    }
-
-    /// The API's address, if it is one.
-    pub fn api(&self) -> Option<Url> {
-        let raw = if self.api_url.is_empty() {
-            DEFAULT_API_URL
-        } else {
-            &self.api_url
-        };
-        Url::parse(raw)
-            .ok()
-            .filter(|u| u.host_str().is_some_and(|h| !h.is_empty()))
-            .filter(|u| matches!(u.scheme(), "http" | "https"))
     }
 }
 
@@ -203,7 +187,7 @@ impl GitHub {
             message: String,
         }
         let (owner, name) = split_repo(repo)?;
-        let url = self.endpoint(&["repos", owner, name, "branches", branch])?;
+        let url = Self::endpoint(&["repos", owner, name, "branches", branch]);
         let (branch, _): (Branch, _) = self.get_json(url).await?;
         Ok(Commit {
             sha: branch.commit.sha,
@@ -233,7 +217,7 @@ impl GitHub {
         }
         let (owner, name) = split_repo(repo)?;
         let mut url =
-            self.endpoint(&["repos", owner, name, "compare", &format!("{base}...{head}")])?;
+            Self::endpoint(&["repos", owner, name, "compare", &format!("{base}...{head}")]);
         // The files are on the first page whatever its size; one commit a
         // page keeps the answer small.
         url.query_pairs_mut().append_pair("per_page", "1");
@@ -260,7 +244,7 @@ impl GitHub {
             #[serde(default)]
             private: bool,
         }
-        let mut url = self.endpoint(&["user", "repos"])?;
+        let mut url = Self::endpoint(&["user", "repos"]);
         url.query_pairs_mut().append_pair("per_page", "100");
         let listed: Vec<Listed> = self.get_pages(url).await?;
         let mut repos: Vec<RepoInfo> = listed
@@ -282,22 +266,20 @@ impl GitHub {
             name: String,
         }
         let (owner, name) = split_repo(repo)?;
-        let mut url = self.endpoint(&["repos", owner, name, "branches"])?;
+        let mut url = Self::endpoint(&["repos", owner, name, "branches"]);
         url.query_pairs_mut().append_pair("per_page", "100");
         let listed: Vec<Listed> = self.get_pages(url).await?;
         Ok(listed.into_iter().map(|b| b.name).collect())
     }
 
-    /// `segments` under the API's address.
-    fn endpoint(&self, segments: &[&str]) -> Result<Url, GitError> {
-        let mut url = self.config().api().ok_or_else(|| {
-            GitError::other("GITHUB_API_URL isn't a URL such as https://api.github.com/")
-        })?;
+    /// `segments` under [`API_URL`].
+    fn endpoint(segments: &[&str]) -> Url {
+        let mut url = Url::parse(API_URL).expect("API_URL is a URL");
         url.path_segments_mut()
-            .map_err(|()| GitError::other("GITHUB_API_URL can't have paths under it"))?
+            .expect("API_URL can have paths under it")
             .pop_if_empty()
             .extend(segments);
-        Ok(url)
+        url
     }
 
     /// Every page of a listing from `url`, following each answer's next

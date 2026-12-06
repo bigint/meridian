@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { formatValue } from "@/components/charts/format";
 import { Meter } from "@/components/charts/meter";
 import { Link } from "@/components/link";
-import { useFleetNow } from "@/components/overview/fleet-now";
+import { fleetNow } from "@/components/overview/figures";
+import { useFleetHour } from "@/components/overview/fleet-now";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { usePathname } from "@/lib/navigation";
@@ -127,7 +128,7 @@ const FootMeter = ({
 // rail, only the dot stays.
 const FleetFoot = () => {
   const { data } = useQuery({ ...queries.servers(), ...REFRESH });
-  const now = useFleetNow();
+  const now = fleetNow(useFleetHour());
   if (!data) return null;
   const total = data.servers.length;
   const reporting = data.servers.filter(

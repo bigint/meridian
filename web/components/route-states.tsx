@@ -1,5 +1,4 @@
 import { type ErrorComponentProps, useRouter } from "@tanstack/react-router";
-import { DocumentTitle } from "@/components/document-title";
 import { EmptyState, PageHeader, PageTitle } from "@/components/page";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
@@ -71,9 +70,9 @@ export const ShellError = ({ error, reset }: ErrorComponentProps) => {
 
 // NotFound: an address outside the shell that no route answers.
 export const NotFound = () => {
+  useDocumentTitle(titleOf("Not found"));
   return (
     <Alone>
-      <DocumentTitle title="Not found · Meridian" />
       <PageTitle>This page doesn&apos;t exist</PageTitle>
       <ButtonLink href="/" variant="primary" block>
         Back to Overview
@@ -86,16 +85,14 @@ export const NotFound = () => {
 // address, or a read that answered 404), inside the shell, so the way on is
 // right there.
 export const ShellNotFound = () => {
+  useDocumentTitle(titleOf("Not found"));
   return (
-    <>
-      <DocumentTitle title="Not found · Meridian" />
-      <EmptyState
-        icon="search"
-        title="This page doesn't exist."
-        action={<ButtonLink href="/">Back to Overview</ButtonLink>}
-      >
-        It may have been deleted, or the address has a typo.
-      </EmptyState>
-    </>
+    <EmptyState
+      icon="search"
+      title="This page doesn't exist."
+      action={<ButtonLink href="/">Back to Overview</ButtonLink>}
+    >
+      It may have been deleted, or the address has a typo.
+    </EmptyState>
   );
 };

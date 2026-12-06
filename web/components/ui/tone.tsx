@@ -33,12 +33,3 @@ export const stateTone: Record<string, Tone> = {
   unknown: "mute",
   deploying: "info"
 };
-
-// An avatar's tint when it stands for a person: five, picked by name.
-export const avatarTone: Record<number, string> = {
-  0: soft.accent,
-  1: soft.info,
-  2: soft.warn,
-  3: soft.ok,
-  4: soft.mute
-};

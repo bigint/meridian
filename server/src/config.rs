@@ -8,11 +8,8 @@ use std::sync::OnceLock;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use tracing::level_filters::LevelFilter;
 use url::Url;
 
-/// Where the web app's dev server listens when `MERIDIAN_WEB_ADDR` is unset.
-pub const DEFAULT_WEB_ADDR: &str = "127.0.0.1:3001";
 /// The GitHub repository Meridian was released from, `owner/name`:
 /// `MERIDIAN_REPOSITORY`, which a release's image sets to its own, else
 /// `bigint/meridian`. So a fork's join lines fetch the fork's `install.sh`,
@@ -55,8 +52,6 @@ pub enum ConfigError {
     Port(String),
     #[error("MERIDIAN_WEB_DIR must be the built web app, a folder holding index.html (got {0:?})")]
     WebDir(String),
-    #[error("MERIDIAN_LOG_LEVEL must be trace, debug, info, warn or error (got {0:?})")]
-    LogLevel(String),
     // The value is a secret, so neither message echoes it.
     #[error(
         "MERIDIAN_SECRETS_KEY must be standard base64 of 32 random bytes (make one with openssl rand -base64 32)"
@@ -85,26 +80,18 @@ pub struct Config {
     pub database_url: String,
     /// `PORT`, default 3000.
     pub port: u16,
-    /// `MERIDIAN_LOG_LEVEL`: trace, debug, info (the default), warn or
-    /// error. `RUST_LOG` overrides it.
-    pub log_level: LevelFilter,
     /// `MERIDIAN_VERSION`, which the image sets, else `dev`.
     pub version: String,
     /// `MERIDIAN_WEB_DIR`: the built web app Meridian serves, a folder
-    /// holding `index.html`. Empty proxies to `MERIDIAN_WEB_ADDR` instead, as
-    /// in development.
+    /// holding `index.html`. Empty proxies to the web app's dev server
+    /// instead, as in development.
     pub web_dir: String,
-    /// `MERIDIAN_WEB_ADDR`, default `127.0.0.1:3001`: the web app's dev
-    /// server, used only while `MERIDIAN_WEB_DIR` is empty.
-    pub web_addr: String,
     /// `MERIDIAN_IMAGES`, default [`default_images`]: the registry and owner
     /// `install.sh` pulled Meridian's images from, such as `ghcr.io/acme`
     /// for a fork, which join lines and the agent line carry.
     pub images: String,
     /// `GITHUB_PAT`: the GitHub token used when none is kept in settings.
     pub github_token: String,
-    /// `GITHUB_API_URL`, default `https://api.github.com/`.
-    pub github_api_url: String,
     /// `MERIDIAN_CLICKHOUSE_*`: the ClickHouse the installer (or `bin/dev`)
     /// runs beside Meridian, which keeps history in it.
     pub clickhouse: ClickHouseConfig,
@@ -155,8 +142,6 @@ impl Config {
             .parse::<u16>()
             .map_err(|_| ConfigError::Port(raw_port.clone()))?;
 
-        let log_level = parse_level(&get("MERIDIAN_LOG_LEVEL"))?;
-
         let database_url = database_url(&lookup)?;
 
         let clickhouse = ClickHouseConfig {
@@ -184,15 +169,12 @@ impl Config {
             secret_key,
             database_url,
             port,
-            log_level,
             version: version(&lookup),
             web_dir,
-            web_addr: or("MERIDIAN_WEB_ADDR", DEFAULT_WEB_ADDR),
             images: or("MERIDIAN_IMAGES", &default_images())
                 .trim_end_matches('/')
                 .to_owned(),
             github_token: get("GITHUB_PAT"),
-            github_api_url: or("GITHUB_API_URL", "https://api.github.com/"),
             clickhouse,
             secrets_key: vault_key,
         })
@@ -254,17 +236,6 @@ pub fn database_url_from_env() -> Result<String, ConfigError> {
 /// The release, for `meridian --version`.
 pub fn version_from_env() -> String {
     version(|name| env::var(name).ok())
-}
-
-fn parse_level(raw: &str) -> Result<LevelFilter, ConfigError> {
-    match raw.trim().to_lowercase().as_str() {
-        "" | "info" => Ok(LevelFilter::INFO),
-        "trace" => Ok(LevelFilter::TRACE),
-        "debug" => Ok(LevelFilter::DEBUG),
-        "warn" => Ok(LevelFilter::WARN),
-        "error" => Ok(LevelFilter::ERROR),
-        _ => Err(ConfigError::LogLevel(raw.to_owned())),
-    }
 }
 
 fn decode_secrets_key(raw: &str) -> Result<[u8; 32], ConfigError> {

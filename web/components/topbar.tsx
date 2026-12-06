@@ -13,7 +13,7 @@ import { useCurrentCrumbs } from "./crumbs";
 import { Icon } from "./icon";
 import { placeFor } from "./places";
 import { Search } from "./search";
-import { type Theme, ThemeSwitch } from "./theme-switch";
+import { ThemeSwitch } from "./theme-switch";
 
 // signOut ends the session and starts over at the sign-in page. It goes
 // there even when the API can't be reached.
@@ -124,7 +124,7 @@ const ShortcutHint = () => {
 // while its menu is open; the menu drops in and out (lib/use-popover.ts), and
 // its narrow-screen cap is the shell exception in app.css. It is the page's
 // banner landmark.
-export const Topbar = ({ theme }: { theme: Theme }) => {
+export const Topbar = () => {
   const { data: session } = useQuery(queries.session());
   useSearchShortcut();
   const opener = useRef<HTMLButtonElement>(null);
@@ -210,7 +210,7 @@ export const Topbar = ({ theme }: { theme: Theme }) => {
             >
               Theme
             </p>
-            <ThemeSwitch theme={theme} />
+            <ThemeSwitch />
           </div>
           <div className="border-line p-1 not-first:border-t">
             <button

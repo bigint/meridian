@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use meridian_proto::agent::snapshot::{Container, MAX_SNAPSHOT_BYTES, Snapshot};
+use meridian_proto::agent::snapshot::{Container, DEFAULT_INTERVAL, MAX_SNAPSHOT_BYTES, Snapshot};
 use meridian_proto::agent::telemetry::{SourceHealth, Table};
 
 use crate::agent::config::Config;
@@ -48,7 +48,7 @@ pub async fn take(
         agent_version: agent_version.to_owned(),
         machine_id: config.machine_id.clone(),
         hostname: config.hostname.clone(),
-        interval_seconds: interval_seconds(config.interval),
+        interval_seconds: DEFAULT_INTERVAL.as_secs(),
         labels: config.labels.clone(),
         containers,
         truncated: false,
@@ -100,12 +100,6 @@ async fn containers(docker: &Docker) -> Result<Vec<Container>, DockerError> {
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(out)
-}
-
-/// The interval as Meridian is told it: whole seconds, at least 1.
-fn interval_seconds(interval: std::time::Duration) -> u64 {
-    let rounded = interval.as_secs() + u64::from(interval.subsec_millis() >= 500);
-    rounded.max(1)
 }
 
 /// `snapshot` as JSON, dropping containers from the end until it fits in

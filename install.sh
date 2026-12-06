@@ -17,9 +17,9 @@
 # server. Each node's containers have a subnet of its own, 10.211.<k>.0/24,
 # which its Tailscale advertises as a subnet route: approve it in the admin
 # console, or let your tailnet policy approve 10.211.0.0/16 on its own
-# (autoApprovers). Every node and the control server accept the routes,
-# and send only the tailnet's own addresses and the container subnets over
-# the tailnet.
+# (autoApprovers). Every node accepts the routes, and sends only the
+# tailnet's own addresses and the container subnets over the tailnet. A
+# server that isn't a node never connects to a container, so it doesn't.
 #
 # Meridian speaks plain HTTP, on the control server's 127.0.0.1:80. A
 # control server serves it on the tailnet with Tailscale Serve, at

@@ -219,7 +219,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The newest deployments fleet-wide, with their service */
+        /** The newest deployments fleet-wide, with their service and project */
         get: operations["listRecentDeployments"];
         put?: never;
         post?: never;
@@ -1803,6 +1803,7 @@ export interface components {
         QueryStream: "stdout" | "stderr";
         RecentDeployment: components["schemas"]["Deployment"] & {
             service: components["schemas"]["NamedRef"];
+            project: components["schemas"]["NamedRef"];
         };
         RecentDeploymentList: {
             deployments: components["schemas"]["RecentDeployment"][];

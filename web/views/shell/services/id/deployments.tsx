@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Avatar } from "@/components/avatar";
 import { Meter } from "@/components/charts/meter";
 import { ConfirmButton } from "@/components/confirm-button";
-import { PinnedImage } from "@/components/deployment/image";
+import { What } from "@/components/deployment/what";
 import { cancellable, DeploymentStatus } from "@/components/deployment-status";
 import { Link } from "@/components/link";
 import { Badge, TimeAgo } from "@/components/page";
@@ -49,33 +49,6 @@ const keep: Record<Filter, (d: Deployment) => boolean> = {
   all: () => true,
   failed: (d) => d.status === "failed" || d.status === "cancelled",
   rollback: (d) => d.kind === "rollback"
-};
-
-// What a deployment ran: its commit, or for an image service its image. One
-// line, cut to the column; the whole text is its tooltip.
-const What = ({ deployment }: { deployment: Deployment }) => {
-  if (deployment.commit_sha) {
-    const message = deployment.commit_message?.split("\n")[0] ?? "";
-    return (
-      <div className="flex min-w-0 items-baseline gap-2">
-        <code className="shrink-0 text-ink-muted">
-          {deployment.commit_sha.slice(0, 7)}
-        </code>
-        <span
-          className="min-w-0 truncate text-ink"
-          data-tooltip={deployment.commit_message}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reads the cut-off message
-          tabIndex={0}
-        >
-          {message}
-        </span>
-      </div>
-    );
-  }
-  if (deployment.image) {
-    return <PinnedImage image={deployment.image} className="text-xs" />;
-  }
-  return <NoValue />;
 };
 
 // The Deployments tab: the active deployment, deploy trends, and the last

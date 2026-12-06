@@ -253,7 +253,7 @@ paths:
           description: Saved.
   /api/deployments:
     get:
-      summary: The newest deployments fleet-wide, with their service
+      summary: The newest deployments fleet-wide, with their service and project
       operationId: listRecentDeployments
       parameters:
       - name: status
@@ -3021,8 +3021,11 @@ components:
       - type: object
         required:
         - service
+        - project
         properties:
           service:
+            $ref: '#/components/schemas/NamedRef'
+          project:
             $ref: '#/components/schemas/NamedRef'
     RecentDeploymentList:
       type: object

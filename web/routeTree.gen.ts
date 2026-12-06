@@ -18,6 +18,7 @@ import { Route as ShellSplatRouteImport } from './routes/_shell/$'
 import { Route as ShellAgentsRouteImport } from './routes/_shell/agents'
 import { Route as ShellMapRouteImport } from './routes/_shell/map'
 import { Route as ShellSettingsRouteRouteImport } from './routes/_shell/settings/route'
+import { Route as ShellDeploymentsIndexRouteImport } from './routes/_shell/deployments/index'
 import { Route as ShellDeploymentsIdRouteImport } from './routes/_shell/deployments/$id'
 import { Route as ShellProjectsIndexRouteImport } from './routes/_shell/projects/index'
 import { Route as ShellProjectsNewRouteImport } from './routes/_shell/projects/new'
@@ -106,6 +107,11 @@ const ShellMapRoute = ShellMapRouteImport.update({
 const ShellSettingsRouteRoute = ShellSettingsRouteRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => ShellRouteRoute,
+} as any)
+const ShellDeploymentsIndexRoute = ShellDeploymentsIndexRouteImport.update({
+  id: '/deployments/',
+  path: '/deployments/',
   getParentRoute: () => ShellRouteRoute,
 } as any)
 const ShellDeploymentsIdRoute = ShellDeploymentsIdRouteImport.update({
@@ -381,6 +387,7 @@ export interface FileRoutesByFullPath {
   '/settings/github': typeof ShellSettingsGithubRoute
   '/settings/hub': typeof ShellSettingsHubRoute
   '/traffic/live': typeof ShellTrafficLiveRoute
+  '/deployments/': typeof ShellDeploymentsIndexRoute
   '/projects/': typeof ShellProjectsIndexRoute
   '/servers/': typeof ShellServersIndexRoute
   '/settings/': typeof ShellSettingsIndexRoute
@@ -433,6 +440,7 @@ export interface FileRoutesByTo {
   '/settings/github': typeof ShellSettingsGithubRoute
   '/settings/hub': typeof ShellSettingsHubRoute
   '/traffic/live': typeof ShellTrafficLiveRoute
+  '/deployments': typeof ShellDeploymentsIndexRoute
   '/projects': typeof ShellProjectsIndexRoute
   '/servers': typeof ShellServersIndexRoute
   '/settings': typeof ShellSettingsIndexRoute
@@ -487,6 +495,7 @@ export interface FileRoutesById {
   '/_shell/settings/github': typeof ShellSettingsGithubRoute
   '/_shell/settings/hub': typeof ShellSettingsHubRoute
   '/_shell/traffic/live': typeof ShellTrafficLiveRoute
+  '/_shell/deployments/': typeof ShellDeploymentsIndexRoute
   '/_shell/projects/': typeof ShellProjectsIndexRoute
   '/_shell/servers/': typeof ShellServersIndexRoute
   '/_shell/settings/': typeof ShellSettingsIndexRoute
@@ -544,6 +553,7 @@ export interface FileRouteTypes {
     | '/settings/github'
     | '/settings/hub'
     | '/traffic/live'
+    | '/deployments/'
     | '/projects/'
     | '/servers/'
     | '/settings/'
@@ -596,6 +606,7 @@ export interface FileRouteTypes {
     | '/settings/github'
     | '/settings/hub'
     | '/traffic/live'
+    | '/deployments'
     | '/projects'
     | '/servers'
     | '/settings'
@@ -649,6 +660,7 @@ export interface FileRouteTypes {
     | '/_shell/settings/github'
     | '/_shell/settings/hub'
     | '/_shell/traffic/live'
+    | '/_shell/deployments/'
     | '/_shell/projects/'
     | '/_shell/servers/'
     | '/_shell/settings/'
@@ -753,6 +765,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof ShellSettingsRouteRouteImport
+      parentRoute: typeof ShellRouteRoute
+    }
+    '/_shell/deployments/': {
+      id: '/_shell/deployments/'
+      path: '/deployments'
+      fullPath: '/deployments/'
+      preLoaderRoute: typeof ShellDeploymentsIndexRouteImport
       parentRoute: typeof ShellRouteRoute
     }
     '/_shell/deployments/$id': {
@@ -1257,6 +1276,7 @@ interface ShellRouteRouteChildren {
   ShellProjectsNewRoute: typeof ShellProjectsNewRoute
   ShellServersAddRoute: typeof ShellServersAddRoute
   ShellTrafficLiveRoute: typeof ShellTrafficLiveRoute
+  ShellDeploymentsIndexRoute: typeof ShellDeploymentsIndexRoute
   ShellProjectsIndexRoute: typeof ShellProjectsIndexRoute
   ShellServersIndexRoute: typeof ShellServersIndexRoute
   ShellTrafficIndexRoute: typeof ShellTrafficIndexRoute
@@ -1277,6 +1297,7 @@ const ShellRouteRouteChildren: ShellRouteRouteChildren = {
   ShellProjectsNewRoute: ShellProjectsNewRoute,
   ShellServersAddRoute: ShellServersAddRoute,
   ShellTrafficLiveRoute: ShellTrafficLiveRoute,
+  ShellDeploymentsIndexRoute: ShellDeploymentsIndexRoute,
   ShellProjectsIndexRoute: ShellProjectsIndexRoute,
   ShellServersIndexRoute: ShellServersIndexRoute,
   ShellTrafficIndexRoute: ShellTrafficIndexRoute,

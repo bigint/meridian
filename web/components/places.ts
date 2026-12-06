@@ -8,7 +8,7 @@ export type Place = {
 
 // The places the sidebar links to, in order. There is no Jobs link. Count says
 // which figure the sidebar shows beside the name.
-export type Count = "projects" | "servers" | "silent";
+export type Count = "projects" | "deployments" | "servers" | "silent";
 
 export const PLACES: (Place & { count?: Count })[] = [
   { label: "Overview", href: "/", icon: "board" },
@@ -17,6 +17,12 @@ export const PLACES: (Place & { count?: Count })[] = [
     href: "/projects",
     icon: "projects",
     count: "projects"
+  },
+  {
+    label: "Deployments",
+    href: "/deployments",
+    icon: "deployments",
+    count: "deployments"
   },
   {
     label: "Servers",

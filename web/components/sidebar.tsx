@@ -45,11 +45,43 @@ const useCounts = (): Partial<
     ...REFRESH,
     select: (data) => data.servers.filter((s) => s.reporting && s.stale).length
   }).data;
+  // Of the newest deployments: how many are on their way, and how many
+  // services' newest one failed (a later deploy that works clears it).
+  const running = useQuery({
+    ...queries.recentDeployments({ limit: 100 }),
+    ...REFRESH,
+    select: (data) =>
+      data.deployments.filter(
+        (d) =>
+          d.status === "queued" ||
+          d.status === "building" ||
+          d.status === "deploying"
+      ).length
+  }).data;
+  const failed = useQuery({
+    ...queries.recentDeployments({ limit: 100 }),
+    ...REFRESH,
+    select: (data) => {
+      const seen = new Set<string>();
+      let n = 0;
+      for (const d of data.deployments) {
+        if (seen.has(d.service.id)) continue;
+        seen.add(d.service.id);
+        if (d.status === "failed") n++;
+      }
+      return n;
+    }
+  }).data;
   return {
     projects:
       projects.data === undefined
         ? undefined
         : { text: formatNumber(projects.data) },
+    deployments: failed
+      ? { text: `${formatNumber(failed)} failed`, warn: true }
+      : running
+        ? { text: `${formatNumber(running)} running` }
+        : undefined,
     servers:
       servers.data === undefined
         ? undefined

@@ -70,6 +70,7 @@ pub struct RecentDeployment {
     #[serde(flatten)]
     pub deployment: Deployment,
     pub service: NamedRef,
+    pub project: NamedRef,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

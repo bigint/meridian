@@ -86,8 +86,8 @@ struct Placed {
     id: Uuid,
     /// Whether it has a deployment to run: one deploying or active.
     deployed: bool,
-    /// Its current deployment's volume path; empty for none.
-    volume: String,
+    /// Its current deployment's volume path, when it has one.
+    volume: Option<String>,
 }
 
 impl Placed {
@@ -95,7 +95,7 @@ impl Placed {
         if !self.deployed {
             return Vec::new();
         }
-        fleet.targets(self.id, !self.volume.is_empty())
+        fleet.targets(self.id, self.volume.is_some())
     }
 
     /// Whether it has a deployment to run and nowhere to run it, while
@@ -111,7 +111,7 @@ impl Placed {
 async fn placed(conn: &mut PgConnection, only: Option<Uuid>) -> Result<Vec<Placed>, sqlx::Error> {
     sqlx::query_as::<_, Placed>(
         "SELECT s.id, d.id IS NOT NULL AS deployed,
-             COALESCE(d.settings ->> 'volume_path', '') AS volume
+             d.settings ->> 'volume_path' AS volume
            FROM services s LEFT JOIN LATERAL (
              SELECT x.id, x.settings FROM deployments x
              WHERE x.service_id = s.id AND x.status IN ('deploying', 'active')
@@ -150,7 +150,7 @@ impl Targets {
         let placed = placed(&mut *conn, only).await?;
         let with_volume = placed
             .iter()
-            .filter(|s| !s.volume.is_empty())
+            .filter(|s| s.volume.is_some())
             .map(|s| s.id)
             .collect();
         let by_service = placed

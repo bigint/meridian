@@ -33,12 +33,12 @@ pub struct Container {
     pub id: String,
     pub name: String,
     pub image: String,
-    pub service: String,
-    pub version: String,
+    pub service: Option<String>,
+    pub version: Option<String>,
     pub kind: ContainerKind,
-    /// One of Docker's states, or empty.
-    pub state: String,
-    pub health: String,
+    /// One of Docker's states.
+    pub state: Option<String>,
+    pub health: Option<String>,
     pub started_at: Option<OffsetDateTime>,
     /// The `meridian.deployment` label of an app container.
     pub deployment: Option<Uuid>,
@@ -197,19 +197,23 @@ fn container(sent: wire::Container) -> Container {
         id: first(&sent.id, 64).to_owned(),
         name: first(&sent.name, 255).to_owned(),
         image: first(&sent.image, 255).to_owned(),
-        service: first(&sent.service, 128).to_owned(),
-        version: first(&sent.version, 128).to_owned(),
+        service: given(sent.service.as_deref(), 128),
+        version: given(sent.version.as_deref(), 128),
         kind: sent.kind,
-        state: if STATES.contains(&sent.state.as_str()) {
-            sent.state
-        } else {
-            String::new()
-        },
-        health: first(&sent.health, 16).to_owned(),
-        started_at: OffsetDateTime::parse(&sent.started_at, &Rfc3339).ok(),
-        deployment: Some(sent.deployment)
-            .filter(|n| !n.is_nil() && sent.kind == ContainerKind::App),
+        state: Some(sent.state).filter(|state| STATES.contains(&state.as_str())),
+        health: given(sent.health.as_deref(), 16),
+        started_at: sent
+            .started_at
+            .and_then(|at| OffsetDateTime::parse(&at, &Rfc3339).ok()),
+        deployment: sent.deployment.filter(|_| sent.kind == ContainerKind::App),
     }
+}
+
+/// The first `n` characters of `s`, when it has any.
+fn given(s: Option<&str>, n: usize) -> Option<String> {
+    s.map(|s| first(s, n))
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
 }
 
 /// The first `n` characters (not bytes) of `s`.

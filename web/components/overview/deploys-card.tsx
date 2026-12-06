@@ -73,7 +73,7 @@ const Line = ({
   className?: string;
   children?: React.ReactNode;
 }) => {
-  const commit = [d.commit_sha.slice(0, 7), d.commit_message]
+  const commit = [d.commit_sha?.slice(0, 7), d.commit_message]
     .filter(Boolean)
     .join(" ");
   return (
@@ -95,7 +95,7 @@ const Line = ({
           {commit ? (
             <Truncate text={commit} mono />
           ) : (
-            <PinnedImage image={d.image} />
+            d.image && <PinnedImage image={d.image} />
           )}
         </span>
         <span className="shrink-0 text-xs text-ink-muted">{meta}</span>

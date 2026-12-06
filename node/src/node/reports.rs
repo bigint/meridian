@@ -44,8 +44,8 @@ impl Node {
         key: &str,
         deployment: Uuid,
         status: UnitStatus,
-        error: &str,
-        address: &str,
+        error: Option<&str>,
+        address: Option<&str>,
     ) {
         self.state.unsent.insert(
             key.to_owned(),
@@ -53,8 +53,8 @@ impl Node {
                 key: key.to_owned(),
                 deployment,
                 status,
-                error: error.to_owned(),
-                address: address.to_owned(),
+                error: error.map(str::to_owned),
+                address: address.map(str::to_owned),
             },
         );
     }
@@ -110,7 +110,7 @@ impl Node {
             .tailscale
             .as_ref()
             .and_then(|status| status.ip)
-            .map_or_default(|ip| ip.to_string());
+            .map(|ip| ip.to_string());
         let mut connectors = self.note_connectors().await;
         let connectors_due = connectors.as_ref().is_some_and(|running| {
             self.connectors_sent
@@ -118,7 +118,7 @@ impl Node {
                 .is_none_or(|(sent, at)| sent != running || at.elapsed() >= CONNECTORS_EVERY)
         });
         let pending = !self.state.unsent.is_empty()
-            || (!self.state.proxy_sent && !self.state.proxy.is_empty())
+            || (!self.state.proxy_sent && self.state.proxy.is_some())
             || connectors_due;
         let paused = self
             .reports_paused_until

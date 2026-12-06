@@ -68,7 +68,7 @@ struct SessionRow {
     user_id: Uuid,
     created_at: OffsetDateTime,
     last_used_at: OffsetDateTime,
-    name: String,
+    name: Option<String>,
     email_address: String,
 }
 

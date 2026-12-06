@@ -53,25 +53,25 @@ const CPU_MILLICORES: std::ops::RangeInclusive<i64> = 10..=1_000_000;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
     pub source: Source,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub build_command: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub start_command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_command: Option<String>,
     pub port: i64,
     /// The path a new container must answer 2xx or 3xx at, asked for the
-    /// service's public domain, before it takes traffic; empty waits only
+    /// service's public domain, before it takes traffic; none waits only
     /// for its port to take connections.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub health_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health_path: Option<String>,
     /// How long a new container has to pass its health check, in seconds.
     pub health_timeout: i64,
     pub restart: Restart,
     pub auto_deploy: bool,
     /// Where the service's volume is mounted in its container: an absolute
-    /// path. Empty for none; with one the service runs on one node, the
+    /// path, if it has one; with one the service runs on one node, the
     /// first it names, where its data lives.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub volume_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_path: Option<String>,
     /// The most memory each of its containers may use, in MiB; 0 for no
     /// limit.
     pub memory_mib: i64,
@@ -89,24 +89,23 @@ pub struct Settings {
 /// Meridian builds, or an image someone else built.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Source {
-    /// `repo` or `image`.
-    pub kind: String,
+    pub kind: SourceKind,
     /// `owner/name`.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub repo: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub branch: String,
-    /// The directory to build in; empty is the repository's root.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub root_dir: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The directory to build in; none is the repository's root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_dir: Option<String>,
     /// The Dockerfile to build with, relative to `root_dir`, which stays the
-    /// build's context; empty is `Dockerfile` there when it has one, else
+    /// build's context; none is `Dockerfile` there when it has one, else
     /// Railpack.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub dockerfile_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dockerfile_path: Option<String>,
     /// A full image reference with a tag or a digest.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub image: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 impl Source {
@@ -115,20 +114,40 @@ impl Source {
     pub fn same_branch(&self, other: &Self) -> bool {
         self.repo == other.repo && self.branch == other.branch
     }
+
+    /// The image an image service runs; none for a repository service.
+    pub fn image(&self) -> Option<&str> {
+        self.image
+            .as_deref()
+            .filter(|_| self.kind == SourceKind::Image)
+    }
+
+    /// The repository, `owner/name`, and branch a repository service
+    /// builds; none for an image service.
+    pub fn branch(&self) -> Option<(&str, &str)> {
+        if self.kind != SourceKind::Repo {
+            return None;
+        }
+        Some((self.repo.as_deref()?, self.branch.as_deref()?))
+    }
+}
+
+/// What kind of source a service has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SourceKind {
+    /// A GitHub repository's branch, which Meridian builds.
+    Repo,
+    /// An image someone else built.
+    Image,
 }
 
 /// What Docker does when the service's container exits.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Restart {
-    /// `no`, `on-failure` or `always`.
-    pub policy: String,
+    pub policy: node::RestartPolicy,
     pub max_retries: i64,
 }
-
-/// A source built from a GitHub repository.
-pub const KIND_REPO: &str = "repo";
-/// A source that is an image someone else built.
-pub const KIND_IMAGE: &str = "image";
 
 /// Whether `name` may name a service or a project: lower case letters,
 /// digits and dashes, starting with a letter, at most 31 long.
@@ -162,27 +181,27 @@ fn valid_repo(repo: &str) -> bool {
 
 impl Settings {
     /// A new service's settings for a source of `kind`.
-    pub fn defaults(kind: &str) -> Self {
+    pub fn defaults(kind: SourceKind) -> Self {
         Self {
             source: Source {
-                kind: kind.to_owned(),
-                repo: String::new(),
-                branch: String::new(),
-                root_dir: String::new(),
-                dockerfile_path: String::new(),
-                image: String::new(),
+                kind,
+                repo: None,
+                branch: None,
+                root_dir: None,
+                dockerfile_path: None,
+                image: None,
             },
-            build_command: String::new(),
-            start_command: String::new(),
+            build_command: None,
+            start_command: None,
             port: DEFAULT_PORT,
-            health_path: String::new(),
+            health_path: None,
             health_timeout: DEFAULT_HEALTH_TIMEOUT,
             restart: Restart {
-                policy: "on-failure".to_owned(),
+                policy: node::RestartPolicy::OnFailure,
                 max_retries: 10,
             },
-            auto_deploy: kind == KIND_REPO,
-            volume_path: String::new(),
+            auto_deploy: kind == SourceKind::Repo,
+            volume_path: None,
             memory_mib: 0,
             cpu_millicores: 0,
             watch_paths: Vec::new(),
@@ -199,33 +218,35 @@ impl Settings {
     pub fn validate(&self) -> Result<(), FieldErrors> {
         let mut bad = FieldErrors::new();
         let source = &self.source;
-        if source.kind == KIND_IMAGE {
-            if source.image.is_empty() {
-                bad.add("image", "is required");
-            } else if !has_tag(&source.image) {
-                bad.add("image", "needs a tag, such as :latest, or a digest");
+        if source.kind == SourceKind::Image {
+            match source.image.as_deref() {
+                None => bad.add("image", "is required"),
+                Some(image) if !has_tag(image) => {
+                    bad.add("image", "needs a tag, such as :latest, or a digest");
+                }
+                Some(_) => {}
             }
         } else {
-            if source.repo.is_empty() {
-                bad.add("repo", "is required");
-            } else if !valid_repo(&source.repo) {
-                bad.add("repo", "must be owner/name");
+            match source.repo.as_deref() {
+                None => bad.add("repo", "is required"),
+                Some(repo) if !valid_repo(repo) => bad.add("repo", "must be owner/name"),
+                Some(_) => {}
             }
-            if source.branch.is_empty() {
-                bad.add("branch", "is required");
-            } else if source.branch.len() > MAX_PATH {
-                bad.add("branch", "is at most 255 characters");
+            match source.branch.as_deref() {
+                None => bad.add("branch", "is required"),
+                Some(branch) if branch.len() > MAX_PATH => {
+                    bad.add("branch", "is at most 255 characters");
+                }
+                Some(_) => {}
             }
-            let dir = source.root_dir.as_str();
-            if !dir.is_empty() {
+            if let Some(dir) = source.root_dir.as_deref() {
                 if dir.starts_with('/') || dir.ends_with('/') {
                     bad.add("root_dir", "has no leading or trailing slash");
                 } else if leaves_root(dir) {
                     bad.add("root_dir", "can't leave the repository");
                 }
             }
-            let file = source.dockerfile_path.as_str();
-            if !file.is_empty() {
+            if let Some(file) = source.dockerfile_path.as_deref() {
                 if file.starts_with('/') || file.ends_with('/') {
                     bad.add("dockerfile_path", "has no leading or trailing slash");
                 } else if leaves_root(file) {
@@ -238,7 +259,11 @@ impl Settings {
         if !(1..=65535).contains(&self.port) {
             bad.add("port", "must be between 1 and 65535");
         }
-        if !self.health_path.is_empty() && !self.health_path.starts_with('/') {
+        if self
+            .health_path
+            .as_deref()
+            .is_some_and(|path| !path.starts_with('/'))
+        {
             bad.add("health_path", "starts with /");
         }
         if !(1..=MAX_HEALTH_TIMEOUT).contains(&self.health_timeout) {
@@ -247,7 +272,7 @@ impl Settings {
         if self.restart.max_retries < 0 {
             bad.add("max_retries", "can't be negative");
         }
-        if let Err(message) = check_volume_path(&self.volume_path) {
+        if let Some(Err(message)) = self.volume_path.as_deref().map(check_volume_path) {
             bad.add("volume_path", message);
         }
         if self.memory_mib != 0 && !MEMORY_MIB.contains(&self.memory_mib) {
@@ -275,18 +300,15 @@ impl Settings {
 
     /// Whether the service has a volume, so it runs on one node.
     pub fn has_volume(&self) -> bool {
-        !self.volume_path.is_empty()
+        self.volume_path.is_some()
     }
 }
 
-/// What is wrong with a volume's mount path, if anything: empty is none;
-/// otherwise an absolute path other than `/`, without `..`, of letters,
-/// digits and `/._-` (a colon or a comma would break the container's mount
-/// option), at most 255 bytes.
+/// What is wrong with a volume's mount path, if anything: it is an
+/// absolute path other than `/`, without `..`, of letters, digits and
+/// `/._-` (a colon or a comma would break the container's mount option), at
+/// most 255 bytes.
 fn check_volume_path(path: &str) -> Result<(), &'static str> {
-    if path.is_empty() {
-        return Ok(());
-    }
     if !path.starts_with('/') {
         return Err("starts with /");
     }

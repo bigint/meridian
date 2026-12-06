@@ -66,7 +66,7 @@ impl<'a> Target<'a> {
     /// The path the proxy's health check requests; none checks only that
     /// the container's port takes connections.
     pub fn health_path(&self) -> Option<&str> {
-        Some(self.unit.health_path.as_str()).filter(|path| !path.is_empty())
+        self.unit.health_path.as_deref()
     }
 
     /// How long a new container has to pass its health check.
@@ -103,7 +103,7 @@ impl<'a> Target<'a> {
     /// Whether the unit keeps data in its service's volume: such a unit
     /// never runs two containers at once.
     pub fn has_volume(&self) -> bool {
-        !self.unit.volume.is_empty()
+        self.unit.volume.is_some()
     }
 
     /// The service's volume, [`volume_name`], when it has one.
@@ -137,7 +137,8 @@ impl<'a> Target<'a> {
             labels: HashMap::new(),
             binds: self
                 .volume()
-                .map(|volume| format!("{volume}:{}", unit.volume))
+                .zip(unit.volume.as_deref())
+                .map(|(volume, path)| format!("{volume}:{path}"))
                 .into_iter()
                 .collect(),
             network: NETWORK.to_owned(),

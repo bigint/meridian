@@ -15,16 +15,6 @@ use crate::auth::display_name;
 use crate::deployments::{Kind, Status};
 use crate::form::FieldErrors;
 
-/// Every status a deployment moves through, which the filter may name.
-const STATUSES: [&str; 7] = [
-    "queued",
-    "building",
-    "deploying",
-    "active",
-    "failed",
-    "cancelled",
-    "removed",
-];
 const DEFAULT_LIMIT: i64 = 20;
 const MAX_LIMIT: i64 = 100;
 
@@ -34,11 +24,11 @@ struct Row {
     id: Uuid,
     service_id: Uuid,
     kind: Kind,
-    commit_sha: String,
-    commit_message: String,
-    repo: String,
-    branch: String,
-    image: String,
+    commit_sha: Option<String>,
+    commit_message: Option<String>,
+    repo: Option<String>,
+    branch: Option<String>,
+    image: Option<String>,
     image_available: bool,
     status: Status,
     error: Option<String>,
@@ -77,9 +67,9 @@ pub(super) async fn list_recent_deployments(
     };
     let rows = sqlx::query_as::<_, Row>(
         "SELECT d.id, d.service_id, d.kind, d.commit_sha, d.commit_message,
-             COALESCE(d.settings -> 'source' ->> 'repo', '') AS repo,
-             COALESCE(d.settings -> 'source' ->> 'branch', '') AS branch, d.image,
-             d.image <> '' AND d.image_removed_at IS NULL AS image_available,
+             d.settings -> 'source' ->> 'repo' AS repo,
+             d.settings -> 'source' ->> 'branch' AS branch, d.image,
+             d.image IS NOT NULL AND d.image_removed_at IS NULL AS image_available,
              d.status, d.error, d.created_at, d.started_at, d.finished_at,
              s.name AS service_name, p.id AS project_id, p.name AS project_name,
              u.name AS actor_name, u.email_address AS actor_email
@@ -90,7 +80,7 @@ pub(super) async fn list_recent_deployments(
            WHERE d.status = ANY($1)
            ORDER BY d.id DESC LIMIT $2",
     )
-    .bind(&statuses[..])
+    .bind(statuses.iter().map(|s| s.as_str()).collect::<Vec<_>>())
     .bind(limit)
     .fetch_all(state.store.read())
     .await?;
@@ -98,9 +88,10 @@ pub(super) async fn list_recent_deployments(
     let deployments = rows
         .into_iter()
         .map(|r| {
-            let actor = r.actor_email.as_deref().map(|email| {
-                display_name(r.actor_name.as_deref().unwrap_or_default(), email).to_owned()
-            });
+            let actor = r
+                .actor_email
+                .as_deref()
+                .map(|email| display_name(r.actor_name.as_deref(), email).to_owned());
             RecentDeployment {
                 deployment: Deployment {
                     id: r.id,
@@ -135,17 +126,15 @@ pub(super) async fn list_recent_deployments(
 
 /// The statuses a comma list names, each checked; every status when it is
 /// blank.
-fn statuses(raw: &str) -> Result<Vec<&str>, FieldErrors> {
+fn statuses(raw: &str) -> Result<Vec<Status>, FieldErrors> {
     let raw = raw.trim();
     if raw.is_empty() {
-        return Ok(STATUSES.to_vec());
+        return Ok(Status::ALL.to_vec());
     }
     raw.split(',')
         .map(str::trim)
         .map(|status| {
-            STATUSES
-                .into_iter()
-                .find(|s| *s == status)
+            Status::parse(status)
                 .ok_or_else(|| FieldErrors::one("status", format!("{status:?} isn't a status")))
         })
         .collect()

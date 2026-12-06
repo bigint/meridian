@@ -8,7 +8,7 @@ use super::row::{self, Deployment, New};
 use super::variables::snapshot;
 use super::{DeployError, Kind, Status, first_line};
 use crate::registry;
-use crate::service::{self, KIND_IMAGE};
+use crate::service::{self, SourceKind};
 use crate::store::Store;
 use crate::vault::Vault;
 
@@ -17,13 +17,13 @@ use crate::vault::Vault;
 pub struct Request<'a> {
     pub service_id: Uuid,
     pub kind: Kind,
-    /// The commit, for a repository service; empty for an image service.
-    pub sha: &'a str,
-    pub message: &'a str,
+    /// The commit, for a repository service.
+    pub sha: Option<&'a str>,
+    /// The commit's message.
+    pub message: Option<&'a str>,
     /// For an image service, its image pinned to the digest its tag names,
-    /// as `registry::pin` read it just now, outside the transaction; empty
-    /// for a repository service.
-    pub image: &'a str,
+    /// as `registry::pin` read it just now, outside the transaction.
+    pub image: Option<&'a str>,
     /// Who asked; `None` is Meridian itself, for a push.
     pub actor: Option<Uuid>,
 }
@@ -76,13 +76,18 @@ pub(super) async fn enqueue(
         .ok_or(DeployError::NotFound)?;
     let variables = snapshot(conn, vault, svc.id).await?;
     let source = &svc.settings.source;
-    let (image, status, head) = if source.kind == KIND_IMAGE {
-        if !registry::pins(&source.image, request.image) {
+    let (image, status, head) = if source.kind == SourceKind::Image {
+        let pinned = source
+            .image
+            .as_deref()
+            .zip(request.image)
+            .filter(|(image, pinned)| registry::pins(image, pinned));
+        let Some((_, pinned)) = pinned else {
             return Err(DeployError::SourceChanged);
-        }
-        (request.image, Status::Deploying, request.image)
+        };
+        (Some(pinned), Status::Deploying, Some(pinned))
     } else {
-        ("", Status::Queued, request.sha)
+        (None, Status::Queued, request.sha)
     };
     let deployment = row::create(
         conn,
@@ -91,7 +96,7 @@ pub(super) async fn enqueue(
             actor_id: request.actor,
             kind: request.kind,
             commit_sha: request.sha,
-            commit_message: first_line(request.message),
+            commit_message: request.message.and_then(first_line),
             image,
             settings: &svc.settings,
             variables: variables.as_deref(),
@@ -100,13 +105,13 @@ pub(super) async fn enqueue(
         },
     )
     .await?;
-    row::cancel_queued(&mut *conn, svc.id, deployment.id, now).await?;
+    row::cancel_queued(&mut *conn, svc.id, Some(deployment.id), now).await?;
     if status == Status::Deploying {
         // A newer image replaces older ones not yet running, as a build's
         // does when it lands.
         row::cancel_older_deploying(&mut *conn, svc.id, deployment.id, now).await?;
     }
-    if branch_head && !head.is_empty() {
+    if branch_head && let Some(head) = head {
         service::set_head(&mut *conn, svc.id, head, now).await?;
     }
     Ok(deployment)

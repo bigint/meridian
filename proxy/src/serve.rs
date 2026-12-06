@@ -115,7 +115,7 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
     let remote = Arc::new(Remote::new());
     remote.set(mesh.routes);
     let peers = Arc::new(MeshPeers::new(mesh.peers));
-    let region = Arc::new(Region::new(&mesh.region));
+    let region = Arc::new(Region::new(mesh.region.as_deref()));
 
     let budget = Budget::raise();
     let control = bind_socket(Path::new(SOCKET)).await?;

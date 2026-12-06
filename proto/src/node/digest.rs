@@ -32,7 +32,11 @@ impl Desired {
 
         let mut input = Vec::with_capacity(256);
         push_line(&mut input, &["server", &self.server.to_string()]);
-        push_line(&mut input, &["subnet", &self.subnet]);
+        // An empty subnet line for none keeps the revisions nodes hold.
+        push_line(
+            &mut input,
+            &["subnet", self.subnet.as_deref().unwrap_or("")],
+        );
         if let Some(tunnel) = &self.tunnel {
             push_line(
                 &mut input,
@@ -46,8 +50,8 @@ impl Desired {
         for peer in &self.proxy_peers {
             push_line(&mut input, &["proxy_peer", &peer.to_string()]);
         }
-        if !self.region.is_empty() {
-            push_line(&mut input, &["region", &self.region]);
+        if let Some(region) = &self.region {
+            push_line(&mut input, &["region", region]);
         }
         for (project, names) in &self.internal {
             let project = project.to_string();

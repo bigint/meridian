@@ -98,7 +98,7 @@ pub struct Node {
     /// This server's MagicDNS name, from `MERIDIAN_TAILNET_NAME`, which
     /// the installer sets: every report carries it, so the other servers
     /// reach this one at the name it has now.
-    pub(super) tailnet_name: String,
+    pub(super) tailnet_name: Option<String>,
     /// What Tailscale last said of this server, for the reports, and when
     /// it was asked.
     pub(super) tailscale: Option<crate::network::tailscale::Status>,
@@ -166,7 +166,7 @@ impl Node {
             reports_paused_until: None,
             reports_held: false,
             connectors_sent: None,
-            tailnet_name: crate::env_or("MERIDIAN_TAILNET_NAME", ""),
+            tailnet_name: crate::env_set("MERIDIAN_TAILNET_NAME"),
             tailscale: None,
             tailscale_at: None,
             firewall_applied: None,
@@ -183,7 +183,8 @@ impl Node {
             address: self
                 .offline
                 .as_deref()
-                .and_then(|offline| proxy::address(&offline.subnet)),
+                .and_then(|offline| offline.subnet.as_deref())
+                .and_then(proxy::address),
         }
     }
 
@@ -278,7 +279,8 @@ impl Node {
         if let Some(desired) = fetched {
             self.joined_as(desired.server);
             let offline = Offline::from(&desired);
-            proxy_moved = self.proxy().address != proxy::address(&offline.subnet);
+            proxy_moved =
+                self.proxy().address != offline.subnet.as_deref().and_then(proxy::address);
             self.offline_store.save(&offline).await?;
             self.offline = Some(Arc::new(offline));
             self.last = Some(Arc::new(desired));
@@ -287,7 +289,7 @@ impl Node {
             return Ok(());
         };
 
-        self.apply_network(&offline.subnet).await?;
+        self.apply_network(offline.subnet.as_deref()).await?;
         // A proxy made before its address was known, such as when what was
         // saved couldn't be read, or on the subnet before, moves to it.
         if proxy_moved && let Err(err) = self.upgrade_proxy().await {
@@ -366,7 +368,7 @@ impl Node {
         let offline = self.offline.clone();
         let mut serves = None;
         if let Some(offline) = &offline {
-            let network = self.serve_network(&offline.subnet).await;
+            let network = self.serve_network(offline.subnet.as_deref()).await;
             self.logged(network)?;
             let guarded = self.guard().await;
             self.logged(guarded)?;
@@ -616,9 +618,9 @@ impl Node {
             app: app.to_owned(),
             fingerprint: String::new(),
             outcome: Outcome::Succeeded,
-            error: String::new(),
-            address: String::new(),
-            image: String::new(),
+            error: None,
+            address: None,
+            image: None,
         })
     }
 
@@ -628,7 +630,7 @@ impl Node {
     /// network's bridge. The firewall is applied even when the network
     /// fails, so the isolation rules stay current: only the DNS's rules
     /// wait, on the bridge last known. Units wait for both.
-    async fn apply_network(&mut self, subnet: &str) -> Result<(), PassError> {
+    async fn apply_network(&mut self, subnet: Option<&str>) -> Result<(), PassError> {
         let network = self.serve_network(subnet).await;
         self.guard().await?;
         network
@@ -669,13 +671,13 @@ impl Node {
     /// gateway; with no subnet, on a server that isn't a node, stops the
     /// private DNS. The private DNS that won't start is only logged, and
     /// tried again next pass.
-    async fn serve_network(&mut self, subnet: &str) -> Result<(), PassError> {
-        if subnet.is_empty() {
+    async fn serve_network(&mut self, subnet: Option<&str>) -> Result<(), PassError> {
+        let Some(subnet) = subnet else {
             self.gateway = None;
             self.dns_bridge = None;
             self.dns.stop();
             return Ok(());
-        }
+        };
         let network = self
             .engine
             .ensure_network(NETWORK, Some(subnet))
@@ -701,19 +703,19 @@ impl Node {
         let Target { app, reference, .. } = Target::new(unit);
         let previous = self.state.units.get(&unit.key);
         // Whatever served it still does while the new version starts.
-        let address = previous.map_or_default(|record| record.address.clone());
+        let address = previous.and_then(|record| record.address.clone());
         // The image the last apply ran, such as a failed deployment's, which
         // nothing else would ever remove.
         let replaced = previous
-            .map(|record| record.image.clone())
-            .filter(|image| !image.is_empty() && *image != reference);
+            .and_then(|record| record.image.clone())
+            .filter(|image| *image != reference);
         // The last unit's outcome goes in the same post as this one's start.
         self.record(
             &unit.key,
             unit.deployment,
             UnitStatus::Applying,
-            "",
-            &address,
+            None,
+            address.as_deref(),
         );
         self.flush().await?;
         tracing::info!(
@@ -745,26 +747,26 @@ impl Node {
         let (outcome, error) = match deployed {
             Ok(()) => {
                 tracing::info!(unit = %unit.key, "succeeded");
-                (Outcome::Succeeded, String::new())
+                (Outcome::Succeeded, None)
             }
             Err(err) => {
                 let error = cut(&report(&err), MAX_ERROR_BYTES).to_owned();
                 tracing::warn!(unit = %unit.key, "failed: {error}");
                 let at = OffsetDateTime::now_utc();
-                (Outcome::Failed { at }, error)
+                (Outcome::Failed { at }, Some(error))
             }
         };
         let serving = self.serving().await;
         let address = serving
             .as_ref()
             .and_then(|serving| serving.get(&app))
-            .map_or_default(ToString::to_string);
+            .map(ToString::to_string);
         self.record(
             &unit.key,
             unit.deployment,
             outcome.status(),
-            &error,
-            &address,
+            error.as_deref(),
+            address.as_deref(),
         );
         self.state.units.insert(
             unit.key.clone(),
@@ -776,7 +778,7 @@ impl Node {
                 outcome,
                 error,
                 address,
-                image: reference,
+                image: Some(reference),
             },
         );
         self.refresh(offline, serving.as_ref()).await;
@@ -847,7 +849,7 @@ impl Node {
         };
         let mut moved = Vec::new();
         for (key, record) in &mut self.state.units {
-            let address = serving.get(&record.app).map_or_default(ToString::to_string);
+            let address = serving.get(&record.app).map(ToString::to_string);
             if address != record.address {
                 record.address.clone_from(&address);
                 moved.push((
@@ -861,7 +863,13 @@ impl Node {
         }
         for (key, deployment, status, error, address) in moved {
             tracing::info!(unit = %key, "served from {:?}", address);
-            self.record(&key, deployment, status, &error, &address);
+            self.record(
+                &key,
+                deployment,
+                status,
+                error.as_deref(),
+                address.as_deref(),
+            );
         }
 
         if self.gateway.is_none() {
@@ -910,13 +918,13 @@ impl Node {
             Ok(()) => {
                 // A failed deployment's image, which no removed container
                 // took with it.
-                if !record.image.is_empty()
-                    && let Err(err) = self.engine.remove_image(&record.image).await
+                if let Some(image) = &record.image
+                    && let Err(err) = self.engine.remove_image(image).await
                 {
                     tracing::warn!(unit = %key, "{}", report(&err));
                 }
                 self.state.units.remove(key);
-                self.record(key, record.deployment, UnitStatus::Removed, "", "");
+                self.record(key, record.deployment, UnitStatus::Removed, None, None);
                 self.store.save(&self.state).await?;
                 tracing::info!(unit = %key, "removed");
             }
@@ -926,13 +934,13 @@ impl Node {
                 record.outcome = Outcome::Failed {
                     at: OffsetDateTime::now_utc(),
                 };
-                record.error.clone_from(&error);
+                record.error = Some(error.clone());
                 self.record(
                     key,
                     record.deployment,
                     UnitStatus::Failed,
-                    &error,
-                    &record.address,
+                    Some(&error),
+                    record.address.as_deref(),
                 );
                 self.state.units.insert(key.to_owned(), record);
                 self.store.save(&self.state).await?;
@@ -968,8 +976,8 @@ impl Node {
         }
         if let Some(ip) = proxy.addresses.get(NETWORK) {
             let listener = format!("{ip}:{PROXY_PEER_PORT}");
-            if listener != self.state.proxy {
-                self.state.proxy = listener;
+            if self.state.proxy.as_ref() != Some(&listener) {
+                self.state.proxy = Some(listener);
                 self.state.proxy_sent = false;
             }
         }

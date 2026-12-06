@@ -92,10 +92,11 @@ pub(super) async fn run(
         Ok(digest) => BuildResult::pushed(digest),
         Err(err) => BuildResult::failed(cut(&report(&err), MAX_ERROR_BYTES)),
     };
-    if result.error.is_empty() {
-        tracing::info!("build {id}: pushed {}@{}", job.image, result.digest);
-    } else {
-        tracing::warn!("build {id}: failed: {}", result.error);
+    match &result {
+        BuildResult::Pushed { digest } => {
+            tracing::info!("build {id}: pushed {}@{digest}", job.image);
+        }
+        BuildResult::Failed { error } => tracing::warn!("build {id}: failed: {error}"),
     }
     // While stopping, the finish still gets every try it has time for.
     let (within, stop) = if shutdown.is_cancelled() {

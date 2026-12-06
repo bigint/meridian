@@ -96,7 +96,7 @@ pub async fn join(
     Ok(JoinResult {
         server_id: id,
         agent_token,
-        subnet: node_index.map_or_default(subnet),
+        subnet: node_index.map(subnet),
     })
 }
 

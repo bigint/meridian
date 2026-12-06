@@ -38,3 +38,11 @@ pub fn sha256_hex(data: &[u8]) -> String {
             out
         })
 }
+
+/// A word that names none of an enum's values, as read back from storage.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("unknown {kind} {word:?}")]
+pub struct UnknownWord {
+    pub kind: &'static str,
+    pub word: String,
+}

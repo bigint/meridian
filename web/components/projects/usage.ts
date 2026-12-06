@@ -35,7 +35,7 @@ export const useTypicalDeploy = (
         d.status === "active" &&
         d.started_at &&
         d.finished_at &&
-        (kind === "repo") === (d.commit_sha !== "")
+        (kind === "repo") === (d.commit_sha !== null)
     )
     .map(
       (d) =>

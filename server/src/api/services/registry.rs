@@ -12,7 +12,7 @@ use super::MSG_NO_VAULT;
 use crate::api::model::{ErrorBody, FormErrors, IdParams, RegistryCredentials};
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::form::FieldErrors;
-use crate::service::{self, CredentialsError, KIND_IMAGE};
+use crate::service::{self, CredentialsError};
 use crate::store;
 
 /// The longest username or password kept, in bytes.
@@ -79,13 +79,13 @@ pub(super) async fn put_service_registry(
     // The image the settings page shows: one staged is the one about to
     // run, and the one the credentials are being given for.
     let source = &svc.draft.as_ref().unwrap_or(&svc.settings).source;
-    if source.kind != KIND_IMAGE {
+    let Some(image) = source.image() else {
         return Err(ApiError::message(
             StatusCode::CONFLICT,
             "This service builds from a repository: only an image service pulls with registry credentials.",
         ));
-    }
-    service::set_credentials(&mut *tx, vault, svc.id, &source.image, &auth, now)
+    };
+    service::set_credentials(&mut *tx, vault, svc.id, image, &auth, now)
         .await
         .map_err(credentials_error)?;
     tx.commit().await?;

@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use uuid::Uuid;
 
-use meridian_proto::node::{self, Desired, Restart, RestartPolicy, Tunnel, Unit};
+use meridian_proto::node::{self, Desired, Restart, Tunnel, Unit, UnitStatus};
 use meridian_proto::runtime::report;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -23,7 +23,7 @@ use crate::ingest;
 use crate::join;
 use crate::placement::Targets;
 use crate::servers::{self, Role, Server};
-use crate::service::{self, CredentialsError, KIND_IMAGE, Names, Service};
+use crate::service::{self, CredentialsError, Names, Service, SourceKind};
 use crate::store::{self, Store};
 use crate::vault::Vault;
 
@@ -46,7 +46,7 @@ pub async fn desired_for(
     let mut conn = store.read().acquire().await?;
     let mut desired = Desired {
         server: server.id,
-        subnet: server.node_index.map_or_default(join::subnet),
+        subnet: server.node_index.map(join::subnet),
         ..Desired::default()
     };
     let targets = Targets::load(&mut conn).await?;
@@ -60,7 +60,7 @@ pub async fn desired_for(
         desired.routes = elsewhere.routes;
         desired.internal = elsewhere.internal;
         desired.proxy_peers = proxy_peers(&mut conn, server.id).await?;
-        desired.region = region(server);
+        desired.region = Some(region(server));
         desired.drop_volumes = service::deleted_with_volume(&mut *conn, store::now()).await?;
     }
     let mut placed = HashSet::new();
@@ -83,7 +83,7 @@ pub async fn desired_for(
             }
         }
     }
-    let reported = sqlx::query_as::<_, (String, String)>(
+    let reported = sqlx::query_as::<_, UnitReported>(
         "SELECT unit_key, status FROM unit_reports WHERE server_id = $1 ORDER BY unit_key",
     )
     .bind(server.id)
@@ -91,11 +91,19 @@ pub async fn desired_for(
     .await?;
     desired.remove = reported
         .into_iter()
-        .filter(|(unit_key, status)| !placed.contains(unit_key) && status != "removed")
-        .map(|(unit_key, _)| unit_key)
+        .filter(|r| !placed.contains(&r.unit_key) && r.status != UnitStatus::Removed)
+        .map(|r| r.unit_key)
         .collect();
     desired.revision = desired.compute_revision();
     Ok(Some(desired))
+}
+
+/// A unit a node reported, and where it stands.
+#[derive(sqlx::FromRow)]
+struct UnitReported {
+    unit_key: String,
+    #[sqlx(try_from = "String")]
+    status: UnitStatus,
 }
 
 /// `server`'s region, its proxy's hop in each request's trace: its
@@ -278,10 +286,10 @@ async fn unit(
     vault: Option<&Vault>,
     svc: &Service,
 ) -> Result<Option<Unit>, DesiredError> {
-    let Some(d) = deployments::current(&mut *conn, svc.id)
-        .await?
-        .filter(|d| !d.image.is_empty())
-    else {
+    let Some(d) = deployments::current(&mut *conn, svc.id).await? else {
+        return Ok(None);
+    };
+    let Some(image) = d.image.clone() else {
         return Ok(None);
     };
     let vars = match &d.variables {
@@ -296,8 +304,8 @@ async fn unit(
     // An image someone else built may be private; one built here never is.
     // The service's credentials go with it only when they are for its
     // registry: a node never hands them to another.
-    let registry_auth = if settings.source.kind == KIND_IMAGE {
-        service::credentials(&mut *conn, vault, svc.id, &d.image)
+    let registry_auth = if settings.source.kind == SourceKind::Image {
+        service::credentials(&mut *conn, vault, svc.id, &image)
             .await
             .map_err(|err| match err {
                 CredentialsError::Store(err) => DesiredError::Store(err),
@@ -314,28 +322,19 @@ async fn unit(
         public_domain: domains.first().cloned().unwrap_or_default(),
         private_domain: private_domain.clone(),
     };
-    let policy = match settings.restart.policy.as_str() {
-        "no" => RestartPolicy::No,
-        "on-failure" => RestartPolicy::OnFailure,
-        "always" => RestartPolicy::Always,
-        _ => return Err(DesiredError::Settings(d.id)),
-    };
-    let command = if settings.start_command.is_empty() {
-        Vec::new()
-    } else {
-        vec![
-            "sh".to_owned(),
-            "-c".to_owned(),
-            settings.start_command.clone(),
-        ]
-    };
+    let command = settings
+        .start_command
+        .as_ref()
+        .map_or_else(Vec::new, |command| {
+            vec!["sh".to_owned(), "-c".to_owned(), command.clone()]
+        });
     let fits = |n: i64| u32::try_from(n).map_err(|_| DesiredError::Settings(d.id));
     let mut unit = Unit {
         key: key(svc.id),
         project: svc.project_id,
         service: svc.id,
         deployment: d.id,
-        image: d.image.clone(),
+        image,
         command,
         env: service::env(settings, &vars, &names),
         port: u16::try_from(settings.port).map_err(|_| DesiredError::Settings(d.id))?,
@@ -343,7 +342,7 @@ async fn unit(
         health_path: settings.health_path.clone(),
         health_timeout: fits(settings.health_timeout)?,
         restart: Restart {
-            policy,
+            policy: settings.restart.policy,
             max_retries: u32::try_from(settings.restart.max_retries)
                 .map_err(|_| DesiredError::Settings(d.id))?,
         },

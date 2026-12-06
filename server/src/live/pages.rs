@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
+use meridian_proto::agent::snapshot::ContainerKind;
 use sqlx::PgPool;
 
 use super::traffic::FLEET;
@@ -29,7 +30,8 @@ struct Row {
     server_id: Uuid,
     container_id: String,
     name: String,
-    kind: String,
+    #[sqlx(try_from = "String")]
+    kind: ContainerKind,
     state: Option<String>,
     deployment_id: Option<Uuid>,
     service_id: Option<Uuid>,
@@ -301,7 +303,7 @@ fn sources(rows: &[Row]) -> Vec<LogSource> {
             let mut label = short_name(&row.server_name).to_owned();
             if per_server.get(&row.server_id).copied().unwrap_or_default() > 1 {
                 label.push_str(" · ");
-                label.push_str(&row.kind);
+                label.push_str(row.kind.as_str());
             }
             LogSource {
                 id: row.id,
@@ -322,8 +324,8 @@ fn sources(rows: &[Row]) -> Vec<LogSource> {
 /// own name.
 fn shown_name(row: &Row) -> String {
     match &row.service_name {
-        Some(service) if row.kind == "app" => service.clone(),
-        Some(service) => format!("{service} {}", row.kind),
+        Some(service) if row.kind == ContainerKind::App => service.clone(),
+        Some(service) => format!("{service} {}", row.kind.as_str()),
         None => row.name.clone(),
     }
 }
@@ -334,7 +336,7 @@ fn shown_name(row: &Row) -> String {
 async fn targets(db: &PgPool, rows: &[Row]) -> Result<StringMap, sqlx::Error> {
     let servers: Vec<Uuid> = rows
         .iter()
-        .filter(|r| r.kind == "proxy")
+        .filter(|r| r.kind == ContainerKind::Proxy)
         .map(|r| r.server_id)
         .collect();
     if servers.is_empty() {

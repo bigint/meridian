@@ -106,11 +106,11 @@ export const canRetry = (
   );
   return (
     source.kind === "repo" &&
-    d.repo === (source.repo ?? "") &&
-    d.branch === (source.branch ?? "") &&
+    d.repo === (source.repo ?? null) &&
+    d.branch === (source.branch ?? null) &&
     service.pending_changes === 0 &&
     (d.status === "failed" || d.status === "cancelled") &&
-    d.commit_sha !== "" &&
+    d.commit_sha !== null &&
     (activeId == null || d.id > activeId) &&
     !newer
   );

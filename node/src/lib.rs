@@ -22,8 +22,10 @@ use meridian_proto::runtime::version;
 
 /// An environment variable, else `default` when unset, empty or not UTF-8.
 fn env_or(name: &str, default: &str) -> String {
-    std::env::var(name)
-        .ok()
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| default.to_owned())
+    env_set(name).unwrap_or_else(|| default.to_owned())
+}
+
+/// An environment variable, when it is set and not empty.
+fn env_set(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
 }

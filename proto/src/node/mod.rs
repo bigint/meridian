@@ -113,8 +113,8 @@ pub struct Desired {
     /// This node's container subnet, `10.211.3.0/24`, which it advertises
     /// to the tailnet as a subnet route; empty on a server that runs no
     /// units.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub subnet: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subnet: Option<String>,
     /// The tunnel connector this server runs; none on a server that serves
     /// no traffic.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -134,8 +134,8 @@ pub struct Desired {
     pub proxy_peers: Vec<IpAddr>,
     /// This node's region, its proxy's hop in each request's
     /// `X-Meridian-Trace`: the server's `region` label, else its name.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub region: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
     /// Where each service has a copy running on another node, by project,
     /// then by service name, the first label of its private name,
     /// [`private_domain`]: its containers' addresses there, on those nodes'
@@ -194,8 +194,8 @@ pub struct Unit {
     pub domains: Vec<String>,
     /// The path the proxy's health check requests, for the first of
     /// `domains`; empty checks only that the port takes connections.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub health_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health_path: Option<String>,
     /// How long a new container has to pass its health check, in seconds.
     pub health_timeout: u32,
     pub restart: Restart,
@@ -206,8 +206,8 @@ pub struct Unit {
     /// container: an absolute path; empty for a service with no volume. A
     /// unit with a volume is never run twice at once: a deploy stops the old
     /// container before it starts the new one.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub volume: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<String>,
     /// The most memory its container may use, in MiB; 0 for no limit.
     pub memory_mib: u32,
     /// The most CPU its container may use, in thousandths of a core; 0 for
@@ -287,18 +287,18 @@ pub struct Report {
     pub units: Vec<UnitReport>,
     /// This node's proxy peer listener, `<ip>:8081` on its container subnet;
     /// empty while it has no proxy.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub proxy: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<String>,
     /// This server's MagicDNS name, as the installer last found it, so a
     /// server renamed on the tailnet, or one that joined before Meridian
     /// knew tailnet names, is reached at its name; empty when it has none.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub tailnet_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailnet_name: Option<String>,
     /// This server's tailnet IPv4 address, as Tailscale last gave it: what
     /// its containers' traffic to other servers leaves with when it isn't a
     /// node's. Empty when meridian-node couldn't ask Tailscale.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub tailnet_ip: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailnet_ip: Option<String>,
     /// Every tunnel connector this node runs, as it looked just before
     /// sending: empty when it runs none, `None` when it couldn't look, and
     /// Meridian keeps what it had.
@@ -337,12 +337,12 @@ pub struct UnitReport {
     pub deployment: Uuid,
     pub status: UnitStatus,
     /// Why it failed: at most [`MAX_ERROR_BYTES`].
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub error: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     /// The address of the container that serves it, on this node's
     /// container subnet; empty while none does.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub address: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
 }
 
 /// Where a unit stands on its node.
@@ -367,6 +367,20 @@ impl UnitStatus {
             Self::Failed => "failed",
             Self::Removed => "removed",
         }
+    }
+}
+
+impl TryFrom<String> for UnitStatus {
+    type Error = crate::UnknownWord;
+
+    fn try_from(word: String) -> Result<Self, Self::Error> {
+        [Self::Applying, Self::Succeeded, Self::Failed, Self::Removed]
+            .into_iter()
+            .find(|status| status.as_str() == word)
+            .ok_or(crate::UnknownWord {
+                kind: "unit status",
+                word,
+            })
     }
 }
 
@@ -413,8 +427,8 @@ pub struct JoinResult {
     pub agent_token: String,
     /// A node's container subnet, which its `meridian` network uses; empty
     /// for a server that isn't a node.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub subnet: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subnet: Option<String>,
 }
 
 impl fmt::Debug for JoinResult {

@@ -14,6 +14,7 @@ use time::OffsetDateTime;
 
 use super::ranges::Scope;
 use crate::api::model::{DeployMarker, short_id};
+use crate::deployments::Status;
 use crate::desired;
 use crate::store::Store;
 
@@ -25,7 +26,7 @@ const MAX_DEPLOYS: usize = 200;
 struct Row {
     id: Uuid,
     service_id: Uuid,
-    status: String,
+    status: Status,
     created_at: OffsetDateTime,
     started_at: Option<OffsetDateTime>,
     finished_at: OffsetDateTime,
@@ -97,7 +98,7 @@ pub(super) async fn deploys(
     .map(|r| Live {
         id: r.id,
         service_id: r.service_id,
-        active: r.status == "active",
+        active: r.status == Status::Active,
         began: r.started_at.unwrap_or(r.created_at).unix_timestamp(),
         finished: r.finished_at.unix_timestamp(),
         service_name: r.service_name,

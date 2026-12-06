@@ -36,7 +36,7 @@ impl Settings {
             return self.watch_paths.clone();
         }
         let mut dir: Vec<&str> = Vec::new();
-        for part in self.source.root_dir.split('/') {
+        for part in self.source.root_dir.iter().flat_map(|dir| dir.split('/')) {
             match part {
                 "" | "." => {}
                 ".." => {

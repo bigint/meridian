@@ -26,15 +26,18 @@ pub(super) async fn source(
             &format!("This build is {}.", d.status),
         );
     }
-    let source = &d.settings.source;
-    match state.git.tarball(&source.repo, &d.commit_sha).await {
+    let (Some((repo, _)), Some(commit)) = (d.settings.source.branch(), d.commit_sha.as_deref())
+    else {
+        return refuse(StatusCode::CONFLICT, "This build has no commit to fetch.");
+    };
+    match state.git.tarball(repo, commit).await {
         Ok(tarball) => (
             [(header::CONTENT_TYPE, SOURCE_CONTENT_TYPE)],
             Body::from_stream(tarball.bytes_stream()),
         )
             .into_response(),
         Err(err) => {
-            tracing::warn!(deployment = %d.id, repo = source.repo, error = %err, "builds: source");
+            tracing::warn!(deployment = %d.id, repo, error = %err, "builds: source");
             refuse(StatusCode::BAD_GATEWAY, &err.message)
         }
     }

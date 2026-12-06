@@ -22,11 +22,11 @@ struct Row {
     id: Uuid,
     service_id: Uuid,
     kind: Kind,
-    commit_sha: String,
-    commit_message: String,
-    repo: String,
-    branch: String,
-    image: String,
+    commit_sha: Option<String>,
+    commit_message: Option<String>,
+    repo: Option<String>,
+    branch: Option<String>,
+    image: Option<String>,
     image_available: bool,
     status: Status,
     error: Option<String>,
@@ -58,9 +58,9 @@ pub(super) async fn list_service_deployments(
     }
     let rows = sqlx::query_as::<_, Row>(
         "SELECT deployments.id, service_id, kind, commit_sha, commit_message,
-             COALESCE(deployments.settings -> 'source' ->> 'repo', '') AS repo,
-             COALESCE(deployments.settings -> 'source' ->> 'branch', '') AS branch,
-             image, image <> '' AND image_removed_at IS NULL AS image_available,
+             deployments.settings -> 'source' ->> 'repo' AS repo,
+             deployments.settings -> 'source' ->> 'branch' AS branch,
+             image, image IS NOT NULL AND image_removed_at IS NULL AS image_available,
              status, error, deployments.created_at, started_at,
              finished_at, users.name AS actor_name, users.email_address AS actor_email
            FROM deployments LEFT JOIN users ON users.id = deployments.actor_id
@@ -84,9 +84,9 @@ pub(super) async fn list_service_deployments(
             image_available: r.image_available,
             status: r.status.into(),
             error: r.error,
-            actor: r.actor_email.map(|email| {
-                display_name(r.actor_name.as_deref().unwrap_or_default(), &email).to_owned()
-            }),
+            actor: r
+                .actor_email
+                .map(|email| display_name(r.actor_name.as_deref(), &email).to_owned()),
             created_at: r.created_at,
             started_at: r.started_at,
             finished_at: r.finished_at,

@@ -18,7 +18,7 @@ use crate::api::AppState;
 use crate::deployments::{self, DeployError, Kind, Request};
 use crate::githost::GitError;
 use crate::registry::{self, RegistryError};
-use crate::service::{self, CredentialsError, KIND_IMAGE, KIND_REPO, Service};
+use crate::service::{self, CredentialsError, Service, SourceKind};
 use crate::store;
 
 /// How often each branch head, and each image's tag, is polled.
@@ -46,7 +46,7 @@ enum PollError {
 /// is logged and skipped; the rest go on.
 pub async fn poll_repos(state: &AppState) -> Result<(), sqlx::Error> {
     for svc in service::auto_deploying(state.store.read()).await? {
-        if svc.settings.source.kind == KIND_IMAGE {
+        if svc.settings.source.kind == SourceKind::Image {
             continue;
         }
         if let Err(err) = poll_repo(state, &svc).await {
@@ -63,7 +63,7 @@ pub async fn poll_images(state: &AppState) -> Result<(), sqlx::Error> {
     stream::iter(
         services
             .iter()
-            .filter(|svc| svc.settings.source.kind == KIND_IMAGE),
+            .filter(|svc| svc.settings.source.kind == SourceKind::Image),
     )
     .for_each_concurrent(IMAGE_POLLS, |svc| async move {
         if let Err(err) = poll_image(state, svc).await {
@@ -79,17 +79,19 @@ pub async fn poll_images(state: &AppState) -> Result<(), sqlx::Error> {
 }
 
 async fn poll_repo(state: &AppState, svc: &Service) -> Result<(), PollError> {
-    let source = &svc.settings.source;
-    let head = state.git.head(&source.repo, &source.branch).await?;
+    let Some((repo, branch)) = svc.settings.source.branch() else {
+        return Ok(());
+    };
+    let head = state.git.head(repo, branch).await?;
     if head.sha.is_empty() || svc.last_head.as_deref() == Some(head.sha.as_str()) {
         return Ok(());
     }
     let wanted = !deployments::skip_ci(&head.message) && watched(state, svc, &head.sha).await;
     let seen = Seen {
         head: &head.sha,
-        sha: &head.sha,
-        message: &head.message,
-        image: "",
+        sha: Some(&head.sha),
+        message: Some(&head.message),
+        image: None,
         wanted,
     };
     consider(state, svc, &seen).await
@@ -107,7 +109,9 @@ async fn watched(state: &AppState, svc: &Service, sha: &str) -> bool {
     if patterns.is_empty() || svc.auto_deploy_paused_at.is_some() {
         return true;
     }
-    let repo = &svc.settings.source.repo;
+    let Some((repo, _)) = svc.settings.source.branch() else {
+        return true;
+    };
     match state.git.changed_files(repo, last, sha).await {
         Ok(Some(files)) => {
             let watched = service::watches(&patterns, &files);
@@ -135,7 +139,9 @@ async fn watched(state: &AppState, svc: &Service, sha: &str) -> bool {
 /// An image service's tag, pinned to the digest it names now. An image by
 /// digest never moves, so it is never asked about.
 async fn poll_image(state: &AppState, svc: &Service) -> Result<(), PollError> {
-    let image = &svc.settings.source.image;
+    let Some(image) = svc.settings.source.image() else {
+        return Ok(());
+    };
     if image.contains('@') {
         return Ok(());
     }
@@ -147,9 +153,9 @@ async fn poll_image(state: &AppState, svc: &Service) -> Result<(), PollError> {
     }
     let seen = Seen {
         head: &pinned,
-        sha: "",
-        message: "",
-        image: &pinned,
+        sha: None,
+        message: None,
+        image: Some(&pinned),
         wanted: true,
     };
     consider(state, svc, &seen).await
@@ -161,10 +167,10 @@ struct Seen<'a> {
     /// pinned.
     head: &'a str,
     /// The commit, for a repository service.
-    sha: &'a str,
-    message: &'a str,
+    sha: Option<&'a str>,
+    message: Option<&'a str>,
     /// The image pinned, for an image service.
-    image: &'a str,
+    image: Option<&'a str>,
     /// Whether it deploys with auto-deploy on: not a commit that asks to
     /// skip, or that changes no file the service watches.
     wanted: bool,
@@ -186,7 +192,7 @@ async fn consider(state: &AppState, polled: &Service, seen: &Seen<'_>) -> Result
     };
     let (source, was) = (&svc.settings.source, &polled.settings.source);
     let same = source.kind == was.kind
-        && if source.kind == KIND_REPO {
+        && if source.kind == SourceKind::Repo {
             source.same_branch(was)
         } else {
             source.image == was.image

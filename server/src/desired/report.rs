@@ -31,6 +31,15 @@ const DEPLOY_TIMEOUT: Duration = Duration::from_mins(30);
 /// The error of a deployment [`sweep`] failed for taking too long.
 const TIMED_OUT: &str = "Not every node finished it in 30 minutes.";
 
+/// A node's word on one unit, as `unit_reports` keeps it.
+#[derive(sqlx::FromRow)]
+struct Reported {
+    server_id: Uuid,
+    #[sqlx(try_from = "String")]
+    status: UnitStatus,
+    error: Option<String>,
+}
+
 /// Keeps what `server` reported about its units, with the address of the
 /// container serving each when it is on the node's own container subnet,
 /// and moves their deployments on (see [`settle`]). It also keeps where
@@ -53,7 +62,7 @@ pub async fn record(
     started: Started,
 ) -> Result<bool, DesiredError> {
     let server_id = server.id;
-    let proxy = proxy_address(server, &report.proxy);
+    let proxy = proxy_address(server, report.proxy.as_deref());
     let mut moved = false;
     let mut tx = store.write().await?;
     node_seen(&mut tx, server, now).await?;
@@ -76,8 +85,10 @@ pub async fn record(
         };
         let (error, address) = if placed {
             (
-                (!unit.error.is_empty()).then(|| truncate(&unit.error, MAX_ERROR_BYTES)),
-                unit_address(server, &unit.address),
+                unit.error
+                    .as_deref()
+                    .map(|error| truncate(error, MAX_ERROR_BYTES)),
+                unit_address(server, unit.address.as_deref()),
             )
         } else {
             (Some(NOT_PLACED), None)
@@ -179,7 +190,7 @@ async fn settle(
         return Ok(false);
     };
     let targets = fleet.targets(svc.id, d.settings.has_volume());
-    let reports = sqlx::query_as::<_, (Uuid, String, Option<String>)>(
+    let reports = sqlx::query_as::<_, Reported>(
         "SELECT server_id, status, error FROM unit_reports
          WHERE unit_key = $1 AND deployment_id = $2 AND error IS DISTINCT FROM $3
          ORDER BY server_id",
@@ -191,18 +202,20 @@ async fn settle(
     .await?;
     let failed = reports
         .iter()
-        .find(|(server, status, _)| status == "failed" && targets.contains(server));
-    if let Some((server, _, error)) = failed {
-        let node = fleet.node(*server).map_or("a node", |n| n.name.as_str());
-        let why = error.as_deref().unwrap_or("its unit didn't deploy");
+        .find(|r| r.status == UnitStatus::Failed && targets.contains(&r.server_id));
+    if let Some(failed) = failed {
+        let node = fleet
+            .node(failed.server_id)
+            .map_or("a node", |n| n.name.as_str());
+        let why = failed.error.as_deref().unwrap_or("its unit didn't deploy");
         let error = format!("On {node}: {why}");
         deployments::set_status(&mut *conn, d.id, Status::Failed, Some(&error), now).await?;
         return Ok(true);
     }
     let succeeded: HashSet<Uuid> = reports
         .iter()
-        .filter(|(_, status, _)| status == "succeeded")
-        .map(|(server, _, _)| *server)
+        .filter(|r| r.status == UnitStatus::Succeeded)
+        .map(|r| r.server_id)
         .collect();
     // A node applying any unit holds it back while it is quiet: it applies
     // its units one at a time, so one busy with another service's unit
@@ -414,10 +427,10 @@ async fn note_server(
     if let Some(proxy) = proxy {
         moved |= set(tx, server.id, PROXY_ADDRESS, proxy).await?;
     }
-    if let Some(name) = tailnet_name(&report.tailnet_name) {
+    if let Some(name) = report.tailnet_name.as_deref().and_then(tailnet_name) {
         moved |= set(tx, server.id, TAILNET_NAME, name).await?;
     }
-    if let Some(ip) = tailnet_ip(&report.tailnet_ip) {
+    if let Some(ip) = report.tailnet_ip.as_deref().and_then(tailnet_ip) {
         moved |= set(tx, server.id, TAILNET_IP, ip).await?;
     }
     Ok(moved)
@@ -448,11 +461,11 @@ where
 
 /// The reported proxy address when it is an address on the node's own
 /// container subnet, at the proxy's peer port; else none.
-fn proxy_address(server: &Server, reported: &str) -> Option<String> {
-    if reported.is_empty() || server.deleted_at.is_some() {
+fn proxy_address(server: &Server, reported: Option<&str>) -> Option<String> {
+    if server.deleted_at.is_some() {
         return None;
     }
-    let addr = reported.parse::<SocketAddr>().ok()?;
+    let addr = reported?.parse::<SocketAddr>().ok()?;
     let on_subnet = server
         .node_index
         .is_some_and(|node| contains(&subnet(node), addr.ip()));
@@ -499,11 +512,11 @@ fn connectors(reported: &[Connector]) -> Vec<Connector> {
 
 /// The reported address of a unit's container when it is an IPv4 address
 /// on the node's own container subnet; else none.
-fn unit_address(server: &Server, reported: &str) -> Option<String> {
-    if reported.is_empty() || server.deleted_at.is_some() {
+fn unit_address(server: &Server, reported: Option<&str>) -> Option<String> {
+    if server.deleted_at.is_some() {
         return None;
     }
-    let ip = reported.parse::<IpAddr>().ok()?;
+    let ip = reported?.parse::<IpAddr>().ok()?;
     let on_subnet = server
         .node_index
         .is_some_and(|node| contains(&subnet(node), ip));

@@ -38,8 +38,15 @@ pub(super) async fn claim(
     let svc = service::get(&mut *tx, d.service_id)
         .await?
         .ok_or(sqlx::Error::RowNotFound)?;
-    let build_args = match build_args(state.vault.as_ref(), &d, &svc) {
-        Ok(args) => args,
+    let built = match (d.settings.source.branch(), d.commit_sha.as_deref()) {
+        (Some((repo, branch)), Some(commit)) => {
+            build_args(state.vault.as_ref(), &d, &svc, (repo, branch, commit))
+                .map(|args| (repo.to_owned(), commit.to_owned(), args))
+        }
+        _ => Err("it names no repository, branch and commit to build".to_owned()),
+    };
+    let (repo, commit, build_args) = match built {
+        Ok(built) => built,
         Err(why) => {
             // It can't build as made, and claiming it again won't change
             // that: it fails, and the next claim takes the next one.
@@ -63,8 +70,8 @@ pub(super) async fn claim(
     let settings = &d.settings;
     let job = BuildJob {
         id: d.id,
-        repo: settings.source.repo.clone(),
-        commit: d.commit_sha.clone(),
+        repo,
+        commit,
         root_dir: settings.source.root_dir.clone(),
         dockerfile_path: settings.source.dockerfile_path.clone(),
         build_command: settings.build_command.clone(),
@@ -84,6 +91,7 @@ fn build_args(
     vault: Option<&Vault>,
     d: &Deployment,
     svc: &Service,
+    (repo, branch, commit): (&str, &str, &str),
 ) -> Result<BTreeMap<String, String>, String> {
     let mut args = match &d.variables {
         Some(sealed) => {
@@ -94,11 +102,10 @@ fn build_args(
         }
         None => BTreeMap::new(),
     };
-    let source = &d.settings.source;
     for (name, value) in [
-        (COMMIT_SHA_ARG, d.commit_sha.clone()),
-        ("MERIDIAN_GIT_BRANCH", source.branch.clone()),
-        ("MERIDIAN_GIT_REPO", source.repo.clone()),
+        (COMMIT_SHA_ARG, commit.to_owned()),
+        ("MERIDIAN_GIT_BRANCH", branch.to_owned()),
+        ("MERIDIAN_GIT_REPO", repo.to_owned()),
         (DEPLOYMENT_ID_ARG, d.id.to_string()),
         ("MERIDIAN_SERVICE_NAME", svc.name.clone()),
         ("MERIDIAN_PROJECT_NAME", svc.project_name.clone()),

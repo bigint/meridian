@@ -113,6 +113,14 @@ impl GitError {
             kind: GitErrorKind::Other,
         }
     }
+
+    /// A source that names no repository and branch to read.
+    pub fn no_branch() -> Self {
+        Self {
+            message: "The service builds no repository branch.".to_owned(),
+            kind: GitErrorKind::NotFound,
+        }
+    }
 }
 
 /// A repository Meridian can read, for picking a service's source.

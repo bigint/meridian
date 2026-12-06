@@ -5,11 +5,12 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 // The signed-in user. `display_name` is the name, or the email address when
-// the name is blank.
+// they have none.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct User {
     pub id: Uuid,
-    pub name: String,
+    #[schema(required)]
+    pub name: Option<String>,
     pub email_address: String,
     pub display_name: String,
 }

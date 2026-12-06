@@ -147,7 +147,7 @@ export const GeneralCard = ({ location }: { location: HubLocation }) => {
 export const AccountCard = ({
   user
 }: {
-  user: { name: string; email_address: string; display_name: string };
+  user: { name: string | null; email_address: string; display_name: string };
 }) => {
   // Saving refreshes every read, the top bar's name with them.
   // The passwords never ride in the mutation's variables (React Query keeps
@@ -201,14 +201,9 @@ export const AccountCard = ({
             }}
           />
           <div className="flex items-center gap-3">
-            <Avatar
-              name={user.display_name || user.name}
-              email={user.email_address}
-            />
+            <Avatar name={user.display_name} email={user.email_address} />
             <div>
-              <div className="font-medium">
-                {user.display_name || user.name}
-              </div>
+              <div className="font-medium">{user.display_name}</div>
               <div className="text-xs text-ink-muted">{user.email_address}</div>
             </div>
           </div>
@@ -218,7 +213,7 @@ export const AccountCard = ({
               name="name"
               id="name"
               autoComplete="name"
-              defaultValue={user.name}
+              defaultValue={user.name ?? ""}
             />
           </Field>
           <Field

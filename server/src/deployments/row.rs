@@ -17,10 +17,11 @@ pub struct Deployment {
     /// Who asked for it; `None` is Meridian itself, for a push.
     pub actor_id: Option<Uuid>,
     pub kind: Kind,
-    pub commit_sha: String,
-    pub commit_message: String,
-    /// What runs: empty until a build pushes one.
-    pub image: String,
+    pub commit_sha: Option<String>,
+    /// The commit message's first line.
+    pub commit_message: Option<String>,
+    /// What runs: none until a build pushes one.
+    pub image: Option<String>,
     pub settings: Json<Settings>,
     /// The service's variables as they were, sealed as one.
     pub variables: Option<Vec<u8>>,
@@ -115,17 +116,17 @@ pub async fn current(
     .await
 }
 
-/// The service's newest deployment past `after` still on its way: queued,
+/// The service's newest deployment past `after`, if given, still on its way: queued,
 /// building or deploying.
 pub async fn coming(
     db: impl PgExecutor<'_>,
     service_id: Uuid,
-    after: Uuid,
+    after: Option<Uuid>,
 ) -> Result<Option<Deployment>, sqlx::Error> {
     sqlx::query_as::<_, Deployment>(concat!(
         "SELECT ",
         columns!(),
-        " FROM deployments WHERE service_id = $1 AND id > $2
+        " FROM deployments WHERE service_id = $1 AND ($2::uuid IS NULL OR id > $2)
               AND status IN ('queued', 'building', 'deploying')
               ORDER BY id DESC LIMIT 1"
     ))
@@ -166,9 +167,9 @@ pub(super) struct New<'a> {
     pub service_id: Uuid,
     pub actor_id: Option<Uuid>,
     pub kind: Kind,
-    pub commit_sha: &'a str,
-    pub commit_message: &'a str,
-    pub image: &'a str,
+    pub commit_sha: Option<&'a str>,
+    pub commit_message: Option<&'a str>,
+    pub image: Option<&'a str>,
     pub settings: &'a Settings,
     pub variables: Option<&'a [u8]>,
     pub status: Status,
@@ -205,12 +206,12 @@ pub(super) async fn create(
 pub(super) async fn cancel_queued(
     db: impl PgExecutor<'_>,
     service_id: Uuid,
-    keep: Uuid,
+    keep: Option<Uuid>,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE deployments SET status = 'cancelled', finished_at = $1
-         WHERE service_id = $2 AND status = 'queued' AND id != $3",
+         WHERE service_id = $2 AND status = 'queued' AND id IS DISTINCT FROM $3",
     )
     .bind(now)
     .bind(service_id)

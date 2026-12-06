@@ -71,6 +71,22 @@ pub enum Status {
 }
 
 impl Status {
+    /// Every status, in the order a deployment moves through them.
+    pub const ALL: [Self; 7] = [
+        Self::Queued,
+        Self::Building,
+        Self::Deploying,
+        Self::Active,
+        Self::Failed,
+        Self::Cancelled,
+        Self::Removed,
+    ];
+
+    /// The status `word` names, as [`Status::as_str`] spells it.
+    pub fn parse(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|status| status.as_str() == word)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Queued => "queued",
@@ -133,9 +149,10 @@ pub fn skip_ci(message: &str) -> bool {
         .any(|tag| m.contains(tag))
 }
 
-/// A commit message's first line, trimmed: what a deployment keeps.
-fn first_line(message: &str) -> &str {
-    message.lines().next().unwrap_or_default().trim()
+/// A commit message's first line, trimmed: what a deployment keeps, unless
+/// it is blank.
+fn first_line(message: &str) -> Option<&str> {
+    Some(message.lines().next()?.trim()).filter(|line| !line.is_empty())
 }
 
 /// The first `max` bytes of `text`, cut between characters: how much of an

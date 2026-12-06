@@ -52,7 +52,7 @@ const keep: Record<Filter, (d: Deployment) => boolean> = {
 // line, cut to the column; the whole text is its tooltip.
 const What = ({ deployment }: { deployment: Deployment }) => {
   if (deployment.commit_sha) {
-    const message = deployment.commit_message.split("\n")[0] ?? "";
+    const message = deployment.commit_message?.split("\n")[0] ?? "";
     return (
       <div className="flex min-w-0 items-baseline gap-2">
         <code className="shrink-0 text-ink-muted">

@@ -155,7 +155,7 @@ pub async fn remember_deleted(
          SELECT s.id, $2 FROM services s
            WHERE s.id = ANY($1)
              AND EXISTS (SELECT 1 FROM deployments d WHERE d.service_id = s.id
-                           AND COALESCE(d.settings ->> 'volume_path', '') <> '')
+                           AND d.settings ->> 'volume_path' IS NOT NULL)
          ON CONFLICT (service_id) DO NOTHING",
     )
     .bind(ids)

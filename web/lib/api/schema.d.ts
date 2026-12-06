@@ -1111,16 +1111,19 @@ export interface components {
             service_id: string;
             /** @enum {string} */
             kind: "push" | "manual" | "rollback" | "redeploy";
-            commit_sha: string;
-            commit_message: string;
+            /** @description The commit it builds; null for a deployment of an image. */
+            commit_sha: string | null;
+            /** @description That commit's message's first line. */
+            commit_message: string | null;
             /**
-             * @description The repository it builds from, `owner/name`; empty for a deployment
+             * @description The repository it builds from, `owner/name`; null for a deployment
              *     of an image.
              */
-            repo: string;
-            /** @description The branch it builds from; empty for a deployment of an image. */
-            branch: string;
-            image: string;
+            repo: string | null;
+            /** @description The branch it builds from; null for a deployment of an image. */
+            branch: string | null;
+            /** @description What it runs; null until a build pushes one. */
+            image: string | null;
             /**
              * @description Whether its image can run again: it has one, and its builder's
              *     registry hasn't given it up.
@@ -1918,7 +1921,7 @@ export interface components {
             port: number;
             /**
              * @description The path a new container must answer 2xx or 3xx at, asked for the
-             *     service's public domain, before it takes traffic. Blank waits only
+             *     service's public domain, before it takes traffic. None waits only
              *     for its port to take connections.
              */
             health_path?: string;
@@ -1932,7 +1935,7 @@ export interface components {
             /**
              * @description Where the service's volume is mounted in its container, an absolute
              *     path. A service with a volume runs on one node, and a deploy stops
-             *     it before starting the new one; blank for none.
+             *     it before starting the new one.
              */
             volume_path?: string;
             /**
@@ -1960,7 +1963,7 @@ export interface components {
             root_dir?: string;
             /**
              * @description The Dockerfile to build with, relative to the root directory, which
-             *     stays the build's context. Blank uses the root directory's
+             *     stays the build's context. None uses the root directory's
              *     `Dockerfile` when it has one, else Railpack.
              */
             dockerfile_path?: string;
@@ -1993,7 +1996,7 @@ export interface components {
         User: {
             /** Format: uuid */
             id: string;
-            name: string;
+            name: string | null;
             email_address: string;
             display_name: string;
         };

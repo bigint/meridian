@@ -24,24 +24,29 @@ pub enum RestartPolicy {
 }
 
 // What a service runs: a repository's branch, built, or an image. The parts
-// that don't apply are blank, and blank parts are left out of answers.
+// that don't apply are left out; a blank one sent is none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ServiceSource {
     #[schema(inline)]
     pub kind: SourceKind,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub repo: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub branch: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub root_dir: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub repo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub branch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub root_dir: Option<String>,
     /// The Dockerfile to build with, relative to the root directory, which
-    /// stays the build's context. Blank uses the root directory's
+    /// stays the build's context. None uses the root directory's
     /// `Dockerfile` when it has one, else Railpack.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub dockerfile_path: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub image: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub dockerfile_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub image: Option<String>,
 }
 
 // The handler checks the numbers, so they are as wide as a form can send.
@@ -53,22 +58,26 @@ pub struct ServiceRestart {
     pub max_retries: i64,
 }
 
-// A service's settings, and its draft. Blank commands, health path and
-// volume path, and no watch paths, are left out of answers.
+// A service's settings, and its draft. Commands, health path and volume
+// path it has none of, and no watch paths, are left out; a blank one sent
+// is none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ServiceSettings {
     pub source: ServiceSource,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub build_command: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub start_command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub build_command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub start_command: Option<String>,
     #[schema(value_type = isize)]
     pub port: i64,
     /// The path a new container must answer 2xx or 3xx at, asked for the
-    /// service's public domain, before it takes traffic. Blank waits only
+    /// service's public domain, before it takes traffic. None waits only
     /// for its port to take connections.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub health_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub health_path: Option<String>,
     /// How long a new container has to pass its health check, in seconds:
     /// 1 to 600.
     #[schema(value_type = isize)]
@@ -77,9 +86,10 @@ pub struct ServiceSettings {
     pub auto_deploy: bool,
     /// Where the service's volume is mounted in its container, an absolute
     /// path. A service with a volume runs on one node, and a deploy stops
-    /// it before starting the new one; blank for none.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub volume_path: String,
+    /// it before starting the new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub volume_path: Option<String>,
     /// The most memory each of its containers may use, in MiB; 0 for no
     /// limit.
     #[schema(value_type = isize)]

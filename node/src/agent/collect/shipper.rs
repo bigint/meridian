@@ -136,7 +136,7 @@ struct Queue {
     /// The batch in flight is being retried.
     retrying: bool,
     last_batch_at: Option<OffsetDateTime>,
-    last_error: String,
+    last_error: Option<String>,
     drops: Drops,
 }
 
@@ -286,7 +286,7 @@ impl ShipperTask {
         match event {
             Event::Retrying { table, error } => {
                 if let Some(queue) = self.queues.get_mut(&table) {
-                    queue.last_error = error;
+                    queue.last_error = Some(error);
                     queue.retrying = true;
                 }
             }
@@ -300,10 +300,10 @@ impl ShipperTask {
                     Outcome::Taken { skipped } => {
                         queue.drops.count(skipped);
                         queue.last_batch_at = Some(OffsetDateTime::now_utc());
-                        queue.last_error.clear();
+                        queue.last_error = None;
                     }
                     Outcome::Refused { error, rows } => {
-                        queue.last_error = error;
+                        queue.last_error = Some(error);
                         queue.drops.count(rows);
                     }
                     Outcome::Aborted => {}

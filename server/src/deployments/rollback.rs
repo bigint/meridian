@@ -33,7 +33,7 @@ pub async fn rollback(
     // Read under the write lock, as images are given up, so none goes
     // between this and the rollback.
     let went_live = matches!(old.status, Status::Active | Status::Removed);
-    if !went_live || old.image.is_empty() || old.image_removed_at.is_some() {
+    if !went_live || old.image.is_none() || old.image_removed_at.is_some() {
         return Err(DeployError::NoImage);
     }
     let svc = service::get(&mut *tx, old.service_id)
@@ -68,9 +68,9 @@ pub async fn rollback(
             service_id: svc.id,
             actor_id: Some(actor),
             kind: Kind::Rollback,
-            commit_sha: &old.commit_sha,
-            commit_message: &old.commit_message,
-            image: &old.image,
+            commit_sha: old.commit_sha.as_deref(),
+            commit_message: old.commit_message.as_deref(),
+            image: old.image.as_deref(),
             settings: &old.settings,
             variables: old.variables.as_deref(),
             status: Status::Deploying,

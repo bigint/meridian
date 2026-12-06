@@ -5,14 +5,12 @@ use std::collections::BTreeMap;
 
 use meridian_proto::agent::snapshot::{Container, DEFAULT_INTERVAL, MAX_SNAPSHOT_BYTES, Snapshot};
 use meridian_proto::agent::telemetry::{SourceHealth, Table};
+use meridian_proto::container::DEPLOYMENT_ID_LABEL;
 
 use crate::agent::config::Config;
-use crate::agent::containers::{classify, label_ids};
+use crate::agent::containers::{classify, label_id};
 use crate::agent::docker::{Docker, DockerError};
 use crate::agent::host;
-
-/// What Docker reports for a time never set.
-const DOCKER_ZERO_TIME: &str = "0001-01-01";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SnapshotError {
@@ -80,11 +78,6 @@ async fn containers(docker: &Docker) -> Result<Vec<Container>, DockerError> {
         let Some(class) = classify(&inspected.name, &inspected.labels) else {
             continue;
         };
-        let started_at = if inspected.started_at.starts_with(DOCKER_ZERO_TIME) {
-            String::new()
-        } else {
-            inspected.started_at
-        };
         out.push(Container {
             id: inspected.id,
             name: inspected.name,
@@ -94,8 +87,8 @@ async fn containers(docker: &Docker) -> Result<Vec<Container>, DockerError> {
             kind: class.kind,
             state: inspected.status,
             health: inspected.health,
-            started_at,
-            deployment: label_ids(&inspected.labels).deployment,
+            started_at: inspected.started_at,
+            deployment: label_id(&inspected.labels, DEPLOYMENT_ID_LABEL),
         });
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));

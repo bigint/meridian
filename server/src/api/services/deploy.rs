@@ -10,14 +10,14 @@ use meridian_proto::runtime::report;
 use uuid::Uuid;
 
 use super::convert::{deployment_out, deployment_with_actor};
-use super::{deploy_error, deployed, head, pin};
+use super::{Target, deploy_error, deployed, head, pin};
 use crate::api::github::github_failure;
 use crate::api::model::{AutoDeployInput, Deployment, ErrorBody, IdParams};
 use crate::api::{ApiError, AppState, ClientIp, JsonBody, Path, SignedIn};
 use crate::auth::{DEPLOY_RETRY_AFTER, User};
-use crate::deployments::{self, DeployError, Head, Kind, Request};
+use crate::deployments::{self, DeployError, Head, Kind};
 use crate::githost::GitError;
-use crate::service::{self, KIND_REPO};
+use crate::service::{self, SourceKind};
 use crate::store;
 
 const MSG_TOO_MANY: &str = "Too many deploys; try again in a minute.";
@@ -66,7 +66,7 @@ pub(super) async fn apply_service(
         .map_err(|err| deploy_error(err, "service"))?;
     drop(conn);
     let head = if build {
-        match head(&state, &source.repo, &source.branch).await {
+        match head(&state, &source).await {
             Ok(head) => Some(head),
             Err(err) => {
                 tracing::warn!(service = %id, error = %err, "read a branch head");
@@ -84,7 +84,7 @@ pub(super) async fn apply_service(
         id,
         user.id,
         head.as_ref().map(|head| (&source, head)),
-        &image,
+        image.as_deref(),
         store::now(),
     )
     .await
@@ -127,7 +127,7 @@ pub(super) async fn redeploy_service(
         state.vault.as_ref(),
         id,
         user.id,
-        &image,
+        image.as_deref(),
         store::now(),
     )
     .await
@@ -161,10 +161,10 @@ pub(super) async fn deploy_latest_service(
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
     let source = svc.settings.0.source;
-    if source.kind != KIND_REPO {
+    if source.kind != SourceKind::Repo {
         return Err(deploy_error(DeployError::NotRepository, "service"));
     }
-    let head = match head(&state, &source.repo, &source.branch).await {
+    let head = match head(&state, &source).await {
         Ok(head) => head,
         Err(err) => {
             tracing::warn!(service = %id, error = %err, "read a branch head");
@@ -201,10 +201,10 @@ async fn know_head(state: &AppState, id: Uuid) -> Result<(), KnowHeadError> {
         return Ok(());
     };
     let source = &svc.settings.source;
-    if svc.last_head.is_some() || source.kind != KIND_REPO {
+    if svc.last_head.is_some() || source.kind != SourceKind::Repo {
         return Ok(());
     }
-    let head = head(state, &source.repo, &source.branch).await?;
+    let head = head(state, source).await?;
     let mut tx = state.store.write().await?;
     let unchanged = service::get(&mut *tx, id)
         .await?
@@ -338,21 +338,19 @@ pub(super) async fn set_service_auto_deploy(
     let source = &settings.source;
     let catch_up_to = if !resumes {
         None
-    } else if source.kind == KIND_REPO {
-        match head(&state, &source.repo, &source.branch).await {
-            Ok(head) => Some((head, String::new())),
+    } else if source.kind == SourceKind::Repo {
+        match head(&state, source).await {
+            Ok(head) => Some(Target::Commit(head)),
             Err(err) => {
                 tracing::warn!(service = %svc.id, error = %err, "read a branch head");
-                let head = Head {
-                    sha: svc.last_head.clone().unwrap_or_default(),
-                    message: String::new(),
-                };
-                Some((head, String::new()))
+                svc.last_head
+                    .clone()
+                    .map(|sha| Target::Commit(Head { sha, message: None }))
             }
         }
     } else {
         match pin(&state, svc.id, source).await {
-            Ok(image) => Some((Head::default(), image)),
+            Ok(image) => image.map(Target::Image),
             Err(err) => {
                 tracing::warn!(service = %svc.id, error = ?err, "pin an image");
                 None
@@ -374,45 +372,23 @@ pub(super) async fn set_service_auto_deploy(
         .await?;
     }
     tx.commit().await?;
-    if let Some((head, image)) =
-        catch_up_to.filter(|(head, image)| !head.sha.is_empty() || !image.is_empty())
-    {
-        catch_up(&state, id, &head, &image, user.id).await?;
+    if let Some(to) = catch_up_to {
+        catch_up(&state, id, &to, user.id).await?;
     }
     state.changed();
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Queues a build of `head`, or a deployment of an image service's pinned
-/// `image`, unless it is what the service runs. A service that can't
+/// Queues a build of a branch head, or a deployment of an image service's
+/// pinned image, unless it is what the service runs. A service that can't
 /// deploy, such as one whose variables need `MERIDIAN_SECRETS_KEY`, or
 /// whose image changed meanwhile, stays as it is.
-async fn catch_up(
-    state: &AppState,
-    id: Uuid,
-    head: &Head,
-    image: &str,
-    actor: Uuid,
-) -> Result<(), ApiError> {
+async fn catch_up(state: &AppState, id: Uuid, to: &Target, actor: Uuid) -> Result<(), ApiError> {
     let active = deployments::active(state.store.read(), id).await?;
-    let runs = active.as_ref().is_some_and(|d| {
-        if image.is_empty() {
-            d.commit_sha == head.sha
-        } else {
-            d.image == image
-        }
-    });
-    if runs {
+    if active.as_ref().is_some_and(|d| to.runs(d)) {
         return Ok(());
     }
-    let request = Request {
-        service_id: id,
-        kind: Kind::Manual,
-        sha: &head.sha,
-        message: &head.message,
-        image,
-        actor: Some(actor),
-    };
+    let request = to.request(id, Kind::Manual, actor);
     match deployments::queue(&state.store, state.vault.as_ref(), &request, store::now()).await {
         Ok(_) => Ok(()),
         Err(err @ (DeployError::NoVault | DeployError::NotFound | DeployError::SourceChanged)) => {

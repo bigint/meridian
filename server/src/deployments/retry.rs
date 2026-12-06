@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::queue::{Request, enqueue};
 use super::row::{self, Deployment};
 use super::{DeployError, Kind, Status};
-use crate::service::{self, KIND_REPO};
+use crate::service::{self, SourceKind};
 use crate::store::Store;
 use crate::vault::Vault;
 
@@ -34,13 +34,13 @@ pub async fn retry(
         .ok_or(DeployError::NotFound)?;
     let source = &svc.settings.source;
     let retryable = matches!(old.status, Status::Failed | Status::Cancelled)
-        && !old.commit_sha.is_empty()
-        && source.kind == KIND_REPO
+        && old.commit_sha.is_some()
+        && source.kind == SourceKind::Repo
         && old.settings.source.same_branch(source);
     if !retryable {
         return Err(DeployError::NotRetryable);
     }
-    let superseded = row::coming(&mut *tx, svc.id, old.id).await?.is_some()
+    let superseded = row::coming(&mut *tx, svc.id, Some(old.id)).await?.is_some()
         || row::active(&mut *tx, svc.id)
             .await?
             .is_some_and(|active| active.id > old.id);
@@ -50,9 +50,9 @@ pub async fn retry(
     let request = Request {
         service_id: svc.id,
         kind: Kind::Redeploy,
-        sha: &old.commit_sha,
-        message: &old.commit_message,
-        image: "",
+        sha: old.commit_sha.as_deref(),
+        message: old.commit_message.as_deref(),
+        image: None,
         actor: Some(actor),
     };
     let deployment = enqueue(&mut tx, vault, &request, false, now).await?;

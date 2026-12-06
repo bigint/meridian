@@ -64,7 +64,7 @@ pub async fn refuse(outbox: &Outbox, container: &str, why: &str) {
     let reply = LogReply {
         container: container.to_owned(),
         off: false,
-        refused: why.to_owned(),
+        refused: Some(why.to_owned()),
     };
     outbox
         .send(&AgentFrame::Logs(LogsFrame::Reply(reply)))

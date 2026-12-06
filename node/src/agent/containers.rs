@@ -14,11 +14,11 @@ use meridian_proto::container::{
 #[derive(Debug)]
 pub struct Class {
     pub kind: ContainerKind,
-    /// Its `service` label; empty for the proxy.
-    pub service: String,
+    /// Its `service` label; none for the proxy.
+    pub service: Option<String>,
     /// Its `meridian.version` label, which a container renamed out of a
-    /// new one's way still carries; empty for the proxy.
-    pub version: String,
+    /// new one's way still carries; none for the proxy.
+    pub version: Option<String>,
 }
 
 /// Whether a container is Meridian's. An app carries a `service` label
@@ -30,30 +30,35 @@ pub fn classify(name: &str, labels: &HashMap<String, String>) -> Option<Class> {
     if service_of_app(service).is_some() {
         return Some(Class {
             kind: ContainerKind::App,
-            service: service.to_owned(),
-            version: label(VERSION_LABEL).to_owned(),
+            service: Some(service.to_owned()),
+            version: Some(label(VERSION_LABEL))
+                .filter(|version| !version.is_empty())
+                .map(str::to_owned),
         });
     }
-    (name == PROXY_NAME).then(|| Class {
+    (name == PROXY_NAME).then_some(Class {
         kind: ContainerKind::Proxy,
-        service: String::new(),
-        version: String::new(),
+        service: None,
+        version: None,
     })
 }
 
 /// The Meridian ids in a container's labels; nil for one it doesn't carry.
 pub fn label_ids(labels: &HashMap<String, String>) -> Ids {
-    let id = |key: &str| {
-        labels
-            .get(key)
-            .and_then(|value| value.trim().parse::<Uuid>().ok())
-            .unwrap_or_default()
-    };
+    let id = |key: &str| label_id(labels, key).unwrap_or_default();
     Ids {
         project: id(PROJECT_ID_LABEL),
         service: id(SERVICE_ID_LABEL),
         deployment: id(DEPLOYMENT_ID_LABEL),
     }
+}
+
+/// The id a container's label `key` holds, when it holds one.
+pub fn label_id(labels: &HashMap<String, String>, key: &str) -> Option<Uuid> {
+    labels
+        .get(key)
+        .and_then(|value| value.trim().parse::<Uuid>().ok())
+        .filter(|id| !id.is_nil())
 }
 
 /// A full container id: 64 lowercase hex digits.

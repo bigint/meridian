@@ -133,7 +133,9 @@ export const ActiveDeployment = ({
               )}
             </div>
             <p className="text-base/6 font-semibold wrap-anywhere">
-              {active.commit_message || shortImage(active.image) || "No commit"}
+              {active.commit_message ||
+                (active.image && shortImage(active.image)) ||
+                "No commit"}
             </p>
             <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-ink-muted">
               <span className="inline-flex items-center gap-1.5">

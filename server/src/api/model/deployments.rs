@@ -34,14 +34,22 @@ pub struct Deployment {
     pub service_id: Uuid,
     #[schema(inline)]
     pub kind: DeploymentKind,
-    pub commit_sha: String,
-    pub commit_message: String,
-    /// The repository it builds from, `owner/name`; empty for a deployment
+    /// The commit it builds; null for a deployment of an image.
+    #[schema(required)]
+    pub commit_sha: Option<String>,
+    /// That commit's message's first line.
+    #[schema(required)]
+    pub commit_message: Option<String>,
+    /// The repository it builds from, `owner/name`; null for a deployment
     /// of an image.
-    pub repo: String,
-    /// The branch it builds from; empty for a deployment of an image.
-    pub branch: String,
-    pub image: String,
+    #[schema(required)]
+    pub repo: Option<String>,
+    /// The branch it builds from; null for a deployment of an image.
+    #[schema(required)]
+    pub branch: Option<String>,
+    /// What it runs; null until a build pushes one.
+    #[schema(required)]
+    pub image: Option<String>,
     /// Whether its image can run again: it has one, and its builder's
     /// registry hasn't given it up.
     pub image_available: bool,

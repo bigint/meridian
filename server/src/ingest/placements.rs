@@ -12,16 +12,16 @@ use super::snapshot::{Container, Snapshot};
 use crate::desired;
 
 /// The columns pages show, compared to decide which rows a snapshot
-/// changes. Absent text compares as empty, as it reads on a page.
+/// changes.
 #[derive(Debug, PartialEq, Eq)]
 struct Shown {
     name: String,
-    kind: String,
-    service: String,
-    image: String,
-    version: String,
-    state: String,
-    health: String,
+    kind: ContainerKind,
+    service: Option<String>,
+    image: Option<String>,
+    version: Option<String>,
+    state: Option<String>,
+    health: Option<String>,
     service_id: Option<Uuid>,
     deployment_id: Option<Uuid>,
     started_at: Option<i64>,
@@ -32,7 +32,8 @@ struct Shown {
 struct Stored {
     container_id: String,
     name: String,
-    kind: String,
+    #[sqlx(try_from = "String")]
+    kind: ContainerKind,
     service_id: Option<Uuid>,
     service: Option<String>,
     image: Option<String>,
@@ -65,11 +66,11 @@ pub async fn record(
         let shown = Shown {
             name: p.name,
             kind: p.kind,
-            service: p.service.unwrap_or_default(),
-            image: p.image.unwrap_or_default(),
-            version: p.version.unwrap_or_default(),
-            state: p.state.unwrap_or_default(),
-            health: p.health.unwrap_or_default(),
+            service: p.service,
+            image: p.image,
+            version: p.version,
+            state: p.state,
+            health: p.health,
             service_id: p.service_id,
             deployment_id: p.deployment_id,
             started_at: p.started_at.map(time::OffsetDateTime::unix_timestamp),
@@ -84,17 +85,19 @@ pub async fn record(
         if container.id.is_empty() || !seen.insert(container.id.as_str()) {
             continue;
         }
-        let service_id = (container.kind == ContainerKind::App)
-            .then(|| services.get(&container.service).copied())
-            .flatten();
+        let service_id = container
+            .service
+            .as_ref()
+            .filter(|_| container.kind == ContainerKind::App)
+            .and_then(|service| services.get(service).copied());
         let next = Shown {
             name: container.name.clone(),
-            kind: container.kind.as_str().to_owned(),
-            service: present(&container.service).unwrap_or_default().to_owned(),
-            image: container.image.clone(),
-            version: present(&container.version).unwrap_or_default().to_owned(),
-            state: present(&container.state).unwrap_or_default().to_owned(),
-            health: present(&container.health).unwrap_or_default().to_owned(),
+            kind: container.kind,
+            service: container.service.clone(),
+            image: Some(container.image.clone()).filter(|image| !image.is_empty()),
+            version: container.version.clone(),
+            state: container.state.clone(),
+            health: container.health.clone(),
             service_id,
             deployment_id: container.deployment,
             started_at: container
@@ -128,10 +131,6 @@ async fn upsert(
     service_id: Option<Uuid>,
 ) -> Result<(), sqlx::Error> {
     let kind = container.kind.as_str();
-    let service = present(&container.service);
-    let version = present(&container.version);
-    let state = present(&container.state);
-    let health = present(&container.health);
     // Whole seconds, as the comparison in record reads them.
     let started_at = container
         .started_at
@@ -151,11 +150,11 @@ async fn upsert(
     .bind(&container.name)
     .bind(kind)
     .bind(service_id)
-    .bind(service)
-    .bind(&container.image)
-    .bind(version)
-    .bind(state)
-    .bind(health)
+    .bind(&container.service)
+    .bind(Some(&container.image).filter(|image| !image.is_empty()))
+    .bind(&container.version)
+    .bind(&container.state)
+    .bind(&container.health)
     .bind(started_at)
     .bind(container.deployment)
     .execute(db)
@@ -176,10 +175,13 @@ async fn service_ids(
 ) -> Result<HashMap<String, Uuid>, sqlx::Error> {
     let mut out = HashMap::new();
     for container in &snapshot.containers {
-        if container.kind != ContainerKind::App || out.contains_key(&container.service) {
+        let Some(service) = container.service.as_ref() else {
+            continue;
+        };
+        if container.kind != ContainerKind::App || out.contains_key(service) {
             continue;
         }
-        let Some(id) = service_of_app(&container.service) else {
+        let Some(id) = service_of_app(service) else {
             continue;
         };
         let exists =
@@ -188,13 +190,8 @@ async fn service_ids(
                 .fetch_one(&mut *db)
                 .await?;
         if exists && desired::ran_on(&mut *db, server, id).await? {
-            out.insert(container.service.clone(), id);
+            out.insert(service.clone(), id);
         }
     }
     Ok(out)
-}
-
-/// Text worth keeping: blank text is kept as absent.
-fn present(text: &str) -> Option<&str> {
-    (!text.trim().is_empty()).then_some(text)
 }

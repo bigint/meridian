@@ -175,7 +175,7 @@ fn log_shipping(server: &servers::Server) -> Option<LogShipping> {
     Some(LogShipping {
         last_batch_at: logs.last_batch_at,
         rows_dropped_1h: i64::try_from(logs.rows_dropped_1h).unwrap_or(i64::MAX),
-        last_error: Some(logs.last_error).filter(|e| !e.is_empty()),
+        last_error: logs.last_error,
     })
 }
 

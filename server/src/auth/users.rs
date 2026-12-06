@@ -14,21 +14,28 @@ use crate::store::{self, Store};
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
 pub struct User {
     pub id: Uuid,
-    pub name: String,
+    pub name: Option<String>,
     pub email_address: String,
 }
 
 impl User {
-    /// The name, or the email address when the name is blank.
+    /// The name, or the email address when there is none.
     pub fn display_name(&self) -> &str {
-        display_name(&self.name, &self.email_address)
+        display_name(self.name.as_deref(), &self.email_address)
     }
 }
 
-/// The name a user goes by: their `name`, or their `email` address when the
-/// name is blank.
-pub fn display_name<'a>(name: &'a str, email: &'a str) -> &'a str {
-    if name.trim().is_empty() { email } else { name }
+/// The name a user goes by: their `name`, or their `email` address when
+/// they have none.
+pub fn display_name<'a>(name: Option<&'a str>, email: &'a str) -> &'a str {
+    name.unwrap_or(email)
+}
+
+/// A name as a form gives it: trimmed, and none when blank.
+fn given_name(name: &str) -> Option<String> {
+    Some(name.trim())
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
 }
 
 /// Sets a new password for the one user, for `meridian reset-password`: the
@@ -196,7 +203,7 @@ impl Auth {
         {
             return Err(AuthError::InvalidCredentials);
         }
-        let row = sqlx::query_as::<_, (Uuid, String, String, String)>(
+        let row = sqlx::query_as::<_, (Uuid, Option<String>, String, String)>(
             "SELECT id, name, email_address, password_hash FROM users WHERE email_address = $1",
         )
         .bind(email)
@@ -242,7 +249,7 @@ impl Auth {
             return Err(AuthError::FirstRunClosed);
         }
         let hash = password::hash(form.password).await?;
-        let name = form.name.trim().to_owned();
+        let name = given_name(&form.name);
         let at = store::now();
         let mut tx = self
             .store()
@@ -339,7 +346,7 @@ impl Auth {
         };
 
         let now = store::now();
-        let name = form.name.trim().to_owned();
+        let name = given_name(&form.name);
         let mut tx = self
             .store()
             .write()

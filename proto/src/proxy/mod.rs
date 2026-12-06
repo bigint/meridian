@@ -39,10 +39,9 @@ pub struct Mesh {
     pub routes: Routes,
     #[serde(default)]
     pub peers: Peers,
-    /// The node's region, its hop in each request's `X-Meridian-Trace`;
-    /// empty for none.
-    #[serde(default)]
-    pub region: String,
+    /// The node's region, its hop in each request's `X-Meridian-Trace`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
 }
 
 /// One routed application: requests for any of its hosts go to its target.

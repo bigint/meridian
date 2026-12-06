@@ -134,7 +134,7 @@ const SECRET_ENV: &str = "MERIDIAN_SECRET_";
 /// The steps that build `job` from the checkout in `work` and export it to
 /// [`image_dir`].
 pub(super) async fn plan(work: &Path, job: &BuildJob) -> Result<Vec<Step>, PlanError> {
-    let root = root_dir(&source_dir(work), &job.root_dir).await?;
+    let root = root_dir(&source_dir(work), job.root_dir.as_deref()).await?;
     // An unpacked layout, written by buildctl here on the builder's side.
     let export = |step: Step| {
         let mut output = OsString::from("type=oci,tar=false,dest=");
@@ -147,9 +147,9 @@ pub(super) async fn plan(work: &Path, job: &BuildJob) -> Result<Vec<Step>, PlanE
         arg
     };
 
-    if let Some(file) = dockerfile(&root, &job.dockerfile_path).await? {
+    if let Some(file) = dockerfile(&root, job.dockerfile_path.as_deref()).await? {
         let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
-            return Err(PlanError::Dockerfile(job.dockerfile_path.clone()));
+            return Err(PlanError::Dockerfile(file.display().to_string()));
         };
         let mut step = Step::new("buildctl")
             .arg("build")
@@ -177,11 +177,11 @@ pub(super) async fn plan(work: &Path, job: &BuildJob) -> Result<Vec<Step>, PlanE
         .arg(&root)
         .arg("--plan-out")
         .arg(plan.join("railpack-plan.json"));
-    if !job.build_command.is_empty() {
-        prepare = prepare.arg("--build-cmd").arg(&job.build_command);
+    if let Some(command) = &job.build_command {
+        prepare = prepare.arg("--build-cmd").arg(command);
     }
-    if !job.start_command.is_empty() {
-        prepare = prepare.arg("--start-cmd").arg(&job.start_command);
+    if let Some(command) = &job.start_command {
+        prepare = prepare.arg("--start-cmd").arg(command);
     }
     // Railpack reads its own settings, `RAILPACK_*`, from these too, and
     // lists every one in the plan as a secret its steps mount.
@@ -232,15 +232,15 @@ fn secrets_hash(job: &BuildJob) -> String {
 /// The Dockerfile to build with: `relative` inside `root` when it is set,
 /// a file reached without leaving `root`, even through a symlink; else
 /// `root`'s own `Dockerfile` when it has one, and `None` for Railpack.
-async fn dockerfile(root: &Path, relative: &str) -> Result<Option<PathBuf>, PlanError> {
-    let trimmed = relative.trim_matches('/');
-    if trimmed.is_empty() {
+async fn dockerfile(root: &Path, relative: Option<&str>) -> Result<Option<PathBuf>, PlanError> {
+    let Some(relative) = relative.filter(|r| !r.trim_matches('/').is_empty()) else {
         let file = root.join("Dockerfile");
         let found = tokio::fs::metadata(&file)
             .await
             .is_ok_and(|meta| meta.is_file());
         return Ok(found.then_some(file));
-    }
+    };
+    let trimmed = relative.trim_matches('/');
     let missing = || PlanError::Dockerfile(relative.to_owned());
     let clean = inside(Path::new(""), Path::new(trimmed)).ok_or_else(missing)?;
     let file = root.join(clean);
@@ -261,12 +261,12 @@ async fn dockerfile(root: &Path, relative: &str) -> Result<Option<PathBuf>, Plan
 
 /// The service's root directory inside the checkout `src`: a directory that
 /// exists there, reached without leaving `src`, even through a symlink.
-async fn root_dir(src: &Path, relative: &str) -> Result<PathBuf, PlanError> {
+async fn root_dir(src: &Path, relative: Option<&str>) -> Result<PathBuf, PlanError> {
+    let Some(relative) = relative.filter(|r| !r.trim_matches('/').is_empty()) else {
+        return Ok(src.to_owned());
+    };
     let missing = || PlanError::RootDir(relative.to_owned());
     let trimmed = relative.trim_matches('/');
-    if trimmed.is_empty() {
-        return Ok(src.to_owned());
-    }
     let clean = inside(Path::new(""), Path::new(trimmed)).ok_or_else(missing)?;
     let root = src.join(clean);
     let real = tokio::fs::canonicalize(&root)

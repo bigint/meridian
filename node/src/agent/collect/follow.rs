@@ -506,9 +506,9 @@ async fn stopped(cx: &StreamContext, id: &str) -> bool {
 /// an hour ago. That time itself is excluded.
 fn start_point(inspected: &Inspected) -> OffsetDateTime {
     let mut from = OffsetDateTime::now_utc() - MAX_LOOKBACK;
-    if let Some(started) = docker_time(&inspected.started_at) {
+    if let Some(started) = inspected.started_at.as_deref().and_then(docker_time) {
         let mut start = started - START_SLACK;
-        if let Some(finished) = docker_time(&inspected.finished_at)
+        if let Some(finished) = inspected.finished_at.as_deref().and_then(docker_time)
             && finished < started
             && finished > start
         {

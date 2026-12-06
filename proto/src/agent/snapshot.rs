@@ -70,22 +70,26 @@ pub struct Container {
     pub name: String,
     /// The image the container was created from, as configured.
     pub image: String,
-    /// Its `service` label: the app, `svc-<id>`; empty for the proxy.
-    pub service: String,
-    /// Its `meridian.version` label: the image tag it was made from; empty
+    /// Its `service` label: the app, `svc-<id>`; none for the proxy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+    /// Its `meridian.version` label: the image tag it was made from; none
     /// for the proxy.
-    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
     pub kind: ContainerKind,
     /// Docker's state: `running`, `exited` and so on.
     pub state: String,
-    /// Docker's health status; empty without a health check.
-    pub health: String,
-    /// When it last started, as Docker wrote it (RFC 3339); empty when it
+    /// Docker's health status; none without a health check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<String>,
+    /// When it last started, as Docker wrote it (RFC 3339); none when it
     /// never has.
-    pub started_at: String,
-    /// Its `meridian.deployment` label; nil without one.
-    #[serde(default, skip_serializing_if = "Uuid::is_nil")]
-    pub deployment: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    /// Its `meridian.deployment` label, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployment: Option<Uuid>,
 }
 
 /// What a container is to Meridian.
@@ -104,5 +108,19 @@ impl ContainerKind {
             Self::App => "app",
             Self::Proxy => "proxy",
         }
+    }
+}
+
+impl TryFrom<String> for ContainerKind {
+    type Error = crate::UnknownWord;
+
+    fn try_from(word: String) -> Result<Self, Self::Error> {
+        [Self::App, Self::Proxy]
+            .into_iter()
+            .find(|kind| kind.as_str() == word)
+            .ok_or(crate::UnknownWord {
+                kind: "container kind",
+                word,
+            })
     }
 }

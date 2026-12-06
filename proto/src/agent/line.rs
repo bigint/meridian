@@ -167,8 +167,8 @@ pub struct LogReply {
     pub off: bool,
     /// Why the agent won't tail this container: too many tailed already,
     /// no such container, or Docker failed.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub refused: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
 }
 
 /// One log line.

@@ -62,6 +62,12 @@ pub struct Listed {
     pub state: String,
 }
 
+/// Whether a time Docker wrote is one: not blank, nor Docker's zero time,
+/// which it writes for a container that never started or stopped.
+fn is_set(at: &str) -> bool {
+    !at.is_empty() && !at.starts_with("0001-01-01")
+}
+
 /// A container as inspect shows it: only the fields the agent reports.
 #[derive(Debug)]
 pub struct Inspected {
@@ -70,12 +76,12 @@ pub struct Inspected {
     pub image: String,
     pub labels: HashMap<String, String>,
     pub status: String,
-    /// Docker's health status; empty without a health check.
-    pub health: String,
-    /// RFC 3339 as Docker wrote it; Docker's zero time when never started.
-    pub started_at: String,
+    /// Docker's health status; none without a health check.
+    pub health: Option<String>,
+    /// RFC 3339 as Docker wrote it; none when it never started.
+    pub started_at: Option<String>,
     /// The previous run's end, while running.
-    pub finished_at: String,
+    pub finished_at: Option<String>,
     nano_cpus: i64,
     cpu_quota: i64,
     cpu_period: i64,
@@ -179,9 +185,10 @@ impl From<ContainerInspectResponse> for Inspected {
             health: state
                 .health
                 .and_then(|health| health.status)
-                .map_or_default(|status| status.to_string()),
-            started_at: state.started_at.unwrap_or_default(),
-            finished_at: state.finished_at.unwrap_or_default(),
+                .map(|status| status.to_string())
+                .filter(|status| !status.is_empty()),
+            started_at: state.started_at.filter(|at| is_set(at)),
+            finished_at: state.finished_at.filter(|at| is_set(at)),
             nano_cpus: host.nano_cpus.unwrap_or_default(),
             cpu_quota: host.cpu_quota.unwrap_or_default(),
             cpu_period: host.cpu_period.unwrap_or_default(),

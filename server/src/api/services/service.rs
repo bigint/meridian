@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::convert::{changes, deployment_with_actor, settings_out, source_in};
 use super::registry::{credentials_error, credentials_in};
 use super::{
-    MSG_BAD_NAME, MSG_NO_VAULT, deployed, head, is_foreign_key, is_unique, nodes, pin_with,
+    MSG_BAD_NAME, MSG_NO_VAULT, Target, deployed, head, is_foreign_key, is_unique, nodes, pin_with,
 };
 use crate::api::github::github_failure;
 use crate::api::model::{
@@ -19,10 +19,10 @@ use crate::api::model::{
     ServiceInput,
 };
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
-use crate::deployments::{self, Kind, Request};
+use crate::deployments::{self, Kind};
 use crate::form::FieldErrors;
 use crate::placement::Targets;
-use crate::service::{self, KIND_IMAGE, Settings, valid_name};
+use crate::service::{self, Settings, SourceKind, valid_name};
 use crate::store;
 
 /// Make a service and queue its first deployment
@@ -55,7 +55,7 @@ pub(super) async fn create_service(
     }
     let name = input.name.trim().to_owned();
     let source = source_in(input.source);
-    let mut settings = Settings::defaults(&source.kind);
+    let mut settings = Settings::defaults(source.kind);
     settings.source = source;
     if let Some(port) = input.port {
         settings.port = port;
@@ -67,14 +67,16 @@ pub(super) async fn create_service(
     invalid.into_result()?;
     // Credentials only mean something to an image someone else built.
     let auth = match input.registry {
-        Some(registry) if settings.source.kind == KIND_IMAGE => Some(credentials_in(registry)?),
+        Some(registry) if settings.source.kind == SourceKind::Image => {
+            Some(credentials_in(registry)?)
+        }
         _ => None,
     };
     let vault = match (&auth, state.vault.as_ref()) {
         (Some(_), None) => return Err(ApiError::message(StatusCode::CONFLICT, MSG_NO_VAULT)),
         (_, vault) => vault,
     };
-    let (head, image) = first(&state, &settings, auth.as_ref()).await?;
+    let target = first(&state, &settings, auth.as_ref()).await?;
 
     let now = store::now();
     let mut tx = state.store.write().await?;
@@ -100,26 +102,12 @@ pub(super) async fn create_service(
         Err(err) if is_foreign_key(&err) => return Err(ApiError::not_found("project")),
         Err(err) => return Err(err.into()),
     };
-    if let (Some(auth), Some(vault)) = (&auth, vault) {
-        service::set_credentials(
-            &mut *tx,
-            vault,
-            service_id,
-            &settings.source.image,
-            auth,
-            now,
-        )
-        .await
-        .map_err(credentials_error)?;
+    if let (Some(auth), Some(vault), Some(image)) = (&auth, vault, settings.source.image()) {
+        service::set_credentials(&mut *tx, vault, service_id, image, auth, now)
+            .await
+            .map_err(credentials_error)?;
     }
-    let request = Request {
-        service_id,
-        kind: Kind::Manual,
-        sha: &head.sha,
-        message: &head.message,
-        image: &image,
-        actor: Some(user.id),
-    };
+    let request = target.request(service_id, Kind::Manual, user.id);
     let d = deployments::queue_tx(&mut tx, state.vault.as_ref(), &request, now)
         .await
         .map_err(ApiError::internal)?;
@@ -140,14 +128,13 @@ async fn first(
     state: &AppState,
     settings: &Settings,
     auth: Option<&RegistryAuth>,
-) -> Result<(deployments::Head, String), ApiError> {
+) -> Result<Target, ApiError> {
     let source = &settings.source;
-    if source.kind == KIND_IMAGE {
-        let image = pin_with(state, &source.image, auth).await?;
-        return Ok((deployments::Head::default(), image));
+    if let Some(image) = source.image() {
+        return Ok(Target::Image(pin_with(state, image, auth).await?));
     }
-    match head(state, &source.repo, &source.branch).await {
-        Ok(head) => Ok((head, String::new())),
+    match head(state, source).await {
+        Ok(head) => Ok(Target::Commit(head)),
         Err(err) => {
             tracing::warn!(repo = source.repo, error = %err, "read a branch head");
             Err(github_failure(err))
@@ -174,7 +161,7 @@ pub(super) async fn get_service(
     let svc = service::get(&mut *conn, id)
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
-    let settings = settings_out(&svc.settings).map_err(ApiError::internal)?;
+    let settings = settings_out(&svc.settings);
     let domains = service::domains(&mut *conn, svc.id).await?;
     let registry = service::registry_account(&mut *conn, svc.id)
         .await?
@@ -188,7 +175,7 @@ pub(super) async fn get_service(
     let draft = match &svc.draft {
         Some(draft) => {
             pending_changes = changes(&svc.settings, draft);
-            Some(settings_out(draft).map_err(ApiError::internal)?)
+            Some(settings_out(draft))
         }
         None => None,
     };

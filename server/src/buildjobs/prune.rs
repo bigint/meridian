@@ -132,7 +132,7 @@ async fn hand_out(
                 "UPDATE deployments SET image_removed_at = $1
                  WHERE image_removed_at IS NULL
                    AND (id = ANY($2) OR image IN (
-                     SELECT image FROM deployments WHERE id = ANY($2) AND image <> ''))",
+                     SELECT image FROM deployments WHERE id = ANY($2) AND image IS NOT NULL))",
             )
             .bind(now)
             .bind(&ids)
@@ -166,11 +166,11 @@ async fn unkept(
     sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
         "WITH kept AS (
            SELECT image FROM deployments
-            WHERE status IN ('deploying', 'active') AND image <> ''
+            WHERE status IN ('deploying', 'active') AND image IS NOT NULL
            UNION ALL
            SELECT image FROM (
              SELECT image, row_number() OVER (PARTITION BY service_id ORDER BY id DESC) AS n
-               FROM deployments WHERE status IN ('active', 'removed') AND image <> ''
+               FROM deployments WHERE status IN ('active', 'removed') AND image IS NOT NULL
            ) newest WHERE n <= $2
            UNION ALL
            SELECT d.image FROM placements p JOIN deployments d ON d.id = p.deployment_id

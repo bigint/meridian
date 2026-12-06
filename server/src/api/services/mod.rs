@@ -35,11 +35,11 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::{ApiError, AppState};
-use crate::deployments::{self, DeployError, Head, Status};
+use crate::deployments::{self, DeployError, Head, Kind, Request, Status};
 use crate::githost::GitError;
 use crate::placement;
 use crate::registry::{self as registries, RegistryError, RegistryErrorKind};
-use crate::service::{CredentialsError, KIND_IMAGE, Source, credentials};
+use crate::service::{CredentialsError, Source, credentials};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -111,12 +111,48 @@ fn is_foreign_key(err: &sqlx::Error) -> bool {
 }
 
 /// The newest commit of a repository service's branch, and its message.
-async fn head(state: &AppState, repo: &str, branch: &str) -> Result<Head, GitError> {
+async fn head(state: &AppState, source: &Source) -> Result<Head, GitError> {
+    let Some((repo, branch)) = source.branch() else {
+        return Err(GitError::no_branch());
+    };
     let commit = state.git.head(repo, branch).await?;
     Ok(Head {
         sha: commit.sha,
-        message: commit.message,
+        message: Some(commit.message),
     })
+}
+
+/// What a deployment runs: a branch head to build, or an image pinned to
+/// the digest its tag names.
+enum Target {
+    Commit(Head),
+    Image(String),
+}
+
+impl Target {
+    /// A request to deploy this, made by `actor`.
+    fn request(&self, service_id: Uuid, kind: Kind, actor: Uuid) -> Request<'_> {
+        let (sha, message, image) = match self {
+            Self::Commit(head) => (Some(head.sha.as_str()), head.message.as_deref(), None),
+            Self::Image(image) => (None, None, Some(image.as_str())),
+        };
+        Request {
+            service_id,
+            kind,
+            sha,
+            message,
+            image,
+            actor: Some(actor),
+        }
+    }
+
+    /// Whether `d` runs this already.
+    fn runs(&self, d: &deployments::Deployment) -> bool {
+        match self {
+            Self::Commit(head) => d.commit_sha.as_deref() == Some(head.sha.as_str()),
+            Self::Image(image) => d.image.as_deref() == Some(image.as_str()),
+        }
+    }
 }
 
 /// A registry that couldn't say which image a tag names, as the API
@@ -149,17 +185,17 @@ async fn pin_with(
 /// its tag names now, signed in with the service's registry credentials
 /// when they are for its registry (see `deployments::Request::image`).
 /// Empty for a repository source.
-async fn pin(state: &AppState, id: Uuid, source: &Source) -> Result<String, ApiError> {
-    if source.kind != KIND_IMAGE {
-        return Ok(String::new());
-    }
-    let auth = credentials(state.store.read(), state.vault.as_ref(), id, &source.image)
+async fn pin(state: &AppState, id: Uuid, source: &Source) -> Result<Option<String>, ApiError> {
+    let Some(image) = source.image() else {
+        return Ok(None);
+    };
+    let auth = credentials(state.store.read(), state.vault.as_ref(), id, image)
         .await
         .map_err(|err| match err {
             CredentialsError::NoVault(_) => ApiError::message(StatusCode::CONFLICT, MSG_NO_VAULT),
             err => ApiError::internal(err),
         })?;
-    pin_with(state, &source.image, auth.as_ref()).await
+    pin_with(state, image, auth.as_ref()).await.map(Some)
 }
 
 /// After a deployment was made: for one that is deploying, a service that

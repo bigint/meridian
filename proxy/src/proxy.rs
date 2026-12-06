@@ -234,7 +234,9 @@ impl Proxy {
             (Trust::Mesh(_), true) => Trace::parse(header(headers, &X_MERIDIAN_TRACE)),
             _ => Trace::default(),
         };
-        so_far.then(&self.region.get()).header()
+        so_far
+            .then(self.region.get().as_deref().map(String::as_str))
+            .header()
     }
 
     /// Where a request for `host` goes: this node's own copy of the

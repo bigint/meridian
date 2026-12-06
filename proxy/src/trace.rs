@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
+use arc_swap::ArcSwapOption;
 use http::{HeaderName, HeaderValue};
 
 pub const X_MERIDIAN_TRACE: HeaderName = HeaderName::from_static("x-meridian-trace");
@@ -31,25 +31,26 @@ const MAX_HOP: usize = 32;
 const RAYS: std::ops::RangeInclusive<usize> = 16..=64;
 
 /// This node's region, as meridian-node last set it: its own hop in every
-/// trace. Empty until set, when the proxy adds no hop of its own.
+/// trace. None until set, when the proxy adds no hop of its own.
 #[derive(Debug, Default)]
-pub struct Region(ArcSwap<String>);
+pub struct Region(ArcSwapOption<String>);
 
 impl Region {
     /// The region as saved.
-    pub fn new(saved: &str) -> Self {
+    pub fn new(saved: Option<&str>) -> Self {
         let region = Self::default();
         region.set(saved);
         region
     }
 
     /// Replaces the region with `raw`, made a hop: lowercase letters,
-    /// digits and dashes, the rest dropped.
-    pub fn set(&self, raw: &str) {
-        self.0.store(Arc::new(hop(raw)));
+    /// digits and dashes, the rest dropped. One with none of them is none.
+    pub fn set(&self, raw: Option<&str>) {
+        let hop = raw.map(hop).filter(|hop| !hop.is_empty());
+        self.0.store(hop.map(Arc::new));
     }
 
-    pub fn get(&self) -> Arc<String> {
+    pub fn get(&self) -> Option<Arc<String>> {
         self.0.load_full()
     }
 }
@@ -113,8 +114,8 @@ impl Trace {
     /// This trace with `region` as its next node; as it is when `region` is
     /// empty.
     #[must_use]
-    pub fn then(mut self, region: &str) -> Self {
-        if !region.is_empty() {
+    pub fn then(mut self, region: Option<&str>) -> Self {
+        if let Some(region) = region {
             self.nodes.push(region.to_owned());
         }
         self

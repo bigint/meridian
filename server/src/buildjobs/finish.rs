@@ -67,36 +67,40 @@ pub(super) async fn finish(
     let svc = service::get(&mut *tx, current.service_id)
         .await?
         .ok_or(sqlx::Error::RowNotFound)?;
-    let digest = result.digest.trim();
-    let mut error = result.error.as_str();
-    if error.is_empty() && !digest.starts_with("sha256:") {
-        error = "The build finished without an image digest.";
+    // The image it pushed, or why it failed, as the deployment keeps them.
+    let landed = match &result {
+        BuildResult::Pushed { digest } if digest.trim().starts_with("sha256:") => Ok(format!(
+            "{}@{}",
+            image_ref(&builder.tailnet_name, svc.project_id, svc.id, current.id),
+            digest.trim()
+        )),
+        BuildResult::Pushed { .. } => Err("The build finished without an image digest."),
+        BuildResult::Failed { error } => Err(error.as_str()),
     }
-    // Both as the deployment keeps them.
-    let error = without_nul(Cow::Borrowed(truncate(error, MAX_ERROR_BYTES)));
-    let image = format!(
-        "{}@{digest}",
-        image_ref(&builder.tailnet_name, svc.project_id, svc.id, current.id)
-    );
-    let outcome = if current.status != Status::Building {
+    .map_err(|error| without_nul(Cow::Borrowed(truncate(error, MAX_ERROR_BYTES))));
+    let outcome = if current.status == Status::Building {
+        match &landed {
+            Ok(image) => land(&mut tx, &current, image, now).await?,
+            Err(error) => {
+                deployments::set_status(&mut *tx, d.id, Status::Failed, Some(error), now).await?;
+                Outcome::Failed
+            }
+        }
+    } else {
         // Only a finish gives a build its image, and no other way of
         // failing one gives it a builder's error: either one recorded is
         // this result's, recorded by an earlier try.
-        let repeated = if error.is_empty() {
-            current.image == image
-        } else {
-            current.status == Status::Failed && current.error.as_deref() == Some(&*error)
+        let repeated = match &landed {
+            Ok(image) => current.image.as_ref() == Some(image),
+            Err(error) => {
+                current.status == Status::Failed && current.error.as_deref() == Some(&**error)
+            }
         };
         if repeated {
             Outcome::Repeated
         } else {
             Outcome::Was(current.status)
         }
-    } else if !error.is_empty() {
-        deployments::set_status(&mut *tx, d.id, Status::Failed, Some(&error), now).await?;
-        Outcome::Failed
-    } else {
-        land(&mut tx, &current, &image, now).await?
     };
     tx.commit().await?;
 

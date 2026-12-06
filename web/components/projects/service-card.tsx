@@ -60,7 +60,7 @@ export const ServiceCard = ({
   const runsOn = cells.filter((c) => c.state !== "missing");
   const deploying = isBusy(service.status);
   const latestLook = latest ? deploymentLook(latest.status) : undefined;
-  const message = latest?.commit_message.split("\n")[0] ?? "";
+  const message = latest?.commit_message?.split("\n")[0] ?? "";
   return (
     <article className="flex flex-col rounded-card border border-line bg-canvas">
       <div className="flex flex-1 flex-col gap-3 p-4">

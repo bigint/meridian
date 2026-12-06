@@ -104,7 +104,7 @@ impl Tailer {
             let reply = LogReply {
                 container: request.container,
                 off: true,
-                refused: String::new(),
+                refused: None,
             };
             self.outbox
                 .send(&AgentFrame::Logs(LogsFrame::Reply(reply)))

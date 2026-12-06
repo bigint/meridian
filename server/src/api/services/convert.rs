@@ -1,5 +1,6 @@
 //! A service's settings and its deployments as the API shows them, and back.
 
+use meridian_proto::node;
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
@@ -9,62 +10,83 @@ use crate::api::model::{
 };
 use crate::auth::display_name;
 use crate::deployments::{Deployment, Kind, Status};
-use crate::service::{KIND_IMAGE, KIND_REPO, Restart, Settings, Source};
+use crate::service::{self, Restart, Settings, Source};
 
-/// Stored settings that name a source kind or restart policy the API has no
-/// word for. Settings are checked before they are stored, so this is a
-/// database someone edited.
-#[derive(Debug, thiserror::Error)]
-#[error("stored settings: unknown {0} {1:?}")]
-pub struct Unknown(&'static str, String);
+impl From<service::SourceKind> for SourceKind {
+    fn from(kind: service::SourceKind) -> Self {
+        match kind {
+            service::SourceKind::Repo => Self::Repo,
+            service::SourceKind::Image => Self::Image,
+        }
+    }
+}
 
-pub fn source_out(source: &Source) -> Result<ServiceSource, Unknown> {
-    let kind = match source.kind.as_str() {
-        KIND_REPO => SourceKind::Repo,
-        KIND_IMAGE => SourceKind::Image,
-        other => return Err(Unknown("source kind", other.to_owned())),
-    };
-    Ok(ServiceSource {
-        kind,
+impl From<SourceKind> for service::SourceKind {
+    fn from(kind: SourceKind) -> Self {
+        match kind {
+            SourceKind::Repo => Self::Repo,
+            SourceKind::Image => Self::Image,
+        }
+    }
+}
+
+impl From<node::RestartPolicy> for RestartPolicy {
+    fn from(policy: node::RestartPolicy) -> Self {
+        match policy {
+            node::RestartPolicy::No => Self::No,
+            node::RestartPolicy::OnFailure => Self::OnFailure,
+            node::RestartPolicy::Always => Self::Always,
+        }
+    }
+}
+
+impl From<RestartPolicy> for node::RestartPolicy {
+    fn from(policy: RestartPolicy) -> Self {
+        match policy {
+            RestartPolicy::No => Self::No,
+            RestartPolicy::OnFailure => Self::OnFailure,
+            RestartPolicy::Always => Self::Always,
+        }
+    }
+}
+
+/// A form's text: a blank field is no value.
+fn given(text: Option<String>) -> Option<String> {
+    text.filter(|text| !text.trim().is_empty())
+}
+
+pub fn source_out(source: &Source) -> ServiceSource {
+    ServiceSource {
+        kind: source.kind.into(),
         repo: source.repo.clone(),
         branch: source.branch.clone(),
         root_dir: source.root_dir.clone(),
         dockerfile_path: source.dockerfile_path.clone(),
         image: source.image.clone(),
-    })
+    }
 }
 
 pub fn source_in(source: ServiceSource) -> Source {
     Source {
-        kind: match source.kind {
-            SourceKind::Repo => KIND_REPO,
-            SourceKind::Image => KIND_IMAGE,
-        }
-        .to_owned(),
-        repo: source.repo,
-        branch: source.branch,
-        root_dir: source.root_dir,
-        dockerfile_path: source.dockerfile_path,
-        image: source.image,
+        kind: source.kind.into(),
+        repo: given(source.repo),
+        branch: given(source.branch),
+        root_dir: given(source.root_dir),
+        dockerfile_path: given(source.dockerfile_path),
+        image: given(source.image),
     }
 }
 
-pub fn settings_out(settings: &Settings) -> Result<ServiceSettings, Unknown> {
-    let policy = match settings.restart.policy.as_str() {
-        "no" => RestartPolicy::No,
-        "on-failure" => RestartPolicy::OnFailure,
-        "always" => RestartPolicy::Always,
-        other => return Err(Unknown("restart policy", other.to_owned())),
-    };
-    Ok(ServiceSettings {
-        source: source_out(&settings.source)?,
+pub fn settings_out(settings: &Settings) -> ServiceSettings {
+    ServiceSettings {
+        source: source_out(&settings.source),
         build_command: settings.build_command.clone(),
         start_command: settings.start_command.clone(),
         port: settings.port,
         health_path: settings.health_path.clone(),
         health_timeout: settings.health_timeout,
         restart: ServiceRestart {
-            policy,
+            policy: settings.restart.policy.into(),
             max_retries: settings.restart.max_retries,
         },
         auto_deploy: settings.auto_deploy,
@@ -72,28 +94,23 @@ pub fn settings_out(settings: &Settings) -> Result<ServiceSettings, Unknown> {
         memory_mib: settings.memory_mib,
         cpu_millicores: settings.cpu_millicores,
         watch_paths: settings.watch_paths.clone(),
-    })
+    }
 }
 
 pub fn settings_in(settings: ServiceSettings) -> Settings {
     Settings {
         source: source_in(settings.source),
-        build_command: settings.build_command,
-        start_command: settings.start_command,
+        build_command: given(settings.build_command),
+        start_command: given(settings.start_command),
         port: settings.port,
-        health_path: settings.health_path,
+        health_path: given(settings.health_path),
         health_timeout: settings.health_timeout,
         restart: Restart {
-            policy: match settings.restart.policy {
-                RestartPolicy::No => "no",
-                RestartPolicy::OnFailure => "on-failure",
-                RestartPolicy::Always => "always",
-            }
-            .to_owned(),
+            policy: settings.restart.policy.into(),
             max_retries: settings.restart.max_retries,
         },
         auto_deploy: settings.auto_deploy,
-        volume_path: settings.volume_path,
+        volume_path: given(settings.volume_path),
         memory_mib: settings.memory_mib,
         cpu_millicores: settings.cpu_millicores,
         watch_paths: settings.watch_paths,
@@ -164,7 +181,7 @@ pub fn deployment_out(d: &Deployment, actor: Option<String>) -> model::Deploymen
         repo: d.settings.source.repo.clone(),
         branch: d.settings.source.branch.clone(),
         image: d.image.clone(),
-        image_available: !d.image.is_empty() && d.image_removed_at.is_none(),
+        image_available: d.image.is_some() && d.image_removed_at.is_none(),
         status: d.status.into(),
         error: d.error.clone(),
         actor,
@@ -180,15 +197,13 @@ pub async fn actor_name(
     actor: Option<Uuid>,
 ) -> Result<Option<String>, sqlx::Error> {
     let Some(id) = actor else { return Ok(None) };
-    Ok(
-        sqlx::query_as::<_, (String, String)>(
-            "SELECT name, email_address FROM users WHERE id = $1",
-        )
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .map(|(name, email_address)| display_name(&name, &email_address).to_owned()),
+    Ok(sqlx::query_as::<_, (Option<String>, String)>(
+        "SELECT name, email_address FROM users WHERE id = $1",
     )
+    .bind(id)
+    .fetch_optional(db)
+    .await?
+    .map(|(name, email_address)| display_name(name.as_deref(), &email_address).to_owned()))
 }
 
 /// `d` as the API shows it, with the name of who asked for it.

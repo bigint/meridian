@@ -227,8 +227,8 @@ pub struct SourceHealth {
     /// Rows dropped in the last hour.
     pub rows_dropped_1h: u64,
     /// What last went wrong; empty since the last batch went through.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub last_error: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
 }
 
 /// The body of a refused batch.

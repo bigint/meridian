@@ -116,17 +116,20 @@ pub struct BuildJob {
     pub repo: String,
     /// The commit to build, a full SHA.
     pub commit: String,
-    /// The directory inside the repository to build from; empty for its root.
+    /// The directory inside the repository to build from; none for its root.
     /// It is the build's context.
-    pub root_dir: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_dir: Option<String>,
     /// The Dockerfile to build with, relative to `root_dir`; empty for
     /// `root_dir`'s own `Dockerfile` when it has one, else Railpack.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub dockerfile_path: String,
-    /// Railpack's build command; empty for its own.
-    pub build_command: String,
-    /// Railpack's start command; empty for its own.
-    pub start_command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dockerfile_path: Option<String>,
+    /// Railpack's build command; none for its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_command: Option<String>,
+    /// Railpack's start command; none for its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_command: Option<String>,
     /// Where nodes pull it from: `<builder tailnet name>:5000/<project>-<service>:d<id>`;
     /// the builder pushes to its own registry on loopback under the same path.
     pub image: String,
@@ -156,28 +159,26 @@ impl fmt::Debug for BuildJob {
 }
 
 /// How a build ended: the pushed image's digest, or why it failed.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BuildResult {
-    /// `sha256:…` of the pushed image; empty when the build failed.
-    pub digest: String,
-    /// Why the build failed; empty when it succeeded.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub error: String,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BuildResult {
+    /// It pushed its image, `sha256:…`.
+    Pushed { digest: String },
+    /// It failed, and why. The builder cuts `error` to [`MAX_ERROR_BYTES`].
+    Failed { error: String },
 }
 
 impl BuildResult {
     /// A build that pushed its image as `digest`.
     pub fn pushed(digest: impl Into<String>) -> Self {
-        Self {
+        Self::Pushed {
             digest: digest.into(),
-            error: String::new(),
         }
     }
 
     /// A build that failed. The caller cuts `error` to [`MAX_ERROR_BYTES`].
     pub fn failed(error: impl Into<String>) -> Self {
-        Self {
-            digest: String::new(),
+        Self::Failed {
             error: error.into(),
         }
     }

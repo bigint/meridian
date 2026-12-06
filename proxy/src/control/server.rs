@@ -316,11 +316,11 @@ async fn set_mesh(State(ctx): State<ControlState>, body: Body) -> ApiResult<Stat
     let guard = ctx.lock().await;
     ctx.remote.set(mesh.routes);
     ctx.peers.set(mesh.peers);
-    ctx.region.set(&mesh.region);
+    ctx.region.set(mesh.region.as_deref());
     let mesh = Mesh {
         routes: ctx.remote.routes(),
         peers: ctx.peers.get(),
-        region: String::clone(&ctx.region.get()),
+        region: ctx.region.get().map(|region| String::clone(&region)),
     };
     persist(guard, async move { state::save_mesh(&mesh).await })
         .await

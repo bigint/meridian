@@ -65,8 +65,8 @@ pub struct State {
     #[serde(default)]
     pub unsent: BTreeMap<String, UnitReport>,
     /// This node's proxy peer listener, sent with every report.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub proxy: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<String>,
     /// Whether Meridian has [`State::proxy`].
     #[serde(default)]
     pub proxy_sent: bool,
@@ -95,12 +95,12 @@ pub struct State {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Offline {
     #[serde(default)]
-    pub subnet: String,
+    pub subnet: Option<String>,
     pub routes: BTreeMap<String, Vec<String>>,
     pub proxy_peers: Vec<IpAddr>,
     /// The node's region, its hop in each request's `X-Meridian-Trace`.
     #[serde(default)]
-    pub region: String,
+    pub region: Option<String>,
     pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
     /// The private name of each service this node runs a unit of, with its
     /// project, by service.
@@ -160,18 +160,18 @@ pub struct UnitRecord {
     #[serde(flatten)]
     pub outcome: Outcome,
     /// Why it failed, as it was reported; empty when it didn't.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub error: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     /// The address of the container that served it when it was last
     /// reported; empty when none did.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub address: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
     /// The image the last apply ran, as it was pulled. Once a later
     /// deployment's image takes its place it is removed, unless a container
     /// still uses it, so a failed deployment's image doesn't stay for good.
     /// Empty when unknown.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub image: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

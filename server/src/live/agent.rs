@@ -26,6 +26,7 @@ use bytes::Bytes;
 use meridian_proto::agent::line::{
     AgentFrame, BACKLOG, Hello, LINE_PROTOCOL, MAX_FRAME_BYTES, PING_INTERVAL, ServerMessage,
 };
+use meridian_proto::agent::snapshot::ContainerKind;
 use meridian_proto::runtime::report;
 use sqlx::PgPool;
 use tokio::sync::mpsc;
@@ -98,7 +99,7 @@ struct AgentLine {
     log_frames: VecDeque<Instant>,
     /// Each container's placement and kind (`None`: not Meridian's), as
     /// looked up when, so log frames don't each ask Postgres.
-    known: HashMap<String, (Instant, Option<(Uuid, String)>)>,
+    known: HashMap<String, (Instant, Option<(Uuid, ContainerKind)>)>,
 }
 
 impl AgentLine {
@@ -346,7 +347,7 @@ impl AgentLine {
                         registry.logs.send(&placement, &message);
                     }
                 }
-                if kind == "proxy" {
+                if kind == ContainerKind::Proxy {
                     self.hub.relay_traffic(server, placement, batch);
                 }
             }
@@ -361,11 +362,11 @@ impl AgentLine {
         server: Uuid,
         container: &str,
         now: Instant,
-    ) -> Option<(Uuid, String)> {
+    ) -> Option<(Uuid, ContainerKind)> {
         if let Some((at, known)) = self.known.get(container)
             && now - *at < KNOWN_FOR
         {
-            return known.clone();
+            return *known;
         }
         let found = sqlx::query_as::<_, (Uuid, String)>(
             "SELECT id, kind FROM placements WHERE server_id = $1 AND container_id = $2",
@@ -374,15 +375,15 @@ impl AgentLine {
         .bind(container)
         .fetch_optional(self.db())
         .await
-        .ok()?;
+        .ok()?
+        .and_then(|(id, kind)| Some((id, ContainerKind::try_from(kind).ok()?)));
         if self.known.len() >= MAX_KNOWN {
             self.known.retain(|_, (at, _)| now - *at < KNOWN_FOR);
             if self.known.len() >= MAX_KNOWN {
                 self.known.clear();
             }
         }
-        self.known
-            .insert(container.to_owned(), (now, found.clone()));
+        self.known.insert(container.to_owned(), (now, found));
         found
     }
 

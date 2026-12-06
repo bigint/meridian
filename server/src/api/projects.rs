@@ -198,7 +198,7 @@ async fn get_project(
         services.push(ServiceSummary {
             id,
             name,
-            source: source_out(&settings.source).map_err(ApiError::internal)?,
+            source: source_out(&settings.source),
             status: status.map(Into::into),
             domain,
         });

@@ -35,9 +35,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     )
 )]
 async fn get_github(State(state): State<AppState>) -> Json<GitHubStatus> {
-    let connected = github::token_from(&state.store, state.vault.as_ref(), &state.config)
-        .await
-        .is_some();
+    let connected = github::has_token(&state.store, state.vault.as_ref()).await;
     Json(GitHubStatus { connected })
 }
 

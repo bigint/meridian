@@ -10,15 +10,6 @@ use uuid::Uuid;
 
 use super::schema::nullable_enum;
 
-// Where a value Meridian uses comes from: kept in its settings, or its
-// environment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum ValueSource {
-    Settings,
-    Environment,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Tone {
@@ -46,18 +37,12 @@ pub struct Integration {
     pub key: String,
     pub removable: bool,
     pub set: bool,
-    #[schema(schema_with = integration_from, required)]
-    pub from: Option<ValueSource>,
     /// How it is doing, in a few words.
     #[schema(required)]
     pub status: Option<String>,
     #[schema(schema_with = integration_tone, required)]
     pub tone: Option<Tone>,
     pub problems: Vec<String>,
-}
-
-fn integration_from() -> RefOr<Schema> {
-    nullable_enum::<ValueSource>(Some("Where the value in use comes from."))
 }
 
 fn integration_tone() -> RefOr<Schema> {

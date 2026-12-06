@@ -93,13 +93,8 @@ fn join_line(config: &Config, roles: &[&str], token: &str) -> String {
             config::repository()
         ),
     };
-    let images = if config.images == config::default_images() {
-        String::new()
-    } else {
-        format!(" MERIDIAN_IMAGES={}", config.images)
-    };
     let mut line = format!(
-        "curl -fsSL {script} | MERIDIAN_JOIN_TOKEN={token}{images} sh -s -- --role {} --join {url}",
+        "curl -fsSL {script} | MERIDIAN_JOIN_TOKEN={token} sh -s -- --role {} --join {url}",
         roles.join(","),
     );
     if let Some(release) = release {

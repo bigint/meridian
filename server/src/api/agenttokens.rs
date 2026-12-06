@@ -112,7 +112,7 @@ fn install_line(config: &Config) -> String {
   -v /var/run/docker.sock:/var/run/docker.sock -v /proc:/host/proc:ro \
   -v /etc/machine-id:/host/etc/machine-id:ro -v /etc/hostname:/host/etc/hostname:ro \
   {images}/meridian-node:{image} agent",
-        images = config.images,
+        images = crate::config::images(),
     )
 }
 

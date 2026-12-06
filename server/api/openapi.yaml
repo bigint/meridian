@@ -3092,7 +3092,6 @@ components:
       - key
       - removable
       - set
-      - from
       - status
       - tone
       - problems
@@ -3104,15 +3103,6 @@ components:
           type: boolean
         set:
           type: boolean
-        from:
-          type:
-          - string
-          - 'null'
-          description: Where the value in use comes from.
-          enum:
-          - settings
-          - environment
-          - null
         status:
           type:
           - string

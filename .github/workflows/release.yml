@@ -278,7 +278,7 @@ jobs:
             grep -qxF "$1=$2" install.sh
           }
           set_line DEFAULT_VERSION "$TAG"
-          set_line DEFAULT_IMAGES "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          set_line IMAGES "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           for digest in MERIDIAN_DIGEST PROXY_DIGEST NODE_DIGEST BUILDER_DIGEST; do
             [[ "${!digest}" =~ ^sha256:[0-9a-f]{64}$ ]]
             set_line "$digest" "${!digest}"

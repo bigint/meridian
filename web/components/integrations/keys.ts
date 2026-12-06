@@ -33,8 +33,7 @@ export const examples: Record<string, string> = {
 // What removing a key does, by key: the confirm's detail under "Remove
 // KEY?".
 export const removing: Record<string, string> = {
-  GITHUB_PAT:
-    "Meridian can't read repositories until it is set again, unless GITHUB_PAT is set in the environment.",
+  GITHUB_PAT: "Meridian can't read repositories until it is set again.",
   CLOUDFLARE_API_TOKEN:
     "Meridian deletes the tunnel and DNS records it made, and services lose their domains."
 };
@@ -45,10 +44,6 @@ export const look = (it: Integration): { tone: Tone; icon: IconName } => {
   if (it.tone === "warn") return { tone: "warn", icon: "warn" };
   if (it.tone === "bad") return { tone: "bad", icon: "bad" };
   return { tone: "mute", icon: "unknown" };
-};
-
-export const sourceName = (from: Integration["from"]): string => {
-  return from === "environment" ? "env" : "database";
 };
 
 // useSaveKey saves the key typed into input. The value never rides in the

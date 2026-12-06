@@ -78,7 +78,7 @@ pub use history::{
 };
 pub use integrations::{
     DnsState, Integration, IntegrationDomain, IntegrationKeyParams, IntegrationList,
-    IntegrationRemoved, IntegrationTunnel, IntegrationValue, Tone, ValueSource,
+    IntegrationRemoved, IntegrationTunnel, IntegrationValue, Tone,
 };
 pub use jump::{JumpKind, JumpParams, JumpResult, JumpResults};
 pub use logs::{LogContainers, LogPlacement, LogSource, LogStream, LogView};

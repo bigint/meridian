@@ -86,12 +86,6 @@ pub struct Config {
     /// holding `index.html`. Empty proxies to the web app's dev server
     /// instead, as in development.
     pub web_dir: String,
-    /// `MERIDIAN_IMAGES`, default [`default_images`]: the registry and owner
-    /// `install.sh` pulled Meridian's images from, such as `ghcr.io/acme`
-    /// for a fork, which join lines and the agent line carry.
-    pub images: String,
-    /// `GITHUB_PAT`: the GitHub token used when none is kept in settings.
-    pub github_token: String,
     /// `MERIDIAN_CLICKHOUSE_*`: the ClickHouse the installer (or `bin/dev`)
     /// runs beside Meridian, which keeps history in it.
     pub clickhouse: ClickHouseConfig,
@@ -171,20 +165,15 @@ impl Config {
             port,
             version: version(&lookup),
             web_dir,
-            images: or("MERIDIAN_IMAGES", &default_images())
-                .trim_end_matches('/')
-                .to_owned(),
-            github_token: get("GITHUB_PAT"),
             clickhouse,
             secrets_key: vault_key,
         })
     }
 }
 
-/// Where Meridian's images come from when `MERIDIAN_IMAGES` is unset, as
-/// the release's `install.sh` has it: GHCR, under [`repository`]'s owner in
-/// lowercase, as GHCR names it.
-pub fn default_images() -> String {
+/// Where Meridian's images come from, as the release's `install.sh` has it:
+/// GHCR, under [`repository`]'s owner in lowercase, as GHCR names it.
+pub fn images() -> String {
     let repository = repository();
     let owner = repository
         .split_once('/')

@@ -9,7 +9,7 @@ use super::{Binding, Vault, VaultError};
 /// One of Meridian's own secrets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Secret {
-    /// The GitHub token kept in settings, used before `GITHUB_PAT`.
+    /// The GitHub token kept in settings.
     GitHubToken,
     /// The Cloudflare API token the tunnel and DNS are managed with.
     CloudflareApiToken,

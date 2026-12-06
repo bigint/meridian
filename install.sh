@@ -51,19 +51,9 @@
 # Secrets come in the environment, never as flags, so no other user sees
 # them in the process list:
 #   MERIDIAN_JOIN_TOKEN    the one-time join token, with --join
-#   MERIDIAN_DATABASE_URL  a control server: keep Meridian's records in this
-#                          Postgres instead of the one the installer runs
 #
-# So does where Meridian's own images come from, for a fork or a mirror:
-#   MERIDIAN_IMAGES        the registry and owner they are pulled from, such
-#                          as ghcr.io/acme for ghcr.io/acme/meridian-node,
-#                          default DEFAULT_IMAGES below, the GHCR of the
-#                          repository it was released from; remembered, so
-#                          a later run without it stays there. A control
-#                          server's join lines carry it to the servers
-#                          that join. A release's own copy pulls its images
-#                          from DEFAULT_IMAGES by digest, from anywhere
-#                          else by tag.
+# Meridian's own images come from IMAGES below, the GHCR of the repository
+# it was released from.
 #
 # Everything runs in Docker under systemd, one unit per container,
 # meridian-<what>.service. A control server runs Meridian, Postgres for its
@@ -73,8 +63,8 @@
 #
 # Running it again with the same flags pulls the images and restarts only the
 # containers whose image or settings changed; it never makes new keys,
-# passwords or a new identity. Before a new Meridian image starts on the
-# bundled Postgres, the records are dumped to /var/lib/meridian/backups.
+# passwords or a new identity. Before a new Meridian image starts, the
+# records are dumped to /var/lib/meridian/backups.
 #
 # Back up the records, and keep a copy of /etc/meridian/meridian.env with
 # them: its MERIDIAN_SECRETS_KEY is the only key to the secrets they hold.
@@ -103,9 +93,9 @@ BUILDKIT_IMAGE=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840e
 REGISTRY_IMAGE=registry:3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469
 POSTGRES_IMAGE=postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
-images="${MERIDIAN_IMAGES:-}"
-# Where Meridian's images come from without MERIDIAN_IMAGES.
-DEFAULT_IMAGES=ghcr.io/bigint
+# Where Meridian's images come from: a release's own copy names its
+# repository's GHCR.
+IMAGES=ghcr.io/bigint
 # The release this script installs without --version. A release's own copy,
 # attached to its GitHub release, names its tag; main's takes the latest
 # images.
@@ -131,17 +121,17 @@ NETWORK_MTU=1280
 BUILDKIT_HOST=unix:///run/buildkit/buildkitd.sock
 
 roles="" join_url="" url="" version="" tailnet_name=""
-token="${MERIDIAN_JOIN_TOKEN:-}" database_url="${MERIDIAN_DATABASE_URL:-}"
-# Read once: no command the installer runs needs them in its environment.
-unset MERIDIAN_JOIN_TOKEN MERIDIAN_DATABASE_URL
-in_lxc=no bundled_postgres=no backup="" rejoin=no
+token="${MERIDIAN_JOIN_TOKEN:-}"
+# Read once: no command the installer runs needs it in its environment.
+unset MERIDIAN_JOIN_TOKEN
+in_lxc=no backup="" rejoin=no
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
 die() { printf 'meridian install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--url URL | --join URL] [--version V], with MERIDIAN_JOIN_TOKEN to join and MERIDIAN_DATABASE_URL for an outside Postgres"
+  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--url URL | --join URL] [--version V], with MERIDIAN_JOIN_TOKEN to join"
 }
 
 has_role() {
@@ -466,16 +456,13 @@ pull() {
   done
 }
 
-# image NAME DIGEST: Meridian's image NAME of the release being installed,
-# from where Meridian's images come from; by DIGEST too when that is the
-# release this copy names, from the registry it was built for. A fork's or a
-# mirror's copy of an image needn't have the same digest, so one from
-# anywhere else goes by its tag.
+# image NAME DIGEST: Meridian's image NAME of the release being installed;
+# by DIGEST too when that is the release this copy names.
 image() {
-  if [ -n "$2" ] && [ "$version" = "$DEFAULT_VERSION" ] && [ "$images" = "$DEFAULT_IMAGES" ]; then
-    printf '%s/%s:%s@%s\n' "$images" "$1" "$version" "$2"
+  if [ -n "$2" ] && [ "$version" = "$DEFAULT_VERSION" ]; then
+    printf '%s/%s:%s@%s\n' "$IMAGES" "$1" "$version" "$2"
   else
-    printf '%s/%s:%s\n' "$images" "$1" "$version"
+    printf '%s/%s:%s\n' "$IMAGES" "$1" "$version"
   fi
 }
 
@@ -506,18 +493,8 @@ proxy_volumes() {
 
 # --- 3. control -------------------------------------------------------------
 
-# The Postgres Meridian keeps its records in: MERIDIAN_DATABASE_URL's, or one
-# this server runs. A URL given once stays until another is given.
+# The Postgres Meridian keeps its records in, which this server runs.
 run_postgres() {
-  [ -z "$database_url" ] || save MERIDIAN_DATABASE_URL "$database_url"
-  case "$(setting MERIDIAN_DATABASE_URL)" in
-    "" | *@meridian-postgres:5432/*) ;;
-    *)
-      say "Records: the Postgres at MERIDIAN_DATABASE_URL"
-      return
-      ;;
-  esac
-  bundled_postgres=yes
   step "Postgres"
   pull "$POSTGRES_IMAGE"
   if docker volume inspect meridian_postgres >/dev/null 2>&1; then
@@ -566,7 +543,7 @@ run_clickhouse() {
   done
 }
 
-# Dumps the bundled Postgres before a new Meridian image migrates it,
+# Dumps the records before a new Meridian image migrates them,
 # keeping the newest five dumps.
 dump_records() {
   mkdir -p "$BACKUP_DIR"
@@ -599,14 +576,11 @@ control() {
   run_clickhouse
   step "Meridian"
   running="$(docker inspect -f '{{.Image}}' meridian 2>/dev/null || true)"
-  if [ "$bundled_postgres" = yes ] && [ -n "$running" ] && [ "$running" != "$(docker image inspect -f '{{.Id}}' "$MERIDIAN_IMAGE")" ]; then
+  if [ -n "$running" ] && [ "$running" != "$(docker image inspect -f '{{.Id}}' "$MERIDIAN_IMAGE")" ]; then
     dump_records
   fi
-  needs="--wants meridian-clickhouse.service"
-  [ "$bundled_postgres" = no ] || needs="$needs --wants meridian-postgres.service"
   # 80 is published on 127.0.0.1 alone, for HTTPS in front on this server.
-  # shellcheck disable=SC2086 # unit's options
-  unit server meridian $needs --stop 30 -- --network meridian-control -p 127.0.0.1:80:80 \
+  unit server meridian --wants meridian-postgres.service --wants meridian-clickhouse.service --stop 30 -- --network meridian-control -p 127.0.0.1:80:80 \
     --env-file "$ENV_FILE" "$MERIDIAN_IMAGE"
   i=0
   until curl -s -o /dev/null --max-time 2 http://127.0.0.1/; do
@@ -899,9 +873,7 @@ main() {
     case "$url" in "" | http://?* | https://?*) ;; *) die "--url must be an http:// or https:// URL, not $url" ;; esac
   else
     [ -z "$url" ] || die "--url is for a control server; a joining server takes Meridian's address from --join"
-    [ -z "$database_url" ] || die "MERIDIAN_DATABASE_URL is for a control server"
   fi
-  case "$database_url" in "" | postgres://* | postgresql://*) ;; *) die "MERIDIAN_DATABASE_URL must be a postgres:// URL" ;; esac
   [ "$(id -u)" = 0 ] || die "run it as root"
 
   mkdir -p "$ETC_DIR"
@@ -917,15 +889,6 @@ main() {
   else
     version="$(setting MERIDIAN_RELEASE)"
     if [ -n "$version" ]; then say "Release $version, as an earlier --version chose"; else version=$DEFAULT_VERSION; fi
-  fi
-  # A control server's Meridian reads it from the env file too, for the
-  # join lines it shows.
-  if [ -n "$images" ]; then
-    images="${images%/}"
-    save MERIDIAN_IMAGES "$images"
-  else
-    images="$(setting MERIDIAN_IMAGES)"
-    if [ -n "$images" ]; then say "Images from $images, as an earlier MERIDIAN_IMAGES chose"; else images=$DEFAULT_IMAGES; fi
   fi
   MERIDIAN_IMAGE="$(image meridian "$MERIDIAN_DIGEST")"
   PROXY_IMAGE="$(image meridian-proxy "$PROXY_DIGEST")"

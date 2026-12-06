@@ -19,13 +19,13 @@ use utoipa_axum::routes;
 
 use super::model::{
     DnsState, ErrorBody, FormErrors, Integration, IntegrationDomain, IntegrationKeyParams,
-    IntegrationList, IntegrationRemoved, IntegrationTunnel, IntegrationValue, Tone, ValueSource,
+    IntegrationList, IntegrationRemoved, IntegrationTunnel, IntegrationValue, Tone,
 };
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::cloudflare::rows::{self, TunnelRow};
 use crate::cloudflare::{self, CloudflareError};
 use crate::form::FieldErrors;
-use crate::github::{self, TokenFrom};
+use crate::github;
 use crate::vault::{Secret, secrets};
 
 /// The key of the GitHub token.
@@ -117,42 +117,28 @@ async fn list_integrations(
     }))
 }
 
-impl From<TokenFrom> for ValueSource {
-    fn from(from: TokenFrom) -> Self {
-        match from {
-            TokenFrom::Settings => Self::Settings,
-            TokenFrom::Environment => Self::Environment,
-        }
-    }
-}
-
 /// A secret key with nothing known about it yet.
 fn secret_key(key: &str) -> Integration {
     Integration {
         key: key.to_owned(),
         removable: false,
         set: false,
-        from: None,
         status: None,
         tone: None,
         problems: Vec::new(),
     }
 }
 
-/// The GitHub token: kept in Settings, else `GITHUB_PAT` from the
-/// environment; only the one in Settings can be removed here, even when it
-/// no longer opens.
+/// The GitHub token kept in Settings, which can be removed even when it no
+/// longer opens.
 async fn github_integration(state: &AppState) -> Result<Integration, ApiError> {
-    let from = github::token_from(&state.store, state.vault.as_ref(), &state.config)
-        .await
-        .map(ValueSource::from);
+    let set = github::has_token(&state.store, state.vault.as_ref()).await;
     let kept = secrets::exists(state.store.read(), Secret::GitHubToken)
         .await
         .map_err(ApiError::internal)?;
     Ok(Integration {
-        set: from.is_some(),
+        set,
         removable: kept,
-        from,
         ..secret_key(GITHUB)
     })
 }
@@ -170,7 +156,6 @@ fn cloudflare_integration(
     }
     it.set = true;
     it.removable = true;
-    it.from = Some(ValueSource::Settings);
     match tunnel {
         Some(t) if t.tunnel_id.is_some() => {
             it.status = Some(tunnel_status(t));
@@ -327,11 +312,5 @@ async fn delete_integration(
 
 /// Points the process's GitHub client at the token in use now.
 async fn use_github(state: &AppState) {
-    github::use_github(
-        &state.store,
-        state.vault.as_ref(),
-        &state.git,
-        &state.config,
-    )
-    .await;
+    github::use_github(&state.store, state.vault.as_ref(), &state.git).await;
 }

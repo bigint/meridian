@@ -1310,11 +1310,6 @@ export interface components {
             key: string;
             removable: boolean;
             set: boolean;
-            /**
-             * @description Where the value in use comes from.
-             * @enum {string|null}
-             */
-            from: "settings" | "environment" | null;
             /** @description How it is doing, in a few words. */
             status: string | null;
             /** @enum {string|null} */

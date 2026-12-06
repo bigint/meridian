@@ -5,7 +5,6 @@ use meridian_proto::runtime::report;
 use serde::Deserialize;
 use sqlx::PgConnection;
 
-use crate::config::Config;
 use crate::githost::{API_URL, GitHub, GitHubConfig};
 use crate::store::{self, Store};
 use crate::vault::{Secret, Vault, secrets};
@@ -89,58 +88,33 @@ pub async fn delete_token(conn: &mut PgConnection) -> Result<(), GitHubError> {
     Ok(())
 }
 
-/// Where the token the GitHub client uses comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TokenFrom {
-    /// The one kept in Settings.
-    Settings,
-    /// `GITHUB_PAT`.
-    Environment,
-}
-
-/// The token Meridian uses: the one kept in Settings, else the
-/// environment's `GITHUB_PAT`, else none. A kept token that can't be opened,
-/// such as after `MERIDIAN_SECRETS_KEY` changed, is logged and passed over,
-/// so Meridian still starts and Settings can replace it.
-async fn token(
-    store: &Store,
-    vault: Option<&Vault>,
-    config: &Config,
-) -> Option<(String, TokenFrom)> {
+/// The token kept in Settings, else none. One that can't be opened, such as
+/// after `MERIDIAN_SECRETS_KEY` changed, is logged and passed over, so
+/// Meridian still starts and Settings can replace it.
+async fn token(store: &Store, vault: Option<&Vault>) -> Option<String> {
     match load_token(store, vault).await {
-        Ok(Some(token)) if !token.is_empty() => return Some((token, TokenFrom::Settings)),
-        Ok(_) => {}
-        Err(err) => tracing::error!(
-            error = report(&err),
-            "open the GitHub token kept in Settings; replace it there"
-        ),
-    }
-    (!config.github_token.is_empty()).then(|| (config.github_token.clone(), TokenFrom::Environment))
-}
-
-/// Where the token Meridian uses comes from, as [`use_github`] picks it.
-pub async fn token_from(
-    store: &Store,
-    vault: Option<&Vault>,
-    config: &Config,
-) -> Option<TokenFrom> {
-    token(store, vault, config).await.map(|(_, from)| from)
-}
-
-/// Points `git` at the credentials Meridian has now: the token kept in
-/// Settings, else the environment's `GITHUB_PAT`.
-pub async fn use_github(store: &Store, vault: Option<&Vault>, git: &GitHub, config: &Config) {
-    let (token, from) = token(store, vault, config)
-        .await
-        .map_or((String::new(), None), |(token, from)| (token, Some(from)));
-    let github = GitHubConfig { token };
-    match from {
-        Some(TokenFrom::Settings) => {
-            tracing::info!(github = "token", token = "settings", "Git host");
-        }
-        Some(TokenFrom::Environment) | None => {
-            tracing::info!(github = github.mode().as_str(), "Git host");
+        Ok(Some(token)) if !token.is_empty() => Some(token),
+        Ok(_) => None,
+        Err(err) => {
+            tracing::error!(
+                error = report(&err),
+                "open the GitHub token kept in Settings; replace it there"
+            );
+            None
         }
     }
+}
+
+/// Whether Meridian has a GitHub token it can use, as [`use_github`] picks it.
+pub async fn has_token(store: &Store, vault: Option<&Vault>) -> bool {
+    token(store, vault).await.is_some()
+}
+
+/// Points `git` at the token kept in Settings, or at none.
+pub async fn use_github(store: &Store, vault: Option<&Vault>, git: &GitHub) {
+    let github = GitHubConfig {
+        token: token(store, vault).await.unwrap_or_default(),
+    };
+    tracing::info!(github = github.mode().as_str(), "Git host");
     git.set_config(github);
 }

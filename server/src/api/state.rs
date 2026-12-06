@@ -77,9 +77,7 @@ impl AppState {
         let live = Hub::new(store.clone(), auth.grants().clone());
         let cloudflare = Reconciler::new(store.clone(), vault.clone(), http.clone());
         let clickhouse = clickhouse::Client::new(clickhouse::Conn::from(&config.clickhouse));
-        let git = GitHub::new(GitHubConfig {
-            token: config.github_token.clone(),
-        });
+        let git = GitHub::new(GitHubConfig::default());
         let build_logs = BuildLogs::new(clickhouse.clone());
         let web = Web::from_config(&config);
         Ok(Self {

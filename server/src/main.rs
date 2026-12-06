@@ -406,13 +406,7 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     if !state.auth.has_user().await.context("look for a user")? {
         announce_setup(&state);
     }
-    github::use_github(
-        &state.store,
-        state.vault.as_ref(),
-        &state.git,
-        &state.config,
-    )
-    .await;
+    github::use_github(&state.store, state.vault.as_ref(), &state.git).await;
 
     // Groups stop in the reverse of this order.
     let mut tasks = Tasks::new();

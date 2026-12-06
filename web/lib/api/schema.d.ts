@@ -803,8 +803,10 @@ export interface paths {
          * Stage the nodes a service runs on; nothing moves until they are applied
          * @description It runs a copy on each of them. Applying deploys it: copies start on the
          *     new nodes, and the ones left out keep serving until the new ones are
-         *     healthy. A service with a volume runs on one node; moving it starts its
-         *     data empty on the new one. Nodes the same as it is set to are no change.
+         *     healthy. A service with a volume runs on one node; moving it stops it on
+         *     the old one and copies its data to the new one, and a move that fails
+         *     starts it on the old one again. Nodes the same as it is set to are no
+         *     change.
          */
         put: operations["putServiceNodes"];
         post?: never;

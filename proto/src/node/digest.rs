@@ -6,12 +6,13 @@ use super::{Desired, Unit};
 use crate::sha256_hex;
 
 impl Unit {
-    /// The SHA-256, in hex, of this unit's JSON with its fingerprint empty.
-    /// Map keys are sorted, so the order the environment was built in
-    /// cannot change it.
+    /// The SHA-256, in hex, of this unit's JSON with its fingerprint and
+    /// [`Unit::volume_from`] empty. Map keys are sorted, so the order the
+    /// environment was built in cannot change it.
     pub fn compute_fingerprint(&self) -> String {
         let unit = Self {
             fingerprint: String::new(),
+            volume_from: None,
             ..self.clone()
         };
         sha256_hex(&encode(&unit))
@@ -62,6 +63,9 @@ impl Desired {
         }
         for unit in units {
             push_line(&mut input, &["unit", &unit.key, &unit.fingerprint]);
+            if let Some(from) = unit.volume_from {
+                push_line(&mut input, &["volume_from", &unit.key, &from.to_string()]);
+            }
         }
         for key in removes {
             push_line(&mut input, &["remove", key]);
@@ -70,6 +74,19 @@ impl Desired {
         drops.sort_unstable();
         for service in drops {
             push_line(&mut input, &["drop_volume", &service.to_string()]);
+        }
+        let mut exports: Vec<&super::Export> = self.exports.iter().collect();
+        exports.sort_by_key(|export| export.service);
+        for export in exports {
+            push_line(
+                &mut input,
+                &[
+                    "export",
+                    &export.service.to_string(),
+                    &export.deployment.to_string(),
+                    if export.upload { "upload" } else { "" },
+                ],
+            );
         }
         sha256_hex(&input)
     }

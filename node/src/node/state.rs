@@ -85,6 +85,15 @@ pub struct State {
     /// them, so the next look reads the log only of one started since.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connectors: Vec<Running>,
+    /// The services moving off this node with their volumes, with the
+    /// deployment that moves each: their containers are kept stopped. One
+    /// no longer moving runs here again if it is still wanted here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub exporting: BTreeMap<Uuid, Uuid>,
+    /// The services moving here whose volume was made from the old node's
+    /// data, with the deployment that moves each, so it is made only once.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub restored: BTreeMap<Uuid, Uuid>,
 }
 
 /// What this server keeps serving while Meridian can't be reached, after a

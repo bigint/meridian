@@ -3,19 +3,20 @@
 //! routes to services other nodes serve, the other nodes' proxy addresses,
 //! its region and where private names have copies on other nodes; a unit for each
 //! service that targets it (see `placement`); the units it should
-//! remove; and the volumes of deleted services it should delete.
+//! remove; the volumes of deleted services it should delete; and the
+//! services moving off it with their volumes.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use uuid::Uuid;
 
-use meridian_proto::node::{self, Desired, Restart, Tunnel, Unit, UnitStatus};
+use meridian_proto::node::{self, Desired, Export, Restart, Tunnel, Unit, UnitStatus};
 use meridian_proto::runtime::report;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
 use super::{
-    CONTAINERS, DesiredError, Started, contains, heard_since, key, node_heard, service_of,
+    CONTAINERS, DesiredError, Started, contains, heard_since, key, node_heard, service_of, volumes,
 };
 use crate::cloudflare;
 use crate::deployments;
@@ -62,10 +63,26 @@ pub async fn desired_for(
         desired.proxy_peers = proxy_peers(&mut conn, server.id).await?;
         desired.region = Some(region(server));
         desired.drop_volumes = service::deleted_with_volume(&mut *conn, store::now()).await?;
+        for (service, m) in targets.moving_from(server.id) {
+            desired.exports.push(Export {
+                service,
+                deployment: m.deployment,
+                upload: !volumes::ready(m.deployment).await,
+            });
+        }
     }
     let mut placed = HashSet::new();
     for svc in service::with_ids(&mut *conn, &targets.on(server.id)).await? {
-        match unit(&mut conn, vault, &svc).await {
+        // A service moving here with its volume runs here only once the old
+        // node sent its data, which its volume is made from first.
+        let volume_from = targets.moving(svc.id).map(|m| m.deployment);
+        if let Some(from) = volume_from
+            && !volumes::ready(from).await
+        {
+            placed.insert(key(svc.id));
+            continue;
+        }
+        match unit(&mut conn, vault, &svc, volume_from).await {
             Ok(Some(unit)) => {
                 placed.insert(unit.key.clone());
                 desired.units.push(unit);
@@ -288,12 +305,14 @@ async fn elsewhere(
     Ok(out)
 }
 
-/// A service's unit from its current deployment; `None` while it has no
-/// image to run.
+/// A service's unit from its current deployment, its volume made from
+/// `volume_from`'s data when that deployment moves it here; `None` while it
+/// has no image to run.
 async fn unit(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
     svc: &Service,
+    volume_from: Option<Uuid>,
 ) -> Result<Option<Unit>, DesiredError> {
     let Some(d) = deployments::current(&mut *conn, svc.id).await? else {
         return Ok(None);
@@ -357,6 +376,7 @@ async fn unit(
         },
         private_domain,
         volume: settings.volume_path.clone(),
+        volume_from,
         memory_mib: fits(settings.memory_mib)?,
         cpu_millicores: fits(settings.cpu_millicores)?,
         registry_auth,

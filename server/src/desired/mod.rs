@@ -13,11 +13,15 @@
 //! own clock, so a node's silence, and a deployment's wait, count from no
 //! earlier than when this process started ([`heard_since`]).
 //!
-//! Routes: both in [`routes`], outside `openapi.yaml`. The bodies are
+//! A service with a volume that moves to another node takes its data along,
+//! through Meridian (see `volumes`).
+//!
+//! Routes: all in [`routes`], outside `openapi.yaml`. The bodies are
 //! `meridian_proto::node`'s.
 
 mod report;
 mod state;
+mod volumes;
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
@@ -87,11 +91,13 @@ fn service_of(key: &str) -> Option<Uuid> {
     id.parse().ok()
 }
 
-/// `GET /agent/desired` and `POST /agent/reports`.
+/// `GET /agent/desired`, `POST /agent/reports`, and a moving volume's
+/// `/agent/volumes/{id}`.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(DESIRED_PATH, get(desired))
         .route(REPORTS_PATH, post(reports))
+        .merge(volumes::routes())
 }
 
 /// The server's desired state, with its revision as the ETag, and 304 when

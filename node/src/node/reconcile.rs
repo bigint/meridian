@@ -32,6 +32,7 @@ use super::api::{DesiredError, NodeApi};
 use super::deploy::{self, Deployer, Target};
 use super::dns::Dns;
 use super::docker::{DockerError, Engine, State as ContainerState, Summary};
+use super::moves::MoveError;
 use super::proxy::{self, NETWORK, Proxy, ProxyError};
 use super::revive;
 use super::state::{self, Lock, Offline, Outcome, State, StateError, Store, UnitRecord};
@@ -63,6 +64,15 @@ pub enum PassError {
     ProxyUpgrade(#[from] ProxyError),
     #[error("interrupted")]
     Cancelled,
+}
+
+/// Why a unit didn't apply.
+#[derive(Debug, thiserror::Error)]
+enum ApplyError {
+    #[error("make its volume from the old node's data")]
+    Move(#[from] MoveError),
+    #[error(transparent)]
+    Deploy(#[from] deploy::DeployError),
 }
 
 /// What a node holds between passes.
@@ -130,6 +140,7 @@ impl Node {
         shutdown: CancellationToken,
     ) -> Result<Self, NodeError> {
         let meridian = Meridian::new(&config.meridian, &user_agent(), Some(REQUEST_TIMEOUT))?;
+        let transfer = Meridian::new(&config.meridian, &user_agent(), None)?;
         let holder = format!(
             "meridian-node@{} pid {}",
             config.hostname,
@@ -142,7 +153,7 @@ impl Node {
         let (store, state) = Store::load(state_path.to_owned()).await?;
         let engine = Engine::new(docker);
         Ok(Self {
-            api: NodeApi::new(meridian),
+            api: NodeApi::new(meridian, transfer),
             engine,
             firewall: Firewall::new(shutdown.clone()),
             dns: Dns::new(shutdown.clone()),
@@ -298,6 +309,8 @@ impl Node {
         let serves = self.serves(serving.as_ref());
         self.refresh(&offline, serving.as_ref()).await;
         self.tunnel(&desired, &offline, serves).await?;
+        self.restores_over(&desired);
+        self.exports(&desired).await?;
 
         let mut units: Vec<&Unit> = desired.units.iter().collect();
         units.sort_by(|a, b| a.key.cmp(&b.key));
@@ -342,7 +355,7 @@ impl Node {
         Ok(self.flush().await?)
     }
 
-    fn check_cancelled(&self) -> Result<(), PassError> {
+    pub(super) fn check_cancelled(&self) -> Result<(), PassError> {
         if self.shutdown.is_cancelled() {
             return Err(PassError::Cancelled);
         }
@@ -559,10 +572,12 @@ impl Node {
     /// which keeps the right container and stops the others. Empty when the
     /// containers can't be listed: the next pass looks again.
     async fn revive(&self, units: &[Unit]) -> BTreeSet<String> {
+        // A service moving off this node stays stopped.
         let apps: BTreeSet<&str> = self
             .state
             .units
             .values()
+            .filter(|record| !self.state.exporting.contains_key(&record.service))
             .map(|record| record.app.as_str())
             .filter(|app| app.starts_with(meridian_proto::container::APP_PREFIX))
             .collect();
@@ -584,10 +599,14 @@ impl Node {
         off_version(units, &containers)
     }
 
-    /// Whether `unit` needs applying: it is new or changed, it failed and is
+    /// Whether `unit` needs applying: it is new or changed, its volume is
+    /// to be made from the data of the node it moves off, it failed and is
     /// due for a retry, or it is among `off_version`, whose service runs
     /// another version than its own.
     fn due(&self, unit: &Unit, off_version: &BTreeSet<String>) -> bool {
+        if self.restore_due(unit) && self.state.units.get(&unit.key).is_none_or(retry_due) {
+            return true;
+        }
         match self.state.units.get(&unit.key) {
             Some(record) if record.fingerprint == unit.fingerprint => match record.outcome {
                 Outcome::Failed { .. } => retry_due(record),
@@ -748,15 +767,24 @@ impl Node {
             unit.image
         );
 
-        let deployed = Deployer {
-            engine: &self.engine,
-            proxy: self.proxy(),
-            shutdown: &self.shutdown,
-            dns: self.gateway.map(IpAddr::V4),
-            resolver: self.gateway.is_some().then_some(&self.dns),
-        }
-        .deploy(unit)
-        .await;
+        // A unit moving here with its volume makes it from the old node's
+        // data first.
+        let restored = self.restore(unit).await;
+        self.check_cancelled()?;
+        self.store.save(&self.state).await?;
+        let deployed: Result<(), ApplyError> = match restored {
+            Ok(()) => Deployer {
+                engine: &self.engine,
+                proxy: self.proxy(),
+                shutdown: &self.shutdown,
+                dns: self.gateway.map(IpAddr::V4),
+                resolver: self.gateway.is_some().then_some(&self.dns),
+            }
+            .deploy(unit)
+            .await
+            .map_err(ApplyError::from),
+            Err(err) => Err(err.into()),
+        };
         // Interrupted: the state stays as it was, so the next run applies
         // the unit again.
         self.check_cancelled()?;

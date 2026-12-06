@@ -5,7 +5,8 @@
 //! proxy to it once healthy, removes what
 //! Meridian no longer wants, keeps the proxy and the cloudflared connector
 //! running, answers its containers' DNS with services' private names, and
-//! posts each unit's outcome to `/agent/reports`. Its state file holds the
+//! posts each unit's outcome to `/agent/reports`. A service with a volume
+//! moving to another node takes its data along, through Meridian. Its state file holds the
 //! last applied revision and the reports not yet sent.
 //!
 //! The firewall needs the host's network and `NET_ADMIN`, and the reports
@@ -16,6 +17,7 @@ mod api;
 mod deploy;
 mod dns;
 mod docker;
+mod moves;
 mod proxy;
 mod reconcile;
 mod reports;

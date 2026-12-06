@@ -21,6 +21,11 @@ use serde::{Deserialize, Serialize};
 pub const DESIRED_PATH: &str = "/agent/desired";
 /// Where a node sends its unit reports.
 pub const REPORTS_PATH: &str = "/agent/reports";
+/// Where a volume moving between nodes passes through Meridian:
+/// `/agent/volumes/<deployment>`. The node it leaves `PUT`s its archive
+/// there, or `POST`s `/failed` with why it couldn't; the node it moves to
+/// `GET`s it.
+pub const VOLUMES_PATH: &str = "/agent/volumes";
 
 /// The largest desired state a node reads.
 pub const MAX_DESIRED_BYTES: usize = 8 << 20;
@@ -151,6 +156,24 @@ pub struct Desired {
     /// [`volume_name`], with the data in it, once no container uses it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub drop_volumes: Vec<Uuid>,
+    /// Services with a volume moving off this server: it stops each one's
+    /// containers and keeps them stopped, and sends its volume's data to
+    /// Meridian when asked. Once one is no longer listed, the move failed
+    /// and it runs here again, or it went live elsewhere and its unit is
+    /// removed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exports: Vec<Export>,
+}
+
+/// A service with a volume moving off a node, see [`Desired::exports`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Export {
+    pub service: Uuid,
+    /// The deployment that moves it.
+    pub deployment: Uuid,
+    /// Whether Meridian still wants the volume's data: the node `PUT`s it
+    /// to [`VOLUMES_PATH`]`/<deployment>`.
+    pub upload: bool,
 }
 
 /// The Cloudflare Tunnel every node runs a connector of, beside the proxy.
@@ -208,6 +231,13 @@ pub struct Unit {
     /// container before it starts the new one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<String>,
+    /// The deployment that moves the service here from another node: before
+    /// the unit first runs here for it, its volume is made afresh from the
+    /// data the old node sent, at [`VOLUMES_PATH`]`/<deployment>`. Not part
+    /// of the fingerprint, so the unit doesn't deploy again once the move is
+    /// over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_from: Option<Uuid>,
     /// The most memory its container may use, in MiB; 0 for no limit.
     pub memory_mib: u32,
     /// The most CPU its container may use, in thousandths of a core; 0 for
@@ -255,6 +285,7 @@ impl fmt::Debug for Unit {
             .field("restart", &self.restart)
             .field("private_domain", &self.private_domain)
             .field("volume", &self.volume)
+            .field("volume_from", &self.volume_from)
             .field("memory_mib", &self.memory_mib)
             .field("cpu_millicores", &self.cpu_millicores)
             .field("registry_auth", &self.registry_auth)

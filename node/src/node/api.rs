@@ -1,11 +1,14 @@
-//! The node's two endpoints on Meridian: the desired state it polls, and
-//! the reports it sends back.
+//! The node's endpoints on Meridian: the desired state it polls, the
+//! reports it sends back, and a moving volume's data.
 
 use std::time::Duration;
 
-use meridian_proto::node::{DESIRED_PATH, Desired, MAX_DESIRED_BYTES, REPORTS_PATH, Report, etag};
+use meridian_proto::node::{
+    DESIRED_PATH, Desired, MAX_DESIRED_BYTES, REPORTS_PATH, Report, VOLUMES_PATH, etag,
+};
 use reqwest::header::{IF_NONE_MATCH, RETRY_AFTER};
-use reqwest::{Method, Response, StatusCode};
+use reqwest::{Body, Method, Response, StatusCode};
+use uuid::Uuid;
 
 use crate::backoff::retry_after;
 use crate::meridian::{BodyEnd, Meridian, MeridianError, read_answer, read_body, refusal_reason};
@@ -39,11 +42,46 @@ pub enum ReportError {
 #[derive(Debug)]
 pub struct NodeApi {
     meridian: Meridian,
+    /// For a volume's data, which takes as long as it takes.
+    transfer: Meridian,
 }
 
 impl NodeApi {
-    pub fn new(meridian: Meridian) -> Self {
-        Self { meridian }
+    /// `meridian` bounds each request's time; `transfer` doesn't.
+    pub fn new(meridian: Meridian, transfer: Meridian) -> Self {
+        Self { meridian, transfer }
+    }
+
+    /// Sends the archive of the volume `deployment` moves to another node.
+    pub async fn send_volume(&self, deployment: Uuid, archive: Body) -> Result<(), MeridianError> {
+        let path = format!("{VOLUMES_PATH}/{deployment}");
+        let request = self
+            .transfer
+            .request(Method::PUT, &path)?
+            .header(reqwest::header::CONTENT_TYPE, "application/x-tar")
+            .body(archive);
+        let response = send(request, Method::PUT, &path).await?;
+        success(response, Method::PUT, &path).map(drop)
+    }
+
+    /// Tells Meridian the volume `deployment` moves couldn't be sent, and
+    /// why: the move fails.
+    pub async fn volume_failed(&self, deployment: Uuid, error: &str) -> Result<(), MeridianError> {
+        let path = format!("{VOLUMES_PATH}/{deployment}/failed");
+        let request = self
+            .meridian
+            .request(Method::POST, &path)?
+            .json(&serde_json::json!({ "error": error }));
+        let response = send(request, Method::POST, &path).await?;
+        success(response, Method::POST, &path).map(drop)
+    }
+
+    /// The archive of the volume `deployment` moves here, as it arrives.
+    pub async fn fetch_volume(&self, deployment: Uuid) -> Result<Response, MeridianError> {
+        let path = format!("{VOLUMES_PATH}/{deployment}");
+        let request = self.transfer.request(Method::GET, &path)?;
+        let response = send(request, Method::GET, &path).await?;
+        success(response, Method::GET, &path)
     }
 
     /// The desired state, unless it is still the one at `revision` (a 304).

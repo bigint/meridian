@@ -3,6 +3,7 @@
 //! than an error, and a name already taken is its own error, because the
 //! callers decide on both.
 
+mod archive;
 mod container;
 mod image;
 mod network;

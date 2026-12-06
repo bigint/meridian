@@ -9,7 +9,8 @@
 //! active one keeps serving on the old ones (it is *held* there); its nodes
 //! become the service's once it goes live, and one that fails leaves the
 //! service where it ran. A deployment with a volume runs on one node, the
-//! first: its data lives there.
+//! first: its data lives there, and one that moves it takes its data along
+//! (see [`Move`]).
 //!
 //! A service that is deploying and names no live node (it never ran, or
 //! every node it named was deleted) is placed on one (see [`pin`]).
@@ -103,6 +104,8 @@ impl Fleet {
 #[derive(Clone, Debug, sqlx::FromRow)]
 struct Placed {
     id: Uuid,
+    /// Its current deployment.
+    current: Option<Uuid>,
     /// Whether it has a deployment to run: one deploying or active.
     deployed: bool,
     /// Its current deployment's volume path, when it has one.
@@ -153,7 +156,7 @@ impl Placed {
 /// deploying one, else the newest active one.
 async fn placed(conn: &mut PgConnection, only: Option<Uuid>) -> Result<Vec<Placed>, sqlx::Error> {
     sqlx::query_as::<_, Placed>(
-        "SELECT s.id, d.id IS NOT NULL AS deployed,
+        "SELECT s.id, d.id AS current, d.id IS NOT NULL AS deployed,
              d.settings ->> 'volume_path' AS volume, d.nodes,
              a.id IS NOT NULL AS holding,
              a.settings ->> 'volume_path' AS held_volume, a.nodes AS held_nodes
@@ -184,6 +187,21 @@ pub struct Targets {
     held: HashMap<Uuid, Vec<Uuid>>,
     /// The services whose current deployment has a volume.
     with_volume: HashSet<Uuid>,
+    /// The services with a volume whose current deployment moves them to
+    /// another node, with their data.
+    moving: HashMap<Uuid, Move>,
+}
+
+/// A service with a volume on its way to another node: the deployment that
+/// moves it deploys on the new node, while the active one is held on the
+/// old one. The old node stops it and sends its volume's data; the new one
+/// makes its volume from that data before it first runs it.
+#[derive(Clone, Debug)]
+pub struct Move {
+    /// The deployment that moves it.
+    pub deployment: Uuid,
+    /// The node it moves off.
+    pub from: Uuid,
 }
 
 impl Targets {
@@ -207,9 +225,15 @@ impl Targets {
             .collect();
         let mut by_service = HashMap::new();
         let mut held = HashMap::new();
+        let mut moving = HashMap::new();
         for s in placed {
             let targets = s.targets(&fleet);
             let on = s.held(&fleet, &targets);
+            if let (Some(deployment), Some(&from), Some(_), Some(_)) =
+                (s.current, on.first(), &s.volume, &s.held_volume)
+            {
+                moving.insert(s.id, Move { deployment, from });
+            }
             if !on.is_empty() {
                 held.insert(s.id, on);
             }
@@ -220,6 +244,7 @@ impl Targets {
             by_service,
             held,
             with_volume,
+            moving,
         })
     }
 
@@ -232,6 +257,31 @@ impl Targets {
     /// one node alone.
     pub fn has_volume(&self, service: Uuid) -> bool {
         self.with_volume.contains(&service)
+    }
+
+    /// How `service` moves to another node with its volume, while it does.
+    pub fn moving(&self, service: Uuid) -> Option<&Move> {
+        self.moving.get(&service)
+    }
+
+    /// The move deployment `deployment` makes, with its service.
+    pub fn move_of(&self, deployment: Uuid) -> Option<(Uuid, &Move)> {
+        self.moving
+            .iter()
+            .find(|(_, m)| m.deployment == deployment)
+            .map(|(service, m)| (*service, m))
+    }
+
+    /// The services moving off `node` with their volumes, in id order.
+    pub fn moving_from(&self, node: Uuid) -> Vec<(Uuid, &Move)> {
+        let mut out: Vec<(Uuid, &Move)> = self
+            .moving
+            .iter()
+            .filter(|(_, m)| m.from == node)
+            .map(|(service, m)| (*service, m))
+            .collect();
+        out.sort_unstable_by_key(|(service, _)| *service);
+        out
     }
 
     /// Whether `service` runs on `node`.

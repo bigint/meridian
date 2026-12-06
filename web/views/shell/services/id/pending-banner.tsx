@@ -89,10 +89,9 @@ export const PendingBanner = ({
               {moves && from ? (
                 <ConfirmButton
                   message={`Move ${service.name} to ${to}?`}
-                  detail={`Its data on ${from.name} doesn't move with it: it starts with an empty volume on ${to}. ${from.name} keeps serving until ${to} is healthy.`}
+                  detail={`It stops on ${from.name} and its data is copied to ${to}, so it is down until it starts there. If the move fails, it starts again on ${from.name} with its data as it was.`}
                   confirmLabel="Move and deploy"
                   cancelLabel="Keep it here"
-                  typeToConfirm={service.name}
                   size="small"
                   disabled={apply.isPending || apply.isSuccess}
                   onConfirm={() => apply.mutate()}

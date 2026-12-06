@@ -169,7 +169,7 @@ export const ActiveDeployment = ({
                 <dd>
                   <NodeLinks
                     nodes={service.nodes}
-                    className="text-accent hover:underline"
+                    className="text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
                   />
                   {active.finished_at &&
                     ` since ${clockUtc(active.finished_at)}`}

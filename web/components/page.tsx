@@ -41,7 +41,7 @@ export const PageHeader = ({
           {badge}
         </div>
         {meta && (
-          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-ink-muted [&_a]:text-accent [&_a:hover]:underline">
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-ink-muted [&_a]:text-accent [&_a]:underline [&_a]:decoration-ink-subtle [&_a]:underline-offset-2 [&_a:hover]:decoration-current">
             {meta}
           </div>
         )}

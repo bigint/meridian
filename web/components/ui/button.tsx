@@ -16,8 +16,7 @@ type ButtonSize = "default" | "small" | "icon";
 // its border and reads smaller than a primary beside it.
 const variants: Record<ButtonVariant, string> = {
   default: "border-line-strong bg-surface text-ink hover:bg-raised",
-  primary:
-    "border-transparent bg-accent text-accent-ink hover:bg-accent-strong",
+  primary: "border-transparent bg-accent text-accent-ink hover:bg-accent/85",
   danger: "border-line-strong bg-surface text-bad hover:bg-bad-soft",
   plain:
     "border-transparent bg-transparent text-ink-muted hover:bg-raised hover:text-ink",

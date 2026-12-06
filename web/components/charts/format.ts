@@ -64,7 +64,7 @@ export type Unit =
   | "ms"
   | "count";
 
-// A series' colour. 1 to 4 are the chart hues (indigo, teal, amber, rose);
+// A series' colour. 1 to 4 are the chart hues (ink, teal, fuchsia, lime);
 // ok, warn and bad are the states (2xx, 4xx, 5xx); mute, faint and line are
 // the quiet greys for "other" parts.
 export type ChartTone =

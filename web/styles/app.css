@@ -98,17 +98,16 @@
   /* Every card, table box, code block, dialog and empty state. */
   --radius-card: var(--radius-lg);
 
-  /* One accent: indigo. */
-  --color-accent: light-dark(var(--color-indigo-700), var(--color-indigo-400));
-  --color-accent-strong: light-dark(
-    var(--color-indigo-800),
-    var(--color-indigo-300)
-  );
+  /* One accent: ink. No hue, so the states are the only colour on a page.
+     Soft is a step past raised in both themes, so a selected item still
+     stands apart from a hovered one. */
+  --color-accent: light-dark(var(--color-zinc-900), var(--color-zinc-100));
+  --color-accent-strong: light-dark(var(--color-zinc-950), var(--color-white));
   --color-accent-soft: light-dark(
-    var(--color-indigo-50),
-    color-mix(in oklab, var(--color-indigo-400) 14%, transparent)
+    var(--color-zinc-200),
+    color-mix(in oklab, var(--color-zinc-700) 60%, var(--color-zinc-800))
   );
-  --color-accent-ink: light-dark(var(--color-white), var(--color-indigo-950));
+  --color-accent-ink: light-dark(var(--color-white), var(--color-zinc-950));
 
   /* States. Always paired with a symbol and a word. */
   --color-ok: light-dark(var(--color-green-800), var(--color-green-400));
@@ -214,16 +213,20 @@
     color: inherit;
     text-decoration: none;
   }
+  /* The accent is ink, so a link in text is told apart by its underline. */
   p a,
   dd a {
     color: var(--color-accent);
+    text-decoration: underline;
+    text-decoration-color: var(--color-ink-subtle);
+    text-underline-offset: 2px;
   }
   a:hover {
     color: var(--color-accent);
   }
   p a:hover,
   dd a:hover {
-    text-decoration: underline;
+    text-decoration-color: currentColor;
   }
 
   code,
@@ -697,7 +700,7 @@
    Charts, sparklines, meters and stacked bars only. Axis ticks and deploy
    tags are 11px, the range picker's buttons 13px. */
 @theme {
-  --color-chart-1: light-dark(var(--color-indigo-600), var(--color-indigo-400));
+  --color-chart-1: light-dark(var(--color-zinc-700), var(--color-zinc-300));
   --color-chart-2: light-dark(var(--color-teal-600), var(--color-teal-400));
   /* Clear of the state colours (ok green, warn amber, bad red, info sky), so
      an ordinary series never reads as a warning. */

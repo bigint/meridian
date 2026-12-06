@@ -87,7 +87,7 @@ const Line = ({
         <Status status={d.status} />
         <Link
           href={`/deployments/${d.id}`}
-          className="shrink-0 font-medium text-accent hover:underline"
+          className="shrink-0 font-medium text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
         >
           {tag(d)}
         </Link>

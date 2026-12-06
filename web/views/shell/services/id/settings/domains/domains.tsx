@@ -37,7 +37,7 @@ const DomainRow = ({
       <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-0.5">
         <a
           href={`https://${name}`}
-          className="font-medium text-accent hover:underline"
+          className="font-medium text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
           rel="noreferrer"
           target="_blank"
         >
@@ -115,7 +115,7 @@ export const Domains = ({ service }: { service: Service }) => {
             <p>
               These domains won&apos;t resolve until Cloudflare is connected.{" "}
               <Link
-                className="text-accent hover:underline"
+                className="text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
                 href="/settings/cloudflare"
               >
                 Add a Cloudflare token in Settings

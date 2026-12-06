@@ -284,7 +284,7 @@ export const RuntimeLogs = ({
               Meridian couldn&apos;t load older rows.{" "}
               <button
                 type="button"
-                className="text-accent hover:underline"
+                className="text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
                 onClick={() => void lines.loadOlder()}
               >
                 Try again

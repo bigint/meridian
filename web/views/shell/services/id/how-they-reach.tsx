@@ -62,7 +62,7 @@ export const HowTheyReach = ({
               <>
                 <Link
                   href={`/deployments/${service.active.id}`}
-                  className="text-accent hover:underline"
+                  className="text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
                 >
                   #{shortId(service.active.id)}
                 </Link>
@@ -81,7 +81,7 @@ export const HowTheyReach = ({
         <CardFooter>
           <Link
             href={`/services/${service.id}`}
-            className="text-accent hover:underline"
+            className="text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
           >
             Deploy the staged change
           </Link>{" "}

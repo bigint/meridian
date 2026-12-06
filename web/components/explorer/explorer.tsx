@@ -251,7 +251,7 @@ export const Explorer = ({
                 See{" "}
                 <Link
                   href="/settings/database"
-                  className="text-accent hover:underline"
+                  className="text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
                 >
                   Settings → Database
                 </Link>

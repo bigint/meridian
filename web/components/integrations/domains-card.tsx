@@ -85,7 +85,7 @@ export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
                   <td>
                     <Link
                       href={`/services/${d.service_id}`}
-                      className="text-accent hover:underline"
+                      className="text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
                     >
                       {d.service_name}
                     </Link>{" "}

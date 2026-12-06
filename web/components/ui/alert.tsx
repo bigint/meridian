@@ -20,7 +20,7 @@ const looks: Record<AlertTone, { box: string; icon: IconName; ink: string }> = {
 
 // Alert is every notice a page shows in a box: a note (info), a success, a
 // warning or an error, with its icon, an optional title, the text, and
-// buttons at the far end. Info is sky, so the indigo accent stays for what
+// buttons at the far end. Info is sky, so the ink accent stays for what
 // can be clicked. An error is announced at once (role="alert"); the rest
 // politely. live={false} drops the role, for a box whose words were already
 // announced another way (lib/announce.ts).

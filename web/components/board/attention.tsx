@@ -66,7 +66,8 @@ const AttentionRow = ({
   );
 };
 
-const link = "text-accent hover:underline";
+const link =
+  "text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current";
 
 const DriftRow = ({
   item,

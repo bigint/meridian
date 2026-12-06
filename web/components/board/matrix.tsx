@@ -202,7 +202,7 @@ const ServicesGrid = ({
                   >
                     <Link
                       href={`/servers/${id}`}
-                      className="block max-w-28 truncate font-mono text-xs font-semibold text-ink hover:text-accent"
+                      className="block max-w-28 truncate font-mono text-xs font-semibold text-ink hover:underline"
                       data-tooltip={server.name}
                     >
                       {serverLabel(server, grouped)}
@@ -238,7 +238,7 @@ const ServicesGrid = ({
                     )}
                     <Link
                       href={`/services/${serviceId}`}
-                      className="truncate font-medium text-ink hover:text-accent"
+                      className="truncate font-medium text-ink hover:underline"
                     >
                       {service.name}
                     </Link>
@@ -393,7 +393,7 @@ const ServersGrid = ({
               >
                 <Link
                   href={`/services/${service.id}`}
-                  className="block max-w-24 font-mono text-xs font-semibold wrap-anywhere text-ink hover:text-accent"
+                  className="block max-w-24 font-mono text-xs font-semibold wrap-anywhere text-ink hover:underline"
                   data-tooltip={service.name}
                 >
                   {service.name}
@@ -442,7 +442,7 @@ const ServersGrid = ({
                       <StatusDot tone={dot.tone} label={dot.label} />
                       <Link
                         href={`/servers/${serverId}`}
-                        className="truncate font-mono text-xs font-semibold text-ink hover:text-accent"
+                        className="truncate font-mono text-xs font-semibold text-ink hover:underline"
                         data-tooltip={server.name}
                       >
                         {serverLabel(server, false)}

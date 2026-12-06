@@ -104,7 +104,7 @@ export const ProjectsList = () => {
       No projects match &ldquo;{query}&rdquo;.{" "}
       <button
         type="button"
-        className="cursor-pointer text-accent hover:underline"
+        className="cursor-pointer text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
         onClick={() => setFilter("")}
       >
         Clear filter

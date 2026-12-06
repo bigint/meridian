@@ -143,7 +143,7 @@ export const Search = () => {
   };
 
   return (
-    <search className="relative block w-full max-w-96">
+    <search className="relative block w-96 max-w-full">
       <form onSubmit={(e) => e.preventDefault()}>
         <label htmlFor="jump-q" className="sr-only">
           Search services, servers and projects

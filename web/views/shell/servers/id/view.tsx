@@ -1,9 +1,11 @@
 import { RANGE_NOTE } from "@/components/charts/format";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
+import { Spinner, settled } from "@/components/pending";
 import {
   HostCharts,
   HostTiles,
-  TrafficCard
+  TrafficCard,
+  useHostReads
 } from "@/components/servers/host-history";
 import { Alert } from "@/components/ui/alert";
 import { formatNumber } from "@/lib/text";
@@ -16,6 +18,7 @@ export const ServerView = () => {
   const server = useServer();
   useServerCrumbs();
   const [range, setRange] = useRange();
+  const reads = useHostReads(server.id, range);
 
   // Logs not stored: the logs source needs a look.
   const logsSource = server.log_shipping;
@@ -49,11 +52,15 @@ export const ServerView = () => {
         </span>
       </div>
 
-      <HostTiles id={server.id} range={range} />
-
-      <HostCharts id={server.id} range={range} />
-
-      <TrafficCard id={server.id} range={range} />
+      {settled(reads) ? (
+        <>
+          <HostTiles id={server.id} range={range} />
+          <HostCharts id={server.id} range={range} />
+          <TrafficCard id={server.id} range={range} />
+        </>
+      ) : (
+        <Spinner />
+      )}
     </>
   );
 };

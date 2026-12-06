@@ -22,6 +22,7 @@ import { Link } from "@/components/link";
 import { DeploysCard } from "@/components/overview/deploys-card";
 import { last, stillFailed, values } from "@/components/overview/figures";
 import { FleetCharts } from "@/components/overview/fleet-charts";
+import { useFleetHourRead } from "@/components/overview/fleet-now";
 import { FleetTiles } from "@/components/overview/fleet-tiles";
 import { OverviewHead } from "@/components/overview/overview-head";
 import {
@@ -30,7 +31,7 @@ import {
   SectionHeader,
   SectionTitle
 } from "@/components/page";
-import { Pending } from "@/components/pending";
+import { Pending, settled } from "@/components/pending";
 import { averageRate } from "@/components/traffic/series";
 import { ButtonLink } from "@/components/ui/button";
 import { Filters } from "@/components/ui/field";
@@ -130,8 +131,25 @@ export const BoardView = ({ path }: { path: string }) => {
     ...on
   });
 
+  const hour = useFleetHourRead();
+
+  // The page shows once everything that shapes it has answered.
   const board = read.data;
-  if (!board) {
+  const whole = settled([
+    projects,
+    servers,
+    github,
+    integrations,
+    recent,
+    running,
+    summary,
+    series,
+    byServer,
+    cpuNow,
+    byService,
+    hour
+  ]);
+  if (!board || !whole) {
     return (
       <div data-wide="" className="flex flex-col gap-6">
         <Pending queries={[read]} />

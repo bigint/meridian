@@ -4,7 +4,7 @@ import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { PageHeader } from "@/components/page";
-import { Pending } from "@/components/pending";
+import { Pending, settled } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { type PathTab, PathTabs } from "@/components/ui/path-tabs";
 import { useIdParam } from "@/lib/api/page";
@@ -50,7 +50,8 @@ export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
   const read = useQuery(queries.project(id));
   const board = useQuery(queries.board({ project: id }));
   const project = read.data;
-  if (!project) {
+  // The header names the servers its services run on, from the board.
+  if (!project || !settled([board])) {
     return (
       <div data-wide="">
         <Pending queries={[read]} />

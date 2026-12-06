@@ -167,6 +167,37 @@ const Compared = ({
   );
 };
 
+// What Before and after reads: this deployment's lines and the previous
+// one's, around when it went live; nothing until it has. The page waits for
+// both, so the card doesn't grow and push the logs down when they land.
+export const useBeforeAfterReads = (
+  d: Deployment | undefined,
+  previous: Deployment | null,
+  wentLive: string | null
+) => {
+  const range = wentLive ? rangeAround(wentLive) : "1h";
+  const metrics = METRICS.map((m) => m.key).join(",");
+  const now = useQuery({
+    ...queries.historySeries({
+      scope: "deployment",
+      id: d?.id ?? "",
+      metrics,
+      range
+    }),
+    enabled: d != null && wentLive != null
+  });
+  const was = useQuery({
+    ...queries.historySeries({
+      scope: "deployment",
+      id: previous?.id ?? "",
+      metrics,
+      range
+    }),
+    enabled: wentLive != null && previous != null
+  });
+  return [now, was] as const;
+};
+
 // This deployment's p95, error rate and memory beside the deployment before
 // it, over a range around the time it went live.
 export const BeforeAfter = ({
@@ -179,19 +210,7 @@ export const BeforeAfter = ({
   wentLive: string;
 }) => {
   const range = rangeAround(wentLive);
-  const metrics = METRICS.map((m) => m.key).join(",");
-  const now = useQuery(
-    queries.historySeries({ scope: "deployment", id: d.id, metrics, range })
-  );
-  const was = useQuery({
-    ...queries.historySeries({
-      scope: "deployment",
-      id: previous?.id ?? "",
-      metrics,
-      range
-    }),
-    enabled: previous != null
-  });
+  const [now, was] = useBeforeAfterReads(d, previous, wentLive);
   return (
     <section className={card} aria-labelledby="h-before-after">
       <CardHeader title="Before and after" id="h-before-after">

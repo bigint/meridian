@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { deltaOf, formatValue, type Range } from "@/components/charts/format";
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";
-import { useFleetHour } from "@/components/overview/fleet-now";
+import { useFleetHourRead } from "@/components/overview/fleet-now";
 import { fleetHost } from "@/components/servers/stats";
 import { NoValue } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
@@ -18,6 +18,17 @@ type Agents = {
   behind: number;
 };
 
+// The reads the fleet's figures come from, for the page to wait on too.
+export const useFleetSummaryReads = (range: Range) => {
+  const now = useServersNow();
+  const hour = useFleetHourRead();
+  const summary = useQuery(queries.historySummary({ scope: "fleet", range }));
+  const total = useQuery(
+    queries.historySeries({ scope: "fleet", metrics: "disk_used", range })
+  );
+  return { now, hour, summary, total };
+};
+
 // The fleet's key figures: who reports, CPU, memory, disk, containers and
 // agent versions.
 export const FleetSummary = ({
@@ -29,12 +40,8 @@ export const FleetSummary = ({
   agents: Agents;
   range: Range;
 }) => {
-  const now = useServersNow();
-  const fleet = fleetHost(useFleetHour());
-  const summary = useQuery(queries.historySummary({ scope: "fleet", range }));
-  const total = useQuery(
-    queries.historySeries({ scope: "fleet", metrics: "disk_used", range })
-  );
+  const { now, hour, summary, total } = useFleetSummaryReads(range);
+  const fleet = fleetHost(hour.data);
 
   const silent = servers.filter((s) => s.stale);
   const reporting = servers.filter((s) => s.reporting && !s.stale);

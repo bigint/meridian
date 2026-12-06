@@ -12,6 +12,18 @@ import type { components } from "@/lib/api/schema";
 
 type Server = components["schemas"]["ServerSummary"];
 
+// The read the fleet's load comes from, for the page to wait on too.
+export const useFleetLoadRead = (range: Range) => {
+  return useQuery(
+    queries.historySeries({
+      scope: "fleet",
+      metrics: "cpu_percent,memory_percent",
+      by: "server",
+      range
+    })
+  );
+};
+
 // The fleet's CPU and memory over the range: the three busiest servers'
 // lines, named as the list names them.
 export const FleetLoad = ({
@@ -24,14 +36,7 @@ export const FleetLoad = ({
   onRange: (range: Range) => void;
 }) => {
   const fleet = fleetHost(useFleetHour());
-  const trend = useQuery(
-    queries.historySeries({
-      scope: "fleet",
-      metrics: "cpu_percent,memory_percent",
-      by: "server",
-      range
-    })
-  );
+  const trend = useFleetLoadRead(range);
   const lines = useMemo(() => {
     const names = shortNames(servers);
     const busiest = (metric: string): ChartSeries[] =>

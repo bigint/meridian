@@ -6,11 +6,15 @@ import { PinnedImage } from "@/components/deployment/image";
 import { cancellable, DeploymentStatus } from "@/components/deployment-status";
 import { Link } from "@/components/link";
 import { Badge, TimeAgo } from "@/components/page";
+import { Spinner, settled } from "@/components/pending";
 import {
   ActiveDeployment,
   RollbackButton
 } from "@/components/service/active-deployment";
-import { DeployTrends } from "@/components/service/deploy-trends";
+import {
+  DeployTrends,
+  useDeployTrendsReads
+} from "@/components/service/deploy-trends";
 import {
   canRetry,
   canRollBack,
@@ -112,6 +116,11 @@ export const Deployments = ({
       ? seconds(d.created_at, liveAt(d, deployments))
       : tookSeconds(d);
   const longest = Math.max(60, ...deployments.map((d) => took(d) ?? 0));
+  const trends = useDeployTrendsReads(deployments, active, previous);
+
+  // The tab shows once the trends' figures have answered, so the card that
+  // holds them doesn't grow and push the list down when they land.
+  if (!settled([...trends])) return <Spinner />;
 
   return (
     <>

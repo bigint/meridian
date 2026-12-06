@@ -4,9 +4,9 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { explorerHref, type Filters } from "@/components/explorer/filters";
 import { Icon } from "@/components/icon";
 import { LogStream } from "@/components/logs/log-stream";
-import { LogVolume } from "@/components/logs/volume";
+import { LogVolume, useLogVolumeRead } from "@/components/logs/volume";
 import { EmptyState } from "@/components/page";
-import { Pending } from "@/components/pending";
+import { Pending, settled } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
 import { useFollowContainers } from "@/lib/use-live";
@@ -46,10 +46,13 @@ export const ServiceLogsView = () => {
         })),
     [list]
   );
-  if (!logs.data) return <Pending queries={[logs]} />;
-  const view = logs.data;
   const projectId = detail.project.id;
   const filters: Filters = { source: "logs", service: detail.id };
+  const volume = useLogVolumeRead(projectId, filters);
+  // The volume chart sits above the lines, so the tab waits for it too and
+  // shows whole.
+  if (!logs.data || !settled([volume])) return <Pending queries={[logs]} />;
+  const view = logs.data;
   const explorer = explorerHref(projectId, filters, "30d");
   const days = view.log_days;
   const streamed = view.sources.length;

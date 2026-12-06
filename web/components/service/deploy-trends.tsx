@@ -205,6 +205,57 @@ const minutesLive = (
   return Math.max((end - start) / 60_000, 1);
 };
 
+// When the deployment before the active one went live, or was asked for
+// when that isn't known.
+const previousLiveOf = (
+  previous: Deployment | null,
+  deployments: Deployment[]
+): string | null =>
+  previous ? (liveAt(previous, deployments) ?? previous.created_at) : null;
+
+// What Since this deploy reads: the active deployment's figures since it
+// went live and the previous one's over its run. The tab waits for both, so
+// the card doesn't grow and push the list down when they land.
+const useSinceDeployReads = (
+  active: Deployment | null,
+  previous: Deployment | null,
+  previousLive: string | null
+) => {
+  const activeLive = active ? (active.finished_at ?? active.created_at) : null;
+  const activeRange = activeLive ? rangeSince(activeLive) : "1h";
+  const previousRange = previousLive ? rangeSince(previousLive) : activeRange;
+  const now = useQuery({
+    ...queries.historySummary({
+      scope: "deployment",
+      id: active?.id ?? "",
+      range: activeRange
+    }),
+    enabled: active != null
+  });
+  const then = useQuery({
+    ...queries.historySummary({
+      scope: "deployment",
+      id: previous?.id ?? "",
+      range: previousRange
+    }),
+    enabled: active != null && previous != null
+  });
+  return [now, then] as const;
+};
+
+// The reads the Deployments tab waits on before it shows.
+export const useDeployTrendsReads = (
+  deployments: Deployment[],
+  active: Deployment | null,
+  previous: Deployment | null
+) => {
+  return useSinceDeployReads(
+    active,
+    previous,
+    previousLiveOf(previous, deployments)
+  );
+};
+
 // Since this deploy: the active deployment's error rate, latency, traffic
 // and memory so far, beside the deployment before it over its own run.
 // Requests are its average a minute over that time: its requests divided
@@ -222,21 +273,7 @@ const SinceDeploy = ({
   const activeLive = active.finished_at ?? active.created_at;
   const activeRange = rangeSince(activeLive);
   const previousRange = previousLive ? rangeSince(previousLive) : activeRange;
-  const now = useQuery(
-    queries.historySummary({
-      scope: "deployment",
-      id: active.id,
-      range: activeRange
-    })
-  );
-  const then = useQuery({
-    ...queries.historySummary({
-      scope: "deployment",
-      id: previous?.id ?? "",
-      range: previousRange
-    }),
-    enabled: previous != null
-  });
+  const [now, then] = useSinceDeployReads(active, previous, previousLive);
   const age = timeAgoInWords(
     new Date(active.finished_at ?? active.created_at),
     new Date()
@@ -394,11 +431,7 @@ export const DeployTrends = ({
         <SinceDeploy
           active={active}
           previous={previous}
-          previousLive={
-            previous
-              ? (liveAt(previous, deployments) ?? previous.created_at)
-              : null
-          }
+          previousLive={previousLiveOf(previous, deployments)}
         />
       )}
     </section>

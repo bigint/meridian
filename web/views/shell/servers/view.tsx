@@ -6,12 +6,12 @@ import { useRange } from "@/components/charts/range-picker";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
 import { Badge, PageHeader } from "@/components/page";
-import { Pending } from "@/components/pending";
+import { Pending, settled } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
 import { pluralize } from "@/lib/text";
-import { FleetLoad } from "./fleet-load";
-import { FleetSummary } from "./fleet-summary";
+import { FleetLoad, useFleetLoadRead } from "./fleet-load";
+import { FleetSummary, useFleetSummaryReads } from "./fleet-summary";
 import { IssuesModal } from "./issues";
 import { labelValues, ServersTable } from "./servers-table";
 
@@ -22,8 +22,16 @@ export const ServersView = () => {
   const [issuesFor, setIssuesFor] = useState<string | null>(null);
   const list = useQuery(queries.servers());
   const session = useQuery(queries.session());
+  const figures = useFleetSummaryReads(range);
+  const load = useFleetLoadRead(range);
 
-  if (!list.data || !session.data) {
+  // The page shows once its figures and charts have answered too, so they
+  // don't push the list down as they land.
+  if (
+    !list.data ||
+    !session.data ||
+    !settled([...Object.values(figures), load])
+  ) {
     return <Pending queries={[list, session]} />;
   }
 

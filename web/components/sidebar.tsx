@@ -4,7 +4,7 @@ import { formatValue } from "@/components/charts/format";
 import { Meter } from "@/components/charts/meter";
 import { Link } from "@/components/link";
 import { fleetNow } from "@/components/overview/figures";
-import { useFleetHour } from "@/components/overview/fleet-now";
+import { useFleetHourRead } from "@/components/overview/fleet-now";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { usePathname } from "@/lib/navigation";
@@ -128,7 +128,8 @@ const FootMeter = ({
 // rail, only the dot stays.
 const FleetFoot = () => {
   const { data } = useQuery({ ...queries.servers(), ...REFRESH });
-  const now = fleetNow(useFleetHour());
+  const hour = useFleetHourRead();
+  const now = fleetNow(hour.data);
   if (!data) return null;
   const total = data.servers.length;
   const reporting = data.servers.filter(
@@ -161,6 +162,14 @@ const FleetFoot = () => {
       </div>
       {total > 0 && (
         <p className="text-xs text-ink-muted lg:collapsed:sr-only">{detail}</p>
+      )}
+      {/* While the hour is on its way and a server reports, the meters'
+          room is kept, so the footer doesn't grow under the eye. */}
+      {hour.isPending && reporting > 0 && (
+        <div className="invisible flex flex-col gap-1.5 lg:collapsed:hidden">
+          <FootMeter label="CPU" value="" share={0} />
+          <FootMeter label="Memory" value="" share={0} />
+        </div>
       )}
       {now && (now.cpu != null || now.memory) && (
         <div className="flex flex-col gap-1.5 lg:collapsed:hidden">

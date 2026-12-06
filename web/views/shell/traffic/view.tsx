@@ -4,6 +4,7 @@ import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
 import { useCrumbs } from "@/components/crumbs";
 import { PageHeader } from "@/components/page";
+import { Spinner, settled } from "@/components/pending";
 import { ByService } from "@/components/traffic/by-service";
 import { TrafficCharts } from "@/components/traffic/charts";
 import { useServiceFilter } from "@/components/traffic/filter";
@@ -70,6 +71,16 @@ export const TrafficView = ({ tab }: { tab: TrafficTab }) => {
   const names = new Map(
     services.map((l) => [l.group as string, l.label] as const)
   );
+
+  // The header names the proxies the live read found and the filter the
+  // services the history did, so the page waits for both.
+  if (!settled([byService, live])) {
+    return (
+      <div data-wide="">
+        <Spinner />
+      </div>
+    );
+  }
 
   const view = live.data;
   const n = view?.sources.length ?? 0;
@@ -183,6 +194,19 @@ const Overview = ({
   const unavailable = historyCode(summary.error) !== null;
 
   if (unavailable) return <HistoryState query={summary}>{null}</HistoryState>;
+  // The tiles, charts and tops show together, once all have answered.
+  if (
+    !settled([
+      summary,
+      status,
+      latency,
+      egress,
+      errorsByService,
+      countries,
+      statuses
+    ])
+  )
+    return <Spinner />;
 
   return (
     <>

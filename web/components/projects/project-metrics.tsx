@@ -7,6 +7,7 @@ import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
 import { ChartGrid } from "@/components/charts/stat-tile";
 import { EmptyState } from "@/components/page";
+import { Spinner, settled } from "@/components/pending";
 import { nowOf } from "@/components/service/window";
 import { dotClass } from "@/components/ui/status";
 import { queries } from "@/lib/api/queries";
@@ -98,34 +99,44 @@ export const ProjectMetrics = () => {
         </span>
       </div>
 
-      <HistoryState query={summary}>
-        {(data) => <ProjectStats data={data} range={range} servers={servers} />}
-      </HistoryState>
-
-      {historyCode(summary.error) === null && (
-        <ChartGrid label="Project charts">
-          <HistoryState query={series}>
+      {/* The figures and the charts show together, once both reads (and
+          the board the figures count servers from) have answered. */}
+      {!settled([summary, series, board]) ? (
+        <Spinner />
+      ) : (
+        <>
+          <HistoryState query={summary}>
             {(data) => (
-              <>
-                {CHARTS.map((c) => (
-                  <Chart
-                    key={c.metric}
-                    title={c.title}
-                    value={formatValue(nowTotal(c.metric), c.unit)}
-                    sub="now, all services"
-                    kind={c.metric === "memory" ? "area" : "line"}
-                    unit={c.unit}
-                    series={byMetric[c.metric] ?? []}
-                    deploys={data.deploys}
-                    range={range}
-                    from={data.from}
-                    to={data.to}
-                  />
-                ))}
-              </>
+              <ProjectStats data={data} range={range} servers={servers} />
             )}
           </HistoryState>
-        </ChartGrid>
+
+          {historyCode(summary.error) === null && (
+            <ChartGrid label="Project charts">
+              <HistoryState query={series}>
+                {(data) => (
+                  <>
+                    {CHARTS.map((c) => (
+                      <Chart
+                        key={c.metric}
+                        title={c.title}
+                        value={formatValue(nowTotal(c.metric), c.unit)}
+                        sub="now, all services"
+                        kind={c.metric === "memory" ? "area" : "line"}
+                        unit={c.unit}
+                        series={byMetric[c.metric] ?? []}
+                        deploys={data.deploys}
+                        range={range}
+                        from={data.from}
+                        to={data.to}
+                      />
+                    ))}
+                  </>
+                )}
+              </HistoryState>
+            </ChartGrid>
+          )}
+        </>
       )}
     </div>
   );

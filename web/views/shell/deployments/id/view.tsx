@@ -3,13 +3,16 @@ import { useEffect } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ConfirmButton } from "@/components/confirm-button";
 import { type Crumb, useCrumbs } from "@/components/crumbs";
-import { BeforeAfter } from "@/components/deployment/before-after";
+import {
+  BeforeAfter,
+  useBeforeAfterReads
+} from "@/components/deployment/before-after";
 import { RuntimeLogs } from "@/components/deployment/runtime-logs";
 import { FactsCard, TimelineCard } from "@/components/deployment/summary";
 import { cancellable, DeploymentStatus } from "@/components/deployment-status";
 import { Link } from "@/components/link";
 import { Badge, PageHeader, TimeAgo } from "@/components/page";
-import { Pending } from "@/components/pending";
+import { Pending, settled } from "@/components/pending";
 import { RollbackButton } from "@/components/service/active-deployment";
 import {
   canRetry,
@@ -122,7 +125,24 @@ export const DeploymentView = () => {
   }
   useCrumbs(crumbs);
 
-  if (!read.data || !owner.data || !d) {
+  // The facts and the actions come from the service's list and its live
+  // containers too, so the page waits for those as well and shows whole.
+  // Before and after's reads, asked before the page shows so it can wait
+  // for them too.
+  const listed = list.data?.deployments ?? [];
+  const wentLiveAt = d && wentLive(d) && d.finished_at ? d.finished_at : null;
+  const compare = useBeforeAfterReads(
+    d,
+    d ? before(listed, d) : null,
+    wentLiveAt
+  );
+
+  if (
+    !read.data ||
+    !owner.data ||
+    !d ||
+    !settled([list, logs, containers, ...compare])
+  ) {
     return (
       <div data-wide="">
         <Pending queries={[read, owner]} />
@@ -142,7 +162,7 @@ export const DeploymentView = () => {
     (x) => x.id > d.id && x.status === "deploying"
   );
   const live = isActive && !rolling ? (logs.data ?? null) : null;
-  const liveAt = wentLive(d) && d.finished_at ? d.finished_at : null;
+  const liveAt = wentLiveAt;
   const busy = back.isPending || again.isPending || retry.isPending;
 
   return (

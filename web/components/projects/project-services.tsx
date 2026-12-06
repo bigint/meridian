@@ -5,6 +5,7 @@ import {
   historyCode
 } from "@/components/charts/history-state";
 import { EmptyState } from "@/components/page";
+import { Spinner, settled } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
 import { useProject, useProjectCrumbs } from "./frame";
@@ -49,6 +50,10 @@ export const ProjectServices = () => {
       </EmptyState>
     );
   }
+
+  // The cards show once their placements, deploys and figures have answered,
+  // so none grows as its own lands.
+  if (!settled([board, ...deploys, series])) return <Spinner />;
 
   const cells = board.data?.groups.flatMap((g) => g.cells) ?? [];
   const lines = series.data?.series;

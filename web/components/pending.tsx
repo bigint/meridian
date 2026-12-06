@@ -39,6 +39,28 @@ export const Pending = ({ queries }: { queries: Read[] }) => {
   return <Spinner />;
 };
 
+// A read as useQuery hands it over, for settled.
+type Settling = {
+  data: unknown;
+  error: unknown;
+  isPending: boolean;
+  fetchStatus: string;
+};
+
+// settled says whether every read has answered, with data or with an error,
+// or isn't asking at all (a read switched off). A page waits for all the
+// reads that give it its shape before it shows, so it appears whole, once,
+// rather than growing and moving as each one answers. A failed read doesn't
+// hold it up: the panel that shows it says why.
+export const settled = (reads: Settling[]): boolean => {
+  return reads.every(
+    (q) =>
+      q.data !== undefined ||
+      q.error != null ||
+      (q.isPending && q.fetchStatus === "idle")
+  );
+};
+
 // Spinner stands where something is on its way: a turning circle in the
 // middle of the space it will take. A live region, so screen readers hear
 // "Loading" (a region reads its content, not its name).

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Link } from "@/components/link";
 import { Badge } from "@/components/page";
+import { Spinner, settled } from "@/components/pending";
 import { SettingsCard } from "@/components/settings/layout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -98,6 +99,9 @@ export const Domains = ({ service }: { service: Service }) => {
   // tied to the input and announced.
   const errors =
     state.errors ?? (state.error ? { name: [state.error] } : undefined);
+  // Whether Cloudflare is connected decides the warning at the top, so the
+  // card waits for it rather than pushing the form down when it lands.
+  if (!settled([integrations])) return <Spinner />;
   return (
     <SettingsCard
       id="domains"

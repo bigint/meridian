@@ -3,6 +3,7 @@ import { formatValue, RANGE_NOTE } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
 import { ChartGrid } from "@/components/charts/stat-tile";
+import { Spinner, settled } from "@/components/pending";
 import { Card, CardHeader } from "@/components/ui/card";
 import { dotClass } from "@/components/ui/status";
 import { queries } from "@/lib/api/queries";
@@ -63,6 +64,9 @@ export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
     queries.historyTop({ ...scope, by: "status", limit: 50 })
   );
   const statusWindow = windowOf(range, statuses.data);
+  // Every panel shows at once, when all four reads have answered, so none
+  // pushes the others down as it lands.
+  const whole = settled([summary, series, replicas, statuses]);
 
   return (
     <>
@@ -74,47 +78,56 @@ export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
           Deploys marked on every chart
         </span>
       </div>
-      <HistoryState query={summary}>
-        {(data) => (
-          <MetricTiles summary={data} window={windowOf(range, data)} />
-        )}
-      </HistoryState>
-      <HistoryState query={series}>
-        {(data) => (
-          <MetricCharts data={data} summary={summary.data} range={range} />
-        )}
-      </HistoryState>
-      <div className="flex flex-col gap-2">
-        <ChartGrid label="Disk and replicas">
+      {!whole ? (
+        <Spinner />
+      ) : (
+        <>
+          <HistoryState query={summary}>
+            {(data) => (
+              <MetricTiles summary={data} window={windowOf(range, data)} />
+            )}
+          </HistoryState>
           <HistoryState query={series}>
-            {(data) => <DiskChart data={data} range={range} />}
+            {(data) => (
+              <MetricCharts data={data} summary={summary.data} range={range} />
+            )}
           </HistoryState>
-          <HistoryState query={replicas}>
-            {(data) => <ReplicaCharts data={data} range={range} />}
-          </HistoryState>
-        </ChartGrid>
-        {replicas.data && (
-          <WindowNote window={windowOf(range, replicas.data)} />
-        )}
-      </div>
-      <ChartGrid label="Requests">
-        <Panel
-          title="Status codes"
-          meta={
-            statuses.data
-              ? `${formatValue(
-                  statuses.data.rows.reduce((sum, r) => sum + r.requests, 0),
-                  "count"
-                )} requests · ${statusWindow.label}`
-              : undefined
-          }
-          window={statusWindow}
-        >
-          <HistoryState query={statuses}>
-            {(data) => <StatusCodes rows={data.rows} />}
-          </HistoryState>
-        </Panel>
-      </ChartGrid>
+          <div className="flex flex-col gap-2">
+            <ChartGrid label="Disk and replicas">
+              <HistoryState query={series}>
+                {(data) => <DiskChart data={data} range={range} />}
+              </HistoryState>
+              <HistoryState query={replicas}>
+                {(data) => <ReplicaCharts data={data} range={range} />}
+              </HistoryState>
+            </ChartGrid>
+            {replicas.data && (
+              <WindowNote window={windowOf(range, replicas.data)} />
+            )}
+          </div>
+          <ChartGrid label="Requests">
+            <Panel
+              title="Status codes"
+              meta={
+                statuses.data
+                  ? `${formatValue(
+                      statuses.data.rows.reduce(
+                        (sum, r) => sum + r.requests,
+                        0
+                      ),
+                      "count"
+                    )} requests · ${statusWindow.label}`
+                  : undefined
+              }
+              window={statusWindow}
+            >
+              <HistoryState query={statuses}>
+                {(data) => <StatusCodes rows={data.rows} />}
+              </HistoryState>
+            </Panel>
+          </ChartGrid>
+        </>
+      )}
     </>
   );
 };

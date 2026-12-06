@@ -137,7 +137,9 @@ const ShortcutHint = () => {
 };
 
 // The person on the right, and on phones the button that opens the
-// navigation drawer, with search on the left. The account button stays lit
+// navigation drawer, with search on the left. The search keeps its own width
+// and gives way first when the breadcrumbs need room, so a page's crumbs
+// arriving never move it. The account button stays lit
 // while its menu is open; the menu drops in and out (lib/use-popover.ts), and
 // its narrow-screen cap is the shell exception in app.css. It is the page's
 // banner landmark.
@@ -165,7 +167,7 @@ export const Topbar = () => {
 
       <Crumbs />
 
-      <div className="group/search relative ms-auto flex min-w-0 flex-1 justify-end">
+      <div className="group/search relative ms-auto flex min-w-0 shrink-100 justify-end">
         <Search />
         <ShortcutHint />
       </div>

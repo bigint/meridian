@@ -4,7 +4,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
 import { Badge, EmptyPage, PageHeader } from "@/components/page";
-import { Pending } from "@/components/pending";
+import { Pending, settled } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { queries } from "@/lib/api/queries";
@@ -55,7 +55,10 @@ export const ProjectsList = () => {
     };
   });
 
-  if (!projects) return <Pending queries={[read]} />;
+  // Each card's services, health and servers come from the project and the
+  // board, so the list waits for them and shows whole.
+  if (!projects || !settled([...details, board]))
+    return <Pending queries={[read]} />;
   if (projects.length === 0) return <NoProjects />;
 
   const query = filter.trim();

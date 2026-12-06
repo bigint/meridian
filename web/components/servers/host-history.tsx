@@ -23,6 +23,15 @@ const useHost = (id: string, range: Range) => {
   );
 };
 
+// Every read a server's overview makes, for the page to wait on: its
+// panels show together, once all have answered.
+export const useHostReads = (id: string, range: Range) => {
+  return [
+    useHost(id, range),
+    useQuery(queries.historySummary({ scope: "server", id, range }))
+  ];
+};
+
 // The host's key figures over the range, each with its sparkline.
 export const HostTiles = ({ id, range }: { id: string; range: Range }) => {
   const host = useHost(id, range);

@@ -58,6 +58,22 @@ const useMinute = (): number => {
 
 // Log lines per minute over the last hour, by level, from the filters'
 // histogram, with the service's deploys in that hour marked.
+//
+// Its read, for the page to wait on: the chart sits above the lines, so it
+// landing late would push them down.
+export const useLogVolumeRead = (projectId: string, filters: Filters) => {
+  const minute = useMinute();
+  const to = (minute + 1) * 60;
+  return useQuery(
+    queries.runQuery(projectId, {
+      ...filters,
+      from: to - 3600,
+      to,
+      limit: 1
+    })
+  );
+};
+
 export const LogVolume = ({
   projectId,
   filters,
@@ -67,16 +83,7 @@ export const LogVolume = ({
   filters: Filters;
   deploys: readonly ChartDeploy[];
 }) => {
-  const minute = useMinute();
-  const to = (minute + 1) * 60;
-  const read = useQuery(
-    queries.runQuery(projectId, {
-      ...filters,
-      from: to - 3600,
-      to,
-      limit: 1
-    })
-  );
+  const read = useLogVolumeRead(projectId, filters);
   return (
     <section
       className="rounded-card border border-line bg-canvas px-4 pt-3.5 pb-3"

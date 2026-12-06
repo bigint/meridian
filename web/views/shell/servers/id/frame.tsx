@@ -63,6 +63,7 @@ export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
       label: "Containers",
       count: server.placements.length
     },
+    { path: "machine", label: "Machine" },
     { path: "settings", label: "Settings" }
   ];
   const place = [

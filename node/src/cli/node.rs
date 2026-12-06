@@ -15,14 +15,14 @@ use tokio_util::sync::CancellationToken;
 use super::{Exit, checked_interval, config, exit_code, print, until_signal};
 use crate::agent::{self, Agent};
 use crate::docker::{self, DockerHost};
-use crate::{VERSION, meridian, node};
+use crate::{meridian, node, version};
 
 const BINARY: &str = "meridian-node";
 
 /// Keeps this server's containers as Meridian wants them, keeps its
 /// firewall, and observes the server for Meridian.
 #[derive(Debug, Parser)]
-#[command(name = BINARY, version = VERSION)]
+#[command(name = BINARY, version = version())]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -70,7 +70,7 @@ pub fn main() -> ExitCode {
 
 fn dispatch(cli: Cli) -> Result<(), Exit> {
     match cli.command {
-        Command::Version => print(VERSION),
+        Command::Version => print(version()),
         Command::Run(args) => {
             let interval = checked_interval(args.interval)?;
             let settings = node::Config::from_env(interval).map_err(config)?;
@@ -78,7 +78,8 @@ fn dispatch(cli: Cli) -> Result<(), Exit> {
             init_tracing("info");
             warn_if_plain(&settings.meridian);
             tracing::info!(
-                "meridian-node: {VERSION} starting, polling {} every {}",
+                "meridian-node: {} starting, polling {} every {}",
+                version(),
                 settings.meridian.url,
                 format_duration(interval)
             );
@@ -97,7 +98,7 @@ fn dispatch(cli: Cli) -> Result<(), Exit> {
             let server = meridian::Config::from_env().map_err(config)?;
             init_tracing("info");
             warn_if_plain(&server);
-            tracing::info!("meridian-node: {VERSION} starting, as the agent only");
+            tracing::info!("meridian-node: {} starting, as the agent only", version());
             until_signal(|shutdown| async move {
                 let docker = docker::connect(&host).await?;
                 Agent::new(settings, server, docker).run(shutdown).await

@@ -49,7 +49,7 @@ const KERNEL_HOSTNAME_FILE: &str = "/proc/sys/kernel/hostname";
 
 /// The User-Agent of a node's requests.
 pub fn user_agent() -> String {
-    format!("meridian-node/{}", crate::VERSION)
+    format!("meridian-node/{}", crate::version())
 }
 
 /// What `meridian-node` needs, from its flag and the environment.
@@ -93,7 +93,7 @@ impl Config {
             state_path: env_or("MERIDIAN_NODE_STATE", DEFAULT_STATE_PATH).into(),
             proxy_image: env_or(
                 "MERIDIAN_PROXY_IMAGE",
-                &format!("{PROXY_REPO}:{}", crate::VERSION),
+                &format!("{PROXY_REPO}:{}", crate::version()),
             ),
             proxy_socket: env_or("MERIDIAN_PROXY_SOCKET", DEFAULT_SOCKET).into(),
             cloudflared_image: env_or("MERIDIAN_CLOUDFLARED_IMAGE", tunnel::DEFAULT_IMAGE),

@@ -18,7 +18,7 @@ pub use cli::builder::main as builder_main;
 pub use cli::node::main as node_main;
 
 /// Sent in the User-Agent, and the tag of the proxy image a node runs.
-use meridian_proto::runtime::VERSION;
+use meridian_proto::runtime::version;
 
 /// An environment variable, else `default` when unset, empty or not UTF-8.
 fn env_or(name: &str, default: &str) -> String {

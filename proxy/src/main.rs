@@ -32,7 +32,7 @@ use crate::access_log::AccessLog;
 use crate::cli::{Cli, Command, RunArgs};
 use crate::stdout::Stdout;
 use meridian_proto::proxy::client::ControlClient;
-use meridian_proto::runtime::{LogFormat, VERSION, init_tracing_to, report, shutdown_signal};
+use meridian_proto::runtime::{LogFormat, init_tracing_to, report, shutdown_signal, version};
 
 /// How long the last log lines get to reach stdout on the way out.
 const STDOUT_FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
@@ -45,7 +45,7 @@ fn main() -> ExitCode {
     let client = || ControlClient::new(socket_path());
     let done = match cli.command {
         Command::Run(args) => return serve(args),
-        Command::Version => writeln!(io::stdout(), "{VERSION}").map_err(anyhow::Error::from),
+        Command::Version => writeln!(io::stdout(), "{}", version()).map_err(anyhow::Error::from),
         Command::Deploy(args) => block_on(cli::deploy(&client(), args)),
         Command::Remove { service } => block_on(cli::remove(&client(), &service)),
         Command::List => block_on(cli::list(&client())),

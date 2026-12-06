@@ -15,7 +15,7 @@ use http::StatusCode;
 use meridian_proto::duration::{format_duration, parse_duration};
 use meridian_proto::proxy::DeployRequest;
 use meridian_proto::proxy::client::{ControlClient, ControlError};
-use meridian_proto::runtime::{VERSION, report};
+use meridian_proto::runtime::{report, version};
 
 pub use meridian_proto::proxy::DEFAULT_SOCKET;
 pub const DEFAULT_STATE: &str = "/var/lib/meridian-proxy/state.json";
@@ -29,7 +29,7 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Parser)]
 #[command(
     name = "meridian-proxy",
-    version = VERSION,
+    version = version(),
     about = "Meridian's reverse proxy, and the CLI that controls it"
 )]
 pub struct Cli {

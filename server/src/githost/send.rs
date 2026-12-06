@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use bytes::Bytes;
-use meridian_proto::runtime::{VERSION, report};
+use meridian_proto::runtime::{report, version};
 use reqwest::header::{ACCEPT, ETAG, HeaderMap, IF_NONE_MATCH, LINK, LOCATION};
 use reqwest::redirect::{Attempt, Policy};
 use reqwest::{Client, Response, StatusCode};
@@ -55,7 +55,7 @@ pub(super) struct Clients {
 impl Clients {
     pub(super) fn new() -> Result<Self, reqwest::Error> {
         // GitHub requires a User-Agent.
-        let user_agent = format!("meridian-server/{VERSION}");
+        let user_agent = format!("meridian-server/{}", version());
         let api = || {
             Client::builder()
                 .connect_timeout(CONNECT_TIMEOUT)

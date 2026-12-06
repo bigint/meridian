@@ -55,7 +55,7 @@ use crate::table::Table;
 use crate::trace::Region;
 use crate::trust::{Connector, MeshPeers, Trust};
 use meridian_proto::proxy::SHUTDOWN_GRACE;
-use meridian_proto::runtime::{VERSION, report};
+use meridian_proto::runtime::{report, version};
 
 /// How long a client has to send a request's headers, or to finish a TLS
 /// handshake. hyper also holds an idle HTTP/1 keep-alive connection to it.
@@ -162,7 +162,7 @@ pub async fn run(
     );
 
     tracing::info!(
-        version = VERSION,
+        version = version(),
         http = %args.http,
         tunnel = %args.tunnel,
         mesh = %args.mesh,

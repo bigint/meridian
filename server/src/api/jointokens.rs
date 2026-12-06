@@ -12,7 +12,7 @@ use utoipa_axum::routes;
 
 use super::model::{ErrorBody, FormErrors, IdParams, JoinRole, JoinTokenCreated, JoinTokenInput};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
-use crate::config::{self, Config, REPOSITORY};
+use crate::config::{self, Config};
 use crate::form::FieldErrors;
 use crate::join::{self, JoinError};
 use crate::servers::Role;
@@ -83,9 +83,15 @@ fn join_line(config: &Config, roles: &[&str], token: &str) -> String {
     let url = config.url.as_str().trim_end_matches('/');
     let script = match release {
         Some(release) => {
-            format!("https://github.com/{REPOSITORY}/releases/download/{release}/install.sh")
+            format!(
+                "https://github.com/{}/releases/download/{release}/install.sh",
+                config::repository()
+            )
         }
-        None => format!("https://raw.githubusercontent.com/{REPOSITORY}/main/install.sh"),
+        None => format!(
+            "https://raw.githubusercontent.com/{}/main/install.sh",
+            config::repository()
+        ),
     };
     let images = if config.images == config::default_images() {
         String::new()

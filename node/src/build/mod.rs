@@ -39,7 +39,7 @@ pub const DEFAULT_BUILDKIT_HOST: &str = "unix:///run/buildkit/buildkitd.sock";
 
 /// The User-Agent of a builder's requests.
 pub fn user_agent() -> String {
-    format!("meridian-builder/{}", crate::VERSION)
+    format!("meridian-builder/{}", crate::version())
 }
 
 /// What `meridian-builder` needs, from its flag and the environment.

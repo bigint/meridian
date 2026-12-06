@@ -3,16 +3,25 @@
 
 use std::error::Error;
 use std::io::{self, IsTerminal};
+use std::sync::OnceLock;
 
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::MakeWriter;
 
-/// `MERIDIAN_VERSION` at build time, else `dev`.
-pub const VERSION: &str = match option_env!("MERIDIAN_VERSION") {
-    Some(version) => version,
-    None => "dev",
-};
+/// The release this is: `MERIDIAN_VERSION` as the process has it, which
+/// each image sets, else `dev`. Read at run time, never compiled in, so a
+/// release's build reuses the compile its commit already had on main.
+pub fn version() -> &'static str {
+    static VERSION: OnceLock<String> = OnceLock::new();
+    VERSION.get_or_init(|| {
+        std::env::var("MERIDIAN_VERSION")
+            .ok()
+            .map(|version| version.trim().to_owned())
+            .filter(|version| !version.is_empty())
+            .unwrap_or_else(|| "dev".to_owned())
+    })
+}
 
 /// How a process that a second signal stopped exits: 128 + SIGINT, as a
 /// shell reports an interrupted command.

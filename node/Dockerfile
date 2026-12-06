@@ -22,32 +22,38 @@ FROM chef AS plan
 COPY . .
 RUN cargo chef prepare --recipe-path recipe.json
 
-FROM chef AS build
+# The toolchain rust-toolchain.toml pins, with the target's standard
+# library: the build and the licences below both start from it.
+FROM chef AS toolchain
 ARG TARGETARCH
 RUN case "$TARGETARCH" in \
       arm64) echo aarch64-unknown-linux-musl ;; \
       *) echo x86_64-unknown-linux-musl ;; \
     esac > /triple
-# The toolchain rust-toolchain.toml pins, with the target's standard library.
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install && rustup target add "$(cat /triple)"
+
+FROM toolchain AS build
 COPY --from=plan /src/recipe.json ./
 RUN cargo chef cook --release --locked --zigbuild --target "$(cat /triple)" -p meridian-node --recipe-path recipe.json
 COPY . .
-# The licences of the crates the binaries link, with their texts, which
-# their licences ask to travel with them. Every crate is fetched first, so
-# cargo-about reads them offline.
-RUN cargo fetch --locked \
- && cargo about generate --frozen --fail --target "$(cat /triple)" -m node/Cargo.toml -o /THIRD_PARTY_LICENSES about.hbs
-# Only the last step sees the version, so a release reuses the cached
-# dependency build.
-ARG VERSION=dev
-# The target directory goes in the same step: this layer changes with every
-# commit, so caching the build output in it would only cost upload time.
-RUN MERIDIAN_VERSION="$VERSION" cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-node \
+# The version is not compiled in: each image sets it below, so a release
+# reuses this build from main's cache. The target directory goes in the
+# same step: this layer changes with every commit, so caching the build
+# output in it would only cost upload time.
+RUN cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-node \
  && cp "target/$(cat /triple)/release/meridian-node" /meridian-node \
  && cp "target/$(cat /triple)/release/meridian-builder" /meridian-builder \
  && rm -rf target
+
+# The licences of the crates the binaries link, with their texts, which
+# their licences ask to travel with them. A stage of its own, so it runs
+# beside the build. Every crate is fetched first, so cargo-about reads them
+# offline.
+FROM toolchain AS licences
+COPY . .
+RUN cargo fetch --locked \
+ && cargo about generate --frozen --fail --target "$(cat /triple)" -m node/Cargo.toml -o /THIRD_PARTY_LICENSES about.hbs
 
 # meridian-builder drives BuildKit with buildctl and plans images with
 # Railpack. install.sh runs buildkitd from the same image; bin/ci checks they
@@ -91,12 +97,16 @@ COPY --from=build /meridian-builder /usr/local/bin/meridian-builder
 # The licences of what it ships: Meridian's, its crates', and BuildKit's and
 # Railpack's, whose binaries it carries.
 COPY LICENSE /usr/share/doc/meridian/LICENSE
-COPY --from=build /THIRD_PARTY_LICENSES /usr/share/doc/meridian/THIRD_PARTY_LICENSES
+COPY --from=licences /THIRD_PARTY_LICENSES /usr/share/doc/meridian/THIRD_PARTY_LICENSES
 COPY --from=railpack /buildkit.LICENSE /usr/share/doc/buildkit/LICENSE
 COPY --from=railpack /railpack.LICENSE /usr/share/doc/railpack/LICENSE
 USER 65532:65532
+# The release tag. Releases pass it as a build arg; the binary reads it at
+# run time.
+ARG VERSION=dev
 # A panic prints where it happened; errors don't pay for a backtrace.
-ENV RUST_BACKTRACE=1 \
+ENV MERIDIAN_VERSION=$VERSION \
+    RUST_BACKTRACE=1 \
     RUST_LIB_BACKTRACE=0
 ENTRYPOINT ["/usr/bin/tini", "--", "meridian-builder"]
 CMD ["run"]
@@ -108,8 +118,12 @@ LABEL org.opencontainers.image.licenses=MIT
 RUN apt-get update && apt-get install -y --no-install-recommends iptables iproute2 ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=build /meridian-node /usr/local/bin/meridian-node
 COPY LICENSE /usr/share/doc/meridian/LICENSE
-COPY --from=build /THIRD_PARTY_LICENSES /usr/share/doc/meridian/THIRD_PARTY_LICENSES
-ENV RUST_BACKTRACE=1 \
+COPY --from=licences /THIRD_PARTY_LICENSES /usr/share/doc/meridian/THIRD_PARTY_LICENSES
+# The release tag. Releases pass it as a build arg; the binary reads it at
+# run time. Its proxy image is the one this tag names.
+ARG VERSION=dev
+ENV MERIDIAN_VERSION=$VERSION \
+    RUST_BACKTRACE=1 \
     RUST_LIB_BACKTRACE=0
 ENTRYPOINT ["meridian-node"]
 CMD ["run"]

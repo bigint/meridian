@@ -9,13 +9,13 @@ use meridian_proto::duration::{format_duration, parse_duration};
 use meridian_proto::runtime::init_tracing;
 
 use super::{Exit, checked_interval, config, exit_code, print, until_signal};
-use crate::{VERSION, build};
+use crate::{build, version};
 
 const BINARY: &str = "meridian-builder";
 
 /// Builds Meridian's deployments with BuildKit.
 #[derive(Debug, Parser)]
-#[command(name = BINARY, version = VERSION)]
+#[command(name = BINARY, version = version())]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -51,7 +51,7 @@ pub fn main() -> ExitCode {
 
 fn dispatch(cli: Cli) -> Result<(), Exit> {
     match cli.command {
-        Command::Version => print(VERSION),
+        Command::Version => print(version()),
         Command::Run(args) => {
             let interval = checked_interval(args.interval)?;
             let settings = build::Config::from_env(interval).map_err(config)?;
@@ -62,7 +62,8 @@ fn dispatch(cli: Cli) -> Result<(), Exit> {
                 );
             }
             tracing::info!(
-                "meridian-builder: {VERSION} starting, BuildKit at {}, asking {} every {}",
+                "meridian-builder: {} starting, BuildKit at {}, asking {} every {}",
+                version(),
                 settings.buildkit_host,
                 settings.meridian.url,
                 format_duration(interval)

@@ -12,7 +12,6 @@ use reqwest::{Method, StatusCode};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::VERSION;
 use crate::agent::collect::Collection;
 use crate::agent::config::Config;
 use crate::agent::docker::Docker;
@@ -20,6 +19,7 @@ use crate::agent::snapshot::{self, Encoded, SnapshotError};
 use crate::backoff::{MAX_BACKOFF, next_delay, retry_after, unit};
 use crate::meridian::{self, Meridian, MeridianError, read_answer, refusal_reason};
 use crate::node::user_agent;
+use crate::version;
 
 /// One snapshot, taken and posted, may take this long.
 const TICK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -162,7 +162,7 @@ pub async fn snapshot(
     config: &Config,
     health: BTreeMap<Table, SourceHealth>,
 ) -> Result<Encoded, SnapshotError> {
-    let encoded = snapshot::take(docker, config, VERSION, health).await?;
+    let encoded = snapshot::take(docker, config, version(), health).await?;
     if encoded.truncated {
         tracing::warn!(
             limit_bytes = MAX_SNAPSHOT_BYTES,

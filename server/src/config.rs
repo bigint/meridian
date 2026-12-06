@@ -4,6 +4,7 @@
 
 use std::env;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -12,13 +13,17 @@ use url::Url;
 
 /// Where the web app's dev server listens when `MERIDIAN_WEB_ADDR` is unset.
 pub const DEFAULT_WEB_ADDR: &str = "127.0.0.1:3001";
-/// The GitHub repository Meridian was built from, `owner/name`. A release
-/// builds with its own, so a fork's join lines fetch the fork's
-/// `install.sh`, and install the fork's images.
-pub const REPOSITORY: &str = match option_env!("MERIDIAN_REPOSITORY") {
-    Some(repository) if !repository.is_empty() => repository,
-    _ => "bigint/meridian",
-};
+/// The GitHub repository Meridian was released from, `owner/name`:
+/// `MERIDIAN_REPOSITORY`, which a release's image sets to its own, else
+/// `bigint/meridian`. So a fork's join lines fetch the fork's `install.sh`,
+/// and install the fork's images.
+pub fn repository() -> &'static str {
+    static REPOSITORY: OnceLock<String> = OnceLock::new();
+    REPOSITORY.get_or_init(|| {
+        trimmed(|name| env::var(name).ok(), "MERIDIAN_REPOSITORY")
+            .unwrap_or_else(|| "bigint/meridian".to_owned())
+    })
+}
 /// The shortest `MERIDIAN_SECRET_KEY` taken, in bytes: it roots sessions,
 /// the setup code and live grants.
 pub const MIN_SECRET_KEY: usize = 32;
@@ -83,7 +88,7 @@ pub struct Config {
     /// `MERIDIAN_LOG_LEVEL`: trace, debug, info (the default), warn or
     /// error. `RUST_LOG` overrides it.
     pub log_level: LevelFilter,
-    /// `MERIDIAN_VERSION`, else the one the build had, else `dev`.
+    /// `MERIDIAN_VERSION`, which the image sets, else `dev`.
     pub version: String,
     /// `MERIDIAN_WEB_DIR`: the built web app Meridian serves, a folder
     /// holding `index.html`. Empty proxies to `MERIDIAN_WEB_ADDR` instead, as
@@ -195,12 +200,13 @@ impl Config {
 }
 
 /// Where Meridian's images come from when `MERIDIAN_IMAGES` is unset, as
-/// the release's `install.sh` has it: GHCR, under [`REPOSITORY`]'s owner in
+/// the release's `install.sh` has it: GHCR, under [`repository`]'s owner in
 /// lowercase, as GHCR names it.
 pub fn default_images() -> String {
-    let owner = REPOSITORY
+    let repository = repository();
+    let owner = repository
         .split_once('/')
-        .map_or(REPOSITORY, |(owner, _)| owner);
+        .map_or(repository, |(owner, _)| owner);
     format!("ghcr.io/{}", owner.to_ascii_lowercase())
 }
 
@@ -227,11 +233,10 @@ fn database_url(lookup: impl Fn(&str) -> Option<String>) -> Result<String, Confi
     trimmed(lookup, "MERIDIAN_DATABASE_URL").ok_or(ConfigError::NoDatabaseUrl)
 }
 
-/// The release this is: `MERIDIAN_VERSION` as the process has it, else as
-/// the build had it, else `dev`.
+/// The release this is: `MERIDIAN_VERSION`, which the image sets, else
+/// `dev`.
 fn version(lookup: impl Fn(&str) -> Option<String>) -> String {
-    trimmed(lookup, "MERIDIAN_VERSION")
-        .unwrap_or_else(|| meridian_proto::runtime::VERSION.to_owned())
+    trimmed(lookup, "MERIDIAN_VERSION").unwrap_or_else(|| "dev".to_owned())
 }
 
 /// The secret key a command run beside the server uses, such as `meridian

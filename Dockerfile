@@ -29,38 +29,45 @@ COPY node/ node/
 COPY server/ server/
 RUN cargo chef prepare --recipe-path recipe.json
 
-FROM chef AS server
+# The toolchain rust-toolchain.toml pins, with the target's standard
+# library: the build and the licences below both start from it.
+FROM chef AS toolchain
 ARG TARGETARCH
 RUN case "$TARGETARCH" in \
       arm64) echo aarch64-unknown-linux-musl ;; \
       *) echo x86_64-unknown-linux-musl ;; \
     esac > /triple
-# The toolchain rust-toolchain.toml pins, with the target's standard library.
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install && rustup target add "$(cat /triple)"
+
+FROM toolchain AS server
 COPY --from=plan /src/recipe.json ./
 RUN cargo chef cook --release --locked --zigbuild --target "$(cat /triple)" -p meridian-server --recipe-path recipe.json
+COPY Cargo.toml Cargo.lock ./
+COPY proto/ proto/
+COPY proxy/ proxy/
+COPY node/ node/
+COPY server/ server/
+# The version and the repository are not compiled in: the image sets them
+# below, so a release reuses this build from main's cache. The target
+# directory goes in the same step: this layer changes with every commit, so
+# caching the build output in it would only cost upload time.
+RUN cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-server \
+ && cp "target/$(cat /triple)/release/meridian" /meridian \
+ && rm -rf target
+
+# The licences of the crates the server links, with their texts, which
+# their licences ask to travel with it. A stage of its own, so it runs
+# beside the build. Every crate is fetched first, so cargo-about reads them
+# offline.
+FROM toolchain AS licences
 COPY Cargo.toml Cargo.lock about.toml about.hbs ./
 COPY proto/ proto/
 COPY proxy/ proxy/
 COPY node/ node/
 COPY server/ server/
-# The licences of the crates the server links, with their texts, which
-# their licences ask to travel with it. Every crate is fetched first, so
-# cargo-about reads them offline.
 RUN cargo fetch --locked \
  && cargo about generate --frozen --fail --target "$(cat /triple)" -m server/Cargo.toml -o /THIRD_PARTY_LICENSES about.hbs
-# Only the last steps see the version and the repository, so a release
-# reuses the cached dependency build. The repository, owner/name on GitHub,
-# is where the join lines fetch install.sh from, and its owner's GHCR where
-# the images come from by default, so a fork's release is the fork's own.
-ARG VERSION=dev
-ARG REPOSITORY=bigint/meridian
-# The target directory goes in the same step: this layer changes with every
-# commit, so caching the build output in it would only cost upload time.
-RUN MERIDIAN_VERSION="$VERSION" MERIDIAN_REPOSITORY="$REPOSITORY" cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-server \
- && cp "target/$(cat /triple)/release/meridian" /meridian \
- && rm -rf target
 
 # The web app, built to static files the server serves. Built on the build
 # machine's own platform, since the output is JavaScript: an arm64 image
@@ -128,9 +135,6 @@ EOF
 FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 LABEL org.opencontainers.image.licenses=MIT
 
-# The release tag, shown in the account menu. Releases pass it as a build arg.
-ARG VERSION=dev
-
 RUN apt-get update -qq && \
     apt-get install --no-install-recommends -y tini ca-certificates && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
@@ -144,12 +148,19 @@ WORKDIR /meridian
 # Owned by root, so the server can't change the code it runs or serves.
 COPY --from=server /meridian /meridian/bin/meridian
 COPY LICENSE /usr/share/doc/meridian/LICENSE
-COPY --from=server /THIRD_PARTY_LICENSES /usr/share/doc/meridian/THIRD_PARTY_LICENSES
+COPY --from=licences /THIRD_PARTY_LICENSES /usr/share/doc/meridian/THIRD_PARTY_LICENSES
 COPY --from=web /THIRD_PARTY_LICENSES /usr/share/doc/meridian/web/THIRD_PARTY_LICENSES
 COPY --from=web /src/web/dist /meridian/web
 
 # Only /tmp and /dev/shm stay writable by every user.
 RUN chmod 0755 /var/tmp /run/lock
+
+# The release tag, shown in the account menu, and the repository, owner/name
+# on GitHub, where the join lines fetch install.sh from, and whose owner's
+# GHCR the images come from by default, so a fork's release is the fork's
+# own. Releases pass both as build args; the binary reads them at run time.
+ARG VERSION=dev
+ARG REPOSITORY=bigint/meridian
 
 # /meridian/bin on PATH, so `docker exec <container> meridian setup-code` works,
 # as the first-run page says. A panic prints where it happened; errors don't
@@ -158,6 +169,7 @@ ENV PORT=80 \
     PATH="/meridian/bin:$PATH" \
     MERIDIAN_WEB_DIR=/meridian/web \
     MERIDIAN_VERSION=$VERSION \
+    MERIDIAN_REPOSITORY=$REPOSITORY \
     RUST_BACKTRACE=1 \
     RUST_LIB_BACKTRACE=0
 USER 1000:1000

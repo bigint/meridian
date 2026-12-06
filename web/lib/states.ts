@@ -58,11 +58,3 @@ export const driftLook = (state: string): Look => {
   if (!label) return unknownLook(state);
   return { tone: stateTone[state] ?? "mute", icon: iconOf(state), label };
 };
-
-// The drift states that need someone to look: the board's attention list
-// and the map's problem places.
-export const ATTENTION: ReadonlySet<string> = new Set([
-  "missing",
-  "stray",
-  "stale"
-]);

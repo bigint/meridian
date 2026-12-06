@@ -92,20 +92,11 @@ impl Cell {
     }
 }
 
-/// A project, for the filters.
-#[derive(Clone, Debug, sqlx::FromRow)]
-pub struct Project {
-    pub id: Uuid,
-    pub name: String,
-}
-
 /// What the board, the map and the server pages narrow it by. Blank strings
 /// and `None` are no filter.
 #[derive(Clone, Debug, Default)]
 pub struct Filters {
     pub project: Option<Uuid>,
-    /// A service's whole name.
-    pub service: String,
     /// Server labels by key (region, provider, role).
     pub labels: Labels,
     pub server_id: Option<Uuid>,
@@ -114,17 +105,10 @@ pub struct Filters {
 /// The apps × servers grid and everything around it.
 #[derive(Clone, Debug)]
 pub struct Board {
-    pub filters: Filters,
     pub apps: HashMap<Uuid, App>,
     pub servers: HashMap<Uuid, Host>,
     /// The version of each app's newest active deployment.
     pub releases: HashMap<Uuid, String>,
-    pub projects: Vec<Project>,
-    /// Apps with a deploy going out: queued, building or deploying.
-    pub deploying: HashSet<Uuid>,
-    /// The values each label in [`LABELS`] takes across the whole fleet,
-    /// whatever the filters.
-    pub label_values: BTreeMap<String, Vec<String>>,
     pub(super) all: Vec<Cell>,
 }
 
@@ -136,45 +120,15 @@ impl Board {
         filters: Filters,
         now: OffsetDateTime,
     ) -> Result<Self, FleetError> {
-        let every = all_servers(&mut *db).await?;
-        let label_values = label_values(&every);
-        let servers: HashMap<Uuid, Host> = every
-            .into_iter()
-            .filter(|s| filters.server_id.is_none_or(|id| s.id == id))
-            .filter(|s| {
-                filters
-                    .labels
-                    .iter()
-                    .all(|(key, value)| value.is_empty() || s.labels.get(key) == Some(value))
-            })
-            .map(|s| (s.id, Host::new(s, now)))
-            .collect();
+        let (servers, _) = hosts(&mut *db, &filters, now).await?;
         let (apps, assigned) = apps(&mut *db, &filters, &servers).await?;
         let releases = releases(&mut *db, &apps).await?;
-        let projects =
-            sqlx::query_as::<_, Project>("SELECT id, name FROM projects ORDER BY name, id")
-                .fetch_all(&mut *db)
-                .await
-                .map_err(read("projects"))?;
-        let deploying = sqlx::query_scalar::<_, Uuid>(
-            "SELECT DISTINCT service_id FROM deployments
-             WHERE status IN ('queued', 'building', 'deploying')",
-        )
-        .fetch_all(&mut *db)
-        .await
-        .map_err(read("deployments"))?
-        .into_iter()
-        .collect();
         let running = running(&mut *db, &apps, &servers).await?;
 
         let mut board = Self {
-            filters,
             apps,
             servers,
             releases,
-            projects,
-            deploying,
-            label_values,
             all: Vec::new(),
         };
         let pairs: BTreeSet<(Uuid, Uuid)> =
@@ -244,9 +198,7 @@ async fn apps(
     let targets = Targets::load(&mut *db).await.map_err(read("targets"))?;
     let mut apps = HashMap::new();
     for sv in services {
-        if filters.project.is_some_and(|id| id != sv.project_id)
-            || (!filters.service.is_empty() && sv.name != filters.service)
-        {
+        if filters.project.is_some_and(|id| id != sv.project_id) {
             continue;
         }
         apps.insert(
@@ -315,6 +267,29 @@ async fn running(
         }
     }
     Ok(running)
+}
+
+/// The servers the filters keep, by id, with the values each label in
+/// [`LABELS`] takes across the whole fleet, whatever the filters.
+pub async fn hosts(
+    db: &mut PgConnection,
+    filters: &Filters,
+    now: OffsetDateTime,
+) -> Result<(HashMap<Uuid, Host>, BTreeMap<String, Vec<String>>), FleetError> {
+    let every = all_servers(db).await?;
+    let label_values = label_values(&every);
+    let servers = every
+        .into_iter()
+        .filter(|s| filters.server_id.is_none_or(|id| s.id == id))
+        .filter(|s| {
+            filters
+                .labels
+                .iter()
+                .all(|(key, value)| value.is_empty() || s.labels.get(key) == Some(value))
+        })
+        .map(|s| (s.id, Host::new(s, now)))
+        .collect();
+    Ok((servers, label_values))
 }
 
 /// Every server not deleted, by name: a deleted one is gone from the

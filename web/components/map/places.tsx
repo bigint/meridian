@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { VersionCell } from "@/components/board/state";
 import { formatValue } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { Meter } from "@/components/charts/meter";
-import { Icon, iconOf } from "@/components/icon";
+import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status";
@@ -12,19 +11,8 @@ import { NoValue } from "@/components/ui/text";
 import { ink } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
-import { driftLook } from "@/lib/states";
 import { pluralize } from "@/lib/text";
-import { asId } from "@/lib/uuid";
-import type { WorldMap } from "./world";
-
-// The servers of a place: those with containers there and, for a place of one
-// server, the server its link points at (the API names no others).
-const serverIds = (site: WorldMap["sites"][number]): string[] => {
-  const ids = new Set(site.cells.map((c) => c.server_id));
-  const id = asId(/^\/servers\/([^/]+)$/.exec(site.href)?.[1]);
-  if (id) ids.add(id);
-  return [...ids];
-};
+import { agentsLook, type WorldMap } from "./world";
 
 const north = (v: number) => `${Math.abs(v).toFixed(2)} ${v < 0 ? "S" : "N"}`;
 const east = (v: number) => `${Math.abs(v).toFixed(2)} ${v < 0 ? "W" : "E"}`;
@@ -86,11 +74,8 @@ const figures = (ids: string[], last: Map<string, number>): Figures => {
   };
 };
 
-// Every place: which servers are there, what runs on them and whether their
-// agents are heard.
+// Every place: which servers are there and whether their agents are heard.
 export const Places = ({ map }: { map: WorldMap }) => {
-  const services = new Map(map.services.map((a) => [a.id, a]));
-  const servers = new Map(map.servers.map((s) => [s.id, s]));
   const all = useQuery(queries.servers());
   const where = new Map((all.data?.servers ?? []).map((s) => [s.id, s]));
   const history = useQuery(
@@ -139,7 +124,6 @@ export const Places = ({ map }: { map: WorldMap }) => {
               <th scope="col">Place</th>
               <th scope="col">Region</th>
               <th scope="col">Servers</th>
-              <th scope="col">Running</th>
               <th scope="col">Agents</th>
               <th scope="col" className="text-end">
                 Req/min, last 5 min
@@ -152,7 +136,8 @@ export const Places = ({ map }: { map: WorldMap }) => {
           </thead>
           <tbody>
             {map.sites.map((site) => {
-              const ids = serverIds(site);
+              const ids = site.servers.map((s) => s.id);
+              const look = agentsLook(site);
               const at = ids
                 .map((id) => where.get(id))
                 .find((s) => s?.latitude != null && s?.longitude != null);
@@ -165,21 +150,14 @@ export const Places = ({ map }: { map: WorldMap }) => {
                       href={site.href}
                       className="inline-flex items-center gap-2"
                     >
-                      <span
-                        className={cx(
-                          "contents",
-                          ink[driftLook(site.state).tone]
-                        )}
-                      >
-                        <Icon name={iconOf(site.state)} />
+                      <span className={cx("contents", ink[look.tone])}>
+                        <Icon name={look.icon} />
                       </span>
-                      <span className="sr-only">
-                        {driftLook(site.state).label}:{" "}
-                      </span>
+                      <span className="sr-only">{look.label}: </span>
                       {site.name}
                     </Link>
                     <span className="block text-xs font-normal text-ink-muted">
-                      {pluralize(site.servers_count, "server")}
+                      {pluralize(site.servers.length, "server")}
                     </span>
                     {at?.latitude != null && at.longitude != null && (
                       <span className="block font-mono text-xs font-normal text-ink-muted">
@@ -191,47 +169,20 @@ export const Places = ({ map }: { map: WorldMap }) => {
                     {site.regions || <NoValue />}
                   </td>
                   <td className="whitespace-nowrap">
-                    {ids.length ? (
-                      ids.map((id, i) => (
-                        <span key={id}>
-                          {i > 0 && ", "}
-                          <Link
-                            href={`/servers/${id}`}
-                            className="font-mono text-xs"
-                          >
-                            {servers.get(id)?.name ?? id}
-                          </Link>
-                        </span>
-                      ))
-                    ) : (
-                      <NoValue />
-                    )}
-                  </td>
-                  <td>
-                    <div className="flex max-w-96 flex-wrap gap-1">
-                      {site.cells.map((cell) => (
-                        <VersionCell
-                          key={`${cell.service_id}-${cell.server_id}`}
-                          cell={cell}
-                          service={services.get(cell.service_id)}
-                          server={servers.get(cell.server_id)}
-                        />
-                      ))}
-                    </div>
+                    {site.servers.map((server, i) => (
+                      <span key={server.id}>
+                        {i > 0 && ", "}
+                        <Link
+                          href={`/servers/${server.id}`}
+                          className="font-mono text-xs"
+                        >
+                          {server.name}
+                        </Link>
+                      </span>
+                    ))}
                   </td>
                   <td className="whitespace-nowrap">
-                    {site.stale ? (
-                      <StatusBadge
-                        {...driftLook("stale")}
-                        tone="warn"
-                        label="Silent"
-                      />
-                    ) : (
-                      <StatusBadge
-                        {...driftLook("in_sync")}
-                        label="Reporting"
-                      />
-                    )}
+                    <StatusBadge {...look} />
                   </td>
                   <td
                     className="text-end whitespace-nowrap"
@@ -270,7 +221,7 @@ export const Places = ({ map }: { map: WorldMap }) => {
               );
             })}
             {map.sites.length === 0 && (
-              <EmptyRow columns={8}>No server has a location yet.</EmptyRow>
+              <EmptyRow columns={7}>No server has a location yet.</EmptyRow>
             )}
           </tbody>
         </Table>

@@ -494,22 +494,9 @@
 
 @layer components {
   /* Exception: map — the world map's SVG paint (components/map/world.tsx).
-     Stroke caps, dashes and opacity have no utilities, and a site's fill
-     follows its data-state. The text sizes are viewBox units, set as
+     Stroke caps and dashes have no utilities, and a site's fill follows
+     whether it is silent. The text sizes are viewBox units, set as
      fontSize attributes in the map, so they scale with it. */
-
-  [data-map-links] path,
-  [data-map-link] {
-    fill: none;
-    stroke: var(--color-accent);
-    stroke-opacity: 0.75;
-    stroke-linecap: round;
-    /* Widths are screen pixels, whatever size the map is drawn at. */
-    vector-effect: non-scaling-stroke;
-  }
-  [data-map-link] {
-    stroke-width: 2;
-  }
 
   [data-flow] {
     fill: none;
@@ -518,12 +505,8 @@
     stroke-linecap: round;
     stroke-dasharray: 1 5;
   }
-  [data-flow="report"][data-live] {
+  [data-flow][data-live] {
     stroke: var(--color-ok);
-  }
-  [data-flow="deploy"] {
-    stroke: var(--color-info);
-    stroke-width: 2;
   }
   [data-flow][data-live] {
     animation: flow 1.2s linear infinite;
@@ -561,14 +544,11 @@
       color: var(--color-canvas);
       stroke-width: 3.5;
     }
-    &[data-state="in_sync"] circle {
+    &:not([data-silent]) circle {
       fill: var(--color-ok);
     }
-    &[data-state="missing"] circle {
-      fill: var(--color-bad);
-    }
-    &:is([data-state="stray"], [data-deploying]) circle {
-      fill: var(--color-info);
+    &[data-silent] circle {
+      fill: var(--color-warn);
     }
     &:is(:hover, :focus-visible) circle {
       stroke: var(--color-ink);

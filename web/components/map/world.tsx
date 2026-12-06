@@ -1,9 +1,9 @@
 import type { MouseEvent } from "react";
 import { useWidth } from "@/components/charts/use-width";
-import { Icon, iconOf } from "@/components/icon";
+import { Icon } from "@/components/icon";
 import type { components } from "@/lib/api/schema";
 import { useRouter } from "@/lib/navigation";
-import { driftLook } from "@/lib/states";
+import { driftLook, type Look } from "@/lib/states";
 import { pluralize } from "@/lib/text";
 
 export type WorldMap = components["schemas"]["WorldMap"];
@@ -30,11 +30,14 @@ const arc = (from: GeoPoint, to: GeoPoint, bend: number): string => {
   return `M${a.x} ${a.y} Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 - lift} ${b.x} ${b.y}`;
 };
 
-const stateOf = (site: MapSite) =>
-  site.deploying && site.state === "in_sync" ? "deploying" : site.state;
+// Whether a place's agents are heard: silent when none reports fresh.
+export const agentsLook = (site: MapSite): Look =>
+  site.stale
+    ? { ...driftLook("stale"), tone: "warn", label: "Silent" }
+    : { ...driftLook("in_sync"), label: "Reporting" };
 
 const siteTitle = (site: MapSite): string =>
-  `${site.name}: ${pluralize(site.servers_count, "server")}, ${driftLook(stateOf(site)).label.toLowerCase()}`;
+  `${site.name}: ${pluralize(site.servers.length, "server")}, ${agentsLook(site).label.toLowerCase()}`;
 
 // A plain left click: no modifier asking for a new tab or window.
 const plainClick = (event: MouseEvent) =>
@@ -44,9 +47,8 @@ const plainClick = (event: MouseEvent) =>
   !event.shiftKey &&
   !event.altKey;
 
-// The land, the links between places that run the same service, the hub's
-// flows, and every place. Places that need attention are named; the table
-// below the map lists every place.
+// The land, the hub's flows, and every place. Silent places are named; the
+// table below the map lists every place.
 export const World = ({ map }: { map: WorldMap }) => {
   const router = useRouter();
   const hub = map.hub ? project(map.hub) : null;
@@ -82,23 +84,11 @@ export const World = ({ map }: { map: WorldMap }) => {
       >
         <title id="world-title">Map of servers by location</title>
         <desc id="world-desc">
-          {pluralize(map.sites.length, "place")},{" "}
-          {pluralize(map.links.length, "shared-service link")}
+          {pluralize(map.sites.length, "place")}
           {map.hub ? `, the Meridian hub in ${map.hub.name}` : ""}. The table
           below lists every place.
         </desc>
         <use href="/world.svg#land" className="text-line-strong" />
-        <g data-map-links="">
-          {map.links.map((link, i) => (
-            <path
-              // biome-ignore lint/suspicious/noArrayIndexKey: the links are redrawn whole on each read, never reordered
-              key={i}
-              d={arc(link.from, link.to, 0.15)}
-              strokeWidth={link.weight}
-              data-tooltip={link.title}
-            />
-          ))}
-        </g>
         {map.hub && hub && (
           <>
             <g>
@@ -107,7 +97,7 @@ export const World = ({ map }: { map: WorldMap }) => {
                   // biome-ignore lint/suspicious/noArrayIndexKey: the flows are redrawn whole on each read, never reordered
                   key={i}
                   d={arc(flow.from, flow.to, -0.15)}
-                  data-flow={flow.kind}
+                  data-flow=""
                   data-live={flow.live ? "" : undefined}
                   data-tooltip={flow.title}
                 />
@@ -124,30 +114,28 @@ export const World = ({ map }: { map: WorldMap }) => {
         )}
         {map.sites.map((site) => {
           const { x, y } = project(site);
-          const state = stateOf(site);
-          const named = state !== "in_sync";
+          const count = site.servers.length;
           return (
             <a
               key={site.key}
               href={site.href}
               data-site=""
-              data-state={site.state}
-              data-deploying={site.deploying ? "" : undefined}
+              data-silent={site.stale ? "" : undefined}
               data-tooltip={siteTitle(site)}
               aria-label={siteTitle(site)}
             >
               <g transform={`translate(${x} ${y})`}>
                 <circle r={site.radius} />
-                {site.servers_count > 1 ? (
+                {count > 1 ? (
                   <text dy="0.35em" fontSize={7}>
-                    {site.servers_count}
+                    {count}
                   </text>
                 ) : (
                   <g transform="translate(-3.5 -3.5)">
-                    <Icon name={iconOf(state)} size={7} />
+                    <Icon name={agentsLook(site).icon} size={7} />
                   </g>
                 )}
-                {named && (
+                {site.stale && (
                   <text
                     data-label=""
                     x={site.radius + 4 * unit}

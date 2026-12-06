@@ -155,18 +155,6 @@ paths:
       summary: Servers on a world map, from what Meridian already knows
       operationId: getMap
       parameters:
-      - name: project
-        in: query
-        required: false
-        schema:
-          type: string
-          format: uuid
-      - name: service
-        in: query
-        description: A service's whole name.
-        required: false
-        schema:
-          type: string
       - name: region
         in: query
         required: false
@@ -2502,8 +2490,6 @@ components:
       - from
       - to
       - title
-      - weight
-      - kind
       - live
       properties:
         from:
@@ -2511,11 +2497,6 @@ components:
         to:
           $ref: '#/components/schemas/GeoPoint'
         title:
-          type: string
-        weight:
-          type: number
-          format: double
-        kind:
           type: string
         live:
           type: boolean
@@ -2527,13 +2508,10 @@ components:
       - lng
       - radius
       - name
-      - state
       - stale
-      - deploying
-      - servers_count
       - regions
       - href
-      - cells
+      - servers
       properties:
         key:
           type: string
@@ -2549,23 +2527,18 @@ components:
           format: double
         name:
           type: string
-        state:
-          $ref: '#/components/schemas/DriftState'
         stale:
           type: boolean
-        deploying:
-          type: boolean
-        servers_count:
-          type: integer
-          minimum: 0
+          description: No server there is reporting fresh.
         regions:
           type: string
         href:
           type: string
-        cells:
+        servers:
           type: array
           items:
-            $ref: '#/components/schemas/BoardCell'
+            $ref: '#/components/schemas/NamedRef'
+          description: Its servers, by id.
     NamedRef:
       type: object
       required:
@@ -3082,17 +3055,6 @@ components:
         live_node:
           type: boolean
           description: 'Whether it can run services now: a node, not deleted. A service''s nodes are chosen among these.'
-    ServiceCount:
-      type: object
-      required:
-      - service
-      - count
-      properties:
-        service:
-          type: string
-        count:
-          type: integer
-          minimum: 0
     ServiceCreated:
       type: object
       required:
@@ -3458,13 +3420,8 @@ components:
       required:
       - hub
       - sites
-      - links
       - flows
-      - services
-      - servers
-      - service_names
       - unlocated
-      - projects
       - label_values
       - filters
       properties:
@@ -3476,35 +3433,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MapSite'
-        links:
-          type: array
-          items:
-            $ref: '#/components/schemas/MapPath'
         flows:
           type: array
           items:
             $ref: '#/components/schemas/MapPath'
-        services:
-          type: array
-          items:
-            $ref: '#/components/schemas/BoardService'
-        servers:
-          type: array
-          items:
-            $ref: '#/components/schemas/BoardServer'
-        service_names:
-          type: array
-          items:
-            $ref: '#/components/schemas/ServiceCount'
-          description: Every service name, whatever the filters, for the service filter.
         unlocated:
           type: array
           items:
             type: string
-        projects:
-          type: array
-          items:
-            $ref: '#/components/schemas/NamedRef'
         label_values:
           type: object
           description: Each server label's values, by label, for the label filters.

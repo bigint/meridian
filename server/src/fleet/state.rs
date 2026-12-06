@@ -36,17 +36,6 @@ impl State {
             .unwrap_or(Self::ATTENTION.len())
     }
 
-    /// How much it needs attention among several, most first: the
-    /// [`State::ATTENTION`] states in their order, then unknown, then in
-    /// sync.
-    fn severity(self) -> usize {
-        match self {
-            Self::Unknown => Self::ATTENTION.len(),
-            Self::InSync => Self::ATTENTION.len() + 1,
-            other => other.attention_rank(),
-        }
-    }
-
     /// A service's state on one server, or `None` when there is nothing to
     /// show. `assigned`: the service targets this node (`placement`); `versions`: what
     /// runs there; `release`: the newest release's version, blank
@@ -75,9 +64,4 @@ impl State {
         }
         Some(Self::InSync)
     }
-}
-
-/// The state that needs attention first among several; `None` for none.
-pub fn worst(states: impl IntoIterator<Item = State>) -> Option<State> {
-    states.into_iter().min_by_key(|s| s.severity())
 }

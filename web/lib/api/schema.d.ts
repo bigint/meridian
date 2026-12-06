@@ -1541,9 +1541,6 @@ export interface components {
             from: components["schemas"]["GeoPoint"];
             to: components["schemas"]["GeoPoint"];
             title: string;
-            /** Format: double */
-            weight: number;
-            kind: string;
             live: boolean;
         };
         MapSite: {
@@ -1556,13 +1553,12 @@ export interface components {
             /** Format: double */
             radius: number;
             name: string;
-            state: components["schemas"]["DriftState"];
+            /** @description No server there is reporting fresh. */
             stale: boolean;
-            deploying: boolean;
-            servers_count: number;
             regions: string;
             href: string;
-            cells: components["schemas"]["BoardCell"][];
+            /** @description Its servers, by id. */
+            servers: components["schemas"]["NamedRef"][];
         };
         NamedRef: {
             /** Format: uuid */
@@ -1805,10 +1801,6 @@ export interface components {
             /** @description Whether it can run services now: a node, not deleted. A service's nodes are chosen among these. */
             live_node: boolean;
         };
-        ServiceCount: {
-            service: string;
-            count: number;
-        };
         ServiceCreated: {
             /** Format: uuid */
             id: string;
@@ -2000,14 +1992,8 @@ export interface components {
         WorldMap: {
             hub: components["schemas"]["MapHub"] | null;
             sites: components["schemas"]["MapSite"][];
-            links: components["schemas"]["MapPath"][];
             flows: components["schemas"]["MapPath"][];
-            services: components["schemas"]["BoardService"][];
-            servers: components["schemas"]["BoardServer"][];
-            /** @description Every service name, whatever the filters, for the service filter. */
-            service_names: components["schemas"]["ServiceCount"][];
             unlocated: string[];
-            projects: components["schemas"]["NamedRef"][];
             /** @description Each server label's values, by label, for the label filters. */
             label_values: {
                 [key: string]: string[];
@@ -2259,9 +2245,6 @@ export interface operations {
     getMap: {
         parameters: {
             query?: {
-                project?: string;
-                /** @description A service's whole name. */
-                service?: string;
                 region?: string;
                 provider?: string;
                 role?: string;

@@ -6,19 +6,16 @@ import { Icon } from "@/components/icon";
 import { MapLegend } from "@/components/map/legend";
 import { Places } from "@/components/map/places";
 import { World } from "@/components/map/world";
-import { Badge, PageHeader } from "@/components/page";
+import { PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { queries } from "@/lib/api/queries";
-import { LABELS } from "@/lib/drift";
 import { useSearchParams } from "@/lib/navigation";
-import { ATTENTION, driftLook } from "@/lib/states";
+import { driftLook } from "@/lib/states";
 import { pluralize } from "@/lib/text";
-import { asId } from "@/lib/uuid";
 
-const KEYS = ["project", "service", "region", "provider", "role"] as const;
 const LABEL_KEYS = [
   ["region", "Region", "All regions"],
   ["provider", "Provider", "All providers"],
@@ -66,18 +63,16 @@ const Pick = ({
   );
 };
 
-// The map: where every server is, what it runs, and whether that matches.
+// The map: where every server is, and whether its agent is heard. Servers
+// only: services are never read here, however many there are.
 export const MapView = () => {
   useCrumbs([{ label: "Map", href: "/map" }]);
   const search = useSearchParams();
   const query: Record<string, string | undefined> = {};
-  for (const key of KEYS) query[key] = search.get(key) ?? undefined;
-  const project = asId(query.project);
+  for (const [key] of LABEL_KEYS) query[key] = search.get(key) ?? undefined;
   const filter = useFilter(query);
   const read = useQuery(
     queries.map({
-      project,
-      service: query.service,
       region: query.region,
       provider: query.provider,
       role: query.role
@@ -91,14 +86,7 @@ export const MapView = () => {
       </div>
     );
   }
-  const problems = [...ATTENTION]
-    .map(
-      (state) =>
-        [state, map.sites.filter((s) => s.state === state).length] as const
-    )
-    .filter(([, n]) => n > 0);
-  const deploying = map.sites.filter((s) => s.deploying).length;
-  const serverCount = map.sites.reduce((n, s) => n + s.servers_count, 0);
+  const serverCount = map.sites.reduce((n, s) => n + s.servers.length, 0);
   const silentPlaces = map.sites.filter((s) => s.stale);
   const filtered = Object.keys(map.filters).length > 0;
 
@@ -107,14 +95,6 @@ export const MapView = () => {
       <AutoRefresh />
       <PageHeader
         title="Map"
-        badge={
-          deploying > 0 && (
-            <Badge tone="info">
-              <Icon name="spinner" className="motion-safe:animate-spin" />
-              {pluralize(deploying, "deploy")} rolling out
-            </Badge>
-          )
-        }
         meta={
           <>
             <span>
@@ -145,30 +125,6 @@ export const MapView = () => {
           aria-label="Filter the map"
           onSubmit={(e) => e.preventDefault()}
         >
-          {map.projects.length >= 2 && (
-            <Pick
-              name="project"
-              noun="Project"
-              all="All projects"
-              value={query.project}
-              options={map.projects.map((p) => ({
-                value: String(p.id),
-                label: p.name
-              }))}
-              onChange={(project) => filter({ project, service: undefined })}
-            />
-          )}
-          <Pick
-            name="service"
-            noun="Service"
-            all={`All services (${map.service_names.length})`}
-            value={map.filters.service}
-            options={map.service_names.map(({ service, count }) => ({
-              value: service,
-              label: count > 1 ? `${service} (${count})` : service
-            }))}
-            onChange={(service) => filter({ service })}
-          />
           {LABEL_KEYS.map(([key, noun, all]) => (
             <Pick
               key={key}
@@ -195,21 +151,16 @@ export const MapView = () => {
         <div
           className="flex flex-wrap items-center gap-1.5 sm:ms-auto"
           role="group"
-          aria-label="Places by state"
+          aria-label="Places by agents"
         >
-          {problems.map(([state, n]) => (
-            <Chip key={state} tone={driftLook(state).tone} count={n}>
-              {LABELS[state] ?? state}
-            </Chip>
-          ))}
-          {deploying > 0 && (
-            <Chip tone={driftLook("deploying").tone} count={deploying}>
-              Deploying
+          {silentPlaces.length > 0 && (
+            <Chip tone="warn" count={silentPlaces.length}>
+              Silent
             </Chip>
           )}
-          {problems.length === 0 && deploying === 0 && map.sites.length > 0 && (
+          {silentPlaces.length === 0 && map.sites.length > 0 && (
             <Chip tone={driftLook("in_sync").tone}>
-              Every place matches its deployment
+              Every place is reporting
             </Chip>
           )}
         </div>

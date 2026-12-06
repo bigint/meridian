@@ -6,9 +6,7 @@ use uuid::Uuid;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use super::board::{BoardCell, BoardServer, BoardService};
 use super::common::{NamedRef, StringMap};
-use crate::fleet::State;
 
 // A point on the globe, in degrees.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
@@ -24,24 +22,20 @@ pub struct MapSite {
     pub lng: f64,
     pub radius: f64,
     pub name: String,
-    pub state: State,
+    /// No server there is reporting fresh.
     pub stale: bool,
-    pub deploying: bool,
-    pub servers_count: usize,
     pub regions: String,
     pub href: String,
-    pub cells: Vec<BoardCell>,
+    /// Its servers, by id.
+    pub servers: Vec<NamedRef>,
 }
 
-// A great-circle line between two points: a link between servers or a flow to or from
-// the hub.
+// A great-circle line from a site to the hub: its agents' reports.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MapPath {
     pub from: GeoPoint,
     pub to: GeoPoint,
     pub title: String,
-    pub weight: f64,
-    pub kind: String,
     pub live: bool,
 }
 
@@ -53,26 +47,13 @@ pub struct MapHub {
     pub name: String,
 }
 
-// How many services, across projects, have this name.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct ServiceCount {
-    pub service: String,
-    pub count: usize,
-}
-
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct WorldMap {
     #[schema(required)]
     pub hub: Option<MapHub>,
     pub sites: Vec<MapSite>,
-    pub links: Vec<MapPath>,
     pub flows: Vec<MapPath>,
-    pub services: Vec<BoardService>,
-    pub servers: Vec<BoardServer>,
-    /// Every service name, whatever the filters, for the service filter.
-    pub service_names: Vec<ServiceCount>,
     pub unlocated: Vec<String>,
-    pub projects: Vec<NamedRef>,
     /// Each server label's values, by label, for the label filters.
     pub label_values: BTreeMap<String, Vec<String>>,
     pub filters: StringMap,
@@ -82,10 +63,6 @@ pub struct WorldMap {
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct GetMapParams {
-    pub project: Option<Uuid>,
-    /// A service's whole name.
-    #[serde(default)]
-    pub service: String,
     #[serde(default)]
     pub region: String,
     #[serde(default)]

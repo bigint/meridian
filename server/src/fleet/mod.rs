@@ -5,8 +5,8 @@
 //!   a cell whose state is the worst of its roles' ([`State`]), with the
 //!   attention list (`layout`). Servers that report containers Meridian
 //!   didn't place there show as stray.
-//! - [`WorldMap`]: the board's located servers gathered into sites by metro
-//!   area, and links between sites that share apps, for the page's globe.
+//! - [`WorldMap`]: the located servers gathered into sites by metro area,
+//!   for the page's globe. It reads servers only, never services.
 
 mod board;
 mod geometry;
@@ -14,6 +14,6 @@ mod layout;
 mod state;
 mod worldmap;
 
-pub use board::{Board, Cell, Filters, Host, LABELS};
+pub use board::{Board, Cell, Filters, Host, LABELS, hosts};
 pub use state::State;
 pub use worldmap::{Site, WorldMap};

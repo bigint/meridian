@@ -589,8 +589,10 @@ control() {
     sleep 1
   done
   # At its tailnet name, Tailscale Serve is the HTTPS in front, with the
-  # tailnet's certificate.
-  if [ "$join_url" = "https://$tailnet_name" ]; then
+  # tailnet's certificate. One already there is left alone: it may be a
+  # Funnel, putting Meridian on the internet, which Serve would undo.
+  if [ "$join_url" = "https://$tailnet_name" ] &&
+    ! tailscale serve status 2>/dev/null | grep -q 'proxy http://127.0.0.1:80$'; then
     tailscale serve --bg http://127.0.0.1:80 >/dev/null ||
       die "Tailscale Serve won't serve Meridian at $join_url: turn HTTPS certificates on in Tailscale's admin console (DNS), then run this again"
   fi

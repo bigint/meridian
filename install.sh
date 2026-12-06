@@ -726,10 +726,13 @@ run_on_every_server() {
   # A node's proxy, which meridian-node makes, mounts them too.
   proxy_volumes
   # meridian-node also observes the server: it reads the host through /host.
-  # It routes services through the proxy's control socket, in the volume
+  # It shares the host's PID namespace because, in an LXC, lxcfs serves
+  # /proc/meminfo for the cgroup of the reader's PID-namespace init: in a
+  # namespace of its own, meridian-node would read its own memory as the
+  # server's. It routes services through the proxy's control socket, in the volume
   # both mount, and asks tailscaled how this server stands on the tailnet,
   # on its socket, whose directory outlives tailscaled's restarts.
-  unit node meridian-node --after tailscaled.service --pre "$(dns_ready)" --stop 30 -- --network host --cap-add NET_ADMIN \
+  unit node meridian-node --after tailscaled.service --pre "$(dns_ready)" --stop 30 -- --network host --pid host --cap-add NET_ADMIN \
     --env-file "$CLIENT_ENV" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$NODE_STATE:$NODE_STATE" \
     -v meridian_proxy_run:/run/meridian-proxy -v /var/run/tailscale:/var/run/tailscale:ro \

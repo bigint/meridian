@@ -82,6 +82,7 @@ ENV_FILE=$ETC_DIR/meridian.env
 CLIENT_ENV=$ETC_DIR/client.env
 POSTGRES_ENV=$ETC_DIR/postgres.env
 CLICKHOUSE_ENV=$ETC_DIR/clickhouse.env
+CLICKHOUSE_XML=$ETC_DIR/clickhouse.xml
 NODE_STATE=/var/lib/meridian-node
 REGISTRY_DIR=/var/lib/meridian/registry
 # A push holds this file's lock, shared; the registry's garbage collector
@@ -416,6 +417,9 @@ unit() {
   previous=""
   for a in "$@"; do
     [ "$previous" != --env-file ] || watch="$watch $a"
+    if [ "$previous" = -v ]; then
+      case "$a" in "$ETC_DIR"/*) watch="$watch ${a%%:*}" ;; esac
+    fi
     previous="$a"
   done
   service="meridian-$what.service"
@@ -518,8 +522,19 @@ run_clickhouse() {
   save MERIDIAN_CLICKHOUSE_USER meridian
   save MERIDIAN_CLICKHOUSE_PASSWORD "$(password CLICKHOUSE_PASSWORD "$CLICKHOUSE_ENV")"
   save MERIDIAN_CLICKHOUSE_DB meridian
+  # Its own logs at warning, and none of its trace or profile tables:
+  # at trace it logs every insert and merge, into tables that it merges too.
+  printf '%s\n' '<clickhouse>' '  <logger><level>warning</level></logger>' \
+    '  <text_log remove="1"/>' '  <trace_log remove="1"/>' '  <processors_profile_log remove="1"/>' \
+    '</clickhouse>' >"$CLICKHOUSE_XML"
+  chmod 0644 "$CLICKHOUSE_XML"
+  # A quarter of the machine's memory. ClickHouse sizes itself from its
+  # container's limit; without one it takes the whole host's memory as its
+  # own, which in a container is more than the machine has.
+  memory="$(awk '/^MemTotal:/ { print int($2 / 4) "k" }' /proc/meminfo)"
   unit clickhouse meridian-clickhouse --stop 60 -- --network meridian-control --env-file "$CLICKHOUSE_ENV" \
-    --ulimit nofile=262144:262144 -v meridian_clickhouse:/var/lib/clickhouse "$CLICKHOUSE_IMAGE"
+    --memory "$memory" --ulimit nofile=262144:262144 -v meridian_clickhouse:/var/lib/clickhouse \
+    -v "$CLICKHOUSE_XML:/etc/clickhouse-server/config.d/meridian.xml:ro" "$CLICKHOUSE_IMAGE"
   # /ping needs no password, so none shows in the host's process list.
   i=0
   until docker exec meridian-clickhouse wget -qO- http://127.0.0.1:8123/ping >/dev/null 2>&1; do

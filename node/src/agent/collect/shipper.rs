@@ -24,8 +24,9 @@ use super::drops::Drops;
 use super::positions::Positions;
 use super::send::{Outcome, Sender};
 
-/// A batch goes at most this long after its first row.
-const SHIP_EVERY: Duration = Duration::from_secs(2);
+/// A batch goes at most this long after its first row. Each batch is a new
+/// part ClickHouse merges into the day's, so fewer is cheaper there.
+const SHIP_EVERY: Duration = Duration::from_secs(10);
 /// Of NDJSON before gzip, per batch.
 const MAX_BATCH_BYTES: usize = 1 << 20;
 const MAX_BATCH_ROWS: usize = 10_000;

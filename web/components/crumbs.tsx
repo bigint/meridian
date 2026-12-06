@@ -6,7 +6,12 @@ import {
   useState
 } from "react";
 
-export type Crumb = { label: string; href?: string };
+// What a crumb can switch between: the projects, or one project's services.
+export type CrumbSwitch =
+  | { kind: "project"; id: string }
+  | { kind: "service"; id: string; project: string };
+
+export type Crumb = { label: string; href?: string; switch?: CrumbSwitch };
 
 const Current = createContext<Crumb[] | null>(null);
 const Setter = createContext<(crumbs: Crumb[] | null) => void>(() => undefined);

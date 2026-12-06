@@ -33,7 +33,11 @@ export const useProjectCrumbs = (
   const project = useProject();
   useCrumbs([
     { label: "Projects", href: "/projects" },
-    { label: project.name, href: `/projects/${project.id}` },
+    {
+      label: project.name,
+      href: `/projects/${project.id}`,
+      switch: { kind: "project", id: project.id }
+    },
     ...more
   ]);
 };

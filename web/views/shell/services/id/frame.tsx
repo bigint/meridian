@@ -38,8 +38,16 @@ export const useServiceCrumbs = (
   const service = useService();
   useCrumbs([
     { label: "Projects", href: "/projects" },
-    { label: service.project.name, href: `/projects/${service.project.id}` },
-    { label: service.name, href: `/services/${service.id}` },
+    {
+      label: service.project.name,
+      href: `/projects/${service.project.id}`,
+      switch: { kind: "project", id: service.project.id }
+    },
+    {
+      label: service.name,
+      href: `/services/${service.id}`,
+      switch: { kind: "service", id: service.id, project: service.project.id }
+    },
     ...more
   ]);
 };

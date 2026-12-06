@@ -730,6 +730,7 @@ impl Node {
             proxy: self.proxy(),
             shutdown: &self.shutdown,
             dns: self.gateway.map(IpAddr::V4),
+            resolver: self.gateway.is_some().then_some(&self.dns),
         }
         .deploy(unit)
         .await;

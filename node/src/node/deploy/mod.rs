@@ -21,7 +21,7 @@ mod remove;
 mod spec;
 
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 use meridian_proto::container::{PROJECT_ID_LABEL, SERVICE_ID_LABEL};
@@ -32,8 +32,9 @@ use tokio_util::sync::CancellationToken;
 
 pub use self::remove::remove;
 pub use self::spec::Target;
+use super::dns::Dns;
 use super::docker::{DockerError, Engine, Health, Restart, State, Summary, short};
-use super::proxy::{Proxy, ProxyError, STOP_TIMEOUT, SwitchError};
+use super::proxy::{NETWORK, Proxy, ProxyError, STOP_TIMEOUT, SwitchError};
 
 /// How long a container without domains must stay up after starting.
 const SETTLE: Duration = Duration::from_secs(5);
@@ -105,6 +106,8 @@ pub struct Deployer<'a> {
     /// The node's private DNS, which new containers ask for every name
     /// Docker's own resolver doesn't know; none on a server with no subnet.
     pub dns: Option<IpAddr>,
+    /// That resolver, told of each new container as it starts.
+    pub resolver: Option<&'a Dns>,
 }
 
 /// The container of a unit with a volume that served until a deploy
@@ -317,6 +320,7 @@ impl Deployer<'_> {
     /// check, pass it within the unit's health check timeout.
     async fn start(&self, id: &str, name: &str, target: &Target<'_>) -> Result<(), DeployError> {
         self.engine.start(id).await?;
+        self.admit(id, target).await;
         if target.routed() {
             return Ok(());
         }
@@ -348,6 +352,28 @@ impl Deployer<'_> {
                 }
                 Some(Health::Starting) => self.sleep(HEALTH_INTERVAL, &name()).await?,
             }
+        }
+    }
+
+    /// Tells the private DNS the project of container `id`, just started, so
+    /// its project's private names resolve while it is health-checked. Best
+    /// effort: without its address it is known only once the deploy is done.
+    async fn admit(&self, id: &str, target: &Target<'_>) {
+        let Some(resolver) = self.resolver else {
+            return;
+        };
+        match self.engine.inspect(id).await {
+            Ok(Some(details)) => {
+                if let Some(address) = details
+                    .addresses
+                    .get(NETWORK)
+                    .and_then(|address| address.parse::<Ipv4Addr>().ok())
+                {
+                    resolver.admit(address, target.unit.project);
+                }
+            }
+            Ok(None) => {}
+            Err(err) => tracing::warn!(unit = %target.unit.key, "{}", report(&err)),
         }
     }
 

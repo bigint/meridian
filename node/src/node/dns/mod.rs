@@ -88,7 +88,7 @@ impl Subnet {
 }
 
 /// What the resolver answers with, swapped whole as it changes.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 struct Table {
     /// Each private name this node knows, by project, lowercase and without
     /// the root's dot, and its addresses: this node's own copy first; none
@@ -214,6 +214,23 @@ impl Dns {
             if **current == table {
                 return false;
             }
+            *current = Arc::new(table);
+            true
+        });
+    }
+
+    /// Answers the container at `address`, which a deploy just started for
+    /// one of `project`'s services, that project's names from now on. The
+    /// next [`Dns::update`] only learns of it once its deploy is done, and
+    /// its health check may need those names, such as an API's that pings
+    /// its database.
+    pub fn admit(&self, address: Ipv4Addr, project: Uuid) {
+        self.table.send_if_modified(|current| {
+            if current.callers.get(&address) == Some(&project) {
+                return false;
+            }
+            let mut table = Table::clone(current);
+            table.callers.insert(address, project);
             *current = Arc::new(table);
             true
         });

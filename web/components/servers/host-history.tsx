@@ -97,13 +97,13 @@ export const HostTiles = ({ id, range }: { id: string; range: Range }) => {
               label="Network"
               value={
                 rx != null || tx != null ? (
-                  formatValue((rx ?? 0) + (tx ?? 0), "bytes_per_s")
+                  formatValue((rx ?? 0) + (tx ?? 0), "bytes/s")
                 ) : (
                   <NoValue />
                 )
               }
               spark={lineOf(series, "network_tx")?.points}
-              note={`${formatValue(tx, "bytes_per_s")} out · ${formatValue(rx, "bytes_per_s")} in`}
+              note={`${formatValue(tx, "bytes/s")} out · ${formatValue(rx, "bytes/s")} in`}
             />
           </StatGrid>
         );
@@ -202,19 +202,19 @@ const HostChartGrid = ({ series, range }: { series: Series; range: Range }) => {
       />
       <Chart
         title="Container disk I/O"
-        value={`${formatValue(latest(lineOf(series, "disk_write")), "bytes_per_s")} write`}
-        sub={`${formatValue(latest(lineOf(series, "disk_read")), "bytes_per_s")} read`}
+        value={`${formatValue(latest(lineOf(series, "disk_write")), "bytes/s")} write`}
+        sub={`${formatValue(latest(lineOf(series, "disk_read")), "bytes/s")} read`}
         kind="line"
-        unit="bytes_per_s"
+        unit="bytes/s"
         series={lines.io}
         {...shared}
       />
       <Chart
         title="Network"
-        value={`${formatValue(latest(lineOf(series, "network_tx")), "bytes_per_s")} out`}
-        sub={`${formatValue(latest(lineOf(series, "network_rx")), "bytes_per_s")} in`}
+        value={`${formatValue(latest(lineOf(series, "network_tx")), "bytes/s")} out`}
+        sub={`${formatValue(latest(lineOf(series, "network_rx")), "bytes/s")} in`}
         kind="line"
-        unit="bytes_per_s"
+        unit="bytes/s"
         series={lines.network}
         {...shared}
       />

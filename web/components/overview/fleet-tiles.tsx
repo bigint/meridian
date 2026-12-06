@@ -53,9 +53,9 @@ export const FleetTiles = ({
     <StatGrid label="Fleet summary">
       <StatTile
         label="Requests"
-        value={formatValue(perMin(requests?.value), "per_min")}
+        value={formatValue(perMin(requests?.value), "req/min")}
         delta={deltaOf(requests?.value, requests?.previous, {
-          unit: "per_min",
+          unit: "req/min",
           better: "up",
           relative: true
         })}

@@ -81,7 +81,7 @@ bin/dev          # the app on :3000
 bin/ci           # everything CI runs: format, clippy, lint, types and security
 ```
 
-Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md); report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
+Report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 

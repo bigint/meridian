@@ -1,9 +1,9 @@
 # Builds and publishes the app, proxy, node and builder images when a version tag is pushed.
 #
 # Releasing:
-#   1. Set the version in Cargo.toml's [workspace.package], and land it.
-#   2. Tag that commit vX.Y.Z and push the tag.
-#   3. The first time an image name is published, its GHCR package is
+#   1. Tag a commit on main vX.Y.Z and push the tag: the images take their
+#      version from it.
+#   2. The first time an image name is published, its GHCR package is
 #      private, and the `public` job fails naming it: make that package
 #      public in its settings on GitHub, then re-run the failed jobs.
 name: Release
@@ -28,32 +28,6 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       checks-only: true
-
-  # What this tag is. `newest` is the highest vX.Y.Z of them all, the one
-  # release that moves :latest and the latest release. GitHub goes by date,
-  # and a patch to an older line (v0.2.5 after v0.3.0) is newer by date
-  # only, so neither ever goes back.
-  version:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      newest: ${{ steps.check.outputs.newest }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Place the tag among the others
-        id: check
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          newest=false
-          if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            highest=$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' |
-              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
-            if [ "$TAG" = "$highest" ]; then newest=true; fi
-          fi
-          echo "newest=$newest" >> "$GITHUB_OUTPUT"
 
   # Each image is built once per platform, on a runner of that platform, so
   # nothing runs under emulation and the two build side by side. Beside the
@@ -217,12 +191,12 @@ jobs:
           done
           [ ${#private[@]} -eq 0 ]
 
-  # :latest moves for all four images together, and only for the newest
-  # release: a tag with a hyphen (v1.0.0-rc.1) is a pre-release, which fresh
-  # installs don't get, and an older line's patch never takes it back.
+  # :latest moves for all four images together, for every release but a
+  # pre-release: a tag with a hyphen (v1.0.0-rc.1), which fresh installs
+  # don't get.
   latest:
-    needs: [version, public]
-    if: ${{ needs.version.outputs.newest == 'true' }}
+    needs: public
+    if: ${{ !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -250,7 +224,7 @@ jobs:
   # so the script and the images always match. install.sh runs everything
   # from images, so no binaries are attached.
   release:
-    needs: [version, public]
+    needs: public
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -261,13 +235,10 @@ jobs:
       # images' digests, and this repository owner's GHCR as where they
       # come from, so a fork's release installs the fork's images. The
       # release is made with it, so the latest release never lacks one.
-      # Which release is "latest" is said, never left to GitHub: only the
-      # newest one is.
       - name: Create the release with its install.sh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
-          NEWEST: ${{ needs.version.outputs.newest }}
           MERIDIAN_DIGEST: ${{ needs.public.outputs.meridian }}
           PROXY_DIGEST: ${{ needs.public.outputs.proxy }}
           NODE_DIGEST: ${{ needs.public.outputs.node }}
@@ -284,9 +255,8 @@ jobs:
             set_line "$digest" "${!digest}"
           done
           sha256sum install.sh > install.sh.sha256
-          flags=(--latest=false)
-          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
-          if [ "$NEWEST" = true ]; then flags=(--latest); fi
+          flags=(--latest)
+          case "$TAG" in *-*) flags=(--latest=false --prerelease) ;; esac
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" install.sh install.sh.sha256 --repo "$GITHUB_REPOSITORY" --clobber
           else

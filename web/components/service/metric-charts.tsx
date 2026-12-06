@@ -67,10 +67,10 @@ export const MetricCharts = ({
       <ChartGrid label="Charts">
         <Chart
           title="Requests"
-          value={`${formatValue(perMin, "per_min")} avg`}
+          value={`${formatValue(perMin, "req/min")} avg`}
           sub={`Responses a minute, by status · avg over the ${window.label}`}
           kind="bars"
-          unit="per_min"
+          unit="req/min"
           series={requests}
           {...common}
         />
@@ -103,10 +103,10 @@ export const MetricCharts = ({
         />
         <Chart
           title="Network"
-          value={`${formatValue(latest(points("network_tx")), "bytes_per_s")} out`}
-          sub={`${formatValue(latest(points("network_rx")), "bytes_per_s")} in`}
+          value={`${formatValue(latest(points("network_tx")), "bytes/s")} out`}
+          sub={`${formatValue(latest(points("network_rx")), "bytes/s")} in`}
           kind="line"
-          unit="bytes_per_s"
+          unit="bytes/s"
           series={network}
           {...common}
         />
@@ -139,10 +139,10 @@ export const DiskChart = ({ data, range }: { data: Series; range: Range }) => {
   return (
     <Chart
       title="Disk"
-      value={`${formatValue(latest(points("disk_write")), "bytes_per_s")} written`}
-      sub={`${formatValue(latest(points("disk_read")), "bytes_per_s")} read`}
+      value={`${formatValue(latest(points("disk_write")), "bytes/s")} written`}
+      sub={`${formatValue(latest(points("disk_read")), "bytes/s")} read`}
       kind="line"
-      unit="bytes_per_s"
+      unit="bytes/s"
       series={disk}
       range={range}
       deploys={deploys}
@@ -230,7 +230,7 @@ export const ReplicaCharts = ({
         value={value}
         sub={sub}
         kind="line"
-        unit="bytes_per_s"
+        unit="bytes/s"
         series={network}
         {...common}
       />

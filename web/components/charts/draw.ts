@@ -40,9 +40,7 @@ const UNITS: Unit[] = [
   "percent",
   "bytes",
   "bytes/s",
-  "bytes_per_s",
   "req/min",
-  "per_min",
   "load",
   "ms",
   "count"

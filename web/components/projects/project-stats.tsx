@@ -40,7 +40,7 @@ export const ProjectStats = ({
         label="Requests"
         value={formatValue(
           averagePerMinute(requests?.value, window),
-          "per_min"
+          "req/min"
         )}
         delta={change(requests, "up")}
         spark={requests?.spark ?? []}

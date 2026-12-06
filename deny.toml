@@ -11,8 +11,6 @@ yanked = "deny"
 [licenses]
 version = 2
 confidence-threshold = 0.9
-# Allowed for crates later landings add, so not every one is met yet.
-unused-allowed-license = "allow"
 allow = [
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",

@@ -101,7 +101,7 @@ export const ByService = ({
                           )}
                         </td>
                         <td className="text-end">
-                          {formatValue(rate, "per_min")}
+                          {formatValue(rate, "req/min")}
                         </td>
                         <td className="text-end">
                           {share != null && share >= 1 ? (

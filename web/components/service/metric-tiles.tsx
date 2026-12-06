@@ -37,7 +37,7 @@ export const MetricTiles = ({
           label="Requests"
           value={formatValue(
             averagePerMinute(requests?.value, window),
-            "per_min"
+            "req/min"
           )}
           delta={deltaOf(requests?.value, requests?.previous, {
             unit: "count",

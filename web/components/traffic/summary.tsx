@@ -29,7 +29,7 @@ const LABELS: Record<(typeof SHOWN)[number], string> = {
 };
 
 const UNITS: Record<(typeof SHOWN)[number], Unit> = {
-  requests: "per_min",
+  requests: "req/min",
   error_rate: "percent",
   p95: "ms",
   egress: "bytes"
@@ -75,7 +75,7 @@ export const Tiles = ({
                 key === "requests"
                   ? avgNote(tile.value, window)
                   : key === "egress" && tile.value != null
-                    ? `${formatValue((tile.value * 1000) / window.ms, "bytes_per_s")} on average`
+                    ? `${formatValue((tile.value * 1000) / window.ms, "bytes/s")} on average`
                     : undefined;
               return (
                 <StatTile
@@ -85,7 +85,7 @@ export const Tiles = ({
                     key === "requests"
                       ? formatValue(
                           averagePerMinute(tile.value, window),
-                          "per_min"
+                          "req/min"
                         )
                       : formatValue(tile.value, UNITS[key])
                   }

@@ -45,10 +45,10 @@ const StatusChart = ({ data, range }: { data: Series; range: Range }) => {
   return (
     <Chart
       title="Requests by status"
-      value={`${formatValue(rate, "per_min")} avg`}
+      value={`${formatValue(rate, "req/min")} avg`}
       sub="2xx, 3xx, 4xx and 5xx per minute"
       kind="bars"
-      unit="per_min"
+      unit="req/min"
       range={range}
       from={data.from}
       to={data.to}
@@ -107,7 +107,7 @@ const ServiceChart = ({ data, range }: { data: Series; range: Range }) => {
       title="Requests by service"
       value={
         top ? (
-          `${top.l.label} ${formatValue(top.rate, "per_min")} avg`
+          `${top.l.label} ${formatValue(top.rate, "req/min")} avg`
         ) : (
           <NoValue />
         )
@@ -115,11 +115,11 @@ const ServiceChart = ({ data, range }: { data: Series; range: Range }) => {
       sub={
         ranked
           .slice(1, 4)
-          .map((r) => `${r.l.label} ${formatValue(r.rate, "per_min")}`)
+          .map((r) => `${r.l.label} ${formatValue(r.rate, "req/min")}`)
           .join(" · ") || undefined
       }
       kind="line"
-      unit="per_min"
+      unit="req/min"
       range={range}
       from={data.from}
       to={data.to}
@@ -134,7 +134,7 @@ const BandwidthChart = ({ data, range }: { data: Series; range: Range }) => {
     () =>
       data.series.map((l) => ({
         ...l,
-        unit: "bytes_per_s",
+        unit: "bytes/s",
         label: "Out",
         points: divide(l.points, data.step)
       })),
@@ -143,10 +143,10 @@ const BandwidthChart = ({ data, range }: { data: Series; range: Range }) => {
   return (
     <Chart
       title="Bandwidth"
-      value={`${formatValue(lines[0] ? mean(lines[0].points) : null, "bytes_per_s")} out`}
+      value={`${formatValue(lines[0] ? mean(lines[0].points) : null, "bytes/s")} out`}
       sub="bytes the proxy sent to clients, per second"
       kind="area"
-      unit="bytes_per_s"
+      unit="bytes/s"
       range={range}
       from={data.from}
       to={data.to}

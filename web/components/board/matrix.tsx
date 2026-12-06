@@ -269,7 +269,7 @@ const ServicesGrid = ({
                           className="block h-4 w-11"
                         />
                         <span className="text-xs whitespace-nowrap text-ink-muted">
-                          {formatValue(req.rate, "per_min")}
+                          {formatValue(req.rate, "req/min")}
                         </span>
                       </span>
                     ) : (

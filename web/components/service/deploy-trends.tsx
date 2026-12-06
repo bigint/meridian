@@ -326,7 +326,7 @@ const SinceDeploy = ({
               },
               {
                 label: "Requests, avg while live",
-                unit: "per_min",
+                unit: "req/min",
                 now: perMin(summary, active),
                 before: perMin(before, previous),
                 spark: tileOf(summary, "requests")?.spark ?? [],

@@ -50,16 +50,13 @@ export const isRange = (value: unknown): value is Range => {
 };
 
 // The unit a series is in. The history endpoints name them cores, percent,
-// bytes, bytes/s, req/min, load, ms and count, and those pass straight in;
-// bytes_per_s and per_min are the kit's older names for the same two.
+// bytes, bytes/s, req/min, load, ms and count, and those pass straight in.
 export type Unit =
   | "cores"
   | "percent"
   | "bytes"
   | "bytes/s"
-  | "bytes_per_s"
   | "req/min"
-  | "per_min"
   | "load"
   | "ms"
   | "count";
@@ -213,10 +210,8 @@ export const formatValue = (
     case "bytes":
       return bytes(v, false);
     case "bytes/s":
-    case "bytes_per_s":
       return `${bytes(v, false)}/s`;
     case "req/min":
-    case "per_min":
       return `${compact(v)}/min`;
     case "load":
       return fixed(v);
@@ -249,12 +244,10 @@ export const formatAxis = (v: number, unit: Unit): string => {
     case "bytes":
       return bytes(v, true);
     case "bytes/s":
-    case "bytes_per_s":
       return `${bytes(v, true)}/s`;
     case "ms":
       return ms(v);
     case "req/min":
-    case "per_min":
     case "count":
       return Math.abs(v) < 1000 ? tickNumber(v) : compact(v);
   }
@@ -268,7 +261,6 @@ const NICE = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
 // ticks don't round to "1 B" twice.
 const FLOOR: Partial<Record<Unit, number>> = {
   bytes: 1024,
-  bytes_per_s: 1024,
   "bytes/s": 1024,
   ms: 10
 };
@@ -279,9 +271,7 @@ export const niceMax = (raw: number, unit: Unit): number => {
   if (!(peak > 0)) return unit === "percent" ? 100 : 1;
   if (unit === "percent" && peak <= 100 && peak > 50) return 100;
   const base =
-    unit === "bytes" || unit === "bytes_per_s" || unit === "bytes/s"
-      ? 1024 ** byteStep(peak)
-      : 1;
+    unit === "bytes" || unit === "bytes/s" ? 1024 ** byteStep(peak) : 1;
   const v = peak / base;
   const pow = 10 ** Math.floor(Math.log10(v));
   const step = NICE.find((m) => m * pow >= v) ?? 10;

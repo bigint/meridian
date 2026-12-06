@@ -19,8 +19,8 @@
 --   stored.
 -- * Every foreign key is indexed and says what a delete does: CASCADE where
 --   the row means nothing without its parent, SET NULL where it outlives it.
--- * Tables holding one row (the account, Cloudflare, the tunnel, retention)
---   have `id = 1`.
+-- * Tables holding one row (the account, the GitHub App, Cloudflare, the
+--   tunnel, retention) have `id = 1`.
 
 -- The account. secrets_key_check is a value sealed with
 -- MERIDIAN_SECRETS_KEY when Meridian first starts with it, so a later start
@@ -39,7 +39,7 @@ INSERT INTO account (id, updated_at) VALUES (1, date_trunc('second', now()));
 
 CREATE TABLE users (
   id UUID PRIMARY KEY DEFAULT uuidv7(),
-  name TEXT NOT NULL DEFAULT '',
+  name TEXT CHECK (name <> ''),
   email_address TEXT NOT NULL UNIQUE CHECK (email_address = lower(btrim(email_address)) AND email_address <> ''),
   password_hash TEXT NOT NULL CHECK (password_hash LIKE '$argon2id$%'),
   created_at TIMESTAMPTZ NOT NULL,
@@ -69,7 +69,7 @@ CREATE INDEX sessions_last_used_at ON sessions (last_used_at);
 --   network on the machine stays on its subnet.
 -- * Every server is on the tailnet: the others reach it at tailnet_name, its
 --   MagicDNS name, and each node advertises its container subnet to the
---   tailnet as a subnet route (subnet_routed). tailscale_id is the Tailscale
+--   tailnet as a subnet route. tailscale_id is the Tailscale
 --   node it joined from, which it proves it is the same machine with when it
 --   joins again. Names come from the server itself, in its join or its next
 --   report.
@@ -98,7 +98,6 @@ CREATE TABLE servers (
   tailnet_name TEXT,
   tailscale_id TEXT,
   tailnet_ip TEXT,
-  subnet_routed BOOLEAN,
   node_seen_at TIMESTAMPTZ,
   deleted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL,
@@ -151,26 +150,14 @@ CREATE TABLE projects (
   updated_at TIMESTAMPTZ NOT NULL
 );
 
--- The nodes a project may use. A project with no rows may use every node.
-CREATE TABLE project_nodes (
-  project_id UUID NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
-  server_id UUID NOT NULL REFERENCES servers (id) ON DELETE CASCADE,
-  PRIMARY KEY (project_id, server_id)
-);
-
-CREATE INDEX project_nodes_server_id ON project_nodes (server_id);
-
 -- A service's settings are what runs; its draft is what the UI has changed
--- and not applied yet. Both are service::Settings as JSON. A service without
--- a volume runs on every node its project may use; one with a volume runs
--- on one of them, the node server_id pins it to.
+-- and not applied yet. Both are service::Settings as JSON.
 CREATE TABLE services (
   id UUID PRIMARY KEY DEFAULT uuidv7(),
   project_id UUID NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
   name TEXT NOT NULL CHECK (name ~ '^[a-z][a-z0-9-]{0,30}$'),
   settings JSONB NOT NULL CHECK (jsonb_typeof(settings) = 'object'),
   draft JSONB CHECK (draft IS NULL OR jsonb_typeof(draft) = 'object'),
-  server_id UUID REFERENCES servers (id) ON DELETE SET NULL,
   last_head TEXT,
   auto_deploy_paused_at TIMESTAMPTZ,
   variables_changed_at TIMESTAMPTZ,
@@ -179,7 +166,16 @@ CREATE TABLE services (
   UNIQUE (project_id, name)
 );
 
-CREATE INDEX services_server_id ON services (server_id);
+-- The nodes each service runs on: one by default, which Meridian picks on
+-- its first deploy, or more to run it in several places. A service that
+-- never deployed has none.
+CREATE TABLE service_nodes (
+  service_id UUID NOT NULL REFERENCES services (id) ON DELETE CASCADE,
+  server_id UUID NOT NULL REFERENCES servers (id) ON DELETE CASCADE,
+  PRIMARY KEY (service_id, server_id)
+);
+
+CREATE INDEX service_nodes_server_id ON service_nodes (server_id);
 
 -- Services deleted when they had a volume, or had had one: every node
 -- deletes their volumes, data and all. Kept for 30 days, so a node that was
@@ -229,9 +225,9 @@ CREATE TABLE deployments (
   service_id UUID NOT NULL REFERENCES services (id) ON DELETE CASCADE,
   actor_id UUID REFERENCES users (id) ON DELETE SET NULL,
   kind TEXT NOT NULL CHECK (kind IN ('push', 'manual', 'rollback', 'redeploy')),
-  commit_sha TEXT NOT NULL DEFAULT '',
-  commit_message TEXT NOT NULL DEFAULT '',
-  image TEXT NOT NULL DEFAULT '',
+  commit_sha TEXT CHECK (commit_sha <> ''),
+  commit_message TEXT CHECK (commit_message <> ''),
+  image TEXT CHECK (image <> ''),
   settings JSONB NOT NULL CHECK (jsonb_typeof(settings) = 'object'),
   variables BYTEA CHECK (variables IS NULL OR octet_length(variables) >= 28),
   status TEXT NOT NULL DEFAULT 'queued' CHECK (
@@ -256,27 +252,6 @@ CREATE INDEX deployments_status_finished_at ON deployments (status, finished_at)
 CREATE INDEX deployments_actor_id ON deployments (actor_id);
 CREATE INDEX deployments_builder_id ON deployments (builder_id);
 
--- The audit trail: one row per change. A subject is named by type and id,
--- not a foreign key, so the trail outlives what it describes. Events are
--- filtered by an ILIKE prefix of action, which a btree can't serve, so
--- action has no index.
-CREATE TABLE events (
-  id UUID PRIMARY KEY DEFAULT uuidv7(),
-  actor_id UUID REFERENCES users (id) ON DELETE SET NULL,
-  action TEXT NOT NULL,
-  subject_type TEXT CHECK (
-    subject_type IN ('Account', 'AgentToken', 'Project', 'Server', 'Service', 'User')
-  ),
-  subject_id UUID,
-  details JSONB NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(details) = 'object'),
-  created_at TIMESTAMPTZ NOT NULL,
-  CHECK ((subject_type IS NULL) = (subject_id IS NULL))
-);
-
-CREATE INDEX events_created_at ON events (created_at, id);
-CREATE INDEX events_subject ON events (subject_type, subject_id);
-CREATE INDEX events_actor_id ON events (actor_id);
-
 -- What each server reports running: one row per container. The deployment
 -- is the server's word and may name one since deleted, so it is no key.
 CREATE TABLE placements (
@@ -287,11 +262,11 @@ CREATE TABLE placements (
   container_id TEXT NOT NULL,
   name TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'app' CHECK (kind IN ('app', 'proxy')),
-  service TEXT,
-  image TEXT,
-  version TEXT,
-  state TEXT,
-  health TEXT,
+  service TEXT CHECK (service <> ''),
+  image TEXT CHECK (image <> ''),
+  version TEXT CHECK (version <> ''),
+  state TEXT CHECK (state <> ''),
+  health TEXT CHECK (health <> ''),
   started_at TIMESTAMPTZ,
   UNIQUE (server_id, container_id)
 );
@@ -323,9 +298,10 @@ CREATE TABLE unit_reports (
 CREATE INDEX unit_reports_status ON unit_reports (status, server_id);
 CREATE INDEX unit_reports_deployment_id ON unit_reports (deployment_id);
 
--- Meridian's own secrets, each sealed for its name.
+-- Meridian's own secrets, each sealed for its name: the Cloudflare API
+-- token, and the GitHub App's private key and webhook secret.
 CREATE TABLE global_secrets (
-  name TEXT PRIMARY KEY CHECK (name IN ('github_token', 'cloudflare_api_token')),
+  name TEXT PRIMARY KEY CHECK (name IN ('cloudflare_api_token', 'github_app_key', 'github_webhook_secret')),
   value BYTEA NOT NULL CHECK (octet_length(value) >= 28),
   updated_at TIMESTAMPTZ NOT NULL
 );
@@ -334,6 +310,20 @@ CREATE TABLE global_secrets (
 CREATE TABLE cloudflare (
   id BIGINT PRIMARY KEY CHECK (id = 1),
   account_id TEXT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL
+);
+
+-- The one GitHub App, made by hand on GitHub and its keys pasted into
+-- Settings: GitHub's id and slug for it, its name and page, and the account
+-- that owns it. Its webhook always sends to MERIDIAN_URL's /hooks/github.
+CREATE TABLE github_app (
+  id BIGINT PRIMARY KEY CHECK (id = 1),
+  app_id BIGINT NOT NULL,
+  slug TEXT NOT NULL CHECK (slug <> ''),
+  name TEXT NOT NULL CHECK (name <> ''),
+  html_url TEXT NOT NULL CHECK (html_url <> ''),
+  owner TEXT NOT NULL CHECK (owner <> ''),
+  created_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL
 );
 

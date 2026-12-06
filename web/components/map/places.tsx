@@ -240,7 +240,7 @@ export const Places = ({ map }: { map: WorldMap }) => {
                     {site.stale && f.requests == null && !hint ? (
                       <span className="text-ink-muted">no data</span>
                     ) : (
-                      formatValue(f.requests, "per_min")
+                      formatValue(f.requests, "req/min")
                     )}
                   </td>
                   <td

@@ -136,7 +136,7 @@ export const FleetCharts = ({
         value={`${formatValue(requests ? averageRate(requests.points, series) : null, "count")} req/min`}
         sub="2xx/3xx, 4xx and 5xx per minute, every service"
         kind="bars"
-        unit="per_min"
+        unit="req/min"
         series={statuses}
         deploys={deploys}
         {...at}

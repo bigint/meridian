@@ -59,13 +59,13 @@ export const ContainerStats = ({
       />
       <StatTile
         label="Net in"
-        value={formatValue(s?.net_rx, "bytes_per_s")}
+        value={formatValue(s?.net_rx, "bytes/s")}
         spark={spark((x) => x.net_rx)}
         tone="2"
       />
       <StatTile
         label="Net out"
-        value={formatValue(s?.net_tx, "bytes_per_s")}
+        value={formatValue(s?.net_tx, "bytes/s")}
         spark={spark((x) => x.net_tx)}
       />
     </StatGrid>

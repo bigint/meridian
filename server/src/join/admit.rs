@@ -85,7 +85,7 @@ pub async fn join(
     if used.rows_affected() == 0 {
         return Err(JoinError::Gone);
     }
-    let (agent, agent_token) = agents::create(&mut *tx, host, false, now).await?;
+    let (agent, agent_token) = agents::create(&mut *tx, host, now).await?;
     sqlx::query("UPDATE agent_tokens SET server_id = $1, updated_at = $2 WHERE id = $3")
         .bind(id)
         .bind(now)

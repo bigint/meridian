@@ -1,4 +1,3 @@
-import { isBehind } from "@/components/agents/versions";
 import { useTypedFilter } from "@/components/board/filters";
 import { formatValue } from "@/components/charts/format";
 import { lineOf } from "@/components/charts/history";
@@ -12,6 +11,7 @@ import { Labels, Place } from "@/components/fleet";
 import { Link } from "@/components/link";
 import { Badge, TimeAgo } from "@/components/page";
 import { hostNow } from "@/components/servers/stats";
+import { isBehind } from "@/components/servers/versions";
 import { Button } from "@/components/ui/button";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Filters } from "@/components/ui/field";

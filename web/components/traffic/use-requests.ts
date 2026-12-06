@@ -48,7 +48,7 @@ export const useRequests = ({ view }: { view: LogView | undefined }) => {
   const [dropped, setDropped] = useState(0);
   const [live, setLive] = useState<LiveStatus>("connecting");
   const [paused, setPaused] = useState<number | null>(null);
-  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
   const [stored, setStored] = useState<Stored>({
     next: null,
     loading: false,
@@ -94,8 +94,8 @@ export const useRequests = ({ view }: { view: LogView | undefined }) => {
     (batch: Batch) => {
       const source = view?.sources.find((s) => s.id === batch.source);
       if (!source) return;
-      if (batch.off || batch.refused) {
-        setOff((s) => new Set(s).add(source.server));
+      if (batch.refused) {
+        setRefused((s) => new Set(s).add(source.server));
       }
       const incoming: Incoming[] = [];
       for (const line of batch.lines ?? []) {
@@ -194,7 +194,7 @@ export const useRequests = ({ view }: { view: LogView | undefined }) => {
     paused,
     pause,
     resume,
-    off,
+    refused,
     stored,
     onBatch,
     loadOlder

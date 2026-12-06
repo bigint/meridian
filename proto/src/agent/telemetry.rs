@@ -28,8 +28,8 @@ pub const TELEMETRY_PATH: &str = "/agent/telemetry";
 
 /// The batch id: up to [`MAX_BATCH_ID_BYTES`] letters, digits, `-` and `_`.
 pub const BATCH_HEADER: &str = "X-Meridian-Batch";
-/// The machine id the agent's snapshots carry, so a fleet token's rows land
-/// on the right server.
+/// The machine id the agent's snapshots carry, so rows a token sends from
+/// another machine than its server's are refused.
 pub const MACHINE_HEADER: &str = "X-Meridian-Machine";
 /// On a 204, how many rows Meridian skipped as invalid.
 pub const SKIPPED_HEADER: &str = "X-Meridian-Skipped";

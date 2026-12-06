@@ -9,7 +9,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use meridian_proto::agent::line::{AgentFrame, LogReply, LogsFrame};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior};
@@ -28,9 +27,6 @@ const SWEEP_EVERY: Duration = Duration::from_secs(1);
 pub struct Tailer {
     docker: Docker,
     outbox: Outbox,
-    /// Whether container logs are on: with them off, every tail is
-    /// answered `off`.
-    enabled: bool,
     active: HashMap<String, Tail>,
     tasks: TaskTracker,
 }
@@ -48,11 +44,10 @@ struct Tail {
 }
 
 impl Tailer {
-    pub fn new(docker: Docker, outbox: Outbox, enabled: bool) -> Self {
+    pub fn new(docker: Docker, outbox: Outbox) -> Self {
         Self {
             docker,
             outbox,
-            enabled,
             active: HashMap::new(),
             tasks: TaskTracker::new(),
         }
@@ -70,7 +65,7 @@ impl Tailer {
         loop {
             tokio::select! {
                 () = shutdown.cancelled() => break,
-                Some(request) = tails.recv() => self.handle(request, &shutdown).await,
+                Some(request) = tails.recv() => self.handle(request, &shutdown),
                 _ = sweep.tick() => self.sweep(),
             }
         }
@@ -83,18 +78,7 @@ impl Tailer {
 
     /// The lease rule per container, as the sampler has it for the host:
     /// `until = max(until, now + min(seconds, 120 s))`.
-    async fn handle(&mut self, request: TailRequest, shutdown: &CancellationToken) {
-        if !self.enabled {
-            let reply = LogReply {
-                container: request.container,
-                off: true,
-                refused: None,
-            };
-            self.outbox
-                .send(&AgentFrame::Logs(LogsFrame::Reply(reply)))
-                .await;
-            return;
-        }
+    fn handle(&mut self, request: TailRequest, shutdown: &CancellationToken) {
         if request.seconds == 0 {
             return;
         }

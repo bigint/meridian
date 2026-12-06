@@ -6,7 +6,7 @@ export type LogView = components["schemas"]["LogView"];
 export type LiveStatus = ReturnType<typeof useLive>;
 
 // One frame of the proxy's lines from a source (a server's proxy), or word
-// that it stopped (off) or was refused.
+// that it was refused.
 export type Batch = components["schemas"]["LiveBatch"];
 
 // The live stream, when the page has a grant for it. It draws nothing.

@@ -168,16 +168,6 @@ impl Config {
     }
 }
 
-/// Where Meridian's images come from, as the release's `install.sh` has it:
-/// GHCR, under [`repository`]'s owner in lowercase, as GHCR names it.
-pub fn images() -> String {
-    let repository = repository();
-    let owner = repository
-        .split_once('/')
-        .map_or(repository, |(owner, _)| owner);
-    format!("ghcr.io/{}", owner.to_ascii_lowercase())
-}
-
 /// The variable `name`, trimmed; `None` when it is unset or blank. A
 /// trailing newline from an env file or a secret file is no part of a
 /// value.

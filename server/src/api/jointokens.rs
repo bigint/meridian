@@ -63,7 +63,7 @@ async fn create_join_token(
 
 /// This release's tag, such as `v0.2.0`; `None` in development, where
 /// installs take main's `install.sh` and the latest images.
-pub(super) fn release(config: &Config) -> Option<&str> {
+fn release(config: &Config) -> Option<&str> {
     Some(config.version.as_str()).filter(|v| !matches!(*v, "" | "dev"))
 }
 

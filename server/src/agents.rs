@@ -1,5 +1,6 @@
-//! The bearer tokens agents report with. Only a token's SHA-256 digest is
-//! stored; the token itself is shown once, when it is made.
+//! The bearer tokens agents report with, one per server, made when it
+//! joins. Only a token's SHA-256 digest is stored; the token itself is
+//! handed to the server once.
 
 use sha2::{Digest as _, Sha256};
 use sqlx::PgExecutor;
@@ -19,8 +20,6 @@ const LENGTH: usize = 40;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentTokenError {
-    #[error("agent token not found")]
-    NotFound,
     #[error("{0} agent token")]
     Store(&'static str, #[source] sqlx::Error),
 }
@@ -29,10 +28,9 @@ pub enum AgentTokenError {
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct AgentToken {
     pub id: Uuid,
-    /// The server the token reports for, once one has.
+    /// The server the token reports for; none once that server's row is
+    /// gone.
     pub server_id: Option<Uuid>,
-    /// A fleet token may bring up many servers; a server's own token one.
-    pub fleet: bool,
     pub last_used_at: Option<OffsetDateTime>,
     pub revoked_at: Option<OffsetDateTime>,
     pub created_at: OffsetDateTime,
@@ -59,19 +57,17 @@ pub fn generate(prefix: &str) -> String {
 pub async fn create(
     db: impl PgExecutor<'_>,
     label: &str,
-    fleet: bool,
     now: OffsetDateTime,
 ) -> Result<(AgentToken, String), AgentTokenError> {
     let token = generate(PREFIX);
     let digest = digest(&token).to_vec();
     let row = sqlx::query_as::<_, AgentToken>(
-        "INSERT INTO agent_tokens (label, digest, fleet, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING id, server_id, fleet, last_used_at, revoked_at, created_at",
+        "INSERT INTO agent_tokens (label, digest, created_at, updated_at)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, server_id, last_used_at, revoked_at, created_at",
     )
     .bind(label)
     .bind(digest)
-    .bind(fleet)
     .bind(now)
     .bind(now)
     .fetch_one(db)
@@ -92,7 +88,7 @@ pub async fn find(
     }
     let digest = digest(token).to_vec();
     sqlx::query_as::<_, AgentToken>(
-        "SELECT id, server_id, fleet, last_used_at, revoked_at, created_at
+        "SELECT id, server_id, last_used_at, revoked_at, created_at
          FROM agent_tokens WHERE digest = $1 AND revoked_at IS NULL",
     )
     .bind(digest)
@@ -104,7 +100,7 @@ pub async fn find(
 /// The token with this id, revoked or not.
 pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<AgentToken>, AgentTokenError> {
     sqlx::query_as::<_, AgentToken>(
-        "SELECT id, server_id, fleet, last_used_at, revoked_at, created_at
+        "SELECT id, server_id, last_used_at, revoked_at, created_at
          FROM agent_tokens WHERE id = $1",
     )
     .bind(id)
@@ -130,25 +126,5 @@ pub async fn touch(
         .execute(db)
         .await
         .map_err(|e| AgentTokenError::Store("touch", e))?;
-    Ok(())
-}
-
-/// Revokes a token; one already revoked stays as it was. Pass a write
-/// transaction.
-pub async fn revoke(
-    db: &mut sqlx::PgConnection,
-    id: Uuid,
-    now: OffsetDateTime,
-) -> Result<(), AgentTokenError> {
-    get(&mut *db, id).await?.ok_or(AgentTokenError::NotFound)?;
-    sqlx::query(
-        "UPDATE agent_tokens SET revoked_at = $1, updated_at = $2 WHERE id = $3 AND revoked_at IS NULL",
-    )
-    .bind(now)
-    .bind(now)
-    .bind(id)
-    .execute(db)
-    .await
-    .map_err(|e| AgentTokenError::Store("revoke", e))?;
     Ok(())
 }

@@ -294,47 +294,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/JoinTokenCreated'
-  /api/agent-tokens:
-    get:
-      summary: Agent tokens
-      operationId: listAgentTokens
-      responses:
-        '200':
-          description: The tokens.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AgentTokenList'
-    post:
-      summary: Create a token; it is shown once
-      operationId: createAgentToken
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AgentTokenInput'
-        required: true
-      responses:
-        '201':
-          description: Created.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AgentTokenCreated'
-  /api/agent-tokens/{id}:
-    delete:
-      summary: Revoke a token; agents using it are refused from now on
-      operationId: revokeAgentToken
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      responses:
-        '204':
-          description: Revoked.
   /api/services/{id}/logs:
     get:
       summary: A service's logs, merged across every server it runs on
@@ -1257,78 +1216,6 @@ paths:
                 $ref: '#/components/schemas/QueryResult'
 components:
   schemas:
-    AgentTokenCreated:
-      type: object
-      required:
-      - id
-      - token
-      properties:
-        id:
-          type: string
-          format: uuid
-        token:
-          type: string
-    AgentTokenInfo:
-      type: object
-      required:
-      - id
-      - label
-      - fleet
-      - server
-      - last_used_at
-      - revoked_at
-      - created_at
-      properties:
-        id:
-          type: string
-          format: uuid
-        label:
-          type: string
-        fleet:
-          type: boolean
-        server:
-          oneOf:
-          - $ref: '#/components/schemas/NamedRef'
-          - type: 'null'
-        last_used_at:
-          type:
-          - string
-          - 'null'
-          format: date-time
-        revoked_at:
-          type:
-          - string
-          - 'null'
-          format: date-time
-        created_at:
-          type: string
-          format: date-time
-    AgentTokenInput:
-      type: object
-      description: Every key is required, so a missing key is a 422.
-      required:
-      - label
-      - fleet
-      properties:
-        label:
-          type: string
-        fleet:
-          type: boolean
-    AgentTokenList:
-      type: object
-      required:
-      - install
-      - tokens
-      properties:
-        install:
-          type: string
-          description: |-
-            The command that runs the agent, with `<token>` for the reader to fill
-            in. The agent gets full access to Docker on that host.
-        tokens:
-          type: array
-          items:
-            $ref: '#/components/schemas/AgentTokenInfo'
     AttentionItem:
       type: object
       required:
@@ -2449,9 +2336,6 @@ components:
         ended:
           type: boolean
           description: The container stopped
-        off:
-          type: boolean
-          description: The agent stopped tailing it
         refused:
           type: string
           description: Why the agent won't tail it

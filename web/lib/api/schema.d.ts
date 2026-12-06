@@ -246,41 +246,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/agent-tokens": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Agent tokens */
-        get: operations["listAgentTokens"];
-        put?: never;
-        /** Create a token; it is shown once */
-        post: operations["createAgentToken"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/agent-tokens/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Revoke a token; agents using it are refused from now on */
-        delete: operations["revokeAgentToken"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/services/{id}/logs": {
         parameters: {
             query?: never;
@@ -991,37 +956,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        AgentTokenCreated: {
-            /** Format: uuid */
-            id: string;
-            token: string;
-        };
-        AgentTokenInfo: {
-            /** Format: uuid */
-            id: string;
-            label: string;
-            fleet: boolean;
-            server: components["schemas"]["NamedRef"] | null;
-            /** Format: date-time */
-            last_used_at: string | null;
-            /** Format: date-time */
-            revoked_at: string | null;
-            /** Format: date-time */
-            created_at: string;
-        };
-        /** @description Every key is required, so a missing key is a 422. */
-        AgentTokenInput: {
-            label: string;
-            fleet: boolean;
-        };
-        AgentTokenList: {
-            /**
-             * @description The command that runs the agent, with `<token>` for the reader to fill
-             *     in. The agent gets full access to Docker on that host.
-             */
-            install: string;
-            tokens: components["schemas"]["AgentTokenInfo"][];
-        };
         AttentionItem: {
             state: components["schemas"]["DriftState"];
             /** Format: uuid */
@@ -1530,8 +1464,6 @@ export interface components {
             dropped?: number;
             /** @description The container stopped */
             ended?: boolean;
-            /** @description The agent stopped tailing it */
-            off?: boolean;
             /** @description Why the agent won't tail it */
             refused?: string;
         };
@@ -2482,70 +2414,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["JoinTokenCreated"];
                 };
-            };
-        };
-    };
-    listAgentTokens: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The tokens. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentTokenList"];
-                };
-            };
-        };
-    };
-    createAgentToken: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentTokenInput"];
-            };
-        };
-        responses: {
-            /** @description Created. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentTokenCreated"];
-                };
-            };
-        };
-    };
-    revokeAgentToken: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Revoked. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };

@@ -185,11 +185,6 @@ export const queries = {
       queryKey: ["servers", id],
       queryFn: () => data(api.GET("/api/servers/{id}", path(id)))
     }),
-  agentTokens: () =>
-    queryOptions({
-      queryKey: ["agent-tokens"],
-      queryFn: () => data(api.GET("/api/agent-tokens"))
-    }),
   settings: () =>
     queryOptions({
       queryKey: ["settings"],

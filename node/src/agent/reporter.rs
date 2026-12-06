@@ -44,8 +44,7 @@ pub struct Reporter {
     docker: Docker,
     meridian: Meridian,
     endpoint: Url,
-    /// None with container logs off: then the agent never collects.
-    collection: Option<Collection>,
+    collection: Collection,
 }
 
 impl Reporter {
@@ -53,7 +52,7 @@ impl Reporter {
         config: Config,
         server: &meridian::Config,
         docker: Docker,
-        collection: Option<Collection>,
+        collection: Collection,
     ) -> Result<Self, MeridianError> {
         let meridian = Meridian::new(server, &user_agent(), Some(POST_TIMEOUT))?;
         let endpoint = meridian.url(SNAPSHOTS_PATH)?;
@@ -107,10 +106,7 @@ impl Reporter {
     }
 
     async fn take(&self) -> Result<Encoded, SnapshotError> {
-        let health = match &self.collection {
-            Some(collection) => collection.health().await,
-            None => BTreeMap::new(),
-        };
+        let health = self.collection.health().await;
         snapshot(&self.docker, &self.config, health).await
     }
 

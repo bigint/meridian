@@ -82,13 +82,11 @@ const useCounts = (): Partial<
       : running
         ? { text: `${formatNumber(running)} running` }
         : undefined,
-    servers:
-      servers.data === undefined
-        ? undefined
-        : { text: formatNumber(servers.data) },
-    silent: silent
+    servers: silent
       ? { text: `${formatNumber(silent)} silent`, warn: true }
-      : undefined
+      : servers.data === undefined
+        ? undefined
+        : { text: formatNumber(servers.data) }
   };
 };
 

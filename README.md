@@ -28,13 +28,6 @@ curl -fsSL https://github.com/bigint/meridian/releases/download/v1.2.3/install.s
 
 Servers don't update themselves. Every other server then shows as **Behind** under **Servers**, with what to run on it: the same line with that server's roles. A server keeps its identity, and the images it was installed from, when you run it, and stays on the release it last installed until you do.
 
-An agent run with `docker run` from **Agents → Connect an agent** is upgraded by running that line again with its token, which uses the new release's image. Meridian showed the token once and keeps only a digest, so read it from the container before you remove it:
-
-```bash
-docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' meridian-agent | grep '^MERIDIAN_TOKEN='
-docker rm -f meridian-agent
-```
-
 ## Principles
 
 1. **The database is the record.** Every project, service, setting, variable and deployment lives in Meridian's database, set in the UI. There is no file to write and no repository to keep in step. A deployment is an immutable snapshot of its image, settings and variables, so a rollback is exact.

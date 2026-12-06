@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { isBehind } from "@/components/agents/versions";
 import { CodeBlock } from "@/components/code-block";
-import { Link } from "@/components/link";
 import { Badge, TimeAgo } from "@/components/page";
+import { isBehind } from "@/components/servers/versions";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import type { components } from "@/lib/api/schema";
@@ -18,41 +17,19 @@ type Issue = {
   command?: { code: string; label: string };
 };
 
-// How a server that is behind moves to a release. One set up by install.sh
-// has roles: that release's installer with those roles moves it, and it
-// keeps its identity and the images it was installed from. One with no
-// roles is an agent run by hand with docker; install.sh would make it a
-// full install, so it is run again with the release's image instead, which
-// the line under Agents uses. Its token was shown once and Meridian keeps
-// only a digest, so the container's environment is likely its only copy:
-// it is read before the container goes.
+// How a server that is behind moves to a release: that release's
+// installer with the server's roles moves it, and it keeps its identity and
+// the images it was installed from.
 const upgradeOf = (
   s: Server,
   release: string
-): Pick<Issue, "meta" | "command"> =>
-  s.roles.length > 0
-    ? {
-        meta: "Servers don't update themselves. Run this on the server as root to move it to Meridian's release.",
-        command: {
-          code: `curl -fsSL https://github.com/bigint/meridian/releases/download/${release}/install.sh | sh -s -- --role ${s.roles.join(",")} --version ${release}`,
-          label: "Upgrade command"
-        }
-      }
-    : {
-        meta: (
-          <>
-            Servers don't update themselves. On the server, print the agent's
-            token with this first: it is likely the only copy. Then run{" "}
-            <code>docker rm -f meridian-agent</code> and the line under{" "}
-            <Link href="/agents">Agents, Connect an agent</Link> with that
-            token: it runs the <code>meridian-node:{release}</code> image.
-          </>
-        ),
-        command: {
-          code: "docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' meridian-agent | grep '^MERIDIAN_TOKEN='",
-          label: "Print the agent's token"
-        }
-      };
+): Pick<Issue, "meta" | "command"> => ({
+  meta: "Servers don't update themselves. Run this on the server as root to move it to Meridian's release.",
+  command: {
+    code: `curl -fsSL https://github.com/bigint/meridian/releases/download/${release}/install.sh | sh -s -- --role ${s.roles.join(",")} --version ${release}`,
+    label: "Upgrade command"
+  }
+});
 
 // What is wrong with one server, if anything: its row shows a mark that
 // opens these. release is the one every server should run.
@@ -72,7 +49,7 @@ export const issuesOf = (s: Server, release: string | null): Issue[] => [
         }
       ]
     : []),
-  ...(release && isBehind(s.agent_version, release)
+  ...(release && s.roles.length > 0 && isBehind(s.agent_version, release)
     ? [
         {
           key: "behind",

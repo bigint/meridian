@@ -31,7 +31,7 @@ pub fn start(
 ) -> Result<JoinHandle<()>, TlsError> {
     let (line, leases) = Line::new(config, server)?;
     let sampler = Sampler::new(hub, leases.outbox.clone());
-    let tailer = Tailer::new(docker, leases.outbox, config.logs);
+    let tailer = Tailer::new(docker, leases.outbox);
     Ok(tokio::spawn(async move {
         tokio::join!(
             line.run(shutdown.clone()),

@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { isBehind, releaseOf } from "@/components/agents/versions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { useRange } from "@/components/charts/range-picker";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
 import { Badge, PageHeader } from "@/components/page";
 import { Pending, settled } from "@/components/pending";
+import { isBehind, releaseOf } from "@/components/servers/versions";
 import { ButtonLink } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
 import { pluralize } from "@/lib/text";
@@ -67,7 +67,6 @@ export const ServersView = () => {
           </span>
         }
       >
-        <ButtonLink href="/agents">Agents</ButtonLink>
         <ButtonLink href="/servers/add" variant="primary">
           <Icon name="plus" />
           Add server

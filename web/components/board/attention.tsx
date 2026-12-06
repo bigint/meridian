@@ -162,11 +162,11 @@ const DriftRow = ({
           detail={
             server
               ? `${seen ? `Last report at ${clockUtc(seen)}. ` : ""}${pluralize(item.count, "service")} can't be checked there until it's back.`
-              : "Their servers can't be checked until they report again. The Agents page lists them."
+              : "Their servers can't be checked until they report again. The Servers page lists them."
           }
           action={
-            <ButtonLink href="/agents" size="small">
-              Check agent
+            <ButtonLink href="/servers" size="small">
+              Check servers
             </ButtonLink>
           }
         />

@@ -1,13 +1,13 @@
 //! Which server a snapshot speaks for, and recording it there.
 //!
-//! A snapshot finds its server in this order: the token's own server, the
-//! server with its machine id, else a new one. A machine rebuilt under a
-//! new machine id joins as a new server; once the old one has been
-//! silent long enough, what was its moves to the new one and the old one is
-//! removed (see [`take_over`]). A token bound to one server can't report
-//! for another, and no other token can report for a server with a token of
-//! its own (see [`speaks_for`]). A removed server stays removed: its
-//! snapshots are refused until it joins again.
+//! A snapshot speaks for its token's server: every token is made for one
+//! when it joins, and a token whose server is gone is refused. A machine
+//! rebuilt under a new machine id joins as a new server; once the old one
+//! has been silent long enough, what was its moves to the new one and the
+//! old one is removed (see [`take_over`]). A token bound to one server
+//! can't report for another, and no other token can report for a server
+//! with a token of its own (see [`speaks_for`]). A removed server stays
+//! removed: its snapshots are refused until it joins again.
 
 use sqlx::PgConnection;
 use sqlx::types::Json;
@@ -22,9 +22,10 @@ use crate::servers::{self, Server};
 use crate::store::Store;
 
 const BOUND_ELSEWHERE: &str =
-    "This token belongs to another server. Give each server its own token, or use a fleet token";
-const OWN_TOKEN: &str =
-    "This server has a token of its own. Use that token, or revoke it to report with a fleet token";
+    "This token belongs to another server. Each server reports with its own token";
+const OWN_TOKEN: &str = "This server has a token of its own. Report with that token";
+const NO_SERVER: &str =
+    "This token's server is gone. Join this server again from Servers, Add server";
 const REVOKED: &str = "This token was revoked";
 const REMOVED: &str = "This server was removed from Meridian";
 
@@ -150,8 +151,8 @@ pub async fn apply(
     Ok(placements_changed || server_changed || was_quiet || took_over)
 }
 
-/// The server this snapshot speaks for, made if there is none, and whether
-/// it took the place of a rebuilt server.
+/// The server this snapshot speaks for, and whether it took the place of
+/// a rebuilt server.
 async fn claim(
     db: &mut PgConnection,
     snapshot: &Snapshot,
@@ -164,12 +165,11 @@ async fn claim(
             "This token belongs to another server".to_owned(),
         ));
     }
-    let found = find(db, snapshot, token).await?;
-    let server = if let Some(server) = found {
-        server
-    } else {
-        create(db, snapshot, now).await?
-    };
+    let server = match token.server_id {
+        Some(id) => servers::get(&mut *db, id).await?,
+        None => None,
+    }
+    .ok_or_else(|| IngestError::Rejected(NO_SERVER.to_owned()))?;
     if server.deleted_at.is_some() {
         return Err(IngestError::Rejected(REMOVED.to_owned()));
     }
@@ -189,20 +189,7 @@ async fn claim(
         took_over = true;
     }
 
-    if !speaks_for(db, &server, token, now).await? {
-        return Err(IngestError::Rejected(
-            "This server has a token of its own".to_owned(),
-        ));
-    }
     release_machine_id(db, machine, server.id, now).await?;
-    if !token.fleet && token.server_id != Some(server.id) {
-        sqlx::query("UPDATE agent_tokens SET server_id = $1, updated_at = $2 WHERE id = $3")
-            .bind(server.id)
-            .bind(now)
-            .bind(token.id)
-            .execute(&mut *db)
-            .await?;
-    }
     Ok((server, took_over))
 }
 
@@ -241,41 +228,6 @@ async fn take_over(
     .await?;
     join::delete(db, old.id, now).await?;
     Ok(())
-}
-
-/// A new server for the snapshot, named by its host.
-async fn create(
-    db: &mut PgConnection,
-    snapshot: &Snapshot,
-    now: OffsetDateTime,
-) -> Result<Server, sqlx::Error> {
-    let id = sqlx::query_scalar::<_, Uuid>(
-        "INSERT INTO servers (name, hostname, labels, created_at, updated_at)
-         VALUES ($1, $2, '{}', $3, $4) RETURNING id",
-    )
-    .bind(&snapshot.hostname)
-    .bind(&snapshot.hostname)
-    .bind(now)
-    .bind(now)
-    .fetch_one(&mut *db)
-    .await?;
-    servers::get(&mut *db, id)
-        .await?
-        .ok_or(sqlx::Error::RowNotFound)
-}
-
-/// The token's server, else the server with this machine id.
-async fn find(
-    db: &mut PgConnection,
-    snapshot: &Snapshot,
-    token: &AgentToken,
-) -> Result<Option<Server>, IngestError> {
-    if let Some(id) = token.server_id
-        && let Some(server) = servers::get(&mut *db, id).await?
-    {
-        return Ok(Some(server));
-    }
-    Ok(by_machine_id(db, &snapshot.machine_id).await?)
 }
 
 /// A node known by exactly this host (hostname first, then name), on
@@ -340,8 +292,7 @@ async fn bound_elsewhere(
 /// server's own token may take a server that has been silent long enough
 /// to reclaim, when the token was made since it fell silent: a rebuilt
 /// machine's new join. A token older than that silence belongs to another
-/// live machine, and a fleet token is one secret on many machines, so
-/// neither takes a server that has a token of its own.
+/// live machine, so it never takes a server that has a token of its own.
 async fn speaks_for(
     db: &mut PgConnection,
     server: &Server,
@@ -361,8 +312,7 @@ async fn speaks_for(
     if others == 0 {
         return Ok(true);
     }
-    Ok(!token.fleet
-        && reclaimable(server, now)
+    Ok(reclaimable(server, now)
         && server
             .last_seen_at
             .is_some_and(|seen| token.created_at > seen))

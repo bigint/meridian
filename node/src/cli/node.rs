@@ -27,13 +27,9 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Keep this server's containers as Meridian wants them, and run the
-    /// agent with container logs on. Reads MERIDIAN_URL, MERIDIAN_TOKEN,
-    /// MERIDIAN_PROXY_IMAGE, MERIDIAN_TAILNET_NAME and MERIDIAN_LABELS.
+    /// agent. Reads MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PROXY_IMAGE,
+    /// MERIDIAN_TAILNET_NAME and MERIDIAN_LABELS.
     Run,
-    /// Only observe this server for Meridian, with container logs off
-    /// unless MERIDIAN_LOGS=1. Reads MERIDIAN_URL, MERIDIAN_TOKEN,
-    /// MERIDIAN_LOGS and MERIDIAN_LABELS.
-    Agent,
     /// Print the version.
     Version,
 }
@@ -50,7 +46,7 @@ fn dispatch(cli: &Cli) -> Result<(), Exit> {
         Command::Version => print(version()),
         Command::Run => {
             let settings = node::Config::from_env().map_err(config)?;
-            let agent = agent::Config::from_env(true).map_err(config)?;
+            let agent = agent::Config::from_env().map_err(config)?;
             init_tracing("info");
             warn_if_plain(&settings.meridian);
             tracing::info!(
@@ -59,20 +55,6 @@ fn dispatch(cli: &Cli) -> Result<(), Exit> {
                 settings.meridian.url
             );
             until_signal(|shutdown| run(settings, agent, shutdown))
-        }
-        Command::Agent => {
-            // An agent's container logs stay off unless its `docker run`
-            // sets MERIDIAN_LOGS=1, as the logs page tells the user.
-            let logs = std::env::var("MERIDIAN_LOGS").is_ok_and(|v| v.trim() == "1");
-            let settings = agent::Config::from_env(logs).map_err(config)?;
-            let server = meridian::Config::from_env().map_err(config)?;
-            init_tracing("info");
-            warn_if_plain(&server);
-            tracing::info!("meridian-node: {} starting, as the agent only", version());
-            until_signal(|shutdown| async move {
-                let docker = docker::connect().await?;
-                Agent::new(settings, server, docker).run(shutdown).await
-            })
         }
     }
 }

@@ -176,11 +176,9 @@ async fn take(
     Ok(converted.skipped)
 }
 
-/// The server a request's rows belong to: the token's own, else, for a
-/// fleet token, the server with the machine id the agent sent. While there
-/// is none yet the agent keeps the batch (503): its next snapshot registers
-/// the server. A machine that is another server's, or a deleted server, is
-/// refused (403).
+/// The server a request's rows belong to: the token's own. While there is
+/// none the agent keeps the batch (503). A machine that is another
+/// server's, or a deleted server, is refused (403).
 async fn server_for(
     state: &AppState,
     token: &AgentToken,
@@ -195,44 +193,18 @@ async fn server_for(
     };
     let wrong = || Refusal::code(StatusCode::FORBIDDEN, TelemetryCode::WrongServer);
     let db = state.store.read();
-    if let Some(id) = token.server_id {
-        let Some(server) = crate::servers::get(db, id).await? else {
-            return Ok(Err(unknown()));
-        };
-        let other_machine =
-            !machine.is_empty() && server.machine_id.as_deref().is_some_and(|m| m != machine);
-        if server.deleted_at.is_some() || other_machine {
-            return Ok(Err(wrong()));
-        }
-        return Ok(Ok(server.id));
-    }
-    if !token.fleet || machine.is_empty() || machine.len() > 128 {
-        // An ordinary token the first snapshot hasn't bound yet.
-        return Ok(Err(unknown()));
-    }
-    let Some((id, deleted)) = sqlx::query_as::<_, (Uuid, bool)>(
-        "SELECT id, deleted_at IS NOT NULL AS deleted FROM servers WHERE machine_id = $1",
-    )
-    .bind(machine)
-    .fetch_optional(db)
-    .await?
-    else {
+    let Some(id) = token.server_id else {
         return Ok(Err(unknown()));
     };
-    if deleted {
+    let Some(server) = crate::servers::get(db, id).await? else {
+        return Ok(Err(unknown()));
+    };
+    let other_machine =
+        !machine.is_empty() && server.machine_id.as_deref().is_some_and(|m| m != machine);
+    if server.deleted_at.is_some() || other_machine {
         return Ok(Err(wrong()));
     }
-    let own = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM agent_tokens WHERE server_id = $1 AND revoked_at IS NULL",
-    )
-    .bind(id)
-    .fetch_one(db)
-    .await?;
-    if own > 0 {
-        // It has a token of its own.
-        return Ok(Err(wrong()));
-    }
-    Ok(Ok(id))
+    Ok(Ok(server.id))
 }
 
 /// How a failed insert is answered.

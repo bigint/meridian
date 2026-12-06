@@ -3,8 +3,8 @@
 
 import type { components } from "@/lib/api/schema";
 
-// What the viewer writes itself about a source: logs off on its agent,
-// refused, lines dropped, or its container stopped.
-export type Notice = "off" | "refused" | "dropped" | "ended";
+// What the viewer writes itself about a source: refused, lines dropped,
+// or its container stopped.
+export type Notice = "refused" | "dropped" | "ended";
 
 export type Batch = components["schemas"]["LiveBatch"];

@@ -49,7 +49,7 @@ export const RequestsView = ({
     paused,
     pause,
     resume,
-    off,
+    refused,
     stored,
     onBatch,
     loadOlder
@@ -170,10 +170,10 @@ export const RequestsView = ({
         onPause={pause}
         onResume={resume}
       />
-      {off.size > 0 && (
+      {refused.size > 0 && (
         <p className="text-xs text-ink-faint">
-          Not streaming from {[...off].join(", ")}: its agent doesn&apos;t send
-          the proxy&apos;s lines.
+          Not streaming from {[...refused].join(", ")}: its agent refused to
+          send the proxy&apos;s lines.
         </p>
       )}
       {code && (

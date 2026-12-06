@@ -182,9 +182,6 @@ pub struct Batch {
     /// The container stopped
     #[serde(skip_serializing_if = "is_false")]
     pub ended: bool,
-    /// The agent stopped tailing it
-    #[serde(skip_serializing_if = "is_false")]
-    pub off: bool,
     /// Why the agent won't tail it
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
@@ -207,7 +204,7 @@ pub struct Sourced<'a> {
 impl Batch {
     /// Whether the batch says anything about its tail besides lines.
     pub fn has_status(&self) -> bool {
-        self.dropped > 0 || self.ended || self.off || self.refused.is_some()
+        self.dropped > 0 || self.ended || self.refused.is_some()
     }
 }
 
@@ -230,7 +227,6 @@ pub fn parse_logs(frame: LogsFrame) -> Option<Batch> {
         },
         LogsFrame::Reply(reply) => Batch {
             container: reply.container,
-            off: reply.off,
             refused: reply
                 .refused
                 .filter(|r| !r.is_empty() && r.chars().count() <= MAX_REASON),

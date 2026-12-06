@@ -17,9 +17,6 @@ pub struct Config {
     pub labels: BTreeMap<String, String>,
     pub machine_id: String,
     pub hostname: String,
-    /// Tail container logs over the live line, and collect metrics, logs
-    /// and requests for Meridian's history while it asks.
-    pub logs: bool,
 }
 
 /// A missing or malformed setting.
@@ -32,9 +29,8 @@ pub enum ConfigError {
 }
 
 impl Config {
-    /// Reads the environment and the host's files; `logs` turns container
-    /// logs on.
-    pub fn from_env(logs: bool) -> Result<Self, ConfigError> {
+    /// Reads the environment and the host's files.
+    pub fn from_env() -> Result<Self, ConfigError> {
         let labels = parse_labels(&std::env::var("MERIDIAN_LABELS").unwrap_or_default())?;
         let machine_id = first_file(&MACHINE_ID_PATHS);
         if machine_id.is_empty() {
@@ -44,7 +40,6 @@ impl Config {
             labels,
             machine_id,
             hostname: first_file(&HOSTNAME_PATHS),
-            logs,
         })
     }
 }

@@ -2,14 +2,9 @@
 //! beside the rest of meridian-node. It lists the server's Meridian
 //! containers through the Docker API and posts a snapshot of them to
 //! Meridian on a jittered interval. While someone has the server's page
-//! open it streams live stats over an outbound WebSocket, and with
-//! container logs on, the logs someone is reading. With container logs on,
-//! and while Meridian asks, it also ships metrics, logs and requests for
+//! open it streams live stats over an outbound WebSocket, and the logs
+//! someone is reading. It also ships metrics, logs and requests for
 //! Meridian's history.
-//!
-//! `meridian-node run` runs it with the rest, container logs on;
-//! `meridian-node agent` runs it alone, container logs off, for a server
-//! watched with an agent token but not joined.
 
 mod collect;
 mod config;
@@ -64,7 +59,6 @@ impl Agent {
         tracing::info!(
             machine_id = config.machine_id,
             hostname = config.hostname,
-            logs = config.logs,
             "agent starting"
         );
 
@@ -77,15 +71,10 @@ impl Agent {
             shutdown.clone(),
         )
         .context("start the live line")?;
-        let (collection, collecting) = if config.logs {
-            let (collection, task) =
-                collect::start(&config, &server, docker.clone(), hub, shutdown.clone())
-                    .await
-                    .context("start collection")?;
-            (Some(collection), Some(task))
-        } else {
-            (None, None)
-        };
+        let (collection, collecting) =
+            collect::start(&config, &server, docker.clone(), hub, shutdown.clone())
+                .await
+                .context("start collection")?;
 
         Reporter::new(config, &server, docker, collection)
             .context("build the HTTP client")?
@@ -94,10 +83,8 @@ impl Agent {
 
         // Let the live line say goodbye, but never hold up shutdown.
         let _ = tokio::time::timeout(LIVE_GOODBYE, live).await;
-        if let Some(collecting) = collecting {
-            // Saves the shipped positions.
-            collecting.await.context("collection")?;
-        }
+        // Saves the shipped positions.
+        collecting.await.context("collection")?;
         tracing::info!("agent stopped");
         Ok(())
     }

@@ -134,7 +134,7 @@ export class Ledger {
   private readonly byReplica = new Map<string, Origin>();
   private readonly state = new Map<
     string,
-    { off: boolean; refused: string | false; ended: boolean }
+    { refused: string | false; ended: boolean }
   >();
   private readonly targets: Record<string, string>;
   // Whether every live source names its container, so a match can.
@@ -167,7 +167,7 @@ export class Ledger {
       this.byId.set(s.id, origin);
       if (!this.byServer.has(s.server)) this.byServer.set(s.server, origin);
       if (origin.replica) this.byReplica.set(origin.replica, origin);
-      this.state.set(s.id, { off: false, refused: false, ended: false });
+      this.state.set(s.id, { refused: false, ended: false });
     }
     this.nextTone = sources.length;
   }
@@ -298,16 +298,6 @@ export class Ledger {
       added.push(row);
     };
 
-    if (batch.off && !state.off) {
-      state.off = true;
-      add(
-        this.notice(
-          origin,
-          "off",
-          `Logs are off on ${origin.server}'s agent. Set MERIDIAN_LOGS=1 there to turn them on.`
-        )
-      );
-    }
     if (batch.refused && state.refused !== batch.refused) {
       state.refused = batch.refused;
       add(this.notice(origin, "refused", `Logs refused: ${batch.refused}`));
@@ -352,8 +342,7 @@ export class Ledger {
       lines.push(row);
     }
     const active = arrived || !!batch.dropped || !!batch.ended;
-    if (arrived)
-      Object.assign(state, { off: false, refused: false, ended: false });
+    if (arrived) Object.assign(state, { refused: false, ended: false });
 
     if (batch.dropped)
       add(
@@ -455,7 +444,7 @@ export class Ledger {
   // Whether every live source has said it won't stream.
   unavailable(): boolean {
     const all = [...this.state.values()];
-    return all.length > 0 && all.every((s) => s.off || s.refused);
+    return all.length > 0 && all.every((s) => s.refused);
   }
 
   private line(fields: {
@@ -493,7 +482,7 @@ export class Ledger {
       origin,
       ts: "",
       key,
-      level: notice === "off" || notice === "refused" ? "warn" : "info",
+      level: notice === "refused" ? "warn" : "info",
       stored: false,
       segments: [{ text, classes: PLAIN }]
     });

@@ -162,9 +162,6 @@ pub struct LogBatch {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogReply {
     pub container: String,
-    /// Log tailing is off on this agent.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub off: bool,
     /// Why the agent won't tail this container: too many tailed already,
     /// no such container, or Docker failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

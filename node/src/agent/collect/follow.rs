@@ -30,7 +30,6 @@ use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use super::budget::ByteBudget;
 use super::positions::Positions;
 use super::requests::{Requests, Target, Targets, Verdict};
 use super::shipper::Shipper;
@@ -55,9 +54,6 @@ const MAX_QUICK_BREAKS: u32 = 3;
 /// read late still find them, and at most this many.
 const GONE_TARGET_TTL: Duration = Duration::from_hours(1);
 const MAX_GONE_TARGETS: usize = 4096;
-/// What a line costs beyond its message on the wire (keys, stamp, stream),
-/// so short and empty lines aren't free.
-const LINE_OVERHEAD: usize = 64;
 
 /// What a followed container's lines become.
 #[derive(Debug, Clone, Copy)]
@@ -93,8 +89,6 @@ impl Source {
 struct StreamState {
     /// The newest line this run handled.
     last: Option<OffsetDateTime>,
-    /// The container's budget.
-    budget: ByteBudget,
     /// A failed stream isn't reopened before this.
     retry_at: Option<Instant>,
     /// Quick breaks in a row.
@@ -359,8 +353,7 @@ fn commit(positions: &Positions, id: &str, marks: &SharedMarks) {
 }
 
 /// Streams one container's lines after its position until Docker ends the
-/// stream or the run stops. A line over the container's budget is dropped
-/// and counted.
+/// stream or the run stops.
 async fn follow(
     cx: StreamContext,
     id: String,
@@ -417,7 +410,6 @@ async fn follow(
         };
         state.last = state.last.max(Some(at));
         let ts = at.to_offset(UtcOffset::UTC);
-        let cost = line.message.len() + LINE_OVERHEAD;
         let shipped = match (source, &mut requests) {
             (Source::Logs(ids), _) => {
                 let row = LogRow {
@@ -430,20 +422,11 @@ async fn follow(
                     },
                     message: fit_message(&line.message),
                 };
-                ship(
-                    &cx,
-                    &id,
-                    &marks,
-                    &mut state.budget,
-                    Verdict::Ship(row),
-                    at,
-                    cost,
-                )
-                .await
+                ship(&cx, &id, &marks, Verdict::Ship(row), at).await
             }
             (Source::Http, Some(requests)) => {
                 let verdict = requests.row(ts, &line.message).await;
-                ship(&cx, &id, &marks, &mut state.budget, verdict, at, cost).await
+                ship(&cx, &id, &marks, verdict, at).await
             }
             (Source::Http, None) => true,
         };
@@ -461,18 +444,9 @@ async fn ship<R: Row>(
     cx: &StreamContext,
     id: &str,
     marks: &SharedMarks,
-    budget: &mut ByteBudget,
     verdict: Verdict<R>,
     at: OffsetDateTime,
-    cost: usize,
 ) -> bool {
-    let verdict = match verdict {
-        Verdict::Ship(row) if !budget.take(at, cost) => {
-            drop(row);
-            Verdict::Drop
-        }
-        verdict => verdict,
-    };
     match verdict {
         Verdict::Drop => {
             cx.shipper.dropped(R::TABLE, 1);

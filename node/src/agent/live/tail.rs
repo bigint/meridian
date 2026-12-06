@@ -61,7 +61,6 @@ impl TailContext {
 pub async fn refuse(outbox: &Outbox, container: &str, why: &str) {
     let reply = LogReply {
         container: container.to_owned(),
-        off: false,
         refused: Some(why.to_owned()),
     };
     outbox

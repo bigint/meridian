@@ -2,7 +2,6 @@
 //! agents' `/agent/*`, `/live`, and the web app for everything else. A
 //! handler's doc comment becomes its summary in `openapi.yaml`.
 
-pub mod agenttokens;
 pub mod board;
 pub mod cloudflare;
 pub mod database;
@@ -51,7 +50,6 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .merge(worldmap::routes())
         .merge(servers::routes())
         .merge(jointokens::routes())
-        .merge(agenttokens::routes())
         .merge(logs::routes())
         .merge(history::routes())
         .merge(database::routes())

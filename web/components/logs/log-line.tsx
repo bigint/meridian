@@ -99,7 +99,6 @@ const line =
 
 // What the viewer says itself is quieter than the container's own lines.
 const notices: Record<NonNullable<Row["notice"]>, string> = {
-  off: "font-sans text-xs text-warn italic",
   refused: "font-sans text-xs text-warn italic",
   dropped: "font-sans text-xs text-ink-muted italic",
   ended: "font-sans text-xs text-ink-muted italic"

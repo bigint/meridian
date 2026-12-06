@@ -1,5 +1,6 @@
 //! The nodes a service runs on: one by default, which Meridian picks on its
-//! first deploy, or more to run it in several places.
+//! first deploy, or more to run it in several places. A change is staged,
+//! and deploys with the service's other staged changes.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -29,11 +30,12 @@ pub(super) async fn named(
     .await
 }
 
-/// Set the nodes a service runs on
+/// Stage the nodes a service runs on; nothing moves until they are applied
 ///
-/// It runs a copy on each of them, at once: copies start on the new ones
-/// and stop on the ones left out. A service with a volume runs on one node;
-/// moving it starts its data empty on the new one.
+/// It runs a copy on each of them. Applying deploys it: copies start on the
+/// new nodes, and the ones left out keep serving until the new ones are
+/// healthy. A service with a volume runs on one node; moving it starts its
+/// data empty on the new one. Nodes the same as it is set to are no change.
 #[utoipa::path(
     put,
     path = "/api/services/{id}/nodes",
@@ -41,7 +43,7 @@ pub(super) async fn named(
     params(IdParams),
     request_body = ServiceNodesInput,
     responses(
-        (status = 204, description = "Saved."),
+        (status = 204, description = "Staged."),
         (status = 404, description = "No such service.", body = ErrorBody),
         (status = 422, description = "The form has problems, by field: node_ids.", body = FormErrors),
     )
@@ -58,7 +60,6 @@ pub(super) async fn put_service_nodes(
     if ids.is_empty() {
         return Err(FieldErrors::one("node_ids", "Pick at least one node.").into());
     }
-    let now = store::now();
     let mut tx = state.store.write().await?;
     let svc = service::get(&mut *tx, id)
         .await?
@@ -72,24 +73,25 @@ pub(super) async fn put_service_nodes(
     if ids.iter().any(|id| !live.iter().any(|n| n.id == *id)) {
         return Err(FieldErrors::one("node_ids", "Pick nodes that are still there.").into());
     }
-    if named(&mut tx, id).await? == ids {
-        return Ok(StatusCode::NO_CONTENT);
-    }
-    sqlx::query("DELETE FROM service_nodes WHERE service_id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("INSERT INTO service_nodes (service_id, server_id) SELECT $1, unnest($2::uuid[])")
-        .bind(id)
-        .bind(&ids)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("UPDATE services SET updated_at = $1 WHERE id = $2")
-        .bind(now)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    // Nodes the same as it is set to are no change.
+    let staged = (named(&mut tx, id).await? != ids).then_some(ids);
+    set_draft_nodes(&mut tx, id, staged.as_deref()).await?;
     tx.commit().await?;
     state.changed();
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Stages `nodes` for `service`; `None` drops what was staged.
+pub(super) async fn set_draft_nodes(
+    conn: &mut PgConnection,
+    service: Uuid,
+    nodes: Option<&[Uuid]>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE services SET draft_nodes = $1, updated_at = $2 WHERE id = $3")
+        .bind(nodes)
+        .bind(store::now())
+        .bind(service)
+        .execute(conn)
+        .await
+        .map(drop)
 }

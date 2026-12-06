@@ -1,9 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Icon } from "@/components/icon";
 import type { Deployment } from "@/components/service/deployment";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/lib/api/action";
+import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { staged } from "@/lib/staged";
 import { pluralize, toSentence } from "@/lib/text";
@@ -13,8 +15,10 @@ import { applyChanges, discardDraft, resumeAutoDeploy } from "../changes";
 
 type Service = components["schemas"]["ServiceDetail"];
 
-// What waits to deploy: the staged settings and changed variables, with
-// Deploy and Discard. And, after a rollback, that pushes don't deploy.
+// What waits to deploy: the staged settings and nodes and changed
+// variables, with Deploy and Discard. Deploying a move of a service with a
+// volume asks first: its data stays behind. And, after a rollback, that
+// pushes don't deploy.
 export const PendingBanner = ({
   service,
   deployments
@@ -22,8 +26,24 @@ export const PendingBanner = ({
   service: Service;
   deployments: Deployment[];
 }) => {
-  const names = staged(service.settings, service.draft);
+  const nodeIds = service.draft_node_ids;
+  const names = [
+    ...staged(service.settings, service.draft),
+    ...(nodeIds ? ["nodes"] : [])
+  ];
   const what = service.variables_changed ? [...names, "variables"] : names;
+  const hasDraft = Boolean(service.draft || nodeIds);
+  // A service whose volume holds data, staged off every node it runs on.
+  const from = service.nodes[0];
+  const moves =
+    Boolean(service.settings.volume_path) &&
+    from !== undefined &&
+    nodeIds !== null &&
+    !service.nodes.some((n) => nodeIds.includes(n.id));
+  const servers = useQuery({ ...queries.servers(), enabled: moves });
+  const to =
+    servers.data?.servers.find((s) => s.id === nodeIds?.[0])?.name ??
+    "the new node";
   const rollback = deployments.find((d) => d.kind === "rollback");
   const active = service.active;
   const apply = useAction({
@@ -48,7 +68,7 @@ export const PendingBanner = ({
           tone="info"
           actions={
             <>
-              {service.draft && (
+              {hasDraft && (
                 <ConfirmButton
                   message={
                     names.length > 0
@@ -66,15 +86,31 @@ export const PendingBanner = ({
                   Discard
                 </ConfirmButton>
               )}
-              <Button
-                type="button"
-                size="small"
-                disabled={apply.isPending || apply.isSuccess}
-                onClick={() => apply.mutate()}
-              >
-                <Icon name="deploying" />
-                Deploy changes
-              </Button>
+              {moves && from ? (
+                <ConfirmButton
+                  message={`Move ${service.name} to ${to}?`}
+                  detail={`Its data on ${from.name} doesn't move with it: it starts with an empty volume on ${to}. ${from.name} keeps serving until ${to} is healthy.`}
+                  confirmLabel="Move and deploy"
+                  cancelLabel="Keep it here"
+                  typeToConfirm={service.name}
+                  size="small"
+                  disabled={apply.isPending || apply.isSuccess}
+                  onConfirm={() => apply.mutate()}
+                >
+                  <Icon name="deploying" />
+                  Deploy changes
+                </ConfirmButton>
+              ) : (
+                <Button
+                  type="button"
+                  size="small"
+                  disabled={apply.isPending || apply.isSuccess}
+                  onClick={() => apply.mutate()}
+                >
+                  <Icon name="deploying" />
+                  Deploy changes
+                </Button>
+              )}
             </>
           }
         >
@@ -85,7 +121,7 @@ export const PendingBanner = ({
           <span className="text-xs text-ink-muted">
             They are saved but not running. Nothing changes until you deploy
             them.
-            {service.draft &&
+            {hasDraft &&
               (active
                 ? ` Discard puts the settings back as #${shortId(active.id)} has them.`
                 : " Discard puts the settings back.")}

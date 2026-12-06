@@ -1,15 +1,23 @@
-//! Where services run: their target nodes. A service runs on the nodes
-//! `service_nodes` names for it, the live ones: one by default, which
-//! [`place`] picks on its first deploy, or more, picked in its settings, to
-//! run it in several places. A service whose current deployment has a
-//! volume runs on one node, the first it names: its data lives there.
+//! Where services run: their target nodes. A service is set to run on the
+//! nodes `service_nodes` names for it: one by default, which [`place`]
+//! picks on its first deploy, or more, staged in its settings, to run it in
+//! several places. Each deployment runs on its own nodes
+//! (`deployments.nodes`), the live ones, or the service's when none of
+//! those is live: the staged ones for the deployment that applies them,
+//! else the service's as they were when it started deploying. So a
+//! deployment that moves a service rolls out to its new nodes while the
+//! active one keeps serving on the old ones (it is *held* there); its nodes
+//! become the service's once it goes live, and one that fails leaves the
+//! service where it ran. A deployment with a volume runs on one node, the
+//! first: its data lives there.
 //!
 //! A service that is deploying and names no live node (it never ran, or
 //! every node it named was deleted) is placed on one (see [`pin`]).
 //!
 //! Desired state, settling deployments, the board and the API all read
-//! targets from here; [`place`], [`repin`] and the service's settings are
-//! the only writers of `service_nodes`.
+//! targets from here; [`place`], [`repin`] and [`set_nodes`], when a
+//! deployment goes live on its own nodes, are the only writers of
+//! `service_nodes`.
 
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -61,26 +69,37 @@ impl Fleet {
         self.nodes.iter().find(|n| n.id == id)
     }
 
-    /// The nodes `service` runs on, in id order: the live nodes it names,
-    /// or, `with_volume`, the first of them alone.
-    pub fn targets(&self, service: Uuid, with_volume: bool) -> Vec<Uuid> {
-        let Some(named) = self.named.get(&service) else {
-            return Vec::new();
+    /// The nodes a deployment of `service` runs on, in id order: the live
+    /// ones of `nodes`, its own, or when none of those is live, the live
+    /// nodes the service names; `with_volume`, the first of them alone.
+    pub fn targets(&self, service: Uuid, nodes: Option<&[Uuid]>, with_volume: bool) -> Vec<Uuid> {
+        let live = |named: &dyn Fn(Uuid) -> bool| -> Vec<Uuid> {
+            self.nodes
+                .iter()
+                .map(|n| n.id)
+                .filter(|id| named(*id))
+                .collect()
         };
-        let live = self
-            .nodes
-            .iter()
-            .filter(|n| named.contains(&n.id))
-            .map(|n| n.id);
-        if with_volume {
-            live.take(1).collect()
-        } else {
-            live.collect()
+        let mut out = nodes.map_or_else(Vec::new, |nodes| live(&|id| nodes.contains(&id)));
+        if out.is_empty()
+            && let Some(named) = self.named.get(&service)
+        {
+            out = live(&|id| named.contains(&id));
         }
+        if with_volume {
+            out.truncate(1);
+        }
+        out
+    }
+
+    /// The ids of the live nodes.
+    fn live_ids(&self) -> Vec<Uuid> {
+        self.nodes.iter().map(|n| n.id).collect()
     }
 }
 
-/// A service as placement reads it, with its current deployment's volume.
+/// A service as placement reads it, with its current deployment's volume
+/// and nodes, and, while that one deploys, its active one's.
 #[derive(Clone, Debug, sqlx::FromRow)]
 struct Placed {
     id: Uuid,
@@ -88,6 +107,14 @@ struct Placed {
     deployed: bool,
     /// Its current deployment's volume path, when it has one.
     volume: Option<String>,
+    /// Its current deployment's nodes.
+    nodes: Option<Vec<Uuid>>,
+    /// Whether its current deployment is deploying with an active one
+    /// still serving.
+    holding: bool,
+    /// That active deployment's volume path and nodes.
+    held_volume: Option<String>,
+    held_nodes: Option<Vec<Uuid>>,
 }
 
 impl Placed {
@@ -95,7 +122,23 @@ impl Placed {
         if !self.deployed {
             return Vec::new();
         }
-        fleet.targets(self.id, self.volume.is_some())
+        fleet.targets(self.id, self.nodes.as_deref(), self.volume.is_some())
+    }
+
+    /// The nodes its active deployment keeps serving on while the current
+    /// one deploys elsewhere: the active one's targets that the current
+    /// one's aren't, in id order.
+    fn held(&self, fleet: &Fleet, targets: &[Uuid]) -> Vec<Uuid> {
+        if !self.holding {
+            return Vec::new();
+        }
+        let mut held = fleet.targets(
+            self.id,
+            self.held_nodes.as_deref(),
+            self.held_volume.is_some(),
+        );
+        held.retain(|id| !targets.contains(id));
+        held
     }
 
     /// Whether it has a deployment to run and nowhere to run it, while
@@ -111,12 +154,18 @@ impl Placed {
 async fn placed(conn: &mut PgConnection, only: Option<Uuid>) -> Result<Vec<Placed>, sqlx::Error> {
     sqlx::query_as::<_, Placed>(
         "SELECT s.id, d.id IS NOT NULL AS deployed,
-             d.settings ->> 'volume_path' AS volume
+             d.settings ->> 'volume_path' AS volume, d.nodes,
+             a.id IS NOT NULL AS holding,
+             a.settings ->> 'volume_path' AS held_volume, a.nodes AS held_nodes
            FROM services s LEFT JOIN LATERAL (
-             SELECT x.id, x.settings FROM deployments x
+             SELECT x.id, x.status, x.settings, x.nodes FROM deployments x
              WHERE x.service_id = s.id AND x.status IN ('deploying', 'active')
              ORDER BY CASE x.status WHEN 'deploying' THEN 0 ELSE 1 END, x.id DESC LIMIT 1
-           ) d ON true
+           ) d ON true LEFT JOIN LATERAL (
+             SELECT x.id, x.settings, x.nodes FROM deployments x
+             WHERE x.service_id = s.id AND x.status = 'active' AND d.status = 'deploying'
+             ORDER BY x.id DESC LIMIT 1
+           ) a ON true
            WHERE ($1::uuid IS NULL OR s.id = $1) ORDER BY s.id",
     )
     .bind(only)
@@ -130,6 +179,9 @@ async fn placed(conn: &mut PgConnection, only: Option<Uuid>) -> Result<Vec<Place
 pub struct Targets {
     pub fleet: Fleet,
     by_service: HashMap<Uuid, Vec<Uuid>>,
+    /// The nodes each service's active deployment is held on while a newer
+    /// one deploys elsewhere, for the services that have any.
+    held: HashMap<Uuid, Vec<Uuid>>,
     /// The services whose current deployment has a volume.
     with_volume: HashSet<Uuid>,
 }
@@ -153,13 +205,20 @@ impl Targets {
             .filter(|s| s.volume.is_some())
             .map(|s| s.id)
             .collect();
-        let by_service = placed
-            .into_iter()
-            .map(|s| (s.id, s.targets(&fleet)))
-            .collect();
+        let mut by_service = HashMap::new();
+        let mut held = HashMap::new();
+        for s in placed {
+            let targets = s.targets(&fleet);
+            let on = s.held(&fleet, &targets);
+            if !on.is_empty() {
+                held.insert(s.id, on);
+            }
+            by_service.insert(s.id, targets);
+        }
         Ok(Self {
             fleet,
             by_service,
+            held,
             with_volume,
         })
     }
@@ -178,6 +237,26 @@ impl Targets {
     /// Whether `service` runs on `node`.
     pub fn runs(&self, service: Uuid, node: Uuid) -> bool {
         self.of(service).contains(&node)
+    }
+
+    /// Whether `service`'s active deployment is held on `node`: the node
+    /// keeps running it, as it is, while a newer one deploys elsewhere.
+    pub fn holds(&self, service: Uuid, node: Uuid) -> bool {
+        self.held
+            .get(&service)
+            .is_some_and(|nodes| nodes.contains(&node))
+    }
+
+    /// The services held on `node`, in id order.
+    pub fn held_on(&self, node: Uuid) -> Vec<Uuid> {
+        let mut out: Vec<Uuid> = self
+            .held
+            .iter()
+            .filter(|(_, nodes)| nodes.contains(&node))
+            .map(|(service, _)| *service)
+            .collect();
+        out.sort_unstable();
+        out
     }
 
     /// The services that run on `node`, in id order.
@@ -301,10 +380,66 @@ async fn pin(
         .bind(best.id)
         .execute(&mut *conn)
         .await?;
+    // Its deployments that run on no live node run there too.
+    sqlx::query(
+        "UPDATE deployments SET nodes = ARRAY[$2]::uuid[]
+         WHERE service_id = $1 AND status IN ('deploying', 'active')
+           AND (nodes IS NULL OR NOT nodes && $3)",
+    )
+    .bind(svc.id)
+    .bind(best.id)
+    .bind(fleet.live_ids())
+    .execute(&mut *conn)
+    .await?;
     sqlx::query("UPDATE services SET updated_at = $1 WHERE id = $2")
         .bind(now)
         .bind(svc.id)
         .execute(&mut *conn)
         .await?;
     Ok(best.id)
+}
+
+/// Sets `service` to run on `nodes`, the ones not deleted, as a deployment
+/// that went live with them does: a later deployment that moves nothing
+/// runs on them. Nothing changes when none is left.
+pub async fn set_nodes(
+    conn: &mut PgConnection,
+    service: Uuid,
+    nodes: &[Uuid],
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    let nodes = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM servers WHERE id = ANY($1) AND deleted_at IS NULL ORDER BY id",
+    )
+    .bind(nodes)
+    .fetch_all(&mut *conn)
+    .await?;
+    if nodes.is_empty() || nodes == named(conn, service).await? {
+        return Ok(());
+    }
+    sqlx::query("DELETE FROM service_nodes WHERE service_id = $1")
+        .bind(service)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("INSERT INTO service_nodes (service_id, server_id) SELECT $1, unnest($2::uuid[])")
+        .bind(service)
+        .bind(&nodes)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("UPDATE services SET updated_at = $1 WHERE id = $2")
+        .bind(now)
+        .bind(service)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// The nodes `service` is set to run on, by server id, in id order.
+async fn named(conn: &mut PgConnection, service: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT server_id FROM service_nodes WHERE service_id = $1 ORDER BY server_id",
+    )
+    .bind(service)
+    .fetch_all(conn)
+    .await
 }

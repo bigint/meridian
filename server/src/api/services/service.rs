@@ -179,6 +179,9 @@ pub(super) async fn get_service(
         }
         None => None,
     };
+    if svc.draft_nodes.is_some() {
+        pending_changes += 1;
+    }
     let variables_changed = deployments::pending_variables(&mut conn, state.vault.as_ref(), &svc)
         .await
         .map_err(ApiError::internal)?;
@@ -218,6 +221,7 @@ pub(super) async fn get_service(
         domains,
         registry,
         node_ids,
+        draft_node_ids: svc.draft_nodes,
         nodes,
     }))
 }

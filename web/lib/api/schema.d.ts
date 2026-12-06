@@ -656,7 +656,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Drop the staged settings */
+        /** Drop the staged settings and nodes */
         delete: operations["discardServiceDraft"];
         options?: never;
         head?: never;
@@ -800,10 +800,11 @@ export interface paths {
         };
         get?: never;
         /**
-         * Set the nodes a service runs on
-         * @description It runs a copy on each of them, at once: copies start on the new ones
-         *     and stop on the ones left out. A service with a volume runs on one node;
-         *     moving it starts its data empty on the new one.
+         * Stage the nodes a service runs on; nothing moves until they are applied
+         * @description It runs a copy on each of them. Applying deploys it: copies start on the
+         *     new nodes, and the ones left out keep serving until the new ones are
+         *     healthy. A service with a volume runs on one node; moving it starts its
+         *     data empty on the new one. Nodes the same as it is set to are no change.
          */
         put: operations["putServiceNodes"];
         post?: never;
@@ -1944,7 +1945,7 @@ export interface components {
             variables_count: number;
             settings: components["schemas"]["ServiceSettings"];
             draft: components["schemas"]["ServiceSettings"] | null;
-            /** @description How many settings the draft changes, plus one when the variables changed since the newest deployment. */
+            /** @description How many settings the draft changes, plus one when nodes are staged, plus one when the variables changed since the newest deployment. */
             pending_changes: number;
             /** @description Whether the variables changed since the newest deployment: one of the pending changes. */
             variables_changed: boolean;
@@ -1961,9 +1962,14 @@ export interface components {
              */
             node_ids: string[];
             /**
-             * @description The nodes it runs on, in id order: the live ones it is set to, or
-             *     with a volume the first of them alone. Empty before its first
-             *     deployment, or with no node to run on.
+             * @description The nodes staged for it to run on, by server id, in id order: they
+             *     take over `node_ids` on the next apply. Null when none are staged.
+             */
+            draft_node_ids: string[] | null;
+            /**
+             * @description The nodes it runs on, in id order: the live ones its current
+             *     deployment runs on, or with a volume the first of them alone. Empty
+             *     before its first deployment, or with no node to run on.
              */
             nodes: components["schemas"]["NamedRef"][];
         };
@@ -4127,7 +4133,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Saved. */
+            /** @description Staged. */
             204: {
                 headers: {
                     [name: string]: unknown;

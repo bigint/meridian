@@ -9,10 +9,10 @@ use super::queue::{Request, enqueue};
 use super::row::{self, Deployment, New};
 use super::variables::{pending_variables, sealed_as_now, snapshot};
 use super::{DeployError, Kind, Status};
-use crate::registry;
 use crate::service::{self, Service, Settings, Source, SourceKind};
 use crate::store::Store;
 use crate::vault::Vault;
+use crate::{registry, servers};
 
 /// A branch's newest commit, as GitHub has it now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,7 +40,7 @@ async fn stage(
     let old = &svc.settings.0;
     let next = match &svc.draft {
         Some(draft) => draft.0.clone(),
-        None if pending => old.clone(),
+        None if pending || svc.draft_nodes.is_some() => old.clone(),
         None => return Err(DeployError::NothingToApply),
     };
     let has_image = row::active(&mut *conn, svc.id)
@@ -65,7 +65,11 @@ pub async fn build_source(
     Ok((staged.next.source, staged.build))
 }
 
-/// Promotes the service's staged settings. When they need a new image it
+/// Promotes the service's staged settings, and deploys to its staged
+/// nodes, the ones still live: the deployment carries them, and they become
+/// the service's own once it goes live (see `desired`). Until then, and
+/// should it fail, the service runs where it ran. When the settings need a
+/// new image it
 /// queues a build of `head`, read from `source` by [`build_source`], which
 /// becomes the service's last head, or of the last head when `head` is
 /// `None`. Otherwise it deploys as [`redeploy`] does, with the new settings
@@ -100,7 +104,19 @@ pub async fn apply(
         service::set_settings(&mut *tx, svc.id, &draft, now).await?;
         svc.settings = draft;
     }
-    let deployment = redeploy_tx(
+    let nodes = match svc.draft_nodes.take() {
+        Some(mut nodes) => {
+            sqlx::query("UPDATE services SET draft_nodes = NULL WHERE id = $1")
+                .bind(svc.id)
+                .execute(&mut *tx)
+                .await?;
+            let live = servers::live_nodes(&mut *tx).await?;
+            nodes.retain(|id| live.iter().any(|n| n.id == *id));
+            Some(nodes).filter(|nodes| !nodes.is_empty())
+        }
+        None => None,
+    };
+    let mut deployment = redeploy_tx(
         &mut tx,
         vault,
         &svc,
@@ -114,6 +130,16 @@ pub async fn apply(
         now,
     )
     .await?;
+    // It runs on the staged nodes, whether it was made just now or is a
+    // build already on its way as the service is set.
+    if let Some(nodes) = nodes {
+        sqlx::query("UPDATE deployments SET nodes = $1 WHERE id = $2")
+            .bind(&nodes)
+            .bind(deployment.id)
+            .execute(&mut *tx)
+            .await?;
+        deployment.nodes = Some(nodes);
+    }
     tx.commit().await?;
     Ok(deployment)
 }

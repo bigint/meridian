@@ -173,7 +173,7 @@ pub struct ServiceDetail {
     pub settings: ServiceSettings,
     #[schema(required)]
     pub draft: Option<ServiceSettings>,
-    /// How many settings the draft changes, plus one when the variables changed since the newest deployment.
+    /// How many settings the draft changes, plus one when nodes are staged, plus one when the variables changed since the newest deployment.
     #[schema(value_type = isize)]
     pub pending_changes: usize,
     /// Whether the variables changed since the newest deployment: one of the pending changes.
@@ -192,9 +192,13 @@ pub struct ServiceDetail {
     /// The nodes it is set to run on, by server id, in id order: one by
     /// default, which Meridian picks on its first deploy; none before then.
     pub node_ids: Vec<Uuid>,
-    /// The nodes it runs on, in id order: the live ones it is set to, or
-    /// with a volume the first of them alone. Empty before its first
-    /// deployment, or with no node to run on.
+    /// The nodes staged for it to run on, by server id, in id order: they
+    /// take over `node_ids` on the next apply. Null when none are staged.
+    #[schema(required)]
+    pub draft_node_ids: Option<Vec<Uuid>>,
+    /// The nodes it runs on, in id order: the live ones its current
+    /// deployment runs on, or with a volume the first of them alone. Empty
+    /// before its first deployment, or with no node to run on.
     pub nodes: Vec<NamedRef>,
 }
 

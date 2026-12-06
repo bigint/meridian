@@ -207,7 +207,8 @@ async fn claim(
 }
 
 /// Moves what was `old`'s, a rebuilt server, to `new`, its rebuild: every
-/// service that names it among its nodes names `new` instead, and desired
+/// service and deployment that names it among its nodes names `new`
+/// instead, and desired
 /// state then deploys them there, the ones with a volume included. Then it
 /// removes `old` as the
 /// Servers page does, so it gives up its node index, and
@@ -224,6 +225,15 @@ async fn take_over(
         "INSERT INTO service_nodes (service_id, server_id)
          SELECT service_id, $1 FROM service_nodes WHERE server_id = $2
          ON CONFLICT DO NOTHING",
+    )
+    .bind(new.id)
+    .bind(old.id)
+    .execute(&mut *db)
+    .await?;
+    // So do the deployments that run on it.
+    sqlx::query(
+        "UPDATE deployments SET nodes = array_replace(nodes, $2, $1)
+         WHERE status IN ('deploying', 'active') AND $2 = ANY(nodes)",
     )
     .bind(new.id)
     .bind(old.id)

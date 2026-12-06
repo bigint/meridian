@@ -195,8 +195,9 @@ export const cancelDeployment = (id: string): Promise<void> => {
   return done(api.POST("/api/deployments/{id}/cancel", at(id)));
 };
 
-// setServiceNodes runs service id on the nodes ticked in the form, at once:
-// copies start on the new ones and stop on the ones left out.
+// setServiceNodes stages the nodes ticked in the form for service id. They
+// move it when the changes deploy: copies start on the new ones, and the
+// ones left out serve until those are healthy.
 export const setServiceNodes = (id: string, form: FormData): Promise<void> => {
   const nodeIds = form.getAll("node").map(String);
   if (nodeIds.length === 0) {

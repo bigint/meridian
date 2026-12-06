@@ -37,7 +37,11 @@ pub(super) async fn update_service_draft(
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
     // A volume lives on one node: a service on more must drop to one first.
-    if next.has_volume() && nodes::named(&mut tx, id).await?.len() > 1 {
+    let on = match &svc.draft_nodes {
+        Some(staged) => staged.len(),
+        None => nodes::named(&mut tx, id).await?.len(),
+    };
+    if next.has_volume() && on > 1 {
         return Err(FieldErrors::one("volume_path", MSG_VOLUME_ONE_NODE).into());
     }
     // A draft equal to the settings is no draft.
@@ -48,7 +52,7 @@ pub(super) async fn update_service_draft(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Drop the staged settings
+/// Drop the staged settings and nodes
 #[utoipa::path(
     delete,
     path = "/api/services/{id}/draft",
@@ -68,6 +72,7 @@ pub(super) async fn discard_service_draft(
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
     set_draft(&mut tx, svc.id, None).await?;
+    nodes::set_draft_nodes(&mut tx, svc.id, None).await?;
     tx.commit().await?;
     state.changed();
     Ok(StatusCode::NO_CONTENT)

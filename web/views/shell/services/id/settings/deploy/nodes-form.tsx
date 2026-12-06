@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Flag } from "@/components/flag";
 import { countryOf } from "@/components/fleet";
 import { FieldErrors } from "@/components/form-errors";
+import { Badge } from "@/components/page";
 import { Spinner } from "@/components/pending";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -14,27 +15,38 @@ import { setServiceNodes } from "../../../changes";
 // NodesCard picks the nodes a service runs on, a copy on each: one by
 // default, which Meridian picks on its first deploy, or more to run it in
 // several places. A service with a volume runs on one, so it gets a radio
-// instead. Saving applies at once, not on deploy.
+// instead. Saving stages them, as the other settings do: they move it when
+// the changes deploy.
 export const NodesCard = ({
   id,
   nodeIds,
+  draftNodeIds,
   hasVolume
 }: {
   id: string;
   nodeIds: string[];
+  draftNodeIds: string[] | null;
   hasVolume: boolean;
 }) => {
   const servers = useQuery(queries.servers());
   const save = useAction({
     run: (form: FormData) => setServiceNodes(id, form),
-    done: () => ({ notice: "Nodes saved." })
+    done: () => ({ notice: "Staged. Deploy the changes to apply them." })
   });
   const { error, errors } = problemsOf(save.error);
   const nodes = (servers.data?.servers ?? []).filter((s) => s.live_node);
+  const shown = draftNodeIds ?? nodeIds;
   return (
     <Card as="section" id="nodes" aria-labelledby="h-nodes" className="min-w-0">
-      <CardHeader id="h-nodes" title="Nodes" />
-      <form onSubmit={onSubmit((fields) => save.mutate(fields))}>
+      <CardHeader id="h-nodes" title="Nodes">
+        {draftNodeIds && <Badge tone="info">Nodes staged</Badge>}
+      </CardHeader>
+      {/* The ticks start over from what is stored when it changes: a save,
+          a Discard or a deploy. */}
+      <form
+        key={shown.join()}
+        onSubmit={onSubmit((fields) => save.mutate(fields))}
+      >
         <CardBody>
           {error && (
             <Alert tone="bad">
@@ -59,7 +71,7 @@ export const NodesCard = ({
                         type={hasVolume ? "radio" : "checkbox"}
                         name="node"
                         value={n.id}
-                        defaultChecked={nodeIds.includes(n.id)}
+                        defaultChecked={shown.includes(n.id)}
                       />
                       <span className="inline-flex min-w-0 items-center gap-2">
                         {country && <Flag code={country} />}
@@ -93,12 +105,12 @@ export const NodesCard = ({
           }
         >
           <span>
-            {nodeIds.length === 0
+            {shown.length === 0
               ? "Meridian picks one on its first deploy. "
-              : "Applies at once. "}
+              : "Deploys with the other staged changes. "}
             {hasVolume
               ? "With a volume it runs on one node: moving it starts its data empty on the new one."
-              : "It runs a copy on each node ticked."}
+              : "It runs a copy on each node ticked; the old ones serve until the new ones are healthy."}
           </span>
         </CardFooter>
       </form>

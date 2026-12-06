@@ -157,13 +157,14 @@ pub async fn sweep(
     Ok(moved)
 }
 
-/// Moves deployment `id` on, while it deploys, from what its service's
-/// target nodes reported (the targets its own settings give: on one node
-/// only the pinned node). It fails as soon as one of them failed it, with
+/// Moves deployment `id` on, while it deploys, from what its target nodes
+/// reported (its own nodes, and with its own settings' volume only the
+/// first). It fails as soon as one of them failed it, with
 /// that node's error, and the previous active deployment keeps serving. It
 /// goes active once every counted target node succeeded with it, at least
 /// one: the service's earlier active deployment is removed, and its earlier
-/// ones still deploying, which never went live, are cancelled. Under a newer
+/// ones still deploying, which never went live, are cancelled, and its nodes
+/// become the service's. Under a newer
 /// active deployment it never goes live, and is cancelled itself. A target
 /// node counts while its meridian-node is heard from, or is busy applying
 /// any unit (see [`node_counts`]); one that isn't never holds it back,
@@ -189,7 +190,7 @@ async fn settle(
     let Some(svc) = service::get(&mut *conn, d.service_id).await? else {
         return Ok(false);
     };
-    let targets = fleet.targets(svc.id, d.settings.has_volume());
+    let targets = fleet.targets(svc.id, d.nodes.as_deref(), d.settings.has_volume());
     let reports = sqlx::query_as::<_, Reported>(
         "SELECT server_id, status, error FROM unit_reports
          WHERE unit_key = $1 AND deployment_id = $2 AND error IS DISTINCT FROM $3
@@ -265,6 +266,18 @@ async fn settle(
         deployments::set_status(&mut *conn, d.id, Status::Cancelled, None, now).await?;
         return Ok(true);
     }
+    go_live(conn, &d, now).await?;
+    Ok(true)
+}
+
+/// Makes deployment `d` its service's active one: the earlier active one is
+/// removed, the earlier ones still deploying are cancelled, and the nodes
+/// it runs on become the service's.
+async fn go_live(
+    conn: &mut PgConnection,
+    d: &deployments::Deployment,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE deployments SET status = 'active', finished_at = $1 WHERE id = $2 AND status = 'deploying'",
     )
@@ -279,11 +292,16 @@ async fn settle(
          WHERE service_id = $2 AND status IN ('active', 'deploying') AND id < $3",
     )
     .bind(now)
-    .bind(svc.id)
+    .bind(d.service_id)
     .bind(d.id)
     .execute(&mut *conn)
     .await?;
-    Ok(true)
+    // The nodes it runs on are the service's now: a later deployment that
+    // moves nothing runs there too.
+    if let Some(nodes) = &d.nodes {
+        placement::set_nodes(&mut *conn, d.service_id, nodes, now).await?;
+    }
+    Ok(())
 }
 
 /// Whether a deployment waits for `node`: its meridian-node is heard from
@@ -337,10 +355,10 @@ pub async fn ran_on(
         .runs(service, server))
 }
 
-/// What a node may report about: the services that target it, and the
-/// units it was told to remove.
+/// What a node may report about: the services that target it or are held
+/// on it, and the units it was told to remove.
 struct Units {
-    /// The services that target the node.
+    /// The services that target the node or are held on it.
     placed: HashSet<Uuid>,
     /// The node's units as last reported: their status, and whether
     /// Meridian placed them there (their error isn't [`NOT_PLACED`]).
@@ -353,7 +371,13 @@ impl Units {
         server_id: Uuid,
         targets: &Targets,
     ) -> Result<Self, sqlx::Error> {
-        let placed = targets.on(server_id).into_iter().collect();
+        // A node holding a service's active deployment while a newer one
+        // deploys elsewhere still runs it as Meridian placed it.
+        let placed = targets
+            .on(server_id)
+            .into_iter()
+            .chain(targets.held_on(server_id))
+            .collect();
         let reported = sqlx::query_as::<_, (String, String, bool)>(
             "SELECT unit_key, status, error IS DISTINCT FROM $2
                FROM unit_reports WHERE server_id = $1",

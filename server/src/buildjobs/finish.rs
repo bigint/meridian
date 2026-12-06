@@ -176,7 +176,11 @@ async fn land(
         Ok(Outcome::Replaced)
     } else {
         sqlx::query(
-            "UPDATE deployments SET status = 'deploying', image = $1
+            // It runs on the nodes an apply gave it, else on its service's
+            // as they are set now.
+            "UPDATE deployments SET status = 'deploying', image = $1,
+               nodes = COALESCE(nodes, (SELECT array_agg(server_id ORDER BY server_id)
+                 FROM service_nodes WHERE service_id = deployments.service_id))
              WHERE id = $2 AND status = 'building'",
         )
         .bind(image)

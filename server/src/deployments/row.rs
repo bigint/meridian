@@ -38,6 +38,9 @@ pub struct Deployment {
     /// When its image was given up, to be deleted from its builder's
     /// registry: it no longer deploys.
     pub image_removed_at: Option<OffsetDateTime>,
+    /// The nodes it runs on, by server id, in id order: the ones its
+    /// service was set to when it started deploying (see `placement`).
+    pub nodes: Option<Vec<Uuid>>,
 }
 
 /// Every column of [`Deployment`], for a `SELECT` or a `RETURNING`.
@@ -45,7 +48,7 @@ macro_rules! columns {
     () => {
         "id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables,
          status, error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at,
-         image_removed_at"
+         image_removed_at, nodes"
     };
 }
 
@@ -176,15 +179,18 @@ pub(super) struct New<'a> {
     pub created_at: OffsetDateTime,
 }
 
-/// Makes a deployment and returns it.
+/// Makes a deployment and returns it. One made deploying runs on its
+/// service's nodes as they are set now.
 pub(super) async fn create(
     conn: &mut PgConnection,
     new: New<'_>,
 ) -> Result<Deployment, sqlx::Error> {
     sqlx::query_as::<_, Deployment>(concat!(
         "INSERT INTO deployments (service_id, actor_id, kind, commit_sha, commit_message, image,
-           settings, variables, status, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           settings, variables, status, created_at, nodes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+           CASE WHEN $9::text = 'deploying' THEN (SELECT array_agg(server_id ORDER BY server_id)
+             FROM service_nodes WHERE service_id = $1) END)
          RETURNING ",
         columns!()
     ))

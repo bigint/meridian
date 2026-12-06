@@ -83,6 +83,11 @@ pub async fn desired_for(
             }
         }
     }
+    // A service held on the node keeps the unit it runs, as it runs it,
+    // until the deployment that moves it elsewhere goes live.
+    for service in targets.held_on(server.id) {
+        placed.insert(key(service));
+    }
     let reported = sqlx::query_as::<_, UnitReported>(
         "SELECT unit_key, status FROM unit_reports WHERE server_id = $1 ORDER BY unit_key",
     )
@@ -181,8 +186,9 @@ struct Elsewhere {
 /// died. A node a service without a volume no longer targets (a project
 /// leaving the node) serves it the same way until it removes the unit, so
 /// traffic keeps flowing while it moves. A service whose current deployment
-/// has a volume is served by the node it is pinned to alone: a copy left on
-/// the node it moved from has other data, and is never named.
+/// has a volume is served by the node it is pinned to alone, and, while
+/// that deployment moves it, by the node its active deployment is held on:
+/// a copy left on a node it moved from has other data, and is never named.
 /// A node serves nothing once both its snapshot agent and its meridian-node
 /// went quiet, counted from no earlier than when this process `started`
 /// (see [`super::heard_since`]), so traffic stops going to one that died,
@@ -218,7 +224,10 @@ async fn elsewhere(
         let Some(service) = service_of(&r.unit_key) else {
             continue;
         };
-        if !targets.runs(service, r.server_id) && targets.has_volume(service) {
+        if !targets.runs(service, r.server_id)
+            && !targets.holds(service, r.server_id)
+            && targets.has_volume(service)
+        {
             continue;
         }
         let Some(ip) = r

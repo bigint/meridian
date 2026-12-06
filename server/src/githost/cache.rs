@@ -1,6 +1,5 @@
 //! GitHub's answers kept for their `ETag`s. A GET that sends a kept ETag as
-//! `If-None-Match` and hears 304 costs nothing against the rate limit, which
-//! matters for a poll that reads every branch head each minute.
+//! `If-None-Match` and hears 304 costs nothing against the rate limit.
 
 use std::collections::HashMap;
 

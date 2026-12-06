@@ -14,8 +14,8 @@ use crate::vault::Vault;
 
 /// Deploys an earlier deployment's image, settings and variables again.
 /// They become the service's own, its draft is dropped, its queued,
-/// building and deploying deployments are cancelled, and auto-deploy is
-/// paused so the next push doesn't undo it. Only a deployment that went
+/// building and deploying deployments are cancelled, and a repository
+/// service's auto-deploy is paused so the next push doesn't undo it. Only a deployment that went
 /// live, active or since replaced, is one to roll back to: one that failed,
 /// was cancelled or is still on its way never ran. Nor is one whose image
 /// its builder's registry gave up.
@@ -48,7 +48,9 @@ pub async fn rollback(
     };
     service::set_settings(&mut *tx, svc.id, &old.settings, now).await?;
     set_variables(&mut tx, vault, svc.id, &vars, now).await?;
-    service::pause_auto_deploy(&mut *tx, svc.id, now).await?;
+    if svc.settings.source.kind == service::SourceKind::Repo {
+        service::pause_auto_deploy(&mut *tx, svc.id, now).await?;
+    }
     // A build or a deploy in progress is code being rolled back from: a
     // build stops, its builder hearing so at its next log write, and a
     // deploy stops too, so should the rollback fail, the active deployment

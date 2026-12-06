@@ -70,10 +70,8 @@ async fn answer(state: &AppState, svc: &Service, push: &Push) -> Result<(), Push
     let wanted = !deployments::skip_ci(&message) && watched(state, svc, &sha).await;
     let message = Some(message.as_str()).filter(|m| !m.is_empty());
     let seen = Seen {
-        head: &sha,
-        sha: Some(&sha),
+        sha: &sha,
         message,
-        image: None,
         wanted,
     };
     Ok(heads::consider(state, svc, &seen).await?)

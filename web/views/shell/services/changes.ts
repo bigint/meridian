@@ -76,9 +76,10 @@ const edited = (
             ?.split("\n")
             .map((line) => line.trim())
             .filter(Boolean) ?? next.watch_paths;
+        // An unticked box isn't sent at all. Only a repository's pushes
+        // deploy on their own.
+        next.auto_deploy = form.has("auto_deploy");
       }
-      // An unticked box isn't sent at all.
-      next.auto_deploy = form.has("auto_deploy");
       return next;
     case "build":
       next.source.dockerfile_path =

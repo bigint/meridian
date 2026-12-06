@@ -1,10 +1,9 @@
 //! Meridian's recurring work, in the server's own process: deleting expired
 //! sessions, trimming old deployments and asking GitHub to send again the
-//! pushes it couldn't deliver every hour, polling image registries for new
-//! images every minute, settling
-//! deployments no node's report moves every 15 seconds, and failing builds
-//! whose builder went quiet every minute, after giving builds claimed before
-//! a restart back to the queue.
+//! pushes it couldn't deliver every hour, settling deployments no node's
+//! report moves every 15 seconds, and failing builds whose builder went
+//! quiet every minute, after giving builds claimed before a restart back to
+//! the queue.
 //!
 //! Each job runs at once and then on its own interval, never overlapping
 //! itself, until shutdown; one that panics is logged and runs again at its
@@ -75,18 +74,6 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
             move || redeliver(state.clone())
         },
     );
-
-    every(group, "poll image tags", github::POLL_INTERVAL, {
-        let state = state.clone();
-        move || {
-            let state = state.clone();
-            async move {
-                if let Err(err) = github::poll_images(&state).await {
-                    tracing::warn!(error = report(&err), "poll image tags");
-                }
-            }
-        }
-    });
 
     every(group, "settle deployments", desired::SWEEP_EVERY, {
         let state = state.clone();

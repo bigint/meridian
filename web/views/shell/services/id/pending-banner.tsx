@@ -92,29 +92,30 @@ export const PendingBanner = ({
           </span>
         </Alert>
       )}
-      {service.auto_deploy_paused && (
-        <Alert
-          tone="warn"
-          actions={
-            <Button
-              type="button"
-              size="small"
-              disabled={resume.isPending}
-              onClick={() => resume.mutate()}
-            >
-              Turn back on
-            </Button>
-          }
-        >
-          <span className="font-medium">Auto-deploy is off</span>
-          <span className="text-xs text-ink-muted">
-            {rollback
-              ? `Off since the rollback on ${longDate(new Date(rollback.created_at))}.`
-              : "Off since a rollback."}{" "}
-            Pushes to the branch don&apos;t deploy until you turn it back on.
-          </span>
-        </Alert>
-      )}
+      {service.auto_deploy_paused &&
+        service.settings.source.kind === "repo" && (
+          <Alert
+            tone="warn"
+            actions={
+              <Button
+                type="button"
+                size="small"
+                disabled={resume.isPending}
+                onClick={() => resume.mutate()}
+              >
+                Turn back on
+              </Button>
+            }
+          >
+            <span className="font-medium">Auto-deploy is off</span>
+            <span className="text-xs text-ink-muted">
+              {rollback
+                ? `Off since the rollback on ${longDate(new Date(rollback.created_at))}.`
+                : "Off since a rollback."}{" "}
+              Pushes to the branch don&apos;t deploy until you turn it back on.
+            </span>
+          </Alert>
+        )}
     </>
   );
 };

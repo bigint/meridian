@@ -85,7 +85,7 @@ export const ServiceSummary = ({
         <dd>
           {draft.kind === "repo"
             ? `On for pushes to ${draft.branch}`
-            : "Off. Settings → Source turns it on, to deploy when the tag moves."}
+            : "None: a new image runs when you deploy again."}
         </dd>
       </Facts>
       {draft.kind === "repo" && sharing.length > 0 && (

@@ -25,24 +25,11 @@ export const ServiceSourceView = () => {
   const paused = service.auto_deploy_paused && s.auto_deploy;
   const resume = useAction({
     run: () => resumeAutoDeploy(service.id),
-    done: () => ({
-      notice: repo
-        ? "Auto-deploy is on. The next push deploys."
-        : "Auto-deploy is on. The next time the tag moves, it deploys."
-    }),
+    done: () => ({ notice: "Auto-deploy is on. The next push deploys." }),
     alert: true
   });
-  // What a push is: a commit on the branch, or the image's tag moved to
-  // another image.
-  const pushes = repo ? (
-    <>
-      pushes to <span className="font-mono">{s.source.branch}</span>
-    </>
-  ) : (
-    <>
-      new images pushed as <span className="font-mono">{s.source.image}</span>
-    </>
-  );
+  // Only a repository's pushes deploy on their own: an image service
+  // deploys a new image when you deploy it.
   const autoDeploy = (
     <>
       <Check>
@@ -53,24 +40,18 @@ export const ServiceSourceView = () => {
           defaultChecked={s.auto_deploy}
         />
         <span className="flex flex-col gap-0.5">
-          <span>
-            {repo ? "Deploy on every push" : "Deploy when the tag moves"}
-          </span>
+          <span>Deploy on every push</span>
           <span className="text-xs text-ink-muted">
             {paused ? (
               <>
-                Paused since a rollback: {pushes} don&apos;t deploy until you
-                turn it back on.
-              </>
-            ) : repo ? (
-              <>
-                Pushes to <span className="font-mono">{s.source.branch}</span>{" "}
-                start a deploy.
+                Paused since a rollback: pushes to{" "}
+                <span className="font-mono">{s.source.branch}</span> don&apos;t
+                deploy until you turn it back on.
               </>
             ) : (
               <>
-                Meridian checks the registry each minute, and deploys {pushes}.
-                An image by digest never moves.
+                Pushes to <span className="font-mono">{s.source.branch}</span>{" "}
+                start a deploy.
               </>
             )}
           </span>
@@ -156,24 +137,21 @@ export const ServiceSourceView = () => {
               {autoDeploy}
             </>
           ) : (
-            <>
-              <Field
-                label="Image"
-                hint="With a tag or a digest, such as nginx:1.27. Each deploy runs the image the tag names then, by its digest, on every node."
+            <Field
+              label="Image"
+              hint="With a tag or a digest, such as nginx:1.27. Each deploy runs the image the tag names then, by its digest, on every node. A new image under the same tag runs when you deploy again."
+              name="image"
+              errors={state.errors}
+            >
+              <input
+                type="text"
+                id="image"
                 name="image"
-                errors={state.errors}
-              >
-                <input
-                  type="text"
-                  id="image"
-                  name="image"
-                  className="font-mono"
-                  required
-                  defaultValue={s.source.image}
-                />
-              </Field>
-              {autoDeploy}
-            </>
+                className="font-mono"
+                required
+                defaultValue={s.source.image}
+              />
+            </Field>
           )
         }
       </SectionForm>

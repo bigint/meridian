@@ -5,7 +5,8 @@
 //! proxy to it once healthy, removes what
 //! Meridian no longer wants, keeps the proxy and the cloudflared connector
 //! running, answers its containers' DNS with services' private names, and
-//! posts each unit's outcome to `/agent/reports`. A service with a volume
+//! posts each unit's outcome to `/agent/reports`. Once a day it deletes the
+//! untagged images nothing uses. A service with a volume
 //! moving to another node takes its data along, through Meridian. Its state file holds the
 //! last applied revision and the reports not yet sent.
 //!
@@ -23,6 +24,7 @@ mod reconcile;
 mod reports;
 mod revive;
 mod state;
+mod sweep;
 mod tunnel;
 mod volumes;
 

@@ -1,8 +1,13 @@
-//! Images: pulling them, the id a reference resolves to, and removing
-//! one nothing uses.
+//! Images: pulling them, the id a reference resolves to, the ones nothing
+//! uses, and removing one nothing uses.
+
+use std::collections::HashSet;
 
 use bollard::auth::DockerCredentials;
-use bollard::query_parameters::{CreateImageOptions, InspectImageOptions, RemoveImageOptions};
+use bollard::query_parameters::{
+    CreateImageOptions, InspectImageOptions, ListContainersOptions, ListImagesOptions,
+    RemoveImageOptions,
+};
 use futures_util::StreamExt as _;
 use meridian_proto::node::{PULL_TIMEOUT, RegistryAuth};
 use tokio_util::sync::CancellationToken;
@@ -114,6 +119,35 @@ impl Engine {
             .await
             .map_err(|err| api(format!("inspect image {reference}"), err))?;
         Ok(image.id.unwrap_or_default())
+    }
+
+    /// The ids of the images no tag names and no container uses, stopped
+    /// ones included.
+    pub async fn unused_untagged(&self) -> Result<Vec<String>, DockerError> {
+        let options = ListContainersOptions {
+            all: true,
+            ..Default::default()
+        };
+        let used: HashSet<String> = self
+            .docker
+            .list_containers(Some(options))
+            .await
+            .map_err(|err| api("list containers", err))?
+            .into_iter()
+            .filter_map(|container| container.image_id)
+            .collect();
+        let images = self
+            .docker
+            .list_images(None::<ListImagesOptions>)
+            .await
+            .map_err(|err| api("list images", err))?;
+        Ok(images
+            .into_iter()
+            // Older Engines list an untagged image as `<none>:<none>`.
+            .filter(|image| image.repo_tags.iter().all(|tag| tag == "<none>:<none>"))
+            .filter(|image| !used.contains(&image.id))
+            .map(|image| image.id)
+            .collect())
     }
 
     /// Removes image `id`, or the reference it names, unless a container,

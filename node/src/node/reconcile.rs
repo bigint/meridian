@@ -36,6 +36,7 @@ use super::moves::MoveError;
 use super::proxy::{self, NETWORK, Proxy, ProxyError};
 use super::revive;
 use super::state::{self, Lock, Offline, Outcome, State, StateError, Store, UnitRecord};
+use super::sweep;
 use super::tunnel;
 use super::{Config, NodeError, STATE_PATH, user_agent};
 use crate::meridian::{Meridian, cut};
@@ -128,6 +129,8 @@ pub struct Node {
     /// Why each deleted service's volume was last kept, so the reason is
     /// logged once and not every pass.
     pub(super) volumes_kept: HashMap<Uuid, String>,
+    /// When the next sweep is due.
+    pub(super) sweep_at: tokio::time::Instant,
 }
 
 impl Node {
@@ -158,6 +161,7 @@ impl Node {
             gateway: None,
             volumes_dropped: BTreeSet::new(),
             volumes_kept: HashMap::new(),
+            sweep_at: tokio::time::Instant::now() + sweep::SWEEP_FIRST,
             proxy_image: config.proxy_image,
             proxy_control: ControlClient::new(PathBuf::from(SOCKET)),
             shutdown,
@@ -349,6 +353,7 @@ impl Node {
         // safe to send back as the ETag.
         self.state.revision = Some(desired.revision.clone());
         self.store.save(&self.state).await?;
+        self.sweep().await;
         Ok(self.flush().await?)
     }
 

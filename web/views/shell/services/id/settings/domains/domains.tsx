@@ -150,7 +150,7 @@ export const Domains = ({ service }: { service: Service }) => {
           htmlFor="domain-name"
           errors={errors}
           className="flex-[1_1_240px]"
-          hint="Every node serves it through the shared tunnel; nothing to open on your servers. In a zone the Cloudflare token sees, Meridian makes its DNS record."
+          hint="Served through the tunnel. Meridian makes its DNS record if the Cloudflare token sees the zone."
         >
           <input
             type="text"

@@ -112,7 +112,7 @@ export const ServiceSourceView = () => {
               </Pair>
               <Field
                 label="Watch paths"
-                hint="A push deploys only when it changes a file one of these matches, one a line: * and ? match within a folder, ** across folders; one without a slash matches at any depth, one with one from the repository root; ! before one leaves its files out. No # comments, \ escapes or [ ] classes. Blank watches every file under the root directory."
+                hint="A push deploys only when it changes a matching file. One pattern a line; ! leaves files out. Blank watches every file."
                 name="watch_paths"
                 className="max-w-160"
                 errors={state.errors}
@@ -132,7 +132,7 @@ export const ServiceSourceView = () => {
           ) : (
             <Field
               label="Image"
-              hint="With a tag or a digest, such as nginx:1.27. Each deploy runs the image the tag names then, by its digest, on every node. When the tag moves to a new image, Pull latest image on the service deploys it."
+              hint="With a tag or a digest, such as nginx:1.27. Each deploy pins the tag to its digest."
               name="image"
               errors={state.errors}
             >

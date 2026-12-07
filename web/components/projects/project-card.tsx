@@ -28,7 +28,7 @@ export const ProjectCard = ({ row }: { row: ProjectRow }) => {
               {pluralize(project.services_count, "service")}
             </span>
           </div>
-          <HealthBadge health={row.health} />
+          {row.health.tone !== "ok" && <HealthBadge health={row.health} />}
         </div>
         {services && services.length > 0 && (
           <ul className="flex flex-wrap gap-1.5" aria-label="Services">
@@ -41,7 +41,9 @@ export const ProjectCard = ({ row }: { row: ProjectRow }) => {
                 >
                   <span className={dotClass(look.tone)} aria-hidden="true" />
                   <b className="font-medium">{s.name}</b>
-                  <span className="text-ink-muted">{look.word}</span>
+                  {s.status !== "active" && (
+                    <span className="text-ink-muted">{look.word}</span>
+                  )}
                 </li>
               );
             })}

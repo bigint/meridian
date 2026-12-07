@@ -23,7 +23,7 @@ export const ProjectMetrics = () => {
   const project = useProject();
   const id = project.id;
   useProjectCrumbs({ label: "Metrics" });
-  const [range, setRange] = useRange("24h");
+  const [range, setRange] = useRange();
   const summary = useQuery(
     queries.historySummary({ scope: "project", id, range })
   );

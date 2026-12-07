@@ -15,7 +15,7 @@ import { GettingStarted, gettingStartedSteps } from "./getting-started";
 
 export const BoardView = () => {
   useCrumbs([{ label: "Overview" }]);
-  const [range, setRange] = useRange("24h");
+  const [range, setRange] = useRange();
 
   const read = useQuery(queries.board({}));
   const projects = useQuery(queries.projects());

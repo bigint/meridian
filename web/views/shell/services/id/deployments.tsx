@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { ActiveDeployment } from "@/components/service/active-deployment";
 import { DeployTrends } from "@/components/service/deploy-trends";
 import {
@@ -11,11 +10,12 @@ import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { EmptyRow, Table } from "@/components/ui/table";
 import type { ServiceDetail } from "@/lib/api/types";
+import { usePrefs } from "@/lib/prefs";
 import { DeploymentRow, useRowActions } from "./deployment-row";
 
 type Service = ServiceDetail;
 
-type Filter = "all" | "failed" | "rollback";
+export type Filter = "all" | "failed" | "rollback";
 const filters: [Filter, string][] = [
   ["all", "All"],
   ["failed", "Failed or cancelled"],
@@ -35,7 +35,9 @@ export const Deployments = ({
   service: Service;
   deployments: Deployment[];
 }) => {
-  const [filter, setFilter] = useState<Filter>("all");
+  const filter = usePrefs((p) => p.deploymentFilter);
+  const setPref = usePrefs((p) => p.setPref);
+  const setFilter = (next: Filter) => setPref("deploymentFilter", next);
   const actions = useRowActions();
   const { back } = actions;
   const activeId = service.active?.id ?? null;

@@ -65,7 +65,7 @@
 
 /* One palette for both themes. light-dark() picks a side from the page's
    color-scheme: the system's by default, or the person's choice
-   (html[data-theme], set by components/theme-switch.tsx and a cookie). Each
+   (html[data-theme], set from lib/prefs.ts by main.tsx). Each
    name points at a step of Tailwind's default palette. */
 @theme {
   --color-canvas: light-dark(var(--color-white), var(--color-zinc-950));

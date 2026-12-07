@@ -10,6 +10,7 @@ import { ApiError, isStatus } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
 import type { TrafficView } from "@/lib/api/types";
 import { MAX_ROWS } from "@/lib/logs/tail";
+import { usePrefs } from "@/lib/prefs";
 import { clockSeconds } from "@/lib/time";
 import { shortId } from "@/lib/uuid";
 import { type Class, classOf, type Request } from "./requests";
@@ -24,7 +25,9 @@ const problemOf = (error: unknown): string | null => {
 };
 
 const useRowFilter = (rows: readonly Request[]) => {
-  const [only, setOnly] = useState<Class>("all");
+  const only = usePrefs((p) => p.requestClass);
+  const setPref = usePrefs((p) => p.setPref);
+  const setOnly = (next: Class) => setPref("requestClass", next);
   const [query, setQuery] = useState("");
   // Typing stays quick: the table catches up after.
   const needle = useDeferredValue(query).trim().toLowerCase();

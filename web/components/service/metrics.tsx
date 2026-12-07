@@ -7,6 +7,7 @@ import { SummaryTiles } from "@/components/charts/summary-tiles";
 import { Spinner, settled } from "@/components/pending";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { queries } from "@/lib/api/queries";
+import { usePrefs } from "@/lib/prefs";
 import { MetricCharts } from "./metric-charts";
 import { METRICS } from "./metric-series";
 import { ReplicaChips } from "./replica-chips";
@@ -16,8 +17,9 @@ const capital = (words: string) =>
   words.charAt(0).toUpperCase() + words.slice(1);
 
 export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
-  const [range, setRange] = useRange("24h");
-  const [split, setSplit] = useState(false);
+  const [range, setRange] = useRange();
+  const split = usePrefs((p) => p.metricsSplit);
+  const setPref = usePrefs((p) => p.setPref);
   const [pinned, setPinned] = useState<string | null>(null);
   const [peek, setPeek] = useState<string | null>(null);
   const scope = { scope: "service" as const, id: serviceId, range };
@@ -53,7 +55,7 @@ export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
                   key={label}
                   type="button"
                   aria-pressed={split === (label === "Replicas")}
-                  onClick={() => setSplit(label === "Replicas")}
+                  onClick={() => setPref("metricsSplit", label === "Replicas")}
                   className={segmentClass()}
                 >
                   {label}

@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import type { Filters } from "@/components/explorer/filters";
 import type { LogView as Log } from "@/lib/api/types";
+import { usePrefs } from "@/lib/prefs";
 import { ContainerChips } from "./container-chips";
 import { LogPane } from "./log-pane";
 import { type Filter, rowsOf } from "./model";
@@ -50,10 +51,11 @@ const Stream = ({
     return { from: to - SPAN, to };
   });
   const [query, setQuery] = useState("");
-  const [level, setLevel] = useState<Filter["level"]>("all");
-  const [stream, setStream] = useState<Filter["stream"]>("both");
+  const level = usePrefs((p) => p.logLevel);
+  const stream = usePrefs((p) => p.logStream);
+  const wrap = usePrefs((p) => p.logWrap);
+  const setPref = usePrefs((p) => p.setPref);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
-  const [wrap, setWrap] = useState(false);
   const [follow, setFollow] = useState(true);
 
   const deferredQuery = useDeferredValue(query.toLowerCase());
@@ -96,15 +98,15 @@ const Stream = ({
         query={query}
         onQuery={setQuery}
         level={level}
-        onLevel={setLevel}
+        onLevel={(next) => setPref("logLevel", next)}
         counts={counts}
         stream={stream}
-        onStream={setStream}
+        onStream={(next) => setPref("logStream", next)}
         history={history ? { keeps } : null}
         page={PAGE}
         explorer={explorer}
         wrap={wrap}
-        onWrap={() => setWrap((w) => !w)}
+        onWrap={() => setPref("logWrap", !wrap)}
         follow={follow}
         onFollow={() => setFollow(!follow)}
         live={{

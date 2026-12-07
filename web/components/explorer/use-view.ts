@@ -1,4 +1,5 @@
 import { useSearchParams } from "@/lib/navigation";
+import { usePrefs } from "@/lib/prefs";
 import { type Filters, filtersFrom, writeFilters } from "./filters";
 import {
   DEFAULT_RANGE,
@@ -8,8 +9,10 @@ import {
   toParam
 } from "./model";
 
+// A picked range is kept in this browser; a ?range= in the link wins over it.
 export const useView = () => {
   const params = useSearchParams();
+  const saved = usePrefs((p) => p.explorerRange);
   const filters = filtersFrom(new URLSearchParams(params.toString()));
   const from = fromParam(params.get("from"));
   const to = fromParam(params.get("to"));
@@ -19,7 +22,7 @@ export const useView = () => {
     ? "custom"
     : isRangeKey(asked) && asked !== "custom"
       ? asked
-      : DEFAULT_RANGE;
+      : saved;
   return {
     filters,
     range,
@@ -35,6 +38,9 @@ export const writeView = (
   const params = new URLSearchParams(window.location.search);
   if (next.filters) writeFilters(params, next.filters);
   if (next.range !== undefined) {
+    if (next.range !== "custom") {
+      usePrefs.getState().setPref("explorerRange", next.range);
+    }
     params.delete("from");
     params.delete("to");
     if (next.range === DEFAULT_RANGE) params.delete("range");

@@ -1,11 +1,9 @@
 import { countryOf } from "@/components/fleet";
 import type { components } from "@/lib/api/schema";
-import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
 
 type WorldMap = components["schemas"]["WorldMap"];
 type Cell = components["schemas"]["BoardCell"];
-type Deployment = components["schemas"]["Deployment"];
 
 // A place servers stand in, as the world map groups them, and its country
 // as an ISO alpha-2 code ("" when nothing says).
@@ -70,58 +68,4 @@ export const serversIn = (
 // A cell that needs a look: placed, but not running or not heard from.
 export const troubled = (c: Cell): boolean => {
   return c.state === "missing" || c.state === "stale";
-};
-
-// A deployment's version as the servers report it: its image's tag.
-const tagOf = (image: string): string => {
-  const name = image.split("@")[0] ?? image;
-  const at = name.lastIndexOf(":");
-  const tag = at < 0 ? "" : name.slice(at + 1);
-  return tag.includes("/") ? "" : tag;
-};
-
-// How far a deploy has gone out: the servers already running its version,
-// of the servers the service is placed on. Before it has an image nothing
-// runs it yet.
-export type Rollout = { live: string[]; waiting: string[] };
-
-export const rolloutOf = (latest: Deployment, cells: Cell[]): Rollout => {
-  const tag = latest.image ? tagOf(latest.image) : "";
-  const live: string[] = [];
-  const waiting: string[] = [];
-  for (const c of placedCells(cells)) {
-    if (tag && c.versions.includes(tag)) live.push(c.server_id);
-    else waiting.push(c.server_id);
-  }
-  return { live, waiting };
-};
-
-// A rollout as one thin bar: its live share, then what's still to go.
-export const RolloutBar = ({
-  rollout,
-  className
-}: {
-  rollout: Rollout;
-  // Layout only: width.
-  className?: string;
-}) => {
-  const live = rollout.live.length;
-  const waiting = rollout.waiting.length;
-  return (
-    <span
-      role="img"
-      aria-label={`On ${live} of ${live + waiting} servers`}
-      className={cx("flex h-1.5 gap-0.5", className)}
-    >
-      {live > 0 && (
-        <span className="rounded-full bg-info" style={{ flex: live }} />
-      )}
-      {waiting > 0 && (
-        <span
-          className="rounded-full bg-line-strong"
-          style={{ flex: waiting }}
-        />
-      )}
-    </span>
-  );
 };

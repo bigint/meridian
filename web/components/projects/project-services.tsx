@@ -1,53 +1,51 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
-import {
-  HistoryUnavailable,
-  historyCode
-} from "@/components/charts/history-state";
 import { EmptyState } from "@/components/page";
 import { Spinner, settled } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
-import { useAction } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
-import { isBusy } from "@/lib/states";
-import { pluralize } from "@/lib/text";
-import { cancelDeployment } from "@/views/shell/services/changes";
 import { useProject, useProjectCrumbs } from "./frame";
 import { type ServiceRow, ServicesFlow } from "./services-flow";
 import { placedCells, placesOf } from "./where";
 
-// The span read for each service's figures now: the shortest, so "now" is
-// the newest 30 s.
-const RANGE = "1h";
+// The page's padding below the canvas, in px: main's py-5.
+const BOTTOM = 20;
+// The shortest the canvas gets, on a short window.
+const MIN_HEIGHT = 320;
+
+// The height that takes an element to the bottom of the window, measured
+// again on each render and when the window resizes.
+const useFillHeight = <T extends HTMLElement>() => {
+  const ref = useRef<T>(null);
+  const [height, setHeight] = useState<number>();
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = ref.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      setHeight(Math.max(MIN_HEIGHT, window.innerHeight - top - BOTTOM));
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  });
+  return [ref, height] as const;
+};
 
 // A project's Services tab: its services as a drawing of how they reach
-// each other, the chosen one beside it. The charts are on the Metrics tab.
+// each other, on a canvas that fills the page and scrolls inside. Clicking
+// a service opens it.
 export const ProjectServices = () => {
   const project = useProject();
   useProjectCrumbs();
   const services = project.services;
-  const [filter, setFilter] = useState("");
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [canvas, height] = useFillHeight<HTMLElement>();
   const board = useQuery(queries.board({ project: project.id }));
   const map = useQuery(queries.map({}));
   const links = useQuery(queries.projectLinks(project.id));
   const deploys = useQueries({
     queries: services.map((s) => queries.deployments(s.id))
-  });
-  const series = useQuery(
-    queries.historySeries({
-      scope: "project",
-      id: project.id,
-      metrics: "cpu,memory,requests",
-      range: RANGE,
-      by: "service"
-    })
-  );
-  const cancel = useAction({
-    run: (id: string) => cancelDeployment(id),
-    done: (_, id) => ({ notice: `Deployment ${id} cancelled.` }),
-    alert: true
   });
 
   if (services.length === 0) {
@@ -66,97 +64,32 @@ export const ProjectServices = () => {
     );
   }
 
-  // The views show once their placements, places, links, deploys and
-  // figures have answered, so nothing grows as its own lands.
-  if (!settled([board, map, links, ...deploys, series])) return <Spinner />;
+  // The drawing shows once its placements, places, links and deploys have
+  // answered, so nothing grows as its own lands.
+  if (!settled([board, map, links, ...deploys])) return <Spinner />;
 
   const cells = board.data?.cells ?? [];
-  const lines = series.data?.series;
-  const lineOf = (metric: string, service: string) =>
-    lines?.find((l) => l.metric === metric && l.group === service);
   const rows: ServiceRow[] = services.map((s, i) => ({
     service: s,
     latest: deploys[i]?.data?.deployments[0],
-    cells: placedCells(cells.filter((c) => c.service_id === s.id)),
-    spark: lines
-      ? {
-          cpu: lineOf("cpu", s.id),
-          memory: lineOf("memory", s.id),
-          requests: lineOf("requests", s.id)
-        }
-      : null
+    cells: placedCells(cells.filter((c) => c.service_id === s.id))
   }));
-  const places = placesOf(map.data, board.data?.servers);
-  const allLinks = links.data?.links ?? [];
-  const query = filter.trim().toLowerCase();
-  const shown = query
-    ? rows.filter(
-        (r) =>
-          r.service.name.toLowerCase().includes(query) ||
-          (r.service.domain ?? "").toLowerCase().includes(query)
-      )
-    : rows;
-  const shownIds = new Set(shown.map((r) => r.service.id));
-  // The panel shows a deploy on its way until one is chosen.
-  const first =
-    chosen && shownIds.has(chosen)
-      ? chosen
-      : (shown.find((r) => isBusy(r.service.status))?.service.id ??
-        shown[0]?.service.id ??
-        null);
-  const step = series.data?.step;
-  const onCancel = (id: string) => cancel.mutate(id);
 
   return (
-    <div className="flex flex-col gap-4">
+    <>
       <AutoRefresh />
-      {historyCode(series.error) === "unavailable" && <HistoryUnavailable />}
       <section
+        ref={canvas}
         aria-label="Services"
-        className="flex flex-col rounded-card border border-line"
+        className="flex overflow-auto rounded-card border border-line p-4"
+        style={{ height }}
       >
-        <div className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2.5">
-          <label htmlFor="services-filter" className="sr-only">
-            Filter services
-          </label>
-          <input
-            id="services-filter"
-            type="search"
-            autoComplete="off"
-            className="w-60"
-            placeholder="Filter services"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <span className="text-xs text-ink-muted">
-            {query
-              ? `${shown.length} of ${pluralize(rows.length, "service")}`
-              : pluralize(rows.length, "service")}
-            {allLinks.length > 0 &&
-              ` · ${pluralize(allLinks.length, "private link")}`}
-          </span>
-        </div>
-        {shown.length === 0 ? (
-          <p className="p-6 text-center text-sm text-ink-muted">
-            No service matches “{filter.trim()}”.
-          </p>
-        ) : (
-          <div className="p-4">
-            <ServicesFlow
-              rows={shown}
-              links={allLinks.filter(
-                (l) => shownIds.has(l.from) && shownIds.has(l.to)
-              )}
-              places={places}
-              step={step}
-              chosen={first}
-              onChoose={setChosen}
-              onCancel={onCancel}
-              cancelling={cancel.isPending}
-            />
-          </div>
-        )}
+        <ServicesFlow
+          rows={rows}
+          links={links.data?.links ?? []}
+          places={placesOf(map.data, board.data?.servers)}
+        />
       </section>
-    </div>
+    </>
   );
 };

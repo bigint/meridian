@@ -1,35 +1,13 @@
-import { cancellable } from "@/components/deployment-status";
 import { Flag } from "@/components/flag";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
-import { TimeAgo } from "@/components/page";
-import { Button, ButtonLink } from "@/components/ui/button";
-import { Facts } from "@/components/ui/facts";
 import { Truncate } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
-import { cx } from "@/lib/cx";
 import { deploymentLook, isBusy } from "@/lib/states";
 import { pluralize } from "@/lib/text";
-import { shortId } from "@/lib/uuid";
 import type { ServiceSummary } from "./data";
-import { Tile } from "./parts";
-import {
-  FIGURES,
-  Figure,
-  ShortSha,
-  type Spark,
-  StateMark,
-  serviceIcon,
-  sourceLine
-} from "./service-parts";
-import {
-  groupByPlace,
-  type Place,
-  RolloutBar,
-  rolloutOf,
-  serversIn,
-  troubled
-} from "./where";
+import { StateMark, serviceIcon } from "./service-parts";
+import { groupByPlace, type Place, troubled } from "./where";
 
 type ServiceLink = components["schemas"]["ServiceLink"];
 type Deployment = components["schemas"]["Deployment"];
@@ -42,7 +20,6 @@ export type ServiceRow = {
   latest: Deployment | undefined;
   // The servers it is placed on.
   cells: Cell[];
-  spark: Spark | null;
 };
 
 // The most flags a card shows before it counts the rest.
@@ -213,39 +190,28 @@ const shortSource = (service: ServiceRow["service"]): string => {
 };
 
 // One service on the drawing: its name and state, where it comes from, and
-// where it runs. Choosing it shows it in the panel beside.
+// where it runs. Clicking it opens the service.
 const Node = ({
   row,
   box,
-  places,
-  chosen,
-  onChoose
+  places
 }: {
   row: ServiceRow;
   box: Box;
   places: Map<string, Place>;
-  chosen: boolean;
-  onChoose: () => void;
 }) => {
   const { service, latest } = row;
   const busy = isBusy(service.status);
   const version = latest?.commit_sha?.slice(0, 7);
   return (
     <div
-      className={cx(
-        "absolute flex flex-col gap-1.5 rounded-lg border bg-canvas p-3 text-start transition-colors",
-        chosen
-          ? "border-ink-muted bg-surface"
-          : "border-line-strong hover:border-ink-subtle"
-      )}
+      className="absolute flex flex-col gap-1.5 rounded-lg border border-line-strong bg-canvas p-3 text-start transition-colors hover:border-ink-subtle"
       style={{ left: box.x, top: box.y, width: CARD_W, height: CARD_H }}
     >
-      <button
-        type="button"
-        aria-pressed={chosen}
-        onClick={onChoose}
-        className="absolute inset-0 cursor-pointer rounded-lg"
-        aria-label={`Show ${service.name}`}
+      <Link
+        href={`/services/${service.id}`}
+        className="absolute inset-0 rounded-lg"
+        aria-label={`Open ${service.name}`}
       />
       <span className="flex items-center gap-2 text-sm">
         <Icon name={serviceIcon(service)} className="text-ink-muted" />
@@ -272,19 +238,16 @@ const Node = ({
 };
 
 // The services as a drawing: each a card, with a line where one's variables
-// name another at its private name, and its domain above a public one.
-const Drawing = ({
+// name another at its private name, and its domain above a public one. It
+// sits in the middle of its scrolling parent, or at its start when larger.
+export const ServicesFlow = ({
   rows,
   links,
-  places,
-  chosen,
-  onChoose
+  places
 }: {
   rows: ServiceRow[];
   links: ServiceLink[];
   places: Map<string, Place>;
-  chosen: string | null;
-  onChoose: (id: string) => void;
 }) => {
   const { boxes, width, height } = layout(rows, links);
   const name = (id: string) =>
@@ -295,392 +258,92 @@ const Drawing = ({
     return a && b && l.from !== l.to ? [{ link: l, ...route(a, b) }] : [];
   });
   return (
-    <div className="overflow-x-auto px-4 py-2">
-      <div className="relative mx-auto" style={{ width, height }}>
-        <svg
-          className="pointer-events-none absolute inset-0 overflow-visible"
-          width={width}
-          height={height}
-          aria-hidden="true"
-        >
-          <defs>
-            <marker
-              id="flow-head"
-              viewBox="0 0 10 10"
-              refX="9"
-              refY="5"
-              markerWidth="7"
-              markerHeight="7"
-              orient="auto-start-reverse"
-            >
-              <path d="M0 0L10 5L0 10z" className="fill-ink-subtle" />
-            </marker>
-          </defs>
-          {drawn.map(({ link, d }) => (
-            <path
-              key={`${link.from}-${link.to}`}
-              d={d}
-              fill="none"
-              strokeWidth={1.5}
-              markerEnd="url(#flow-head)"
-              className={cx(
-                chosen && (link.from === chosen || link.to === chosen)
-                  ? "stroke-ink-muted"
-                  : "stroke-ink-subtle"
-              )}
-            />
-          ))}
-          {rows.map(({ service }) => {
-            const box = boxes.get(service.id);
-            if (!box || !service.domain) return null;
-            const x = box.x + CARD_W / 2;
-            return (
-              <path
-                key={service.id}
-                d={`M${x} ${box.y - 32} L${x} ${box.y}`}
-                strokeWidth={1.5}
-                markerEnd="url(#flow-head)"
-                className="stroke-ink-subtle"
-              />
-            );
-          })}
-        </svg>
+    <div className="relative m-auto shrink-0" style={{ width, height }}>
+      <svg
+        className="pointer-events-none absolute inset-0 overflow-visible"
+        width={width}
+        height={height}
+        aria-hidden="true"
+      >
+        <defs>
+          <marker
+            id="flow-head"
+            viewBox="0 0 10 10"
+            refX="9"
+            refY="5"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto-start-reverse"
+          >
+            <path d="M0 0L10 5L0 10z" className="fill-ink-subtle" />
+          </marker>
+        </defs>
+        {drawn.map(({ link, d }) => (
+          <path
+            key={`${link.from}-${link.to}`}
+            d={d}
+            fill="none"
+            strokeWidth={1.5}
+            markerEnd="url(#flow-head)"
+            className="stroke-ink-subtle"
+          />
+        ))}
         {rows.map(({ service }) => {
           const box = boxes.get(service.id);
           if (!box || !service.domain) return null;
+          const x = box.x + CARD_W / 2;
           return (
-            <a
+            <path
               key={service.id}
-              href={`https://${service.domain}`}
-              className="absolute flex items-center gap-2 rounded-md bg-surface px-2.5 text-xs text-ink-muted hover:text-ink"
-              style={{
-                left: box.x,
-                top: box.y - 32 - PILL_H,
-                width: CARD_W,
-                height: PILL_H
-              }}
-            >
-              <Icon name="globe" size={14} />
-              <span className="truncate text-ink">{service.domain}</span>
-            </a>
-          );
-        })}
-        {drawn.map(({ link, mid }) => (
-          <span
-            key={`${link.from}-${link.to}`}
-            className="absolute -translate-x-1/2 -translate-y-1/2 rounded-sm bg-canvas px-1 font-mono text-[11px] whitespace-nowrap text-ink-muted"
-            style={{ left: mid.x, top: mid.y }}
-            data-tooltip={`${name(link.from)} reaches ${name(link.to)} through ${link.variables.join(", ")}`}
-          >
-            {link.variables.length > 2
-              ? `${link.variables.slice(0, 2).join(", ")} +${link.variables.length - 2}`
-              : link.variables.join(", ")}
-          </span>
-        ))}
-        {rows.map((row) => {
-          const box = boxes.get(row.service.id);
-          if (!box) return null;
-          return (
-            <Node
-              key={row.service.id}
-              row={row}
-              box={box}
-              places={places}
-              chosen={chosen === row.service.id}
-              onChoose={() => onChoose(row.service.id)}
+              d={`M${x} ${box.y - 32} L${x} ${box.y}`}
+              strokeWidth={1.5}
+              markerEnd="url(#flow-head)"
+              className="stroke-ink-subtle"
             />
           );
         })}
-      </div>
-    </div>
-  );
-};
-
-// How many places a deploy's place list names before it counts the rest.
-const SHOWN_PLACES = 6;
-
-// A deploy on its way: its commit, how far it has gone out, and where.
-const Rollout = ({
-  row,
-  places,
-  onCancel,
-  cancelling
-}: {
-  row: ServiceRow;
-  places: Map<string, Place>;
-  onCancel: (id: string) => void;
-  cancelling: boolean;
-}) => {
-  const latest = row.latest;
-  if (!latest) return null;
-  const look = deploymentLook(latest.status);
-  const rollout = rolloutOf(latest, row.cells);
-  const live = rollout.live.length;
-  const waiting = rollout.waiting.length;
-  const groups = groupByPlace([...rollout.live, ...rollout.waiting], places);
-  const message = latest.commit_message?.split("\n")[0] ?? "";
-  return (
-    <div className="flex flex-col gap-3 border-b border-line p-4">
-      <div className="flex items-center gap-2 text-sm">
-        <Icon name="spinner" className="text-info motion-safe:animate-spin" />
-        <span className="font-medium text-info">
-          {look.label} #{shortId(latest.id)}
-        </span>
-        <span className="ms-auto text-xs text-ink-muted">
-          <TimeAgo time={latest.created_at} />
-        </span>
-      </div>
-      {(latest.commit_sha || message) && (
-        <p className="flex min-w-0 items-center gap-2 text-sm">
-          {latest.commit_sha && (
-            <span className="text-ink-muted">
-              <ShortSha sha={latest.commit_sha} />
-            </span>
-          )}
-          {message && <Truncate text={message} />}
-        </p>
-      )}
-      {live + waiting > 0 && (
-        <>
-          <div className="flex flex-col gap-2">
-            <RolloutBar rollout={rollout} />
-            <p className="flex gap-3 text-xs">
-              <span>
-                <b className="font-semibold">{live}</b>{" "}
-                <span className="text-ink-muted">on the new version</span>
-              </span>
-              <span>
-                <b className="font-semibold">{waiting}</b>{" "}
-                <span className="text-ink-muted">to go</span>
-              </span>
-              <span className="ms-auto text-ink-muted">
-                of {pluralize(live + waiting, "server")}
-              </span>
-            </p>
-          </div>
-          {groups.length > 0 && (
-            <ul className="flex flex-col gap-1 text-xs">
-              {groups.slice(0, SHOWN_PLACES).map(({ place, ids }) => {
-                const done = ids.filter((id) => rollout.live.includes(id));
-                const all = done.length === ids.length;
-                return (
-                  <li key={place.key} className="flex items-center gap-2">
-                    {place.country && <Flag code={place.country} />}
-                    {place.name}
-                    <span className="text-ink-muted">
-                      {pluralize(ids.length, "server")}
-                    </span>
-                    <span
-                      className={cx(
-                        "ms-auto",
-                        all ? "text-info" : "text-ink-muted"
-                      )}
-                    >
-                      {all
-                        ? "New version"
-                        : done.length > 0
-                          ? `${done.length} of ${ids.length}`
-                          : "Waiting"}
-                    </span>
-                  </li>
-                );
-              })}
-              {groups.length > SHOWN_PLACES && (
-                <li className="text-ink-muted">
-                  and {pluralize(groups.length - SHOWN_PLACES, "more place")}
-                </li>
-              )}
-            </ul>
-          )}
-        </>
-      )}
-      <div className="flex gap-2">
-        <ButtonLink href={`/deployments/${latest.id}`} size="small">
-          Build log
-        </ButtonLink>
-        {cancellable(latest.status) && (
-          <Button
-            type="button"
-            size="small"
-            disabled={cancelling}
-            onClick={() => onCancel(latest.id)}
+      </svg>
+      {rows.map(({ service }) => {
+        const box = boxes.get(service.id);
+        if (!box || !service.domain) return null;
+        return (
+          <a
+            key={service.id}
+            href={`https://${service.domain}`}
+            target="_blank"
+            rel="noreferrer"
+            className="absolute flex items-center gap-2 rounded-md bg-surface px-2.5 text-xs text-ink-muted hover:text-ink"
+            style={{
+              left: box.x,
+              top: box.y - 32 - PILL_H,
+              width: CARD_W,
+              height: PILL_H
+            }}
           >
-            Cancel
-          </Button>
-        )}
-      </div>
-    </div>
-  );
-};
-
-// The chosen service, beside the drawing: its deploy on its way, where to
-// reach it, where it runs, and its figures now.
-const Panel = ({
-  row,
-  places,
-  step,
-  onCancel,
-  cancelling
-}: {
-  row: ServiceRow;
-  places: Map<string, Place>;
-  step: number | undefined;
-  onCancel: (id: string) => void;
-  cancelling: boolean;
-}) => {
-  const { service, latest } = row;
-  const href = `/services/${service.id}`;
-  return (
-    <aside
-      aria-label={service.name}
-      className="flex min-w-0 flex-1 basis-72 flex-col self-start rounded-card border border-line lg:max-w-sm"
-    >
-      <div className="flex items-start gap-3 border-b border-line p-4">
-        <Tile icon={serviceIcon(service)} />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <h2 className="text-base font-semibold">{service.name}</h2>
-          <Truncate
-            text={sourceLine(service.source)}
-            mono
-            className="text-xs text-ink-muted"
-          />
-        </div>
-        <ButtonLink href={href} size="icon" aria-label={`Open ${service.name}`}>
-          <Icon name="next" />
-        </ButtonLink>
-      </div>
-      {isBusy(service.status) && latest && isBusy(latest.status) && (
-        <Rollout
-          row={row}
-          places={places}
-          onCancel={onCancel}
-          cancelling={cancelling}
-        />
-      )}
-      <Facts className="border-b border-line p-4">
-        <dt>Domain</dt>
-        <dd>
-          {service.domain ? (
-            <a href={`https://${service.domain}`}>{service.domain}</a>
-          ) : (
-            <span className="text-ink-muted">None</span>
-          )}
-        </dd>
-        <dt>Private</dt>
-        <dd className="font-mono text-xs leading-5">
-          {service.name}.meridian.internal
-          <wbr />:{service.port}
-        </dd>
-        <dt>Runs on</dt>
-        <dd>
-          {row.cells.length > 0 ? (
-            <Link
-              href={`${href}/settings/deploy`}
-              className="inline-flex items-center gap-1.5"
-            >
-              <Flags
-                places={groupByPlace(
-                  row.cells.map((c) => c.server_id),
-                  places
-                ).map((g) => g.place)}
-              />
-              {serversIn(
-                row.cells.map((c) => c.server_id),
-                places
-              )}
-            </Link>
-          ) : (
-            <span className="text-ink-muted">Nowhere yet</span>
-          )}
-        </dd>
-        {latest && !isBusy(latest.status) && (
-          <>
-            <dt>Last deploy</dt>
-            <dd className="flex min-w-0 items-center gap-2">
-              <Link href={`/deployments/${latest.id}`}>
-                {deploymentLook(latest.status).label}
-              </Link>
-              <span className="text-ink-muted">
-                <TimeAgo time={latest.created_at} />
-              </span>
-            </dd>
-          </>
-        )}
-      </Facts>
-      {row.spark && (
-        <dl className="grid grid-cols-3 gap-3 border-b border-line p-4 text-sm">
-          {FIGURES.map(([label, key, unit]) => (
-            <div key={label} className="flex min-w-0 flex-col gap-0.5">
-              <dt className="text-xs text-ink-muted">{label}</dt>
-              <dd className="font-medium">
-                <Figure line={row.spark?.[key]} unit={unit} step={step} />
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      <div className="flex flex-wrap gap-2 p-4">
-        <ButtonLink href={`${href}/logs`} size="small">
-          Logs
-        </ButtonLink>
-        <ButtonLink href={`${href}/variables`} size="small">
-          Variables
-        </ButtonLink>
-        <ButtonLink href={`${href}/settings`} size="small">
-          Settings
-        </ButtonLink>
-      </div>
-    </aside>
-  );
-};
-
-// The services as a drawing of how they reach each other, with the chosen
-// one in a panel beside it.
-export const ServicesFlow = ({
-  rows,
-  links,
-  places,
-  step,
-  chosen,
-  onChoose,
-  onCancel,
-  cancelling
-}: {
-  rows: ServiceRow[];
-  links: ServiceLink[];
-  places: Map<string, Place>;
-  step: number | undefined;
-  chosen: string | null;
-  onChoose: (id: string) => void;
-  onCancel: (id: string) => void;
-  cancelling: boolean;
-}) => {
-  const row = rows.find((r) => r.service.id === chosen) ?? rows[0];
-  return (
-    <div className="flex flex-wrap items-start gap-4">
-      <div className="flex min-w-0 flex-[999_1_36rem] flex-col">
-        <Drawing
-          rows={rows}
-          links={links}
-          places={places}
-          chosen={row?.service.id ?? null}
-          onChoose={onChoose}
-        />
-        <p className="px-4 pt-2 text-xs text-ink-muted">
-          A line is a variable that names another service at{" "}
-          <span className="font-mono">name.meridian.internal</span>. Choose a
-          service to see it beside.
-        </p>
-      </div>
-      {row && (
-        <Panel
-          row={row}
-          places={places}
-          step={step}
-          onCancel={onCancel}
-          cancelling={cancelling}
-        />
-      )}
+            <Icon name="globe" size={14} />
+            <span className="truncate text-ink">{service.domain}</span>
+          </a>
+        );
+      })}
+      {drawn.map(({ link, mid }) => (
+        <span
+          key={`${link.from}-${link.to}`}
+          className="absolute -translate-x-1/2 -translate-y-1/2 rounded-sm bg-canvas px-1 font-mono text-[11px] whitespace-nowrap text-ink-muted"
+          style={{ left: mid.x, top: mid.y }}
+          data-tooltip={`${name(link.from)} reaches ${name(link.to)} through ${link.variables.join(", ")}`}
+        >
+          {link.variables.length > 2
+            ? `${link.variables.slice(0, 2).join(", ")} +${link.variables.length - 2}`
+            : link.variables.join(", ")}
+        </span>
+      ))}
+      {rows.map((row) => {
+        const box = boxes.get(row.service.id);
+        if (!box) return null;
+        return (
+          <Node key={row.service.id} row={row} box={box} places={places} />
+        );
+      })}
     </div>
   );
 };

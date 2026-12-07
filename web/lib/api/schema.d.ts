@@ -1565,9 +1565,13 @@ export interface components {
             name: string;
         };
         MapPath: {
+            /**
+             * Format: uuid
+             * @description The site it leaves from: its key.
+             */
+            site: string;
             from: components["schemas"]["GeoPoint"];
             to: components["schemas"]["GeoPoint"];
-            title: string;
             live: boolean;
         };
         MapSite: {

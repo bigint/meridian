@@ -33,9 +33,10 @@ pub struct MapSite {
 // A great-circle line from a site to the hub: its agents' reports.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MapPath {
+    /// The site it leaves from: its key.
+    pub site: Uuid,
     pub from: GeoPoint,
     pub to: GeoPoint,
-    pub title: String,
     pub live: bool,
 }
 

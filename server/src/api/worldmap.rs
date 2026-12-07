@@ -85,9 +85,8 @@ async fn get_map(
 
 /// A site's agents reporting to the hub: live while any reports fresh.
 fn report_flow(site: &Site, hub: &MapHub) -> MapPath {
-    let live = !site.stale();
-    let heard = if live { "arriving" } else { "have stopped" };
     MapPath {
+        site: site.key,
         from: GeoPoint {
             lat: site.lat,
             lng: site.lng,
@@ -96,8 +95,7 @@ fn report_flow(site: &Site, hub: &MapHub) -> MapPath {
             lat: hub.lat,
             lng: hub.lng,
         },
-        title: format!("{}: agent reports {heard}", site.name()),
-        live,
+        live: !site.stale(),
     }
 }
 

@@ -92,14 +92,13 @@ export const World = ({ map }: { map: WorldMap }) => {
         {map.hub && hub && (
           <>
             <g>
-              {map.flows.map((flow, i) => (
+              {map.flows.map((flow) => (
                 <path
-                  // biome-ignore lint/suspicious/noArrayIndexKey: the flows are redrawn whole on each read, never reordered
-                  key={i}
+                  key={flow.site}
                   d={arc(flow.from, flow.to, -0.15)}
                   data-flow=""
                   data-live={flow.live ? "" : undefined}
-                  data-tooltip={flow.title}
+                  data-tooltip={`${map.sites.find((s) => s.key === flow.site)?.name}: agent reports ${flow.live ? "arriving" : "have stopped"}`}
                 />
               ))}
             </g>

@@ -1,4 +1,5 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
+import { nearestCloudflareLocation } from "../cloudflare-locations";
 import { api, data } from "./client";
 import type { components, paths } from "./schema";
 
@@ -22,6 +23,22 @@ export type QueryFilters = Omit<
 >;
 export type QueryResult = components["schemas"]["QueryResult"];
 type LogView = components["schemas"]["LogView"];
+type WorldMap = components["schemas"]["WorldMap"];
+
+// A place whose servers have no city or region label comes without a name:
+// it is called after the city nearest it.
+const namePlaces = (map: WorldMap): WorldMap => ({
+  ...map,
+  sites: map.sites.map((site) =>
+    site.name
+      ? site
+      : {
+          ...site,
+          name:
+            nearestCloudflareLocation(site.lat, site.lng, Infinity)?.city ?? ""
+        }
+  )
+});
 
 const path = (id: string) => ({ params: { path: { id } } });
 
@@ -88,7 +105,8 @@ export const queries = {
     queryOptions({
       queryKey: ["map", query],
       placeholderData: keepPreviousData,
-      queryFn: () => data(api.GET("/api/map", { params: { query } }))
+      queryFn: () =>
+        data(api.GET("/api/map", { params: { query } })).then(namePlaces)
     }),
   projects: () =>
     queryOptions({

@@ -51,13 +51,13 @@ impl Site<'_> {
         best.0
     }
 
-    /// What to call it: a city label reads best, then the most common
-    /// region, then its first server.
+    /// What to call it: its city label, else its most common region; blank
+    /// when its servers have neither, and the web app names it after the
+    /// city nearest it. Never a server's name: a place is not one server.
     pub fn name(&self) -> &str {
         [self.label_value("city"), self.label_value("region")]
             .into_iter()
             .find(|v| !v.is_empty())
-            .or_else(|| self.servers.first().map(|s| s.server.short_name()))
             .unwrap_or_default()
     }
 

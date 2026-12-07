@@ -2,21 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { type Crumb, useCrumbs } from "@/components/crumbs";
-import {
-  BeforeAfter,
-  useBeforeAfterReads
-} from "@/components/deployment/before-after";
 import { RuntimeLogs } from "@/components/deployment/runtime-logs";
 import { FactsCard, TimelineCard } from "@/components/deployment/summary";
 import { cancellable, DeploymentStatus } from "@/components/deployment-status";
 import { Badge, PageHeader } from "@/components/page";
 import { Pending, settled } from "@/components/pending";
 import {
-  type Deployment,
   kindWords,
   rollbackTarget,
-  shownStatus,
-  wentLive
+  shownStatus
 } from "@/components/service/deployment";
 import { queries } from "@/lib/api/queries";
 import type { ServiceDetail } from "@/lib/api/types";
@@ -27,13 +21,6 @@ import { BuildLog } from "./build-log";
 import { DeploymentActions, useDeploymentActions } from "./deployment-actions";
 import { DeploymentMeta } from "./deployment-meta";
 import { useLiveLogs } from "./use-live-logs";
-
-const before = (
-  deployments: readonly Deployment[],
-  d: Deployment
-): Deployment | null => {
-  return deployments.find((x) => x.id < d.id && wentLive(x)) ?? null;
-};
 
 const useDeploymentCrumbs = (id: string, s: ServiceDetail | undefined) => {
   const crumbs: Crumb[] = [{ label: "Projects", href: "/projects" }];
@@ -83,20 +70,7 @@ export const DeploymentView = () => {
 
   useDeploymentCrumbs(id, owner.data);
 
-  const listed = list.data?.deployments ?? [];
-  const wentLiveAt = d && wentLive(d) && d.finished_at ? d.finished_at : null;
-  const compare = useBeforeAfterReads(
-    d,
-    d ? before(listed, d) : null,
-    wentLiveAt
-  );
-
-  if (
-    !read.data ||
-    !owner.data ||
-    !d ||
-    !settled([list, logs, containers, ...compare])
-  ) {
+  if (!read.data || !owner.data || !d || !settled([list, logs, containers])) {
     return (
       <div data-wide="">
         <Pending queries={[read, owner]} />
@@ -106,14 +80,12 @@ export const DeploymentView = () => {
   const service = owner.data;
   const deployments = list.data?.deployments ?? [];
   const activeId = service.active?.id ?? null;
-  const previous = before(deployments, d);
   const target = isActive ? rollbackTarget(deployments, activeId) : null;
   // The live view shows this deployment's lines only while it runs and no newer one rolls out.
   const rolling = deployments.some(
     (x) => x.id > d.id && x.status === "deploying"
   );
   const live = isActive && !rolling ? (logs.data ?? null) : null;
-  const liveAt = wentLiveAt;
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
@@ -149,7 +121,6 @@ export const DeploymentView = () => {
         />
         <TimelineCard d={d} />
       </div>
-      {liveAt && <BeforeAfter d={d} previous={previous} wentLive={liveAt} />}
       <BuildLog
         d={d}
         log={read.data.log}

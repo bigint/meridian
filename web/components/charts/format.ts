@@ -62,7 +62,6 @@ export type ChartTone =
   | "warn"
   | "bad"
   | "mute"
-  | "faint"
   | "line";
 
 export const toneAt = (index: number): ChartTone =>
@@ -79,7 +78,6 @@ export const toneText: Record<ChartTone, string> = {
   warn: "text-warn",
   bad: "text-bad",
   mute: "text-mute",
-  faint: "text-ink-faint",
   line: "text-line-strong"
 };
 
@@ -94,7 +92,6 @@ export const toneBg: Record<ChartTone, string> = {
   warn: "bg-warn",
   bad: "bg-bad",
   mute: "bg-mute",
-  faint: "bg-ink-faint",
   line: "bg-line-strong"
 };
 

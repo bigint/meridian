@@ -30,27 +30,18 @@ struct Live {
     finished: i64,
 }
 
-/// None for a scope of many services: it can see more deploys than a chart can mark.
+/// Only for a service: a scope of many services can see more deploys than a chart can mark.
 pub(super) async fn deploys(
     store: &Store,
     scope: Scope,
     from: i64,
     to: i64,
 ) -> Result<Vec<DeployMarker>, sqlx::Error> {
-    let (service, only) = match scope {
-        Scope::Fleet | Scope::Server(_) | Scope::Project(_) => return Ok(Vec::new()),
-        Scope::Service(id) => (id, None),
-        Scope::Deployment(id) => {
-            let of =
-                sqlx::query_scalar::<_, Uuid>("SELECT service_id FROM deployments WHERE id = $1")
-                    .bind(id)
-                    .fetch_optional(store.read())
-                    .await?;
-            let Some(of) = of else {
-                return Ok(Vec::new());
-            };
-            (of, Some(id))
+    let service = match scope {
+        Scope::Fleet | Scope::Server(_) | Scope::Project(_) | Scope::Deployment(_) => {
+            return Ok(Vec::new());
         }
+        Scope::Service(id) => id,
     };
     let rows: Vec<Live> = sqlx::query_as::<_, Row>(
         "SELECT id, service_id, status, created_at, started_at, finished_at
@@ -79,7 +70,6 @@ pub(super) async fn deploys(
     }
     let mut out: Vec<DeployMarker> = rows
         .iter()
-        .filter(|r| only.is_none_or(|only| r.id == only))
         .filter_map(|r| {
             let at = if r.active {
                 Some(r.finished)

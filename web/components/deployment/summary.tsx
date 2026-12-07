@@ -1,22 +1,26 @@
 import { Fragment } from "react";
-import { Avatar } from "@/components/avatar";
-import { StackBar } from "@/components/charts/stack-bar";
-import { Icon } from "@/components/icon";
+import { Icon, type IconName } from "@/components/icon";
 import { Link } from "@/components/link";
 import {
   type Deployment,
-  median,
+  liveAt,
   seconds,
-  toLive,
-  took,
   wentLive
 } from "@/components/service/deployment";
-import { Alert } from "@/components/ui/alert";
 import { Card, CardHeader } from "@/components/ui/card";
-import { NoValue } from "@/components/ui/text";
+import { IconButton } from "@/components/ui/icon-button";
 import type { LogSource, ServiceDetail } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
-import { clockSeconds, duration, SHORT_WEEKDAYS, shortDate } from "@/lib/time";
+import { pluralize } from "@/lib/text";
+import {
+  clockSeconds,
+  duration,
+  SHORT_WEEKDAYS,
+  shortDate,
+  timeAgoInWords
+} from "@/lib/time";
+import { useCopy } from "@/lib/use-copy";
+import { shortId } from "@/lib/uuid";
 import { PinnedImage } from "./image";
 
 type Service = ServiceDetail;
@@ -25,59 +29,295 @@ const utcDay = (time: string): string => {
   return `${SHORT_WEEKDAYS[new Date(time).getUTCDay()]} ${shortDate(time)}, ${clockSeconds(time)} UTC`;
 };
 
-const Took = ({ s }: { s: number | null }) => {
-  return s == null ? <NoValue label="Unknown" /> : duration(s);
+type StepState = "done" | "now" | "bad" | "off";
+
+type Step = {
+  name: string;
+  took: number | null;
+  when: string;
+  state: StepState;
+  bar: string;
 };
 
-const via: Record<Deployment["kind"], string> = {
-  push: "via GitHub push",
-  manual: "by hand",
-  rollback: "as a rollback",
-  redeploy: "as a redeploy"
+const stepIcon: Record<StepState, { name: IconName; className: string }> = {
+  done: { name: "check", className: "text-ok" },
+  now: { name: "spinner", className: "text-info motion-safe:animate-spin" },
+  bad: { name: "bad", className: "text-bad" },
+  off: { name: "cancelled", className: "text-ink-muted" }
 };
 
-const ending: Record<Deployment["status"], string> = {
-  queued: "",
-  building: "",
-  deploying: "",
-  active: "live",
-  removed: "live, since replaced",
-  failed: "failed",
-  cancelled: "cancelled"
+const stepWords: Record<StepState, string> = {
+  done: "Done",
+  now: "In progress",
+  bad: "Failed",
+  off: "Cancelled"
 };
 
-export const FactsCard = ({
+const lastState = (d: Deployment): StepState => {
+  if (d.status === "failed") return "bad";
+  if (d.status === "cancelled") return "off";
+  return d.finished_at ? "done" : "now";
+};
+
+const lastBar: Record<StepState, string> = {
+  done: "bg-ok",
+  now: "bg-info",
+  bad: "bg-bad",
+  off: "bg-line-strong"
+};
+
+// A replaced one's finished_at is when it was replaced, so its own end is when it went live.
+const endOf = (d: Deployment, deployments: Deployment[]): string | null => {
+  return d.status === "removed" ? liveAt(d, deployments) : d.finished_at;
+};
+
+const stepsOf = (d: Deployment, deployments: Deployment[]): Step[] => {
+  const now = new Date().toISOString();
+  const end = endOf(d, deployments);
+  const last = lastState(d);
+  const steps: Step[] = [];
+  if (d.started_at || !end) {
+    steps.push({
+      name: "Queued",
+      took: seconds(d.created_at, d.started_at ?? now),
+      when: `${clockSeconds(d.created_at)} UTC`,
+      state: d.started_at ? "done" : last === "now" ? "now" : last,
+      bar: "bg-line-strong"
+    });
+  }
+  if (d.started_at) {
+    steps.push({
+      name: "Build and start",
+      took: seconds(d.started_at, end ?? now),
+      when: `${clockSeconds(d.started_at)} → ${end ? clockSeconds(end) : "now"}`,
+      state: last,
+      bar: lastBar[last]
+    });
+  } else if (end) {
+    // Nothing to build: the image was already built.
+    steps.push({
+      name: "Start",
+      took: seconds(d.created_at, end),
+      when: `${clockSeconds(d.created_at)} → ${clockSeconds(end)}`,
+      state: last,
+      bar: lastBar[last]
+    });
+  }
+  return steps;
+};
+
+const Outcome = ({
+  d,
+  deployments,
+  activeId
+}: {
+  d: Deployment;
+  deployments: Deployment[];
+  activeId: string | null;
+}) => {
+  const from = liveAt(d, deployments);
+  const other = activeId && activeId !== d.id ? `#${shortId(activeId)}` : null;
+  let tone = "";
+  let label = "Live";
+  let big: string;
+  let small: string;
+  if (d.status === "active" && from) {
+    tone = "bg-ok-soft text-ok";
+    big = timeAgoInWords(new Date(from), new Date());
+    small = `since ${clockSeconds(from)} UTC`;
+  } else if (d.status === "removed" && from && d.finished_at) {
+    label = "Was live";
+    big = duration(seconds(from, d.finished_at) ?? 0);
+    small = `until replaced at ${clockSeconds(d.finished_at)} UTC`;
+  } else if (d.status === "failed" || d.status === "cancelled") {
+    big = "Never";
+    small = other ? `${other} kept serving` : "Nothing changed";
+  } else {
+    big = "Not yet";
+    small = other ? `${other} keeps serving` : "Nothing serves yet";
+  }
+  return (
+    <li className={cx("flex flex-col gap-0.5 px-4 py-3", tone)}>
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+        {tone && (
+          <span className="size-1.5 rounded-full bg-ok" aria-hidden="true" />
+        )}
+        <span className={tone ? "" : "text-ink-muted"}>{label}</span>
+      </span>
+      <span
+        className={cx(
+          "text-base/6 font-semibold",
+          !tone && label === "Live" && "font-medium text-ink-muted"
+        )}
+      >
+        {big}
+      </span>
+      <span className={cx("text-xs", !tone && "text-ink-muted")}>{small}</span>
+    </li>
+  );
+};
+
+export const Progress = ({
+  d,
+  deployments,
+  activeId,
+  onShowBuild
+}: {
+  d: Deployment;
+  deployments: Deployment[];
+  activeId: string | null;
+  onShowBuild: () => void;
+}) => {
+  const steps = stepsOf(d, deployments);
+  const total = steps.reduce((sum, s) => sum + (s.took ?? 0), 0);
+  return (
+    <section
+      aria-label="Progress"
+      className="overflow-hidden rounded-card border border-line"
+    >
+      <ol className="grid divide-line max-sm:divide-y sm:auto-cols-fr sm:grid-flow-col sm:divide-x">
+        {steps.map((s) => {
+          const icon = stepIcon[s.state];
+          return (
+            <li key={s.name} className="flex flex-col gap-0.5 px-4 py-3">
+              <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted icons:size-3.5">
+                <Icon name={icon.name} className={icon.className} />
+                <span className="sr-only">{stepWords[s.state]}: </span>
+                {s.name}
+              </span>
+              <span className="text-base/6 font-semibold">
+                {s.took == null ? "—" : duration(s.took)}
+              </span>
+              <span className="font-mono text-xs text-ink-muted">{s.when}</span>
+            </li>
+          );
+        })}
+        <Outcome d={d} deployments={deployments} activeId={activeId} />
+      </ol>
+      <div className="flex h-1 bg-raised" aria-hidden="true">
+        {total > 0 &&
+          steps.map((s) => (
+            <span
+              key={s.name}
+              className={s.bar}
+              style={{ width: `${((s.took ?? 0) / total) * 100}%` }}
+            />
+          ))}
+      </div>
+      {d.status === "failed" && d.error && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-bad-line bg-bad-soft px-4 py-2.5 text-bad">
+          <span className="min-w-0 font-mono text-xs wrap-anywhere">
+            {d.error}
+          </span>
+          <button
+            type="button"
+            className="cursor-pointer text-xs underline underline-offset-2"
+            onClick={onShowBuild}
+          >
+            See build log
+          </button>
+        </div>
+      )}
+    </section>
+  );
+};
+
+export const ServersCard = ({ containers }: { containers: LogSource[] }) => {
+  return (
+    <Card as="section" aria-labelledby="h-servers">
+      <CardHeader
+        title={`Running on ${pluralize(new Set(containers.map((c) => c.server)).size, "server")}`}
+        id="h-servers"
+      />
+      <ul>
+        {containers.map((c) => (
+          <li
+            key={c.id}
+            className="grid grid-cols-[auto_minmax(0,8rem)_minmax(0,1fr)_auto] items-center gap-3 border-b border-line px-4 py-2.5 text-sm last:border-b-0"
+          >
+            <Icon name="check" className="size-3.5 text-ok" />
+            <span className="truncate font-medium">{c.server}</span>
+            <span className="truncate font-mono text-xs text-ink-muted">
+              {c.name}
+            </span>
+            <Link
+              href={`/placements/${c.id}/logs`}
+              className="text-xs text-ink-muted"
+            >
+              Logs
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+};
+
+const CopyImage = ({ image }: { image: string }) => {
+  const { copied, copy } = useCopy();
+  return (
+    <IconButton
+      icon={copied ? "copied" : "copy"}
+      label={copied ? "Copied" : "Copy image"}
+      dense
+      onClick={() => void copy(image)}
+    />
+  );
+};
+
+export const SourceCard = ({
   d,
   service,
-  deployments,
-  containers
+  deployments
 }: {
   d: Deployment;
   service: Service;
   deployments: Deployment[];
-  containers: LogSource[];
 }) => {
   const source = service.settings.source;
-  const length = took(d);
-  const typical = median(deployments.map((x) => toLive(x, deployments)));
+  const repo = source.kind === "repo" ? source : null;
+  const before = wentLive(d)
+    ? deployments
+        .filter((x) => x.id < d.id && wentLive(x))
+        .reduce<Deployment | null>((a, x) => (a && a.id > x.id ? a : x), null)
+    : null;
   const rows: [string, React.ReactNode][] = [];
+  if (repo) {
+    rows.push([
+      "Repository",
+      <a
+        key="repo"
+        href={`https://github.com/${repo.repo}`}
+        className="font-mono"
+        target="_blank"
+        rel="noreferrer"
+      >
+        {repo.repo}
+      </a>
+    ]);
+    rows.push([
+      "Branch",
+      <span key="branch" className="font-mono">
+        {repo.branch}
+        {repo.root_dir ? ` · root ${repo.root_dir}` : ""}
+        {repo.dockerfile_path ? ` · ${repo.dockerfile_path}` : ""}
+      </span>
+    ]);
+  }
   if (d.commit_sha) {
     const sha = d.commit_sha.slice(0, 7);
     rows.push([
       "Commit",
-      source.kind === "repo" ? (
-        <Fragment key="commit">
-          <a
-            href={`https://github.com/${source.repo}/commit/${d.commit_sha}`}
-            className="font-mono"
-            target="_blank"
-            rel="noreferrer"
-          >
-            {sha}
-          </a>{" "}
-          on <span className="font-mono">{source.branch}</span> in{" "}
-          <span className="font-mono">{source.repo}</span>
-        </Fragment>
+      repo ? (
+        <a
+          key="commit"
+          href={`https://github.com/${repo.repo}/commit/${d.commit_sha}`}
+          className="font-mono"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {sha}
+        </a>
       ) : (
         <span key="commit" className="font-mono">
           {sha}
@@ -85,69 +325,30 @@ export const FactsCard = ({
       )
     ]);
   }
-  if (d.commit_message) rows.push(["Message", d.commit_message]);
-  rows.push([
-    "Author",
-    <span key="author" className="inline-flex items-center gap-1.5">
-      <Avatar
-        name={d.actor ?? "Meridian"}
-        email={d.actor_email ?? undefined}
-        small
-      />
-      {d.actor ?? "Meridian"}, {via[d.kind]}
-    </span>
-  ]);
-  if (source.kind === "repo") {
-    rows.push([
-      "Branch",
-      <span key="branch" className="font-mono">
-        {source.branch}
-        {source.root_dir ? ` · root ${source.root_dir}` : ""}
-        {source.dockerfile_path ? ` · ${source.dockerfile_path}` : ""}
-      </span>
-    ]);
-  }
   if (d.image)
-    rows.push(["Image", <PinnedImage key="image" image={d.image} />]);
-  if (containers.length) {
     rows.push([
-      containers.length > 1 ? "Containers" : "Server",
-      <span key="where" className="flex flex-col gap-0.5">
-        {containers.map((c) => (
-          <span key={c.id}>
-            {c.server} · container{" "}
-            <Link href={`/placements/${c.id}/logs`} className="font-mono">
-              {c.name}
-            </Link>
-          </span>
-        ))}
+      "Image",
+      <span key="image" className="-my-1 flex min-w-0 items-center gap-1">
+        <PinnedImage image={d.image} className="text-xs" />
+        <CopyImage image={d.image} />
       </span>
     ]);
-  }
   rows.push(["Made", utcDay(d.created_at)]);
-  if (d.started_at) rows.push(["Started", `${clockSeconds(d.started_at)} UTC`]);
-  if (d.finished_at)
+  if (before)
     rows.push([
-      "Finished",
-      `${clockSeconds(d.finished_at)} UTC${ending[d.status] ? `, ${ending[d.status]}` : ""}`
-    ]);
-  if (length != null)
-    rows.push([
-      "Duration",
-      <span key="took">
-        <b className="font-semibold">{duration(length)}</b>
-        {typical != null && (
-          <span className="text-ink-muted">
-            {" "}
-            · median for {service.name} {duration(typical)}
-          </span>
-        )}
-      </span>
+      "Replaces",
+      <Link
+        key="before"
+        href={`/deployments/${before.id}`}
+        className="font-mono"
+      >
+        #{shortId(before.id)}
+      </Link>
     ]);
 
   return (
-    <Card as="section" aria-labelledby="h-facts">
-      <CardHeader title="Facts" id="h-facts" />
+    <Card as="section" aria-labelledby="h-source">
+      <CardHeader title="Source" id="h-source" />
       <dl className="grid grid-cols-facts gap-x-6 gap-y-2 p-4 text-sm terms:text-ink-muted defs:min-w-0 defs:wrap-anywhere">
         {rows.map(([term, value]) => (
           <Fragment key={term}>
@@ -157,139 +358,5 @@ export const FactsCard = ({
         ))}
       </dl>
     </Card>
-  );
-};
-
-export const TimelineCard = ({ d }: { d: Deployment }) => {
-  const queued = seconds(d.created_at, d.started_at);
-  const rest = seconds(d.started_at, d.finished_at);
-  const phases = [
-    {
-      name: "Queued",
-      took:
-        queued ??
-        (d.started_at ? null : seconds(d.created_at, new Date().toISOString())),
-      at: d.created_at,
-      tone: "line" as const,
-      bar: "bg-line-strong",
-      done: d.started_at != null
-    },
-    ...(d.started_at
-      ? [
-          {
-            name: "Build and start",
-            took: rest ?? seconds(d.started_at, new Date().toISOString()),
-            at: d.started_at,
-            tone: "1" as const,
-            bar: "bg-chart-1",
-            done: d.finished_at != null
-          }
-        ]
-      : [])
-  ];
-  const failed = d.status === "failed";
-  return (
-    <Card as="section" aria-labelledby="h-timeline">
-      <CardHeader title="Timeline" id="h-timeline">
-        <span className="text-xs font-normal text-ink-muted">
-          {clockSeconds(d.created_at)} →{" "}
-          {d.finished_at ? clockSeconds(d.finished_at) : "now"} UTC
-        </span>
-      </CardHeader>
-      <div className="flex flex-col gap-4 p-4">
-        <StackBar
-          className="h-2.5"
-          parts={phases.map((p) => ({
-            label: p.name,
-            value: p.took ?? 0,
-            tone: p.tone
-          }))}
-          label={phases
-            .map(
-              (p) =>
-                `${p.name} ${p.took == null ? "unknown" : duration(p.took)}`
-            )
-            .join(", ")}
-        />
-        <ol className="grid grid-cols-[repeat(auto-fit,minmax(min(96px,100%),1fr))] gap-2">
-          {phases.map((p, i) => {
-            const last = i === phases.length - 1;
-            const bad = last && failed;
-            return (
-              <li
-                key={p.name}
-                className="flex flex-col overflow-hidden rounded-card border border-line bg-surface"
-              >
-                <i className={cx("block h-0.75", p.bar)} />
-                <div className="flex flex-col gap-0.5 px-2.5 py-2">
-                  <span className="inline-flex items-center gap-1 text-xs text-ink icons:size-3.5">
-                    {bad ? (
-                      <Icon name="bad" className="text-bad" />
-                    ) : p.done ? (
-                      <Icon name="check" className="text-ok" />
-                    ) : (
-                      <Icon
-                        name="spinner"
-                        className="text-info motion-safe:animate-spin"
-                      />
-                    )}
-                    <span className="sr-only">
-                      {bad ? "Failed: " : p.done ? "Done: " : "In progress: "}
-                    </span>
-                    {p.name}
-                  </span>
-                  <span className="text-base/6 font-semibold">
-                    <Took s={p.took} />
-                  </span>
-                  <span className="font-mono text-xs text-ink-muted">
-                    {clockSeconds(p.at)}
-                  </span>
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-        <Outcome d={d} />
-      </div>
-    </Card>
-  );
-};
-
-const Outcome = ({ d }: { d: Deployment }) => {
-  if (wentLive(d) && d.finished_at) {
-    return (
-      <Alert tone="ok" title="Went live" live={false}>
-        <span className="text-xs">
-          Live from {clockSeconds(d.finished_at)} UTC
-          {d.status === "removed"
-            ? " until a newer deployment replaced it."
-            : "."}
-        </span>
-      </Alert>
-    );
-  }
-  if (d.status === "failed") {
-    return (
-      <Alert tone="bad" title="It failed">
-        {d.error && <span className="text-xs wrap-anywhere">{d.error}</span>}
-      </Alert>
-    );
-  }
-  if (d.status === "cancelled") {
-    return (
-      <p className="text-xs text-ink-muted">
-        Cancelled{d.finished_at ? ` at ${clockSeconds(d.finished_at)} UTC` : ""}
-        .
-      </p>
-    );
-  }
-  return (
-    <p className="text-xs text-ink-muted">
-      {d.status === "queued"
-        ? "Waiting for a builder."
-        : d.status === "building"
-          ? "Building now."
-          : "Starting its containers."}
-    </p>
   );
 };

@@ -1,17 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { type Crumb, useCrumbs } from "@/components/crumbs";
 import { RuntimeLogs } from "@/components/deployment/runtime-logs";
-import { FactsCard, TimelineCard } from "@/components/deployment/summary";
-import { cancellable, DeploymentStatus } from "@/components/deployment-status";
-import { Badge, PageHeader } from "@/components/page";
-import { Pending, settled } from "@/components/pending";
 import {
-  kindWords,
-  rollbackTarget,
-  shownStatus
-} from "@/components/service/deployment";
+  Progress,
+  ServersCard,
+  SourceCard
+} from "@/components/deployment/summary";
+import { cancellable } from "@/components/deployment-status";
+import { Pending, settled } from "@/components/pending";
+import { rollbackTarget } from "@/components/service/deployment";
 import { queries } from "@/lib/api/queries";
 import type { ServiceDetail } from "@/lib/api/types";
 import { useIdParam } from "@/lib/navigation";
@@ -19,7 +18,8 @@ import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 import { shortId } from "@/lib/uuid";
 import { BuildLog } from "./build-log";
 import { DeploymentActions, useDeploymentActions } from "./deployment-actions";
-import { DeploymentMeta } from "./deployment-meta";
+import { DeploymentHeader } from "./deployment-header";
+import { LogsCard, type LogTab } from "./logs-card";
 import { useLiveLogs } from "./use-live-logs";
 
 const useDeploymentCrumbs = (id: string, s: ServiceDetail | undefined) => {
@@ -67,6 +67,7 @@ export const DeploymentView = () => {
   const isActive = owner.data?.active != null && owner.data.active.id === id;
   const { logs, containers } = useLiveLogs(serviceId, isActive);
   const actions = useDeploymentActions(id);
+  const [tab, setTab] = useState<LogTab | null>(null);
 
   useDeploymentCrumbs(id, owner.data);
 
@@ -87,19 +88,20 @@ export const DeploymentView = () => {
   );
   const live = isActive && !rolling ? (logs.data ?? null) : null;
 
+  const building = cancellable(d.status) || logBehind;
+  // Until a tab is picked, a build in progress or a failed one opens on its build log.
+  const shownTab: LogTab =
+    tab ?? (building || d.status === "failed" ? "build" : "runtime");
+  const sources = live?.sources ?? [];
+
   return (
     <div data-wide="" className="flex flex-col gap-5">
       <AutoRefresh />
-      <PageHeader
-        title={`Deployment #${shortId(d.id)}`}
-        icon="deploying"
-        badge={
-          <>
-            <DeploymentStatus status={shownStatus(d, activeId)} />
-            <Badge>{kindWords[d.kind]}</Badge>
-          </>
-        }
-        meta={<DeploymentMeta d={d} service={service} />}
+      <DeploymentHeader
+        d={d}
+        service={service}
+        deployments={deployments}
+        activeId={activeId}
       >
         <DeploymentActions
           d={d}
@@ -111,27 +113,39 @@ export const DeploymentView = () => {
           target={target}
           actions={actions}
         />
-      </PageHeader>
-      <div className="grid grid-cols-auto-lg items-start gap-5">
-        <FactsCard
-          d={d}
-          service={service}
-          deployments={deployments}
-          containers={live?.sources ?? []}
-        />
-        <TimelineCard d={d} />
-      </div>
-      <BuildLog
+      </DeploymentHeader>
+      <Progress
         d={d}
-        log={read.data.log}
-        truncated={read.data.truncated}
-        building={cancellable(d.status) || logBehind}
+        deployments={deployments}
+        activeId={activeId}
+        onShowBuild={() => {
+          setTab("build");
+          document.getElementById("logs")?.scrollIntoView();
+        }}
       />
-      <RuntimeLogs
-        d={d}
-        service={service}
-        live={live}
-        days={read.data.log_days}
+      <div className="grid grid-cols-auto-lg items-start gap-5">
+        {sources.length > 0 && <ServersCard containers={sources} />}
+        <SourceCard d={d} service={service} deployments={deployments} />
+      </div>
+      <LogsCard
+        tab={shownTab}
+        onTab={setTab}
+        runtime={
+          <RuntimeLogs
+            d={d}
+            service={service}
+            live={live}
+            days={read.data.log_days}
+          />
+        }
+        build={
+          <BuildLog
+            d={d}
+            log={read.data.log}
+            truncated={read.data.truncated}
+            building={building}
+          />
+        }
       />
     </div>
   );

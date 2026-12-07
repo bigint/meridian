@@ -5,11 +5,9 @@ import { ExplorerLink } from "@/components/logs/parts";
 import { Spinner, settled } from "@/components/pending";
 import type { Deployment } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader } from "@/components/ui/card";
 import type { LogView } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { formatNumber, pluralize } from "@/lib/text";
-import { shortId } from "@/lib/uuid";
 import { RuntimeControls } from "./runtime-controls";
 import { RuntimeLevels } from "./runtime-levels";
 import { RuntimeRows } from "./runtime-rows";
@@ -47,91 +45,59 @@ export const RuntimeLogs = ({
   const [ready, setReady] = useState(false);
   if (!ready && settled([first])) setReady(true);
 
-  return (
-    <div className="flex flex-col gap-2">
-      <Card as="section" aria-labelledby="h-runtime">
-        <CardHeader
-          id="h-runtime"
-          title={
-            <>
-              Runtime logs
-              <span className="text-xs font-normal text-ink-muted">
-                · {total == null ? "live" : pluralize(total, "row")}
-              </span>
-            </>
-          }
-        >
-          {/* Kept in place, unseen, so the header doesn't grow when they show. */}
-          <span
-            className={cx(
-              "inline-flex items-center gap-1.5",
-              !first.data && "invisible"
-            )}
-          >
-            <Button
-              type="button"
-              variant="plain"
-              size="small"
-              onClick={lines.refresh}
-              data-tooltip="Read the newest stored rows again"
-            >
-              Refresh
-            </Button>
-            <ExplorerLink
-              href={explorerHref(service.project.id, filters, span)}
-            />
-          </span>
-        </CardHeader>
-        {ready ? (
-          <>
-            <div className="flex flex-col gap-3 p-4">
-              <RuntimeControls
-                deploymentId={d.id}
-                serviceName={service.name}
-                lines={lines}
-                live={live != null}
-                following={following}
-              />
-              <RuntimeLevels
-                first={first}
-                span={span}
-                hide={hide}
-                setHide={setHide}
-              />
-            </div>
-            <RuntimeRows
-              shown={shown}
-              long={long}
-              service={service}
-              pending={first.isPending}
-              live={live != null}
-              tail={tail}
-              following={following}
-            />
-            <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2.5 text-xs text-ink-muted">
-              <span>
-                {`Showing the newest ${formatNumber(shown.length)}${total != null ? ` of ${formatNumber(total)}` : ""} rows.${tail.more ? " Scrolling to the end loads older rows." : ""}`}
-              </span>
-              <span className="ms-auto">
-                {live
-                  ? `Live from every running container of ${service.name}: ${live.sources.map((s) => `${s.name} on ${s.server}`).join(", ")}`
-                  : `Deployment #${shortId(d.id)}`}{" "}
-                · {`stored${days ? ` for ${days} days` : ""}`}
-              </span>
-            </div>
-          </>
-        ) : (
-          <Spinner />
-        )}
-      </Card>
-      {/* With the card, so the card filling in doesn't push it. */}
-      {ready && (
-        <p className="text-xs text-ink-muted">
-          Live lines come straight from the agent; stored lines go back{" "}
-          {days ? `${days} days` : "as far as they're kept"}. The build log
-          above is kept apart: Meridian keeps its last 1 MB with the deployment.
-        </p>
+  const actions = (
+    // Kept in place, unseen, so the row doesn't shift when they show.
+    <span
+      className={cx(
+        "ms-auto inline-flex items-center gap-1.5",
+        !first.data && "invisible"
       )}
-    </div>
+    >
+      <Button
+        type="button"
+        variant="plain"
+        size="small"
+        onClick={lines.refresh}
+        data-tooltip="Read the newest stored rows again"
+      >
+        Refresh
+      </Button>
+      <ExplorerLink href={explorerHref(service.project.id, filters, span)} />
+    </span>
+  );
+
+  if (!ready) return <Spinner />;
+  const from = live?.sources.length
+    ? `, live from ${pluralize(live.sources.length, "container")}`
+    : "";
+  return (
+    <>
+      <div className="flex flex-col gap-3 p-4">
+        <RuntimeControls
+          serviceName={service.name}
+          lines={lines}
+          live={live != null}
+          following={following}
+          actions={actions}
+        />
+        <RuntimeLevels
+          first={first}
+          span={span}
+          hide={hide}
+          setHide={setHide}
+        />
+      </div>
+      <RuntimeRows
+        shown={shown}
+        long={long}
+        pending={first.isPending}
+        live={live != null}
+        tail={tail}
+        following={following}
+      />
+      <p className="border-t border-line px-4 py-2.5 text-xs text-ink-muted">
+        {`Newest ${formatNumber(shown.length)}${total != null ? ` of ${formatNumber(total)}` : ""} lines${from}. ${days ? `Kept for ${days} days.` : ""}${tail.more ? " Scroll to the end for older lines." : ""}`}
+      </p>
+    </>
   );
 };

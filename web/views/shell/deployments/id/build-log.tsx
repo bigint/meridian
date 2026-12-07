@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 import type { Deployment } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader } from "@/components/ui/card";
 import { LivePill } from "@/components/ui/live-pill";
 import { Rows, useVirtualRows } from "@/components/ui/virtual";
 import { queries } from "@/lib/api/queries";
@@ -35,27 +34,26 @@ export const BuildLog = ({
   const cut = !building && truncated;
   const { copied, copy } = useCopy();
   return (
-    <Card as="section" aria-labelledby="h-build-log">
-      <CardHeader id="h-build-log" title="Build log">
-        <span className="inline-flex items-center gap-2">
-          <span className="text-xs font-normal text-ink-muted">
-            {cut ? "cut to its last 1 MB" : pluralize(lineCount(shown), "line")}
-          </span>
-          <Button
-            type="button"
-            variant="plain"
-            size="small"
-            onClick={() => void copy(shown)}
-            disabled={!shown}
-          >
-            <Icon name={copied ? "copied" : "copy"} />
-            {copied ? "Copied" : "Copy log"}
-          </Button>
-          <span role="status" className="sr-only">
-            {copied ? "Copied" : ""}
-          </span>
+    <>
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+        <span className="text-xs text-ink-muted">
+          {cut ? "Cut to its last 1 MB" : pluralize(lineCount(shown), "line")}
         </span>
-      </CardHeader>
+        <Button
+          type="button"
+          variant="plain"
+          size="small"
+          className="ms-auto"
+          onClick={() => void copy(shown)}
+          disabled={!shown}
+        >
+          <Icon name={copied ? "copied" : "copy"} />
+          {copied ? "Copied" : "Copy log"}
+        </Button>
+        <span role="status" className="sr-only">
+          {copied ? "Copied" : ""}
+        </span>
+      </div>
       <div className="p-4">
         {building ? (
           <LiveLog deploymentId={d.id} log={log} onText={report} />
@@ -70,7 +68,7 @@ export const BuildLog = ({
           </div>
         )}
       </div>
-    </Card>
+    </>
   );
 };
 
@@ -196,7 +194,11 @@ const Log = ({ text, follow = false }: { text: string; follow?: boolean }) => {
     follow: follow && atEnd
   });
   if (!text)
-    return <p className="text-sm text-ink-muted">Nothing logged yet.</p>;
+    return (
+      <p className="text-sm text-ink-muted">
+        {follow ? "Nothing logged yet." : "No build output."}
+      </p>
+    );
   return (
     <div
       ref={scroller}

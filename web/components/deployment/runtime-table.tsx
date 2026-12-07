@@ -1,5 +1,4 @@
 import { memo } from "react";
-import { Link } from "@/components/link";
 import type { Level } from "@/components/logs/levels";
 import { Badge } from "@/components/page";
 import type { Tone } from "@/components/ui/tone";
@@ -30,13 +29,11 @@ const ROW = 37;
 export const RuntimeTable = ({
   lines,
   long,
-  service,
   scroller,
   empty
 }: {
   lines: readonly Line[];
   long: boolean;
-  service: { id: string; name: string };
   scroller: React.RefObject<HTMLElement | null>;
   empty: string;
 }) => {
@@ -57,16 +54,13 @@ export const RuntimeTable = ({
           >
             Timestamp (UTC)
           </th>
-          <th scope="col" className="w-28 px-3 py-2 font-medium">
-            Service
-          </th>
           <th scope="col" className="py-2 ps-3 pe-4 font-medium">
             Message
           </th>
         </tr>
       </thead>
       <tbody>
-        <SpacerRow ref={list.start} height={list.before} columns={3} />
+        <SpacerRow ref={list.start} height={list.before} columns={2} />
         {list.items.map((item) => {
           const l = lines[item.index];
           if (!l) return null;
@@ -77,15 +71,13 @@ export const RuntimeTable = ({
               measure={list.measure}
               line={l}
               long={long}
-              serviceId={service.id}
-              serviceName={service.name}
             />
           );
         })}
-        <SpacerRow height={list.after} columns={3} />
+        <SpacerRow height={list.after} columns={2} />
         {lines.length === 0 && (
           <tr>
-            <td colSpan={3} className="px-4 py-8 text-center text-ink-muted">
+            <td colSpan={2} className="px-4 py-8 text-center text-ink-muted">
               {empty}
             </td>
           </tr>
@@ -100,16 +92,12 @@ const RuntimeRow = memo(
     index,
     measure,
     line: l,
-    long,
-    serviceId,
-    serviceName
+    long
   }: {
     index: number;
     measure: (el: HTMLElement | null) => void;
     line: Line;
     long: boolean;
-    serviceId: string;
-    serviceName: string;
   }) => {
     return (
       <tr
@@ -121,9 +109,6 @@ const RuntimeRow = memo(
           <time dateTime={l.ts} data-tooltip={l.ts}>
             {when(l.ms, long)}
           </time>
-        </td>
-        <td className="truncate px-3 py-2">
-          <Link href={`/services/${serviceId}`}>{serviceName}</Link>
         </td>
         <td className="py-2 ps-3 pe-4 font-mono text-xs">
           <span

@@ -9,7 +9,6 @@ import type { Line, useRuntimeLines } from "./use-runtime-lines";
 export const RuntimeRows = ({
   shown,
   long,
-  service,
   pending,
   live,
   tail,
@@ -17,7 +16,6 @@ export const RuntimeRows = ({
 }: {
   shown: readonly Line[];
   long: boolean;
-  service: { id: string; name: string };
   pending: boolean;
   live: boolean;
   tail: ReturnType<typeof useRuntimeLines>["tail"];
@@ -52,7 +50,6 @@ export const RuntimeRows = ({
         <RuntimeTable
           lines={shown}
           long={long}
-          service={service}
           scroller={scroller}
           empty={
             pending

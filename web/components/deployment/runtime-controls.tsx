@@ -1,35 +1,24 @@
 import { Icon } from "@/components/icon";
 import { chipClass } from "@/components/ui/chip";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
-import { cx } from "@/lib/cx";
-import { shortId } from "@/lib/uuid";
 import { SPANS, type useRuntimeLines } from "./use-runtime-lines";
 
 export const RuntimeControls = ({
-  deploymentId,
   serviceName,
   lines,
   live,
-  following
+  following,
+  actions
 }: {
-  deploymentId: string;
   serviceName: string;
   lines: ReturnType<typeof useRuntimeLines>;
   live: boolean;
   following: boolean;
+  actions: React.ReactNode;
 }) => {
   const { span, tail } = lines;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span
-        className={cx(chipClass(), "font-mono text-xs text-ink")}
-        data-tooltip="Fixed to this deployment"
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reads the tooltip
-        tabIndex={0}
-      >
-        <Icon name="logs" className="text-ink-subtle" />
-        Deployment #{shortId(deploymentId)}
-      </span>
       <Segmented role="group" aria-label="Time range">
         {SPANS.map(([value, label]) => (
           <button
@@ -46,7 +35,7 @@ export const RuntimeControls = ({
       {live && (
         <button
           type="button"
-          className={cx(chipClass(true), "ms-auto")}
+          className={chipClass(true)}
           aria-pressed={following}
           data-tooltip={`Live lines from every running container of ${serviceName}`}
           onClick={following ? tail.pause : tail.resume}
@@ -59,6 +48,7 @@ export const RuntimeControls = ({
           {following ? "Live" : "Paused"}
         </button>
       )}
+      {actions}
     </div>
   );
 };

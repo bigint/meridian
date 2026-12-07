@@ -3,8 +3,7 @@ import { type Row, rowsOf, sameVars, varsOf } from "./env";
 
 export const useVariableRows = (
   vars: Record<string, string>,
-  readAt: number,
-  mode: "table" | "raw"
+  readAt: number
 ) => {
   const [shown, setShown] = useState<Set<number>>(() => new Set());
   const [rows, setRows] = useState<Row[]>(() => rowsOf(vars));
@@ -17,7 +16,7 @@ export const useVariableRows = (
     if (sameVars(mine, vars)) {
       setBase(vars);
       setElsewhere(false);
-    } else if (mode === "table" && sameVars(mine, base)) {
+    } else if (sameVars(mine, base)) {
       setRows(rowsOf(vars));
       setShown(new Set());
       setBase(vars);

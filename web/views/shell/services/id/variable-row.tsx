@@ -8,7 +8,6 @@ export const VariableRow = ({
   i,
   open,
   hidden,
-  showAll,
   errors,
   onToggle,
   onChange,
@@ -18,7 +17,6 @@ export const VariableRow = ({
   i: number;
   open: boolean;
   hidden: boolean;
-  showAll: boolean;
   errors?: Record<string, string[]>;
   onToggle: (key: number) => void;
   onChange: (key: number, change: Partial<Row>) => void;
@@ -59,7 +57,6 @@ export const VariableRow = ({
             size="small"
             aria-label={`${open ? "Hide" : "Show"} ${label}`}
             pressed={open}
-            disabled={showAll}
             onClick={() => onToggle(row.key)}
           >
             {open ? "Hide" : "Show"}

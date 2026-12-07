@@ -1,13 +1,15 @@
 import { Button } from "@/components/ui/button";
-import { EmptyRow, Table } from "@/components/ui/table";
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import type { components } from "@/lib/api/schema";
 import { pluralize } from "@/lib/text";
 import type { Row } from "./env";
+import { MeridianRows, meridianVars } from "./meridian-rows";
 import { VariableRow } from "./variable-row";
 
 // Rows the filter hides stay in the page, so what was typed in them stays too.
 export const VariablesTable = ({
+  service,
   rows,
-  showAll,
   shown,
   query,
   changed,
@@ -17,8 +19,8 @@ export const VariablesTable = ({
   onRemove,
   onClearQuery
 }: {
+  service: components["schemas"]["ServiceDetail"];
   rows: Row[];
-  showAll: boolean;
   shown: ReadonlySet<number>;
   query: string;
   changed: boolean;
@@ -29,12 +31,12 @@ export const VariablesTable = ({
   onClearQuery: () => void;
 }) => {
   const needle = query.trim().toLowerCase();
-  const matches = (row: Row) =>
-    needle === "" || row.name.toLowerCase().includes(needle);
+  const matches = (name: string) =>
+    needle === "" || name.toLowerCase().includes(needle);
   const count = rows.filter((r) => r.name.trim() !== "").length;
   return (
     <div className="rounded-card border border-line bg-canvas">
-      <div className="relative overflow-x-auto">
+      <TableWrap flush>
         <Table className="w-full">
           <thead>
             <tr>
@@ -53,46 +55,41 @@ export const VariablesTable = ({
                 key={row.key}
                 row={row}
                 i={i}
-                open={showAll || shown.has(row.key)}
-                hidden={!matches(row)}
-                showAll={showAll}
+                open={shown.has(row.key)}
+                hidden={!matches(row.name)}
                 errors={errors}
                 onToggle={onToggle}
                 onChange={onChange}
                 onRemove={onRemove}
               />
             ))}
-            {needle !== "" && !rows.some(matches) && (
-              <EmptyRow columns={3}>
-                <span className="inline-flex flex-wrap items-center justify-center gap-2">
-                  No variables match &quot;{query.trim()}&quot;.
-                  <Button
-                    type="button"
-                    variant="plain"
-                    size="small"
-                    onClick={onClearQuery}
-                  >
-                    Clear filter
-                  </Button>
-                </span>
-              </EmptyRow>
-            )}
+            <MeridianRows service={service} matches={matches} />
+            {needle !== "" &&
+              ![
+                ...rows.map((r) => r.name),
+                ...meridianVars(service).map(([name]) => name)
+              ].some(matches) && (
+                <EmptyRow columns={3}>
+                  <span className="inline-flex flex-wrap items-center justify-center gap-2">
+                    No variables match &quot;{query.trim()}&quot;.
+                    <Button
+                      type="button"
+                      variant="plain"
+                      size="small"
+                      onClick={onClearQuery}
+                    >
+                      Clear filter
+                    </Button>
+                  </span>
+                </EmptyRow>
+              )}
           </tbody>
         </Table>
-      </div>
+      </TableWrap>
       <div className="flex flex-col gap-1 border-t border-line px-4 py-2.5 text-xs text-ink-muted">
         <span>
           {pluralize(count, "variable")}
           {changed && " · changed since the last deploy"}
-        </span>
-        <span>
-          Meridian also sets <span className="font-mono">PORT</span>,{" "}
-          <span className="font-mono">MERIDIAN_SERVICE_NAME</span>,{" "}
-          <span className="font-mono">MERIDIAN_PRIVATE_DOMAIN</span>,{" "}
-          <span className="font-mono">MERIDIAN_NODE_NAME</span>, for a built
-          service <span className="font-mono">MERIDIAN_GIT_COMMIT_SHA</span>{" "}
-          and, with a domain,{" "}
-          <span className="font-mono">MERIDIAN_PUBLIC_DOMAIN</span>.
         </span>
       </div>
     </div>

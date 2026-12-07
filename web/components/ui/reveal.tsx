@@ -1,5 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
-import { usePose, useRevealVariants } from "@/lib/motion";
+import { usePresence } from "@/lib/motion";
 
 // A gap above it belongs inside (pt-*), so the space grows with it.
 export const Reveal = ({
@@ -9,22 +8,8 @@ export const Reveal = ({
   show: boolean;
   children: React.ReactNode;
 }) => {
-  const variants = useRevealVariants();
-  return (
-    <AnimatePresence initial={false}>
-      {show && (
-        <motion.div
-          key="reveal"
-          variants={variants}
-          initial="closed"
-          animate="open"
-          exit="closed"
-        >
-          {children}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
+  const { ref, present } = usePresence<HTMLDivElement>(show, "reveal");
+  return present ? <div ref={ref}>{children}</div> : null;
 };
 
 export const Appear = ({
@@ -36,14 +21,10 @@ export const Appear = ({
   className?: string;
   children: React.ReactNode;
 }) => {
-  const props = usePose("rise");
-  return (
-    <AnimatePresence initial={false}>
-      {show && (
-        <motion.div key="appear" {...props} className={className}>
-          {children}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
+  const { ref, present } = usePresence<HTMLDivElement>(show, "rise");
+  return present ? (
+    <div ref={ref} className={className}>
+      {children}
+    </div>
+  ) : null;
 };

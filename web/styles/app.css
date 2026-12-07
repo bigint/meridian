@@ -171,8 +171,8 @@
 
   /* A modal's or the drawer's backdrop fades in, and fades out while the
      overlay plays its way out (components/ui/modal.tsx and
-     lib/use-popover.ts mark it data-closing). Motion can't reach a
-     pseudo-element, so this is CSS; the timings match. */
+     lib/use-popover.ts mark it data-closing). It is CSS, with the timings
+     of lib/motion.ts. */
   ::backdrop {
     transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }

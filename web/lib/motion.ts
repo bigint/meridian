@@ -1,123 +1,116 @@
-import { animate, type Transition, useReducedMotion } from "motion/react";
+import { useLayoutEffect, useRef, useState } from "react";
 
-type Look = { opacity: number; transform: string };
-type Pose = { hidden: Look; shown: Look };
+type Pose = { hidden: Keyframe; shown: Keyframe; in: number; out: number };
 
-// Whole transform strings let Motion run them on the compositor.
 const poses = {
   menu: {
     hidden: { opacity: 0, transform: "translateY(-4px) scale(0.98)" },
-    shown: { opacity: 1, transform: "translateY(0px) scale(1)" }
+    shown: { opacity: 1, transform: "translateY(0px) scale(1)" },
+    in: 180,
+    out: 120
   },
   dialog: {
     hidden: { opacity: 0, transform: "translateY(8px) scale(0.97)" },
-    shown: { opacity: 1, transform: "translateY(0px) scale(1)" }
+    shown: { opacity: 1, transform: "translateY(0px) scale(1)" },
+    in: 180,
+    out: 120
   },
   drawer: {
     hidden: { opacity: 1, transform: "translateX(-100%)" },
-    shown: { opacity: 1, transform: "translateX(0%)" }
+    shown: { opacity: 1, transform: "translateX(0%)" },
+    in: 240,
+    out: 120
   },
   sheet: {
     hidden: { opacity: 1, transform: "translateX(100%)" },
-    shown: { opacity: 1, transform: "translateX(0%)" }
+    shown: { opacity: 1, transform: "translateX(0%)" },
+    in: 240,
+    out: 120
   },
   rise: {
     hidden: { opacity: 0, transform: "translateY(4px)" },
-    shown: { opacity: 1, transform: "translateY(0px)" }
+    shown: { opacity: 1, transform: "translateY(0px)" },
+    in: 180,
+    out: 120
+  },
+  // Clipped only while it moves, so focus rings inside show once open.
+  reveal: {
+    hidden: { opacity: 0, height: "0px", overflow: "hidden" },
+    shown: { opacity: 1, overflow: "hidden" },
+    in: 200,
+    out: 150
   }
 } satisfies Record<string, Pose>;
 
 export type PoseName = keyof typeof poses;
 
-const ease = [0.16, 1, 0.3, 1] as const;
-const easeIn = [0.4, 0, 1, 1] as const;
+const ENTER = "cubic-bezier(0.16, 1, 0.3, 1)";
+const LEAVE = "cubic-bezier(0.4, 0, 1, 1)";
 
-export const enter: Transition = { duration: 0.18, ease };
-const leave: Transition = { duration: 0.12, ease: easeIn };
-const slide: Transition = { duration: 0.24, ease };
-
-const transitionFor = (name: PoseName, coming: boolean): Transition =>
-  coming ? (name === "drawer" || name === "sheet" ? slide : enter) : leave;
-
-const reducedNow = () =>
-  typeof window !== "undefined" &&
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-const hiddenOf = (name: PoseName, reduced: boolean): Look => {
+const looks = (el: HTMLElement, name: PoseName): [Keyframe, Keyframe] => {
   const { hidden, shown } = poses[name];
-  return reduced ? { opacity: 0, transform: shown.transform } : hidden;
+  // A reveal grows to its content's height.
+  const full =
+    name === "reveal" ? { ...shown, height: `${el.scrollHeight}px` } : shown;
+  // Reduced motion only fades.
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return [reduced ? { ...full, opacity: 0 } : hidden, full];
 };
 
 // One animation per element: a new one stops the one before.
-const running = new WeakMap<Element, { stop: () => void }>();
+const running = new WeakMap<Element, Animation>();
 
+// True once it has played to the end; false when a newer move stopped it.
 export const play = async (
   el: HTMLElement,
   name: PoseName,
   coming: boolean
-): Promise<void> => {
-  running.get(el)?.stop();
-  const hidden = hiddenOf(name, reducedNow());
-  const { shown } = poses[name];
-  const [from, to] = coming ? [hidden, shown] : [shown, hidden];
-  const controls = animate(
-    el,
-    {
-      opacity: [from.opacity, to.opacity],
-      transform: [from.transform, to.transform]
-    },
-    transitionFor(name, coming)
+): Promise<boolean> => {
+  running.get(el)?.cancel();
+  const [hidden, shown] = looks(el, name);
+  const animation = el.animate(
+    coming ? [hidden, shown] : [shown, hidden],
+    coming
+      ? { duration: poses[name].in, easing: ENTER }
+      : // Held at the end, so it stays out of sight until it closes or goes.
+        { duration: poses[name].out, easing: LEAVE, fill: "forwards" }
   );
-  running.set(el, controls);
+  running.set(el, animation);
   try {
-    await controls;
+    await animation.finished;
+    return true;
   } catch {
     // Stopped by the next move: that one owns the element now.
-  } finally {
-    if (running.get(el) === controls) {
-      running.delete(el);
-      if (coming) {
-        el.style.removeProperty("opacity");
-        el.style.removeProperty("transform");
-      }
-    }
+    return false;
   }
 };
 
 export const settle = (el: HTMLElement) => {
-  running.get(el)?.stop();
+  running.get(el)?.cancel();
   running.delete(el);
-  el.style.removeProperty("opacity");
-  el.style.removeProperty("transform");
 };
 
-export const usePose = (name: PoseName) => {
-  const reduced = useReducedMotion() ?? false;
-  const hidden = hiddenOf(name, reduced);
-  return {
-    initial: hidden,
-    animate: { ...poses[name].shown, transition: transitionFor(name, true) },
-    exit: { ...hidden, transition: transitionFor(name, false) }
-  };
-};
+// Keeps it on the page while it plays its way out; `ref` goes on it. Already
+// shown on the first render, it doesn't play in.
+export const usePresence = <T extends HTMLElement>(
+  show: boolean,
+  name: PoseName
+) => {
+  const ref = useRef<T>(null);
+  const was = useRef(show);
+  const [present, setPresent] = useState(show);
+  if (show && !present) setPresent(true);
 
-// Clipped only while it moves, so focus rings inside show once open.
-export const useRevealVariants = () => {
-  const reduced = useReducedMotion() ?? false;
-  const height = (t: Transition): Transition =>
-    reduced ? { ...t, height: { duration: 0 } } : t;
-  return {
-    open: {
-      opacity: 1,
-      height: "auto",
-      transitionEnd: { overflow: "visible" },
-      transition: height({ ...enter, duration: 0.2 })
-    },
-    closed: {
-      opacity: 0,
-      height: 0,
-      overflow: "hidden",
-      transition: height({ ...leave, duration: 0.15 })
-    }
-  };
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (show === was.current || !el) return;
+    was.current = show;
+    if (show) play(el, name, true);
+    else
+      play(el, name, false).then((done) => {
+        if (done) setPresent(false);
+      });
+  }, [show, name]);
+
+  return { ref, present };
 };

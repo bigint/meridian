@@ -1,11 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@/components/link";
 import { queries } from "@/lib/api/queries";
 import type { JumpResult } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
-import { usePose } from "@/lib/motion";
+import { usePresence } from "@/lib/motion";
 import { useRouter } from "@/lib/navigation";
 import { pluralize } from "@/lib/text";
 import { Icon, type IconName } from "./icon";
@@ -192,7 +191,6 @@ const Results = ({
 
 // The list stays while typing, dimmed until the new answer, so it doesn't flicker.
 export const Search = () => {
-  const pose = usePose("menu");
   const input = useRef<HTMLInputElement>(null);
   const {
     query,
@@ -206,6 +204,10 @@ export const Search = () => {
     setOpen,
     setActive
   } = useJump(input);
+  // The last answer stays while the list plays its way out.
+  const [last, setLast] = useState(shown);
+  if (shown && shown !== last) setLast(shown);
+  const list = usePresence<HTMLDivElement>(shown !== null, "menu");
 
   return (
     <search className="relative block w-96 max-w-full">
@@ -254,31 +256,28 @@ export const Search = () => {
           : ""}
       </p>
       <div className="absolute inset-x-0 top-full z-20 mt-1">
-        <AnimatePresence>
-          {shown && (
-            <motion.div
-              key="results"
-              {...pose}
-              className={cx(
-                "origin-top",
-                // Its own opacity is the pose's; the dim is on what's inside.
-                "*:transition-opacity *:duration-150",
-                stale && "*:opacity-60"
-              )}
-              aria-busy={stale || undefined}
-            >
-              <Results
-                results={results}
-                picked={picked}
-                q={shown.q}
-                onPick={() => {
-                  reset();
-                  input.current?.blur();
-                }}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {list.present && last && (
+          <div
+            ref={list.ref}
+            className={cx(
+              "origin-top",
+              // Its own opacity is the pose's; the dim is on what's inside.
+              "*:transition-opacity *:duration-150",
+              stale && "*:opacity-60"
+            )}
+            aria-busy={stale || undefined}
+          >
+            <Results
+              results={last.results}
+              picked={picked}
+              q={last.q}
+              onPick={() => {
+                reset();
+                input.current?.blur();
+              }}
+            />
+          </div>
+        )}
       </div>
     </search>
   );

@@ -1,7 +1,5 @@
-import { motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { cx } from "@/lib/cx";
-import { enter } from "@/lib/motion";
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -12,7 +10,6 @@ const CHOSEN =
 export const Glide = ({ className }: { className: string }) => {
   const self = useRef<HTMLSpanElement>(null);
   const [box, setBox] = useState<Box | null>(null);
-  const reduced = useReducedMotion() ?? false;
 
   useLayoutEffect(() => {
     const row = self.current?.parentElement;
@@ -52,11 +49,16 @@ export const Glide = ({ className }: { className: string }) => {
   return (
     <span ref={self} aria-hidden="true" className="contents">
       {box && (
-        <motion.span
-          className={cx("pointer-events-none absolute top-0 left-0", className)}
-          initial={false}
-          animate={box}
-          transition={reduced ? { duration: 0 } : { ...enter, duration: 0.22 }}
+        <span
+          className={cx(
+            "pointer-events-none absolute top-0 left-0 transition-[translate,width,height] duration-220 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
+            className
+          )}
+          style={{
+            translate: `${box.x}px ${box.y}px`,
+            width: box.width,
+            height: box.height
+          }}
         />
       )}
     </span>

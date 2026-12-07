@@ -34,6 +34,10 @@ pub struct Names {
     /// Its private name, `<service>.meridian.internal`, which every
     /// container in its project resolves to a copy of it.
     pub private_domain: String,
+    /// The node the container runs on.
+    pub node: String,
+    /// The commit its deployment built; empty for an image service.
+    pub commit: String,
 }
 
 /// The environment a service's container gets: the user's variables, with
@@ -51,6 +55,10 @@ pub fn env(
         "MERIDIAN_PRIVATE_DOMAIN".to_owned(),
         names.private_domain.clone(),
     );
+    env.insert("MERIDIAN_NODE_NAME".to_owned(), names.node.clone());
+    if !names.commit.is_empty() {
+        env.insert("MERIDIAN_GIT_COMMIT_SHA".to_owned(), names.commit.clone());
+    }
     if !names.public_domain.is_empty() {
         env.insert(
             "MERIDIAN_PUBLIC_DOMAIN".to_owned(),

@@ -82,7 +82,7 @@ pub async fn desired_for(
             placed.insert(key(svc.id));
             continue;
         }
-        match unit(&mut conn, vault, &svc, volume_from).await {
+        match unit(&mut conn, vault, server, &svc, volume_from).await {
             Ok(Some(unit)) => {
                 placed.insert(unit.key.clone());
                 desired.units.push(unit);
@@ -311,6 +311,7 @@ async fn elsewhere(
 async fn unit(
     conn: &mut PgConnection,
     vault: &Vault,
+    server: &Server,
     svc: &Service,
     volume_from: Option<Uuid>,
 ) -> Result<Option<Unit>, DesiredError> {
@@ -346,6 +347,8 @@ async fn unit(
         // The first domain added is the service's public one.
         public_domain: domains.first().cloned().unwrap_or_default(),
         private_domain: private_domain.clone(),
+        node: server.name.trim().to_owned(),
+        commit: d.commit_sha.clone().unwrap_or_default(),
     };
     let command = settings
         .start_command

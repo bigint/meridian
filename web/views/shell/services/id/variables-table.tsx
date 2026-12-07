@@ -187,7 +187,6 @@ export const VariablesTable = ({
         <span>
           Meridian also sets <span className="font-mono">PORT</span>,{" "}
           <span className="font-mono">MERIDIAN_SERVICE_NAME</span>,{" "}
-          <span className="font-mono">MERIDIAN_PROJECT_NAME</span>,{" "}
           <span className="font-mono">MERIDIAN_PRIVATE_DOMAIN</span>,{" "}
           <span className="font-mono">MERIDIAN_NODE_NAME</span>, for a built
           service <span className="font-mono">MERIDIAN_GIT_COMMIT_SHA</span>{" "}

@@ -284,7 +284,7 @@ fn names_host(value: &str, host: &str) -> bool {
 
 /// Rename a project
 ///
-/// A new name restarts its services with it in their variables.
+/// Its services keep running: nothing in them has the name.
 #[utoipa::path(
     patch,
     path = "/api/projects/{id}",
@@ -317,7 +317,7 @@ async fn update_project(
     };
     rename(&mut tx, id, name, now).await?;
     tx.commit().await?;
-    // Every service's desired state carries the project's name.
+    // Open pages show the new name.
     state.changed();
     Ok(StatusCode::NO_CONTENT)
 }

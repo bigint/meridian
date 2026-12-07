@@ -343,7 +343,6 @@ async fn unit(
     let private_domain = node::private_domain(&svc.name);
     let names = Names {
         service: svc.name.clone(),
-        project: svc.project_name.clone(),
         // The first domain added is the service's public one.
         public_domain: domains.first().cloned().unwrap_or_default(),
         private_domain: private_domain.clone(),

@@ -16,11 +16,7 @@ export const ProjectGeneralView = () => {
   );
   return (
     <SettingsTab title="General">
-      <NameCard
-        id={project.id}
-        name={project.name}
-        services={project.services.map((s) => s.name)}
-      />
+      <NameCard id={project.id} name={project.name} />
       <Card
         as="section"
         id="project"
@@ -49,11 +45,6 @@ export const ProjectGeneralView = () => {
                   </span>
                 ))
               )}
-            </dd>
-            <dt>Variable</dt>
-            <dd>
-              Every service runs with{" "}
-              <code>MERIDIAN_PROJECT_NAME={project.name}</code>
             </dd>
           </Facts>
         </CardBody>

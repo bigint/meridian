@@ -28,7 +28,6 @@ pub enum VariablesError {
 #[derive(Clone, Debug, Default)]
 pub struct Names {
     pub service: String,
-    pub project: String,
     /// The public domain it answers on; empty when it has none.
     pub public_domain: String,
     /// Its private name, `<service>.meridian.internal`, which every
@@ -50,7 +49,6 @@ pub fn env(
     let mut env = vars.clone();
     env.insert("PORT".to_owned(), settings.port.to_string());
     env.insert("MERIDIAN_SERVICE_NAME".to_owned(), names.service.clone());
-    env.insert("MERIDIAN_PROJECT_NAME".to_owned(), names.project.clone());
     env.insert(
         "MERIDIAN_PRIVATE_DOMAIN".to_owned(),
         names.private_domain.clone(),

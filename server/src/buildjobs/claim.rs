@@ -104,7 +104,6 @@ fn build_args(
         ("MERIDIAN_GIT_REPO", repo.to_owned()),
         (DEPLOYMENT_ID_ARG, d.id.to_string()),
         ("MERIDIAN_SERVICE_NAME", svc.name.clone()),
-        ("MERIDIAN_PROJECT_NAME", svc.project_name.clone()),
     ] {
         args.insert(name.to_owned(), value);
     }

@@ -571,7 +571,7 @@ export interface paths {
         head?: never;
         /**
          * Rename a project
-         * @description A new name restarts its services with it in their variables.
+         * @description Its services keep running: nothing in them has the name.
          */
         patch: operations["updateProject"];
         trace?: never;

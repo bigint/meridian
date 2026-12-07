@@ -13,8 +13,7 @@ export const createProject = (form: FormData) => {
   );
 };
 
-// renameProject gives project id a new name; its services restart to see
-// it as MERIDIAN_PROJECT_NAME.
+// renameProject gives project id a new name; its services keep running.
 export const renameProject = (id: string, form: FormData): Promise<void> => {
   return done(
     api.PATCH("/api/projects/{id}", {

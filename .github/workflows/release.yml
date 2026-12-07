@@ -2,7 +2,8 @@
 #
 # Releasing:
 #   1. Tag a commit on main vX.Y.Z and push the tag: the images take their
-#      version from it.
+#      version from it. A tag on any other commit, or of another shape,
+#      fails the `tag` job and builds nothing.
 #   2. The first time an image name is published, its GHCR package is
 #      private, and the `public` job fails naming it: make that package
 #      public in its settings on GitHub, then re-run the failed jobs.
@@ -23,6 +24,32 @@ concurrency:
 
 # Actions are pinned by commit; Dependabot moves the pins and their tags.
 jobs:
+  # Only a release tag on a commit of main is released: vX.Y.Z, or
+  # vX.Y.Z-pre for a pre-release. Nothing is built for any other.
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # All of history, so main's is here to look the commit up in.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the tag is a release on main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::$TAG isn't a release tag: vX.Y.Z, or vX.Y.Z-pre for a pre-release."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$TAG is on $GITHUB_SHA, which isn't on main."
+            exit 1
+          fi
+
   # Nothing is published from a commit that fails CI's checks.
   checks:
     uses: ./.github/workflows/ci.yml
@@ -36,6 +63,7 @@ jobs:
   # SBOM and full provenance. The layers come from CI's cache on main, for
   # both platforms; a release saves none, as no later tag could read it.
   build:
+    needs: tag
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:

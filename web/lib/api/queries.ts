@@ -100,6 +100,12 @@ export const queries = {
       queryKey: ["projects", id],
       queryFn: () => data(api.GET("/api/projects/{id}", path(id)))
     }),
+  // Which of a project's services reach which, by their variables.
+  projectLinks: (id: string) =>
+    queryOptions({
+      queryKey: ["projects", id, "links"],
+      queryFn: () => data(api.GET("/api/projects/{id}/links", path(id)))
+    }),
   service: (id: string) =>
     queryOptions({
       queryKey: ["services", id],

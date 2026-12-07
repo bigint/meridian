@@ -61,7 +61,10 @@ pub use history::{
 pub use jump::{JumpKind, JumpParams, JumpResult, JumpResults};
 pub use logs::{LogContainers, LogPlacement, LogSource, LogStream, LogView};
 pub use map::{GeoPoint, GetMapParams, MapHub, MapPath, MapSite, WorldMap};
-pub use projects::{LastDeploy, Project, ProjectDetail, ProjectInput, ProjectList, ProjectUpdate};
+pub use projects::{
+    LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList, ProjectUpdate,
+    ServiceLink,
+};
 pub use servers::{
     LocationRequest, LogShipping, PlacementInfo, ServerDetail, ServerList, ServerSummary,
 };

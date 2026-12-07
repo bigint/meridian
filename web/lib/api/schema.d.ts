@@ -576,6 +576,28 @@ export interface paths {
         patch: operations["updateProject"];
         trace?: never;
     };
+    "/api/projects/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which of a project's services reach which
+         * @description A link is a service's variable whose value names another service of the
+         *     project at its private name, `<service>.meridian.internal`. Only the
+         *     variables' names are answered, never their values.
+         */
+        get: operations["getProjectLinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{id}/services": {
         parameters: {
             query?: never;
@@ -1624,6 +1646,9 @@ export interface components {
         ProjectInput: {
             name: string;
         };
+        ProjectLinks: {
+            links: components["schemas"]["ServiceLink"][];
+        };
         ProjectList: {
             projects: components["schemas"]["Project"][];
         };
@@ -1861,6 +1886,21 @@ export interface components {
             port?: number | null;
             registry?: components["schemas"]["RegistryCredentials"] | null;
         };
+        /** @description One service of a project reaching another at its private name. */
+        ServiceLink: {
+            /**
+             * Format: uuid
+             * @description The service whose variables name the other.
+             */
+            from: string;
+            /**
+             * Format: uuid
+             * @description The service they name.
+             */
+            to: string;
+            /** @description The names of the variables that name it, by name. Never their values. */
+            variables: string[];
+        };
         ServiceNodesInput: {
             /**
              * @description The nodes to run it on, by server id, each a live node: at least
@@ -1958,6 +1998,13 @@ export interface components {
             status: components["schemas"]["DeploymentStatus"] | null;
             /** @description Its public domain: the first one added. */
             domain: string | null;
+            /**
+             * Format: int64
+             * @description The port it listens on, at its private name too.
+             */
+            port: number;
+            /** @description Whether it keeps a volume, and so runs on one node. */
+            volume: boolean;
         };
         SessionInfo: {
             user: components["schemas"]["User"];
@@ -2909,6 +2956,28 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getProjectLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The links. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectLinks"];
+                };
             };
         };
     };

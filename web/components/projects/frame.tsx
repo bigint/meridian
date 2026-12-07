@@ -14,6 +14,7 @@ import { pluralize } from "@/lib/text";
 import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 import { healthOf } from "./data";
 import { HealthBadge } from "./parts";
+import { placesOf, serversIn } from "./where";
 
 type Project = components["schemas"]["ProjectDetail"];
 
@@ -51,9 +52,11 @@ export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
   const id = useIdParam();
   const read = useQuery(queries.project(id));
   const board = useQuery(queries.board({ project: id }));
+  const map = useQuery(queries.map({}));
   const project = read.data;
-  // The header names the servers its services run on, from the board.
-  if (!project || !settled([board])) {
+  // The header counts the servers its services run on, from the board, and
+  // their places, from the map.
+  if (!project || !settled([board, map])) {
     return (
       <div data-wide="">
         <Pending queries={[read]} />
@@ -72,9 +75,6 @@ export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
         .map((c) => c.server_id)
     )
   ];
-  const serverName = (sid: string) =>
-    board.data?.servers.find((s) => s.id === sid)?.short_name ??
-    `server ${sid}`;
   const domains = new Set(
     services.flatMap((s) => (s.domain ? [s.domain] : []))
   );
@@ -103,12 +103,9 @@ export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
             {serverIds.length > 0 && (
               <span>
                 on{" "}
-                {serverIds.map((sid, i) => (
-                  <span key={sid}>
-                    {i > 0 && ", "}
-                    <Link href={`/servers/${sid}`}>{serverName(sid)}</Link>
-                  </span>
-                ))}
+                <Link href="/map">
+                  {serversIn(serverIds, placesOf(map.data))}
+                </Link>
               </span>
             )}
             {domains.size > 0 && (

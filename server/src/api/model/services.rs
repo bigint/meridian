@@ -30,6 +30,10 @@ pub struct ServiceSummary {
     /// Its public domain: the first one added.
     #[schema(required)]
     pub domain: Option<String>,
+    /// The port it listens on, at its private name too.
+    pub port: i64,
+    /// Whether it keeps a volume, and so runs on one node.
+    pub volume: bool,
 }
 
 // A missing name reads as blank, which the handler refuses. No `Debug`:

@@ -728,6 +728,28 @@ paths:
       responses:
         '204':
           description: Saved.
+  /api/projects/{id}/links:
+    get:
+      summary: Which of a project's services reach which
+      description: |-
+        A link is a service's variable whose value names another service of the
+        project at its private name, `<service>.meridian.internal`. Only the
+        variables' names are answered, never their values.
+      operationId: getProjectLinks
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The links.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectLinks'
   /api/projects/{id}/services:
     post:
       summary: Make a service and queue its first deployment
@@ -2687,6 +2709,15 @@ components:
       properties:
         name:
           type: string
+    ProjectLinks:
+      type: object
+      required:
+      - links
+      properties:
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceLink'
     ProjectList:
       type: object
       required:
@@ -3183,6 +3214,27 @@ components:
           - $ref: '#/components/schemas/RegistryCredentials'
             description: For an image from a private registry, what it takes to pull it.
           - type: 'null'
+    ServiceLink:
+      type: object
+      description: One service of a project reaching another at its private name.
+      required:
+      - from
+      - to
+      - variables
+      properties:
+        from:
+          type: string
+          format: uuid
+          description: The service whose variables name the other.
+        to:
+          type: string
+          format: uuid
+          description: The service they name.
+        variables:
+          type: array
+          items:
+            type: string
+          description: The names of the variables that name it, by name. Never their values.
     ServiceNodesInput:
       type: object
       required:
@@ -3318,6 +3370,8 @@ components:
       - source
       - status
       - domain
+      - port
+      - volume
       properties:
         id:
           type: string
@@ -3336,6 +3390,13 @@ components:
           - string
           - 'null'
           description: 'Its public domain: the first one added.'
+        port:
+          type: integer
+          format: int64
+          description: The port it listens on, at its private name too.
+        volume:
+          type: boolean
+          description: Whether it keeps a volume, and so runs on one node.
     SessionInfo:
       type: object
       required:

@@ -61,3 +61,19 @@ pub struct ProjectDetail {
     pub created_at: OffsetDateTime,
     pub services: Vec<ServiceSummary>,
 }
+
+/// One service of a project reaching another at its private name.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ServiceLink {
+    /// The service whose variables name the other.
+    pub from: Uuid,
+    /// The service they name.
+    pub to: Uuid,
+    /// The names of the variables that name it, by name. Never their values.
+    pub variables: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ProjectLinks {
+    pub links: Vec<ServiceLink>,
+}

@@ -1,5 +1,5 @@
-//! Projects: the list, making one, one with its services, renaming one,
-//! and deleting one.
+//! Projects: the list, making one, one with its services, which of its
+//! services reach which, renaming one, and deleting one.
 
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -13,13 +13,15 @@ use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use meridian_proto::node;
+
 use super::model::{
-    IdParams, LastDeploy, NamedRef, Project, ProjectDetail, ProjectInput, ProjectList,
-    ProjectUpdate, ServiceSummary,
+    IdParams, LastDeploy, NamedRef, Project, ProjectDetail, ProjectInput, ProjectLinks,
+    ProjectList, ProjectUpdate, ServiceLink, ServiceSummary,
 };
 use super::services::{MSG_BAD_NAME, is_unique};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
-use crate::deployments::Status;
+use crate::deployments::{self, Status};
 use crate::form::FieldErrors;
 use crate::service::{self, Settings, valid_name};
 use crate::store;
@@ -28,6 +30,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_projects, create_project))
         .routes(routes!(get_project, update_project, delete_project))
+        .routes(routes!(get_project_links))
 }
 
 /// Every project, by name
@@ -189,6 +192,8 @@ async fn get_project(
         services.push(ServiceSummary {
             id,
             name,
+            port: settings.0.port,
+            volume: settings.0.volume_path.is_some(),
             source: settings.0.source,
             status,
             domain,
@@ -200,6 +205,81 @@ async fn get_project(
         created_at,
         services,
     }))
+}
+
+/// Which of a project's services reach which
+///
+/// A link is a service's variable whose value names another service of the
+/// project at its private name, `<service>.meridian.internal`. Only the
+/// variables' names are answered, never their values.
+#[utoipa::path(
+    get,
+    path = "/api/projects/{id}/links",
+    operation_id = "getProjectLinks",
+    params(IdParams),
+    responses(
+        (status = 200, description = "The links.", body = ProjectLinks),
+    )
+)]
+async fn get_project_links(
+    State(state): State<AppState>,
+    Path(IdParams { id }): Path<IdParams>,
+) -> Result<Json<ProjectLinks>, ApiError> {
+    let mut conn = state.store.read().acquire().await?;
+    sqlx::query_scalar::<_, Uuid>("SELECT id FROM projects WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| ApiError::not_found("project"))?;
+    let services = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT id, name FROM services WHERE project_id = $1 ORDER BY name, id",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let hosts: Vec<(Uuid, String)> = services
+        .iter()
+        .map(|(id, name)| (*id, node::private_domain(name).to_lowercase()))
+        .collect();
+    let mut links = Vec::new();
+    for (from, _) in &services {
+        let vars = deployments::variables(&mut conn, &state.vault, *from)
+            .await
+            .map_err(ApiError::internal)?;
+        let values: Vec<(&String, String)> = vars
+            .iter()
+            .map(|(name, value)| (name, value.to_lowercase()))
+            .collect();
+        for (to, host) in &hosts {
+            if to == from {
+                continue;
+            }
+            let variables: Vec<String> = values
+                .iter()
+                .filter(|(_, value)| names_host(value, host))
+                .map(|(name, _)| (*name).clone())
+                .collect();
+            if !variables.is_empty() {
+                links.push(ServiceLink {
+                    from: *from,
+                    to: *to,
+                    variables,
+                });
+            }
+        }
+    }
+    Ok(Json(ProjectLinks { links }))
+}
+
+/// Whether `value` names `host` whole: not as the end of a longer name, as
+/// `my-api.meridian.internal` ends with `api.meridian.internal`.
+fn names_host(value: &str, host: &str) -> bool {
+    value.match_indices(host).any(|(at, _)| {
+        let before = value[..at].chars().next_back();
+        let after = value[at + host.len()..].chars().next();
+        let part = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '.';
+        !before.is_some_and(part) && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-')
+    })
 }
 
 /// Rename a project

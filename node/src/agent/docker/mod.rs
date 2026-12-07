@@ -145,6 +145,23 @@ impl Docker {
             .map(|sample| sample.map(Counters::of).map_err(DockerError::from))
     }
 
+    /// One stats sample, taken now, without the second Docker would wait a
+    /// stream's first rates for. `None` for a container that isn't running.
+    pub async fn stats_once(&self, id: &str) -> Result<Option<Counters>, DockerError> {
+        let options = StatsOptionsBuilder::new()
+            .stream(false)
+            .one_shot(true)
+            .build();
+        let mut samples = std::pin::pin!(self.api.stats(id, Some(options)));
+        let sample = timeout(DOCKER_TIMEOUT, samples.next())
+            .await
+            .map_err(|_| DockerError::Timeout)?;
+        match sample {
+            Some(sample) => Ok(Counters::of(sample?)),
+            None => Ok(None),
+        }
+    }
+
     /// The container's log lines, from where `from` says; with `follow`,
     /// every new one too until Docker ends the stream.
     pub fn logs(&self, id: &str, follow: bool, from: LogsFrom) -> LogReader {

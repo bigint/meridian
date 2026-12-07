@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use futures_util::{StreamExt as _, stream};
 use meridian_proto::agent::telemetry::{ContainerRow, HostRow, Ids};
 use meridian_proto::runtime::report;
 use time::OffsetDateTime;
@@ -11,12 +12,13 @@ use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
 use super::shipper::Shipper;
-use crate::agent::containers::{label_ids, short};
+use crate::agent::containers::{classify, label_ids, short};
 use crate::agent::docker::{Counters, Docker, DockerError};
 use crate::agent::host::HostMetrics;
-use crate::agent::hub::StatsHub;
 
 const COLLECT_EVERY: Duration = Duration::from_secs(10);
+/// Containers whose stats are taken at once.
+const STATS_AT_ONCE: usize = 8;
 
 /// What a container's rows carry beyond its stats, inspected once.
 #[derive(Debug, Clone, Copy)]
@@ -28,7 +30,6 @@ struct Meta {
 
 pub struct Metrics {
     docker: Docker,
-    hub: StatsHub,
     shipper: Shipper,
     /// Its own: the live sampler's measures 1-second windows.
     host: HostMetrics,
@@ -42,10 +43,9 @@ pub struct Metrics {
 }
 
 impl Metrics {
-    pub fn new(docker: Docker, hub: StatsHub, shipper: Shipper) -> Self {
+    pub fn new(docker: Docker, shipper: Shipper) -> Self {
         Self {
             docker,
-            hub,
             shipper,
             host: HostMetrics::new(),
             prev: HashMap::new(),
@@ -55,10 +55,8 @@ impl Metrics {
         }
     }
 
-    /// Holds the hub's stats streams open and ships a tick's rows every 10
-    /// seconds until `stop`.
+    /// Ships a tick's rows every 10 seconds until `stop`.
     pub async fn run(mut self, stop: CancellationToken) {
-        let _streams = self.hub.acquire();
         self.host.reset().await;
         self.sample_net().await;
         let mut ticker = tokio::time::interval_at(Instant::now() + COLLECT_EVERY, COLLECT_EVERY);
@@ -92,13 +90,13 @@ impl Metrics {
             });
         }
 
-        let now = Instant::now();
-        let latest: HashMap<String, Counters> = self
-            .hub
-            .streams()
-            .iter()
-            .filter_map(|(id, samples)| Some((id.clone(), samples.borrow().latest(now)?)))
-            .collect();
+        let latest = tokio::select! {
+            () = stop.cancelled() => return,
+            latest = self.sample_containers() => latest,
+        };
+        let Some(latest) = latest else {
+            return;
+        };
         self.prev.retain(|id, _| latest.contains_key(id));
         self.meta.retain(|id, _| latest.contains_key(id));
         for (id, cur) in latest {
@@ -131,6 +129,62 @@ impl Metrics {
                 disk_write: per_second(rates.disk_write),
             });
         }
+    }
+
+    /// One stats sample of each running service container, a few at once;
+    /// none when Docker can't list them.
+    async fn sample_containers(&self) -> Option<HashMap<String, Counters>> {
+        let listed = match self.docker.list().await {
+            Ok(listed) => listed,
+            Err(err) => {
+                tracing::warn!(
+                    error = report(&err),
+                    "collect metrics: cannot list containers"
+                );
+                return None;
+            }
+        };
+        let ids = listed
+            .into_iter()
+            .filter(|c| {
+                c.state == "running"
+                    && classify(&c.labels).is_some()
+                    && !label_ids(&c.labels).service.is_nil()
+            })
+            .map(|c| c.id);
+        let docker = &self.docker;
+        let samples: Vec<_> = stream::iter(ids)
+            .map(|id| async move {
+                let sample = docker.stats_once(&id).await;
+                (id, sample)
+            })
+            .buffer_unordered(STATS_AT_ONCE)
+            .collect()
+            .await;
+        let mut latest = HashMap::new();
+        let mut failed = 0;
+        let mut first_error = None;
+        for (id, sample) in samples {
+            match sample {
+                Ok(Some(counters)) => {
+                    latest.insert(id, counters);
+                }
+                // Stopped or removed since the list.
+                Ok(None) | Err(DockerError::NotFound) => {}
+                Err(err) => {
+                    failed += 1;
+                    first_error.get_or_insert_with(|| report(&err));
+                }
+            }
+        }
+        if let Some(first_error) = first_error {
+            tracing::warn!(
+                containers = failed,
+                first_error,
+                "collect metrics: cannot read containers' stats"
+            );
+        }
+        Some(latest)
     }
 
     /// Reads the host's network counters and returns the rates since the

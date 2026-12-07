@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use futures_util::{StreamExt as _, stream};
 use meridian_proto::agent::snapshot::{Container, DEFAULT_INTERVAL, MAX_SNAPSHOT_BYTES, Snapshot};
 use meridian_proto::agent::telemetry::{SourceHealth, Table};
 use meridian_proto::container::DEPLOYMENT_ID_LABEL;
@@ -11,6 +12,9 @@ use crate::agent::config::Config;
 use crate::agent::containers::{classify, label_id};
 use crate::agent::docker::{Docker, DockerError};
 use crate::agent::host;
+
+/// Containers inspected at once.
+const INSPECT_AT_ONCE: usize = 8;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SnapshotError {
@@ -62,14 +66,22 @@ pub async fn take(
 }
 
 async fn containers(docker: &Docker) -> Result<Vec<Container>, DockerError> {
+    // The list only decides what to inspect; what is reported comes from
+    // the inspect.
+    let ids = docker
+        .list()
+        .await?
+        .into_iter()
+        .filter(|listed| classify(&listed.labels).is_some())
+        .map(|listed| listed.id);
+    let answers: Vec<_> = stream::iter(ids)
+        .map(|id| async move { docker.inspect(&id).await })
+        .buffer_unordered(INSPECT_AT_ONCE)
+        .collect()
+        .await;
     let mut out = Vec::new();
-    for listed in docker.list().await? {
-        // The list only decides what to inspect; what is reported comes from
-        // the inspect.
-        if classify(&listed.labels).is_none() {
-            continue;
-        }
-        let inspected = match docker.inspect(&listed.id).await {
+    for answer in answers {
+        let inspected = match answer {
             Ok(inspected) => inspected,
             // Removed between the list and the inspect.
             Err(DockerError::NotFound) => continue,

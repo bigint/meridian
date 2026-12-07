@@ -63,16 +63,10 @@ impl Agent {
         );
 
         let hub = StatsHub::new(docker.clone());
-        let live = live::start(
-            &config,
-            &server,
-            docker.clone(),
-            hub.clone(),
-            shutdown.clone(),
-        )
-        .context("start the live line")?;
+        let live = live::start(&config, &server, docker.clone(), hub, shutdown.clone())
+            .context("start the live line")?;
         let (collection, collecting) =
-            collect::start(&config, &server, docker.clone(), hub, shutdown.clone())
+            collect::start(&config, &server, docker.clone(), shutdown.clone())
                 .await
                 .context("start collection")?;
 

@@ -1,6 +1,6 @@
 //! Docker stats streams, one for each running Meridian container, open
-//! while anyone uses them: the live sampler while someone watches, and the
-//! collector while Meridian keeps history. Both read the same streams.
+//! only while the live sampler has someone watching. History takes its own
+//! one-shot samples instead, so nothing streams while nobody watches.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -146,11 +146,6 @@ impl Samples {
             (Some(prev), Some(cur)) if self.fresh(now) => cur.since(&prev).map(|r| r.frame(id)),
             _ => None,
         }
-    }
-
-    /// The newest sample, unless there is none or the stream stalled.
-    pub fn latest(&self, now: Instant) -> Option<Counters> {
-        self.cur.filter(|_| self.fresh(now))
     }
 }
 

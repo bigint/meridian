@@ -107,15 +107,22 @@ export const StatGrid = ({
 };
 
 // Charts side by side, as many across as fit at 420px or more.
+// pairs lays the charts two across (one on narrow screens), for a grid of
+// four that would leave one alone at three across.
 export const ChartGrid = ({
   label,
+  pairs,
   children
 }: {
   label: string;
+  pairs?: boolean;
   children: React.ReactNode;
 }) => {
   return (
-    <section className="grid-cols-charts grid gap-4" aria-label={label}>
+    <section
+      className={`grid gap-4 ${pairs ? "lg:grid-cols-2" : "grid-cols-charts"}`}
+      aria-label={label}
+    >
       {children}
     </section>
   );

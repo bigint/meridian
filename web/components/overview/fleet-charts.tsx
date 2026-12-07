@@ -82,7 +82,7 @@ export const FleetCharts = ({
   const on = servers.length ? ` on ${pluralize(servers.length, "server")}` : "";
 
   return (
-    <ChartGrid label="Fleet charts">
+    <ChartGrid label="Fleet charts" pairs>
       <Chart
         title="Requests across all services"
         value={`${formatValue(requests ? averagePerMinute(countOf(requests.points, series.step), windowOf(range, series)) : null, "count")} req/min`}
@@ -90,6 +90,19 @@ export const FleetCharts = ({
         kind="bars"
         unit="req/min"
         series={statuses}
+        {...at}
+      />
+      <Chart
+        title="Response time, all services"
+        value={p95 != null ? `${formatValue(p95, "ms")} p95` : undefined}
+        sub={
+          p50 != null && p99 != null
+            ? `latest p50 ${formatValue(p50, "ms")} · p99 ${formatValue(p99, "ms")}`
+            : undefined
+        }
+        kind="line"
+        unit="ms"
+        series={latency}
         {...at}
       />
       <Chart
@@ -123,19 +136,6 @@ export const FleetCharts = ({
         max={now?.total}
         limit={limit}
         series={memorySeries}
-        {...at}
-      />
-      <Chart
-        title="Response time, all services"
-        value={p95 != null ? `${formatValue(p95, "ms")} p95` : undefined}
-        sub={
-          p50 != null && p99 != null
-            ? `latest p50 ${formatValue(p50, "ms")} · p99 ${formatValue(p99, "ms")}`
-            : undefined
-        }
-        kind="line"
-        unit="ms"
-        series={latency}
         {...at}
       />
     </ChartGrid>

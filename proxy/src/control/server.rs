@@ -47,6 +47,8 @@ pub struct ControlState {
     /// Keeps each service's deploys and removes in the order they came,
     /// health checks included.
     pub services: Arc<ServiceLocks>,
+    /// The id meridian-node made this proxy with.
+    pub instance: Arc<str>,
 }
 
 impl ControlState {
@@ -126,6 +128,7 @@ pub fn router(ctx: ControlState) -> Router {
         .route("/services", get(list))
         .route("/services/{name}", put(deploy).delete(remove))
         .route("/mesh", put(set_mesh))
+        .route("/instance", get(instance))
         .with_state(ctx)
 }
 
@@ -309,6 +312,10 @@ async fn remove(
 
 async fn list(State(ctx): State<ControlState>) -> Json<Vec<Service>> {
     Json(ctx.table.services())
+}
+
+async fn instance(State(ctx): State<ControlState>) -> Json<String> {
+    Json(ctx.instance.to_string())
 }
 
 async fn set_mesh(State(ctx): State<ControlState>, body: Body) -> ApiResult<StatusCode> {

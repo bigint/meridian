@@ -3,13 +3,10 @@
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
 
-use bollard::models::{
-    EndpointSettings, Ipam, IpamConfig, NetworkConnectRequest, NetworkCreateRequest, NetworkInspect,
-};
+use bollard::models::{Ipam, IpamConfig, NetworkCreateRequest, NetworkInspect};
 use bollard::query_parameters::InspectNetworkOptions;
 
-use super::container::ipam;
-use super::{DockerError, Engine, api, short, status};
+use super::{DockerError, Engine, api, status};
 
 impl Engine {
     /// Makes bridge network `name` unless it exists, with its bridge on the
@@ -85,28 +82,6 @@ impl Engine {
             .await
             .map_err(|err| api(format!("inspect network {name}"), err))?;
         Ok(gateway(&configs(made)))
-    }
-
-    /// Attaches container `id` to network `name`, as `docker network
-    /// connect` does, at `address` when there is one, else at the first
-    /// free one.
-    pub async fn connect_network(
-        &self,
-        name: &str,
-        id: &str,
-        address: Option<Ipv4Addr>,
-    ) -> Result<(), DockerError> {
-        let request = NetworkConnectRequest {
-            container: id.to_owned(),
-            endpoint_config: address.map(|address| EndpointSettings {
-                ipam_config: Some(ipam(address)),
-                ..Default::default()
-            }),
-        };
-        self.docker
-            .connect_network(name, request)
-            .await
-            .map_err(|err| api(format!("connect {} to {name}", short(id)), err))
     }
 }
 

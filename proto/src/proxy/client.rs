@@ -66,6 +66,12 @@ impl ControlClient {
         decode(&self.call::<()>(Method::GET, "/services", None).await?)
     }
 
+    /// The id meridian-node made the proxy with, [`super::INSTANCE_ENV`];
+    /// empty for one made without.
+    pub async fn instance(&self) -> Result<String, ControlError> {
+        decode(&self.call::<()>(Method::GET, "/instance", None).await?)
+    }
+
     /// Replaces the remote routes, the peers and the region.
     pub async fn set_mesh(&self, mesh: &Mesh) -> Result<(), ControlError> {
         self.call(Method::PUT, "/mesh", Some(mesh)).await.map(drop)

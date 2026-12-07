@@ -4,7 +4,8 @@
 //! old container (after it, for a unit with a volume) and switches the
 //! proxy to it once healthy, removes what
 //! Meridian no longer wants, keeps the proxy and the cloudflared connector
-//! running, answers its containers' DNS with services' private names, and
+//! running, keeps the private DNS that answers its containers with
+//! services' private names running in a container of its own, and
 //! posts each unit's outcome to `/agent/reports`. Once a day it deletes the
 //! untagged images nothing uses. A service with a volume
 //! moving to another node takes its data along, through Meridian. Its state file holds the
@@ -45,6 +46,8 @@ const INTERVAL: Duration = Duration::from_secs(5);
 const STATE_PATH: &str = "/var/lib/meridian-node/state.json";
 /// The proxy's image without a tag; a release runs the proxy of its own version.
 pub const PROXY_REPO: &str = "ghcr.io/bigint/meridian-proxy";
+/// meridian-node's own image without a tag, which the private DNS runs.
+pub const NODE_REPO: &str = "ghcr.io/bigint/meridian-node";
 /// The host's name when meridian-node runs in a container, as the installer mounts it.
 const HOST_HOSTNAME_FILE: &str = "/host/etc/hostname";
 /// The kernel's own hostname, which is what `uname` says.
@@ -61,6 +64,9 @@ pub struct Config {
     pub meridian: meridian::Config,
     /// `MERIDIAN_PROXY_IMAGE`, else the proxy of this release.
     pub proxy_image: String,
+    /// `MERIDIAN_NODE_IMAGE`, the image meridian-node runs from, else this
+    /// release's: the private DNS runs it too.
+    pub node_image: String,
     /// The host's name, which names this node in its lock.
     pub hostname: String,
 }
@@ -72,6 +78,10 @@ impl Config {
             proxy_image: env_or(
                 "MERIDIAN_PROXY_IMAGE",
                 &format!("{PROXY_REPO}:{}", crate::version()),
+            ),
+            node_image: env_or(
+                "MERIDIAN_NODE_IMAGE",
+                &format!("{NODE_REPO}:{}", crate::version()),
             ),
             hostname: hostname(),
         })
@@ -85,6 +95,11 @@ pub enum NodeError {
     Meridian(#[from] MeridianError),
     #[error(transparent)]
     State(#[from] StateError),
+}
+
+/// Runs the private DNS, `meridian-node dns`, until `shutdown`.
+pub async fn dns(shutdown: CancellationToken) {
+    dns::run(shutdown).await;
 }
 
 /// Runs `meridian-node` until `shutdown`: polls, applies and reports every

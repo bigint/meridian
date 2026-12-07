@@ -157,7 +157,7 @@ impl Node {
             api: NodeApi::new(meridian, transfer),
             engine,
             firewall: Firewall::new(shutdown.clone()),
-            dns: Dns::new(shutdown.clone()),
+            dns: Dns::new(config.node_image, shutdown.clone()),
             gateway: None,
             volumes_dropped: BTreeSet::new(),
             volumes_kept: HashMap::new(),
@@ -200,7 +200,8 @@ impl Node {
     /// their private DNS and the node is in the tunnel before the first
     /// fetch, which may take a while to fail while Meridian can't be
     /// reached. Then brings the proxy to the configured image before any
-    /// deploy, [`Node::upgrade_proxy`]; a failed upgrade is only logged.
+    /// deploy, [`Node::upgrade_proxy`], and the private DNS to this
+    /// release's; a failed upgrade is only logged.
     pub async fn start(&mut self) {
         if self.keep_serving().await.is_err() {
             return;
@@ -208,20 +209,29 @@ impl Node {
         if let Err(err) = self.upgrade_proxy().await {
             tracing::warn!("{}", report(&err));
         }
+        if self.gateway.is_some() {
+            self.dns.upgrade(&self.engine).await;
+        }
     }
 
     /// Replaces the proxy with one from the configured image when
-    /// [`Proxy::outdated`] says so. This node's tunnel connectors stop
-    /// first, so Cloudflare sends its requests to the other nodes until a
-    /// proxy answers again, and are noted in the state, [`State::paused`],
-    /// before they do. They start again behind whichever proxy answers
-    /// then, the new one or one from the old image; when none does, or the
-    /// upgrade was cut short, [`Node::keep_serving`] starts them once one
-    /// does, while Meridian can't be reached too.
+    /// [`Proxy::outdated`] says so. When the new one starts beside the old
+    /// one, the node stays in the tunnel. Else this node's tunnel
+    /// connectors stop first, so Cloudflare sends its requests to the other
+    /// nodes until a proxy answers again, and are noted in the state,
+    /// [`State::paused`], before they do. They start again behind whichever
+    /// proxy answers then, the new one or one from the old image; when none
+    /// does, or the upgrade was cut short, [`Node::keep_serving`] starts
+    /// them once one does, while Meridian can't be reached too.
     async fn upgrade_proxy(&mut self) -> Result<(), PassError> {
-        let Some(old) = self.proxy().outdated(&self.shutdown).await? else {
+        let Some(upgrade) = self.proxy().outdated(&self.shutdown).await? else {
             return Ok(());
         };
+        if upgrade.beside {
+            let upgraded = self.proxy().upgrade(&upgrade, &self.shutdown).await;
+            self.check_cancelled()?;
+            return Ok(upgraded?);
+        }
         let running = tunnel::ours(&self.engine)
             .await
             .map_err(ProxyError::from)?
@@ -240,7 +250,7 @@ impl Node {
         }
         self.store.save(&self.state).await?;
         let upgraded = match tunnel::pause(&self.engine).await {
-            Ok(_) => self.proxy().upgrade(&old, &self.shutdown).await,
+            Ok(_) => self.proxy().upgrade(&upgrade, &self.shutdown).await,
             Err(err) => Err(err.into()),
         };
         self.check_cancelled()?;
@@ -721,7 +731,7 @@ impl Node {
     async fn serve_network(&mut self, subnet: Option<&str>) -> Result<(), PassError> {
         let Some(subnet) = subnet else {
             self.gateway = None;
-            self.dns.stop();
+            self.dns.stop(&self.engine).await;
             return Ok(());
         };
         self.gateway = self
@@ -730,10 +740,10 @@ impl Node {
             .await
             .map_err(PassError::Network)?;
         if let Some(gateway) = self.gateway {
-            self.dns.serve(gateway, subnet).await;
+            self.dns.serve(&self.engine, gateway, subnet).await;
         } else {
             tracing::warn!("network {NETWORK} has no IPv4 gateway: no private DNS");
-            self.dns.stop();
+            self.dns.stop(&self.engine).await;
         }
         Ok(())
     }
@@ -1018,22 +1028,13 @@ impl Node {
     /// next report. A node without a running proxy has nothing to give it
     /// to: its first deploy, or its tunnel connector, makes one.
     async fn apply_routes(&mut self, mesh: Mesh) -> Result<(), ProxyError> {
-        let Some(proxy) = self
-            .engine
-            .inspect(meridian_proto::container::PROXY_NAME)
-            .await?
-        else {
+        let Some(ip) = self.proxy().listener().await? else {
             return Ok(());
         };
-        if proxy.state != ContainerState::Running {
-            return Ok(());
-        }
-        if let Some(ip) = proxy.addresses.get(NETWORK) {
-            let listener = format!("{ip}:{PROXY_PEER_PORT}");
-            if self.state.proxy.as_ref() != Some(&listener) {
-                self.state.proxy = Some(listener);
-                self.state.proxy_sent = false;
-            }
+        let listener = format!("{ip}:{PROXY_PEER_PORT}");
+        if self.state.proxy.as_ref() != Some(&listener) {
+            self.state.proxy = Some(listener);
+            self.state.proxy_sent = false;
         }
         if self.mesh_applied.as_ref() != Some(&mesh) {
             self.proxy().set_mesh(&mesh).await?;

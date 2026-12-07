@@ -244,7 +244,7 @@ async fn reconcile(
 fn live_ids(listed: &[Listed]) -> HashSet<String> {
     let mut ids: Vec<&str> = listed
         .iter()
-        .filter(|c| c.state == "running" && classify(&c.name, &c.labels).is_some())
+        .filter(|c| c.state == "running" && classify(&c.labels).is_some())
         .map(|c| c.id.as_str())
         .collect();
     ids.sort_unstable();

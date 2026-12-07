@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bollard::container::LogOutput;
 use bollard::models::{
-    ContainerCreateBody, ContainerUpdateBody, EndpointIpamConfig, EndpointSettings,
+    ContainerCreateBody, ContainerUpdateBody, EndpointIpamConfig, EndpointSettings, HealthConfig,
     HealthStatusEnum, HostConfig, HostConfigLogConfig, NetworkingConfig, RestartPolicy,
     RestartPolicyNameEnum,
 };
@@ -110,8 +110,22 @@ pub struct Details {
     pub labels: HashMap<String, String>,
     /// Its restart policy.
     pub restart: Restart,
+    /// Its network mode: a network's name, `host`, or `container:<id>` for
+    /// one that joins another container's network.
+    pub network_mode: String,
     /// Its address on each network it is on, by network name.
     pub addresses: HashMap<String, String>,
+}
+
+impl Details {
+    /// When it last started, as a time; none when Docker doesn't say.
+    pub fn started(&self) -> Option<time::OffsetDateTime> {
+        time::OffsetDateTime::parse(
+            &self.started_at,
+            &time::format_description::well_known::Rfc3339,
+        )
+        .ok()
+    }
 }
 
 /// When Docker restarts a container.
@@ -169,7 +183,8 @@ pub struct Spec {
     pub binds: Vec<String>,
     /// It publishes no port on the host: what reaches it comes over
     /// `network`, the tunnel connector and other nodes over the tailnet
-    /// included.
+    /// included. `host`, or `container:<id>` to join another container's
+    /// network, which takes no address or alias of its own.
     pub network: String,
     /// Its IPv4 address on `network`, the same each time it is made; none
     /// lets Docker pick the first free one. Only a network made on a
@@ -188,6 +203,8 @@ pub struct Spec {
     /// before killing it; none keeps Docker's 10 seconds.
     pub stop_timeout: Option<Duration>,
     pub limits: Limits,
+    /// Whether the image's own health check runs.
+    pub healthcheck: bool,
 }
 
 /// How much of its host a container may use; each one that is none has no
@@ -248,6 +265,7 @@ impl Engine {
                 .restart_policy
                 .as_ref()
                 .map_or(Restart::No, Restart::parse),
+            network_mode: host.network_mode.unwrap_or_default(),
             addresses,
         }))
     }
@@ -311,11 +329,27 @@ impl Engine {
     /// are rotated at 10 MB, three files kept: Docker's default keeps them
     /// forever.
     pub async fn create(&self, name: &str, spec: Spec) -> Result<String, DockerError> {
+        // Only a network of its own gives it an endpoint.
+        let endpoint =
+            (spec.network != "host" && !spec.network.starts_with("container:")).then(|| {
+                HashMap::from([(
+                    spec.network.clone(),
+                    EndpointSettings {
+                        aliases: (!spec.aliases.is_empty()).then_some(spec.aliases),
+                        ipam_config: spec.address.map(ipam),
+                        ..Default::default()
+                    },
+                )])
+            });
         let body = ContainerCreateBody {
             image: Some(spec.image),
             cmd: (!spec.cmd.is_empty()).then_some(spec.cmd),
             env: Some(spec.env),
             labels: Some(spec.labels),
+            healthcheck: (!spec.healthcheck).then(|| HealthConfig {
+                test: Some(vec!["NONE".to_owned()]),
+                ..Default::default()
+            }),
             stop_timeout: spec
                 .stop_timeout
                 .map(|timeout| i64::try_from(timeout.as_secs()).unwrap_or(i64::MAX)),
@@ -330,7 +364,7 @@ impl Engine {
                         ("max-file".to_owned(), "3".to_owned()),
                     ])),
                 }),
-                network_mode: Some(spec.network.clone()),
+                network_mode: Some(spec.network),
                 dns: (!spec.dns.is_empty())
                     .then(|| spec.dns.iter().map(ToString::to_string).collect()),
                 memory: spec.limits.memory,
@@ -339,15 +373,8 @@ impl Engine {
                 pids_limit: spec.limits.pids,
                 ..Default::default()
             }),
-            networking_config: Some(NetworkingConfig {
-                endpoints_config: Some(HashMap::from([(
-                    spec.network,
-                    EndpointSettings {
-                        aliases: (!spec.aliases.is_empty()).then_some(spec.aliases),
-                        ipam_config: spec.address.map(ipam),
-                        ..Default::default()
-                    },
-                )])),
+            networking_config: endpoint.map(|endpoints| NetworkingConfig {
+                endpoints_config: Some(endpoints),
             }),
             ..Default::default()
         };

@@ -13,6 +13,11 @@ use serde::{Deserialize, Serialize};
 /// Where `meridian-proxy run` listens. meridian-node shares the directory
 /// with the proxy's container through a volume.
 pub const SOCKET: &str = "/run/meridian-proxy/control.sock";
+/// The environment variable meridian-node gives each proxy it makes a
+/// fresh id in, which the proxy answers `GET /instance` with: while a new
+/// proxy starts beside the old one, meridian-node knows by it which of the
+/// two holds the control socket.
+pub const INSTANCE_ENV: &str = "MERIDIAN_PROXY_INSTANCE";
 
 /// How long the proxy lets the requests on a target it no longer routes to
 /// finish, after a deploy or a remove. It answers only once they have.

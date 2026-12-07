@@ -66,7 +66,7 @@ async fn containers(docker: &Docker) -> Result<Vec<Container>, DockerError> {
     for listed in docker.list().await? {
         // The list only decides what to inspect; what is reported comes from
         // the inspect.
-        if classify(&listed.name, &listed.labels).is_none() {
+        if classify(&listed.labels).is_none() {
             continue;
         }
         let inspected = match docker.inspect(&listed.id).await {
@@ -75,7 +75,7 @@ async fn containers(docker: &Docker) -> Result<Vec<Container>, DockerError> {
             Err(DockerError::NotFound) => continue,
             Err(err) => return Err(err),
         };
-        let Some(class) = classify(&inspected.name, &inspected.labels) else {
+        let Some(class) = classify(&inspected.labels) else {
             continue;
         };
         out.push(Container {

@@ -153,6 +153,7 @@ impl<'a> Target<'a> {
             cap_drop: CAP_DROP.map(str::to_owned).to_vec(),
             stop_timeout: None,
             limits: self.limits(host_cpus),
+            healthcheck: true,
         };
         labels.insert(SPEC_HASH_LABEL.to_owned(), spec_hash(&spec, unit));
         Spec { labels, ..spec }

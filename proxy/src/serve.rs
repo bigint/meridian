@@ -14,6 +14,12 @@
 //! addresses meridian-node last set, saved in `mesh.json`; a proxy that
 //! has none yet trusts no peer there.
 //!
+//! Both listeners take `SO_REUSEPORT`: during an upgrade the new proxy
+//! starts beside the old one in the network both join, takes its share of
+//! new connections at once, and the old one stops once the new one
+//! answers on the control socket, which the new one binds last, in place
+//! of the old one's.
+//!
 //! Client connections are capped as [`Budget`] has it: three quarters for
 //! the tunnel, which carries every visitor that reaches this node, and a
 //! quarter for the mesh, so a flood through Cloudflare can't shut out other
@@ -23,7 +29,7 @@ use std::convert::Infallible;
 use std::fs::Permissions;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,7 +39,7 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
-use socket2::{SockRef, TcpKeepalive};
+use socket2::{Domain, SockRef, Socket, TcpKeepalive, Type};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, UnixListener};
 use tokio::sync::Semaphore;
@@ -52,7 +58,7 @@ use crate::table::Table;
 use crate::trace::Region;
 use crate::trust::{Connector, MeshPeers, Trust};
 use meridian_proto::node::PROXY_PEER_PORT;
-use meridian_proto::proxy::{SHUTDOWN_GRACE, SOCKET};
+use meridian_proto::proxy::{INSTANCE_ENV, SHUTDOWN_GRACE, SOCKET};
 use meridian_proto::runtime::{report, version};
 
 /// The listener for this node's Cloudflare Tunnel connector.
@@ -71,6 +77,9 @@ const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
 /// The pause after an accept that failed for want of file descriptors, so
 /// the loop doesn't spin until some close.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
+/// How many connections wait to be accepted on a listener, as tokio's own
+/// `bind` has it.
+const BACKLOG: i32 = 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServeError {
@@ -87,9 +96,10 @@ pub enum ServeError {
 }
 
 /// Serves until `shutdown` is cancelled, then gives connections up to
-/// [`SHUTDOWN_GRACE`] and removes the control socket. Should the control
-/// socket's server stop first, it shuts down the same way and fails, so
-/// its supervisor starts it again.
+/// [`SHUTDOWN_GRACE`] and removes the control socket, unless a proxy that
+/// took over bound it again. Should the control socket's server stop
+/// first, it shuts down the same way and fails, so its supervisor starts it
+/// again.
 pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), ServeError> {
     // Restored without health checks: the containers may still be starting.
     let table = Arc::new(Table::new());
@@ -103,9 +113,10 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
     let region = Arc::new(Region::new(mesh.region.as_deref()));
 
     let budget = Budget::raise();
-    let control = bind_socket(Path::new(SOCKET)).await?;
-    let tunnel = bind(TUNNEL).await?;
-    let mesh = bind(MESH).await?;
+    let tunnel = bind(TUNNEL)?;
+    let mesh = bind(MESH)?;
+    // Last: once it answers here, it takes connections.
+    let (control, socket) = bind_socket(Path::new(SOCKET)).await?;
 
     let backends = Arc::new(Semaphore::new(budget.backends));
     let client = upstream_client(backends);
@@ -136,6 +147,7 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
         health: HealthClient::new(),
         changes: Arc::default(),
         services: Arc::default(),
+        instance: std::env::var(INSTANCE_ENV).unwrap_or_default().into(),
     };
     let mut control = tokio::spawn(
         axum::serve(control, router(control_state))
@@ -170,12 +182,7 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
     // At shutdown it ends beside the listeners; before, it failed.
     let control_failed = control_ended.is_some() && !shutdown.is_cancelled();
     close(listening.conns, control_ended, control).await;
-    match tokio::fs::remove_file(SOCKET).await {
-        Err(err) if err.kind() != io::ErrorKind::NotFound => {
-            tracing::warn!(error = %report(&err), "remove control socket");
-        }
-        _ => {}
-    }
+    remove_socket(Path::new(SOCKET), socket).await;
     if control_failed {
         return Err(ServeError::ControlStopped);
     }
@@ -218,15 +225,35 @@ fn server_builder() -> http1::Builder {
     builder
 }
 
-async fn bind(addr: SocketAddr) -> Result<TcpListener, ServeError> {
-    TcpListener::bind(addr)
-        .await
-        .map_err(|source| ServeError::Bind { addr, source })
+/// Listens on `addr` with `SO_REUSEPORT`, beside a proxy that already
+/// does.
+fn bind(addr: SocketAddr) -> Result<TcpListener, ServeError> {
+    let listen = || -> io::Result<TcpListener> {
+        let socket = Socket::new(Domain::for_address(addr), Type::STREAM, None)?;
+        socket.set_reuse_address(true)?;
+        socket.set_reuse_port(true)?;
+        socket.set_nonblocking(true)?;
+        socket.bind(&addr.into())?;
+        socket.listen(BACKLOG)?;
+        TcpListener::from_std(socket.into())
+    };
+    listen().map_err(|source| ServeError::Bind { addr, source })
 }
 
-/// Listens on the control socket: its directory created with mode 0755, a
-/// stale socket removed, and the socket itself chmodded to 0600.
-async fn bind_socket(path: &Path) -> Result<UnixListener, ServeError> {
+/// A socket file's device, inode and change time, which tell a proxy's
+/// own socket from one bound in its place, should that get the freed
+/// inode's number.
+type SocketId = (u64, u64, i64, i64);
+
+fn socket_id(meta: &std::fs::Metadata) -> SocketId {
+    (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec())
+}
+
+/// Listens on the control socket: its directory created with mode 0755,
+/// any socket there removed, the old proxy's too, and the socket itself
+/// chmodded to 0600. Also returns what tells this socket file from another
+/// at the path.
+async fn bind_socket(path: &Path) -> Result<(UnixListener, SocketId), ServeError> {
     let failed = |source| ServeError::Socket {
         path: path.to_owned(),
         source,
@@ -247,7 +274,25 @@ async fn bind_socket(path: &Path) -> Result<UnixListener, ServeError> {
     tokio::fs::set_permissions(path, Permissions::from_mode(0o600))
         .await
         .map_err(failed)?;
-    Ok(listener)
+    let meta = tokio::fs::metadata(path).await.map_err(failed)?;
+    Ok((listener, socket_id(&meta)))
+}
+
+/// Removes the control socket at `path` if it is still this proxy's,
+/// `ours`: a proxy that took over has bound its own there.
+async fn remove_socket(path: &Path, ours: SocketId) {
+    let still_ours = tokio::fs::metadata(path)
+        .await
+        .is_ok_and(|meta| socket_id(&meta) == ours);
+    if !still_ours {
+        return;
+    }
+    match tokio::fs::remove_file(path).await {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => {
+            tracing::warn!(error = %report(&err), "remove control socket");
+        }
+        _ => {}
+    }
 }
 
 /// What every listener shares: how to serve a connection, the connections

@@ -15,45 +15,254 @@
 //! none answers in time, or the resolver has no room for the query, the
 //! client is told it failed at once. Only this node's containers are
 //! answered, and only on the gateway, so the outside never reaches it.
+//!
+//! The resolver, `meridian-node dns`, runs in a container of its own on the
+//! host's network, `meridian-dns`, so it answers while meridian-node restarts or
+//! upgrades. meridian-node writes what it answers to a file in [`DIR`],
+//! which the container mounts and the resolver reads again whenever it
+//! changes, and replaces the container with one from its own image when
+//! it upgrades: the new one listens beside the old one, both with
+//! `SO_REUSEPORT`, and the old one stops once the new one does.
 
 mod answer;
+mod container;
 mod forward;
 mod serve;
+mod server;
 
 use std::collections::{BTreeMap, HashMap};
-use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+use meridian_proto::fs::write_atomic;
 use meridian_proto::node::private_domain;
 use meridian_proto::runtime::report;
-use tokio::net::{TcpListener, UdpSocket};
-use tokio::sync::watch;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
+
+use super::docker::Engine;
+
+pub use self::server::run;
 
 /// Where the resolver listens on the gateway, over UDP and TCP.
 const PORT: u16 = 53;
-/// Where the host's resolvers are listed: `meridian-node` runs on the
-/// host's network, so these are the host's own.
-const RESOLV_CONF: &str = "/etc/resolv.conf";
-/// Asked when the host lists no resolver.
-const FALLBACK_UPSTREAM: IpAddr = IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1));
-/// The most of the host's resolvers used, as the C library does.
-const MAX_UPSTREAMS: usize = 3;
+/// The directory, beside meridian-node's state, that holds [`TABLE`] and
+/// the resolvers' marks that they listen; the resolver's container mounts
+/// it at the same path.
+pub const DIR: &str = "/var/lib/meridian-node/dns";
+/// What the resolver answers, as meridian-node last wrote it: [`Wanted`],
+/// in JSON.
+const TABLE: &str = "table.json";
+/// The environment variable meridian-node gives each resolver it makes a
+/// fresh id in: once it listens, the resolver marks it so in [`DIR`],
+/// [`ready_path`].
+const INSTANCE_ENV: &str = "MERIDIAN_DNS_INSTANCE";
 
-/// The resolver couldn't start.
+fn table_path() -> PathBuf {
+    Path::new(DIR).join(TABLE)
+}
+
+/// The mark the resolver made with `instance` leaves once it listens.
+fn ready_path(instance: &str) -> PathBuf {
+    Path::new(DIR).join(format!("{instance}.ready"))
+}
+
+/// What meridian-node wants the resolver to answer, and where: written
+/// whole each time it changes.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Wanted {
+    /// The units' network's gateway, where it listens; none on a server
+    /// that runs no units, where it doesn't.
+    gateway: Option<Ipv4Addr>,
+    /// The node's container subnet, whose clients alone it answers.
+    subnet: Option<String>,
+    /// Each private name this node knows, by project, lowercase and without
+    /// the root's dot, and its addresses: this node's own copy first; none
+    /// when no copy is up.
+    names: HashMap<Uuid, HashMap<String, Vec<Ipv4Addr>>>,
+    /// The project of each of this node's services' containers, by
+    /// address: the one whose names it is answered.
+    callers: HashMap<Ipv4Addr, Uuid>,
+}
+
+/// The node's side of the private DNS, kept across passes: what it wants
+/// answered, written to [`TABLE`], and the resolver's container.
+#[derive(Debug)]
+pub struct Dns {
+    /// meridian-node's own image, which the resolver runs.
+    image: String,
+    /// What was last written, and its bytes; one write at a time.
+    wanted: Mutex<(Wanted, Vec<u8>)>,
+    shutdown: CancellationToken,
+    /// Why the last attempt to keep the resolver running failed, so a
+    /// failure is logged once and not every pass.
+    failing: Option<String>,
+}
+
+impl Dns {
+    /// The node's side of a resolver run from `image`, meridian-node's own.
+    /// It starts from what was last written, which a resolver that outlived
+    /// meridian-node's restart answers: it is written again only once it
+    /// changes, so the resolver never goes without its names meanwhile.
+    pub fn new(image: String, shutdown: CancellationToken) -> Self {
+        let saved = std::fs::read(table_path()).unwrap_or_default();
+        let wanted = serde_json::from_slice(&saved).unwrap_or_default();
+        Self {
+            image,
+            wanted: Mutex::new((wanted, saved)),
+            shutdown,
+            failing: None,
+        }
+    }
+
+    /// Makes the resolver listen on `gateway`, port 53, for the clients in
+    /// `subnet`, the node's container subnet, and keeps its container
+    /// running; listening elsewhere before, it moves. A failure is logged,
+    /// once, and tried again on the next call.
+    pub async fn serve(&mut self, engine: &Engine, gateway: Ipv4Addr, subnet: &str) {
+        let written = self
+            .change(|wanted| {
+                wanted.gateway = Some(gateway);
+                wanted.subnet = Some(subnet.to_owned());
+            })
+            .await;
+        let kept = match written {
+            Ok(()) => container::keep(engine, &self.image, &self.shutdown).await,
+            Err(err) => Err(err),
+        };
+        match kept {
+            Ok(()) => self.failing = None,
+            Err(err) => self.failed(&err),
+        }
+    }
+
+    /// Replaces the resolver's container with one from meridian-node's own
+    /// image, when it runs another: the new one listens beside it first.
+    /// A failure is only logged: the old one goes on answering.
+    pub async fn upgrade(&self, engine: &Engine) {
+        if let Err(err) = container::upgrade(engine, &self.image, &self.shutdown).await {
+            tracing::warn!("private DNS: {}", report(&err));
+        }
+    }
+
+    /// Removes the resolver, on a server that is no longer a node.
+    pub async fn stop(&mut self, engine: &Engine) {
+        match container::remove(engine).await {
+            Ok(true) => tracing::info!("private DNS stopped"),
+            Ok(false) => {}
+            Err(err) => self.failed(&err),
+        }
+    }
+
+    /// Gives the resolver the private names to answer, the only ones it
+    /// answers, by project: those of this node's units, `local`, with their
+    /// copies here, and those Meridian lists, `internal`, by service name,
+    /// with the other nodes' copies; and the project of each of this node's
+    /// services' containers, `callers`, by address. A failure is logged.
+    pub async fn update(
+        &self,
+        local: &BTreeMap<Uuid, BTreeMap<String, Vec<Ipv4Addr>>>,
+        internal: &BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
+        callers: HashMap<Ipv4Addr, Uuid>,
+    ) {
+        let mut names: HashMap<Uuid, HashMap<String, Vec<Ipv4Addr>>> = HashMap::new();
+        let here = local.iter().flat_map(|(&project, services)| {
+            services
+                .iter()
+                .map(move |(name, addrs)| (project, normalize(name), addrs.clone()))
+        });
+        let others = internal.iter().flat_map(|(&project, services)| {
+            services.iter().map(move |(service, addrs)| {
+                let addrs: Vec<Ipv4Addr> = addrs
+                    .iter()
+                    .filter_map(|addr| match addr {
+                        IpAddr::V4(addr) => Some(*addr),
+                        IpAddr::V6(_) => None,
+                    })
+                    .collect();
+                (project, normalize(&private_domain(service)), addrs)
+            })
+        });
+        for (project, name, addrs) in here.chain(others) {
+            let entry = names.entry(project).or_default().entry(name).or_default();
+            for addr in addrs {
+                if !entry.contains(&addr) {
+                    entry.push(addr);
+                }
+            }
+        }
+        let written = self
+            .change(|wanted| {
+                wanted.names = names;
+                wanted.callers = callers;
+            })
+            .await;
+        if let Err(err) = written {
+            tracing::warn!("private DNS: {}", report(&err));
+        }
+    }
+
+    /// Answers the container at `address`, which a deploy just started for
+    /// one of `project`'s services, that project's names from now on. The
+    /// next [`Dns::update`] only learns of it once its deploy is done, and
+    /// its health check may need those names, such as an API's that pings
+    /// its database.
+    pub async fn admit(&self, address: Ipv4Addr, project: Uuid) {
+        let written = self
+            .change(|wanted| {
+                wanted.callers.insert(address, project);
+            })
+            .await;
+        if let Err(err) = written {
+            tracing::warn!("private DNS: {}", report(&err));
+        }
+    }
+
+    /// Applies `change` to what the resolver answers, and writes it to
+    /// [`TABLE`] when that changed it.
+    async fn change(&self, change: impl FnOnce(&mut Wanted)) -> Result<(), DnsError> {
+        let mut guard = self.wanted.lock().await;
+        let (wanted, saved) = &mut *guard;
+        let mut next = wanted.clone();
+        change(&mut next);
+        let data = serde_json::to_vec(&next).map_err(DnsError::Encode)?;
+        if data == *saved {
+            return Ok(());
+        }
+        let written = data.clone();
+        tokio::task::spawn_blocking(move || write_atomic(&table_path(), &written))
+            .await
+            .map_err(|err| DnsError::Write(err.into()))?
+            .map_err(DnsError::Write)?;
+        *wanted = next;
+        *saved = data;
+        Ok(())
+    }
+
+    fn failed(&mut self, err: &DnsError) {
+        let error = report(err);
+        if self.failing.as_ref() != Some(&error) {
+            tracing::warn!("private DNS: {error}");
+            self.failing = Some(error);
+        }
+    }
+}
+
+/// The private DNS failed.
 #[derive(Debug, thiserror::Error)]
 pub enum DnsError {
-    #[error("container subnet {0:?} is not an IPv4 network")]
-    Subnet(String),
-    #[error("listen on {transport} {addr}")]
-    Bind {
-        transport: &'static str,
-        addr: SocketAddr,
-        #[source]
-        source: io::Error,
-    },
+    #[error(transparent)]
+    Docker(#[from] super::docker::DockerError),
+    #[error("encode {TABLE}")]
+    Encode(#[source] serde_json::Error),
+    #[error("write {TABLE}")]
+    Write(#[source] std::io::Error),
+    #[error("the new resolver didn't listen within {} seconds", container::READY_TIMEOUT.as_secs())]
+    NotReady,
+    #[error("interrupted")]
+    Cancelled,
 }
 
 /// An IPv4 network: the clients the resolver answers.
@@ -101,213 +310,7 @@ struct Table {
     upstreams: Vec<SocketAddr>,
 }
 
-/// The resolver while it listens; dropping it stops it.
-#[derive(Debug)]
-struct Running {
-    gateway: Ipv4Addr,
-    clients: Subnet,
-    _stop: DropGuard,
-}
-
-/// The node's private DNS, kept across passes.
-#[derive(Debug)]
-pub struct Dns {
-    table: watch::Sender<Arc<Table>>,
-    running: Option<Running>,
-    shutdown: CancellationToken,
-    /// Why the last start failed, so a failure is logged once and not
-    /// every pass.
-    failing: Option<String>,
-}
-
-impl Dns {
-    /// A resolver that listens once [`Dns::serve`] is called, until
-    /// `shutdown`.
-    pub fn new(shutdown: CancellationToken) -> Self {
-        Self {
-            table: watch::Sender::new(Arc::default()),
-            running: None,
-            shutdown,
-            failing: None,
-        }
-    }
-
-    /// Makes the resolver listen on `gateway`, port 53, for the clients in
-    /// `subnet`, the node's container subnet; listening elsewhere before, it
-    /// moves. A failure is logged, once, and tried again on the next call.
-    pub async fn serve(&mut self, gateway: Ipv4Addr, subnet: &str) {
-        let Some(clients) = Subnet::parse(subnet) else {
-            self.failed(&DnsError::Subnet(subnet.to_owned()));
-            return;
-        };
-        if self
-            .running
-            .as_ref()
-            .is_some_and(|running| running.gateway == gateway && running.clients == clients)
-        {
-            return;
-        }
-        // The old address goes first: the new one may be the same.
-        self.running = None;
-        match self.listen(gateway, clients).await {
-            Ok(running) => {
-                self.running = Some(running);
-                self.failing = None;
-                tracing::info!("private DNS on {gateway}:{PORT} for {subnet}");
-            }
-            Err(err) => self.failed(&err),
-        }
-    }
-
-    /// Stops the resolver, on a server that is no longer a node.
-    pub fn stop(&mut self) {
-        if self.running.take().is_some() {
-            tracing::info!("private DNS stopped");
-        }
-    }
-
-    /// Gives the resolver the private names to answer, the only ones it
-    /// answers, by project: those of this node's units, `local`, with their
-    /// copies here, and those Meridian lists, `internal`, by service name,
-    /// with the other nodes' copies; the project of each of this node's
-    /// services' containers, `callers`, by address; and the host's
-    /// resolvers, read again each time.
-    pub async fn update(
-        &self,
-        local: &BTreeMap<Uuid, BTreeMap<String, Vec<Ipv4Addr>>>,
-        internal: &BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
-        callers: HashMap<Ipv4Addr, Uuid>,
-    ) {
-        let mut names: HashMap<Uuid, HashMap<String, Vec<Ipv4Addr>>> = HashMap::new();
-        let here = local.iter().flat_map(|(&project, services)| {
-            services
-                .iter()
-                .map(move |(name, addrs)| (project, normalize(name), addrs.clone()))
-        });
-        let others = internal.iter().flat_map(|(&project, services)| {
-            services.iter().map(move |(service, addrs)| {
-                let addrs: Vec<Ipv4Addr> = addrs
-                    .iter()
-                    .filter_map(|addr| match addr {
-                        IpAddr::V4(addr) => Some(*addr),
-                        IpAddr::V6(_) => None,
-                    })
-                    .collect();
-                (project, normalize(&private_domain(service)), addrs)
-            })
-        });
-        for (project, name, addrs) in here.chain(others) {
-            let entry = names.entry(project).or_default().entry(name).or_default();
-            for addr in addrs {
-                if !entry.contains(&addr) {
-                    entry.push(addr);
-                }
-            }
-        }
-        let gateway = self.running.as_ref().map(|running| running.gateway);
-        let table = Table {
-            names,
-            callers,
-            upstreams: upstreams(gateway).await,
-        };
-        self.table.send_if_modified(|current| {
-            if **current == table {
-                return false;
-            }
-            *current = Arc::new(table);
-            true
-        });
-    }
-
-    /// Answers the container at `address`, which a deploy just started for
-    /// one of `project`'s services, that project's names from now on. The
-    /// next [`Dns::update`] only learns of it once its deploy is done, and
-    /// its health check may need those names, such as an API's that pings
-    /// its database.
-    pub fn admit(&self, address: Ipv4Addr, project: Uuid) {
-        self.table.send_if_modified(|current| {
-            if current.callers.get(&address) == Some(&project) {
-                return false;
-            }
-            let mut table = Table::clone(current);
-            table.callers.insert(address, project);
-            *current = Arc::new(table);
-            true
-        });
-    }
-
-    fn failed(&mut self, err: &DnsError) {
-        let error = report(err);
-        if self.failing.as_ref() != Some(&error) {
-            tracing::warn!("private DNS: {error}");
-            self.failing = Some(error);
-        }
-    }
-
-    /// Binds the gateway's port 53 over UDP and TCP and starts answering.
-    async fn listen(&self, gateway: Ipv4Addr, clients: Subnet) -> Result<Running, DnsError> {
-        let addr = SocketAddr::from((gateway, PORT));
-        let udp = UdpSocket::bind(addr)
-            .await
-            .map_err(|source| DnsError::Bind {
-                transport: "udp",
-                addr,
-                source,
-            })?;
-        let tcp = TcpListener::bind(addr)
-            .await
-            .map_err(|source| DnsError::Bind {
-                transport: "tcp",
-                addr,
-                source,
-            })?;
-        let stop = self.shutdown.child_token();
-        tokio::spawn(serve::udp(
-            Arc::new(udp),
-            clients,
-            self.table.subscribe(),
-            stop.clone(),
-        ));
-        tokio::spawn(serve::tcp(
-            tcp,
-            clients,
-            self.table.subscribe(),
-            stop.clone(),
-        ));
-        Ok(Running {
-            gateway,
-            clients,
-            _stop: stop.drop_guard(),
-        })
-    }
-}
-
 /// A name as the table keys it: lowercase, without the root's dot.
 fn normalize(name: &str) -> String {
     name.trim_end_matches('.').to_ascii_lowercase()
-}
-
-/// The host's resolvers, from [`RESOLV_CONF`], at most [`MAX_UPSTREAMS`]
-/// of them and never the resolver's own `gateway`; [`FALLBACK_UPSTREAM`]
-/// when it lists none.
-async fn upstreams(gateway: Option<Ipv4Addr>) -> Vec<SocketAddr> {
-    let conf = tokio::fs::read_to_string(RESOLV_CONF)
-        .await
-        .unwrap_or_default();
-    let mut found: Vec<SocketAddr> = conf
-        .lines()
-        .filter_map(|line| {
-            let mut words = line.split_whitespace();
-            (words.next() == Some("nameserver")).then(|| words.next())?
-        })
-        // A scoped IPv6 address, `fe80::1%eth0`, doesn't parse: skipped.
-        .filter_map(|addr| addr.parse::<IpAddr>().ok())
-        .filter(|addr| gateway.is_none_or(|gateway| *addr != IpAddr::V4(gateway)))
-        .map(|addr| SocketAddr::new(addr, PORT))
-        .take(MAX_UPSTREAMS)
-        .collect();
-    if found.is_empty() {
-        found.push(SocketAddr::new(FALLBACK_UPSTREAM, PORT));
-    }
-    found
 }

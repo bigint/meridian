@@ -369,7 +369,7 @@ impl Deployer<'_> {
                     .get(NETWORK)
                     .and_then(|address| address.parse::<Ipv4Addr>().ok())
                 {
-                    resolver.admit(address, target.unit.project);
+                    resolver.admit(address, target.unit.project).await;
                 }
             }
             Ok(None) => {}

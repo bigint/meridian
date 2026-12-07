@@ -6,7 +6,7 @@ use uuid::Uuid;
 use meridian_proto::agent::snapshot::ContainerKind;
 use meridian_proto::agent::telemetry::Ids;
 use meridian_proto::container::{
-    APP_LABEL, DEPLOYMENT_ID_LABEL, PROJECT_ID_LABEL, PROXY_NAME, SERVICE_ID_LABEL, VERSION_LABEL,
+    APP_LABEL, DEPLOYMENT_ID_LABEL, PROJECT_ID_LABEL, PROXY_LABEL, SERVICE_ID_LABEL, VERSION_LABEL,
     service_of_app,
 };
 
@@ -23,8 +23,8 @@ pub struct Class {
 
 /// Whether a container is Meridian's. An app carries a `service` label
 /// naming a service's app, `svc-<id>`, the way meridian-node labels it; the
-/// proxy is recognised by its name. Nothing else is Meridian's.
-pub fn classify(name: &str, labels: &HashMap<String, String>) -> Option<Class> {
+/// proxy by its label, [`PROXY_LABEL`]. Nothing else is Meridian's.
+pub fn classify(labels: &HashMap<String, String>) -> Option<Class> {
     let label = |key: &str| labels.get(key).map_or("", String::as_str);
     let service = label(APP_LABEL);
     if service_of_app(service).is_some() {
@@ -36,7 +36,7 @@ pub fn classify(name: &str, labels: &HashMap<String, String>) -> Option<Class> {
                 .map(str::to_owned),
         });
     }
-    (name == PROXY_NAME).then_some(Class {
+    labels.contains_key(PROXY_LABEL).then_some(Class {
         kind: ContainerKind::Proxy,
         service: None,
         version: None,

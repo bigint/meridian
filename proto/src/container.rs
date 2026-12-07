@@ -18,6 +18,10 @@ pub const VERSION_LABEL: &str = "meridian.version";
 
 /// The name of the proxy's container on every server.
 pub const PROXY_NAME: &str = "meridian-proxy";
+/// The label every proxy container carries, a hash of how meridian-node
+/// made it: the agent tells the proxy by it, also the one that takes over
+/// from it during an upgrade, which runs under another name until then.
+pub const PROXY_LABEL: &str = "meridian.proxy.hash";
 /// The network alias of the Cloudflare Tunnel connector's containers:
 /// meridian-node runs them on the proxy's network, each named this plus a
 /// hash of what it runs (two at once while one replaces the other), and the

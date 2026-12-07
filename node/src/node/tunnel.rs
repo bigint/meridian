@@ -185,6 +185,7 @@ async fn create(
         cap_drop: Vec::new(),
         stop_timeout: Some(STOP_TIMEOUT),
         limits: Limits::default(),
+        healthcheck: true,
     };
     let id = engine.create(&name, spec).await?;
     engine.start(&id).await?;

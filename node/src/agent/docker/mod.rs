@@ -55,8 +55,6 @@ impl From<BollardError> for DockerError {
 pub struct Listed {
     /// The full id.
     pub id: String,
-    /// The name, without Docker's leading `/`.
-    pub name: String,
     pub labels: HashMap<String, String>,
     /// `running`, `exited` and so on.
     pub state: String,
@@ -156,13 +154,8 @@ impl Docker {
 
 impl From<ContainerSummary> for Listed {
     fn from(c: ContainerSummary) -> Self {
-        let name = c
-            .names
-            .and_then(|names| names.into_iter().next())
-            .map_or_default(|name| name.trim_start_matches('/').to_owned());
         Self {
             id: c.id.unwrap_or_default(),
-            name,
             labels: c.labels.unwrap_or_default(),
             state: c.state.map_or_default(|state| state.to_string()),
         }

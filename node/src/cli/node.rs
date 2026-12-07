@@ -28,8 +28,10 @@ struct Cli {
 enum Command {
     /// Keep this server's containers as Meridian wants them, and run the
     /// agent. Reads MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PROXY_IMAGE,
-    /// MERIDIAN_TAILNET_NAME and MERIDIAN_LABELS.
+    /// MERIDIAN_NODE_IMAGE, MERIDIAN_TAILNET_NAME and MERIDIAN_LABELS.
     Run,
+    /// Run the private DNS, which `run` starts in a container of its own.
+    Dns,
     /// Print the version.
     Version,
 }
@@ -44,6 +46,14 @@ pub fn main() -> ExitCode {
 fn dispatch(cli: &Cli) -> Result<(), Exit> {
     match cli.command {
         Command::Version => print(version()),
+        Command::Dns => {
+            init_tracing("info");
+            tracing::info!("meridian-node dns: {} starting", version());
+            until_signal(|shutdown| async move {
+                node::dns(shutdown).await;
+                Ok::<(), anyhow::Error>(())
+            })
+        }
         Command::Run => {
             let settings = node::Config::from_env().map_err(config)?;
             let agent = agent::Config::from_env().map_err(config)?;

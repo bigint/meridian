@@ -180,7 +180,7 @@ async fn admit(cx: &TailContext) -> Result<Inspected, &'static str> {
     if inspected.id != cx.id {
         return Err(REFUSED_NOT_FOUND);
     }
-    if classify(&inspected.name, &inspected.labels).is_none() {
+    if classify(&inspected.labels).is_none() {
         return Err(REFUSED_NOT_OURS);
     }
     Ok(inspected)

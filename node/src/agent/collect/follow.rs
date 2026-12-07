@@ -19,7 +19,7 @@ use std::time::Duration;
 use futures_util::FutureExt as _;
 use meridian_proto::agent::line::LineStream;
 use meridian_proto::agent::telemetry::{Ids, LogRow, LogStream, Row, Table};
-use meridian_proto::container::PROXY_NAME;
+use meridian_proto::container::PROXY_LABEL;
 use meridian_proto::duration::format_duration;
 use meridian_proto::runtime::report;
 use time::format_description::well_known::Rfc3339;
@@ -75,8 +75,8 @@ impl Source {
     /// The source of a container's lines: the proxy's go to http, and any
     /// container carrying a `meridian.service` id, as every unit meridian-node
     /// runs does, to logs. Anything else isn't followed.
-    fn of(name: &str, labels: &HashMap<String, String>) -> Option<Self> {
-        if name == PROXY_NAME {
+    fn of(labels: &HashMap<String, String>) -> Option<Self> {
+        if labels.contains_key(PROXY_LABEL) {
             return Some(Self::Http);
         }
         let ids = label_ids(labels);
@@ -222,7 +222,7 @@ impl Follower {
         let seen: HashSet<&str> = listed.iter().map(|c| c.id.as_str()).collect();
         let now = Instant::now();
         for container in &listed {
-            let Some(source) = Source::of(&container.name, &container.labels) else {
+            let Some(source) = Source::of(&container.labels) else {
                 continue;
             };
             let followed = self

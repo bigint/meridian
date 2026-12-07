@@ -699,8 +699,10 @@ join() {
 # won't use one on the wrong subnet, so the network goes before
 # meridian-node starts again, with the units' containers and tunnel
 # connectors, which Meridian runs again on the new one, and what
-# meridian-node remembered of them. A proxy on it only leaves it, to be
-# attached again at the new subnet's last host. The services' volumes stay.
+# meridian-node remembered of them. The proxy goes too, with the container
+# that holds its network, which meridian-node makes again at the new
+# subnet's last host; its routes stay in its volume. The services' volumes
+# stay.
 # So does one made before the tailnet carried it, whose MTU is Docker's
 # 1500, not tailscale0's: Docker can't change that either.
 replace_network() {
@@ -712,13 +714,12 @@ replace_network() {
   [ -n "$subnet" ] || [ "$rejoin" = yes ] || return 0
   say "The units' network is on ${have:-no subnet}, and this server's subnet is ${subnet:-none} now: replacing it."
   systemctl stop meridian-node.service 2>/dev/null || true
-  proxy_id="$(docker inspect -f '{{.Id}}' meridian-proxy 2>/dev/null || true)"
   {
     docker ps -aq --no-trunc --filter label=meridian.deployment
     docker ps -aq --no-trunc --filter label=meridian.tunnel.hash
+    docker ps -aq --no-trunc --filter label=meridian.proxy.hash
     docker ps -aq --no-trunc --filter network=meridian
-  } | sort -u | grep -vx "${proxy_id:-none}" | xargs -r docker rm -f >/dev/null
-  docker network disconnect -f meridian meridian-proxy >/dev/null 2>&1 || true
+  } | sort -u | xargs -r docker rm -f >/dev/null
   docker network rm meridian >/dev/null || die "can't remove the meridian network on $have: docker network inspect meridian"
   rm -f "$NODE_STATE/state.json" "$NODE_STATE/state.json.offline"
 }
@@ -747,7 +748,7 @@ run_on_every_server() {
   # both mount, and asks tailscaled how this server stands on the tailnet,
   # on its socket, whose directory outlives tailscaled's restarts.
   unit node meridian-node --after tailscaled.service --pre "$(dns_ready)" --stop 30 -- --network host --pid host --cap-add NET_ADMIN \
-    --env-file "$CLIENT_ENV" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" \
+    --env-file "$CLIENT_ENV" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" -e MERIDIAN_NODE_IMAGE="$NODE_IMAGE" \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$NODE_STATE:$NODE_STATE" \
     -v meridian_proxy_run:/run/meridian-proxy -v /var/run/tailscale:/var/run/tailscale:ro \
     -v /proc:/host/proc:ro \

@@ -15,7 +15,7 @@ use bollard::Docker;
 use bollard::errors::Error as BollardError;
 use meridian_proto::duration::format_duration;
 
-pub use self::container::{Health, Limits, Restart, Spec, State, Summary};
+pub use self::container::{Details, Health, Limits, Restart, Spec, State, Summary};
 pub use self::image::ImageRef;
 pub use self::network::last_host;
 

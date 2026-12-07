@@ -38,6 +38,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 fn main() -> ExitCode {
     let done = match Cli::parse().command {
         Command::Run => return serve(),
+        Command::Hold => block_on(hold()),
         Command::Version => writeln!(io::stdout(), "{}", version()).map_err(anyhow::Error::from),
         Command::List => block_on(cli::list()),
     };
@@ -94,6 +95,12 @@ fn serve() -> ExitCode {
     };
     stdout.flush(STDOUT_FLUSH_TIMEOUT);
     code
+}
+
+/// `meridian-proxy hold`: waits for SIGINT or SIGTERM.
+async fn hold() -> anyhow::Result<()> {
+    shutdown_signal().context("listen for signals")?.await;
+    Ok(())
 }
 
 /// Runs a client command on a single-threaded runtime.

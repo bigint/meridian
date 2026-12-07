@@ -3,8 +3,8 @@ import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { Truncate } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
+import { cx } from "@/lib/cx";
 import { deploymentLook, isBusy } from "@/lib/states";
-import { pluralize } from "@/lib/text";
 import type { ServiceSummary } from "./data";
 import { StateMark, serviceIcon } from "./service-parts";
 import { groupByPlace, type Place, troubled } from "./where";
@@ -19,59 +19,119 @@ export type ServiceRow = {
   cells: Cell[];
 };
 
-const SHOWN_FLAGS = 3;
+// Past this many regions a card shows the first few and counts the rest.
+const SHOWN_REGIONS = 4;
+// Cards drawn behind a service in more than one region, at most.
+const MAX_LAYERS = 2;
+const LAYER = 8;
 
-const RunsOn = ({
-  service,
-  cells,
-  places
-}: {
-  service: ServiceSummary;
-  cells: Cell[];
-  places: Map<string, Place>;
-}) => {
-  if (cells.length === 0) {
+type Region = {
+  place: Place;
+  ids: string[];
+  trouble: number;
+  // On a deploy's way out: whether every server here runs its version.
+  done: boolean | null;
+};
+
+// The version a deployment's image carries, as servers report it.
+const tagOf = (image: string): string => {
+  const name = image.split("@")[0] ?? image;
+  const at = name.lastIndexOf(":");
+  const tag = at < 0 ? "" : name.slice(at + 1);
+  return tag.includes("/") ? "" : tag;
+};
+
+const regionsOf = (row: ServiceRow, places: Map<string, Place>): Region[] => {
+  const { service, latest, cells } = row;
+  const deploying = isBusy(service.status) && latest && isBusy(latest.status);
+  const tag = deploying && latest.image ? tagOf(latest.image) : "";
+  const byId = new Map(cells.map((c) => [c.server_id, c]));
+  return (
+    groupByPlace(
+      cells.map((c) => c.server_id),
+      places
+    )
+      .map(({ place, ids }) => {
+        const here = ids.flatMap((id) => byId.get(id) ?? []);
+        return {
+          place,
+          ids,
+          trouble: here.filter(troubled).length,
+          done: deploying
+            ? Boolean(tag) && here.every((c) => c.versions.includes(tag))
+            : null
+        };
+      })
+      // A region with a server down first, then the most servers: with many
+      // regions only the first few show.
+      .sort(
+        (a, b) =>
+          Number(b.trouble > 0) - Number(a.trouble > 0) ||
+          b.ids.length - a.ids.length ||
+          a.place.name.localeCompare(b.place.name)
+      )
+  );
+};
+
+const layersOf = (row: ServiceRow, places: Map<string, Place>): number =>
+  Math.min(Math.max(regionsOf(row, places).length - 1, 0), MAX_LAYERS);
+
+// One region: its flag and how many of the service's servers are there.
+const RegionChip = ({ region }: { region: Region }) => {
+  const { place, ids, trouble, done } = region;
+  return (
+    <span
+      className={cx(
+        "inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border bg-surface px-1.5 font-mono text-[11px]",
+        done === true && "border-info-line text-info",
+        done === false && "border-dashed border-line-strong",
+        done === null && (trouble > 0 ? "border-warn-line" : "border-line")
+      )}
+    >
+      {place.country && <Flag code={place.country} />}×{ids.length}
+      {trouble > 0 && (
+        <span className="size-1.5 rounded-full bg-warn" aria-hidden="true" />
+      )}
+    </span>
+  );
+};
+
+// Where a service runs, on its card: a chip per region, or the one
+// region's name beside its chip.
+const RegionChips = ({ regions }: { regions: Region[] }) => {
+  if (regions.length === 0) {
     return <span className="text-xs text-ink-muted">Nowhere yet</span>;
   }
-  const groups = groupByPlace(
-    cells.map((c) => c.server_id),
-    places
-  );
-  const trouble = cells.filter(troubled).length;
-  const where =
-    groups.length === 1
-      ? groups[0]?.place.name
-      : groups.length > 1
-        ? pluralize(groups.length, "place")
-        : null;
+  const shown =
+    regions.length > SHOWN_REGIONS
+      ? regions.slice(0, SHOWN_REGIONS - 1)
+      : regions;
+  const rest = regions.length - shown.length;
   return (
-    <Link
-      href={`/services/${service.id}/settings/deploy`}
-      className="flex min-w-0 items-center gap-1.5 text-xs text-ink-muted no-underline"
-      data-tooltip={groups.map((g) => g.place.name).join(", ") || undefined}
-    >
-      <Flags places={groups.map((g) => g.place)} />
-      <span className="truncate">
-        {where && <span className="text-ink">{where}</span>}
-        {where && " · "}
-        {pluralize(cells.length, "server")}
-        {trouble > 0 && (
-          <span className="text-warn"> · {trouble} need a look</span>
-        )}
-      </span>
-    </Link>
+    <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs text-ink-muted">
+      {shown.map((r) => (
+        <RegionChip key={r.place.key} region={r} />
+      ))}
+      {rest > 0 && (
+        <span
+          className={cx(
+            "inline-flex h-5.5 shrink-0 items-center rounded-md border bg-surface px-1.5 font-mono text-[11px]",
+            regions.slice(shown.length).some((r) => r.trouble > 0)
+              ? "border-warn-line"
+              : "border-line"
+          )}
+        >
+          +{rest}
+        </span>
+      )}
+      {regions.length === 1 && (
+        <span className="truncate">{regions[0]?.place.name}</span>
+      )}
+    </span>
   );
 };
 
-const Flags = ({ places }: { places: Place[] }) => {
-  return places
-    .slice(0, SHOWN_FLAGS)
-    .map(
-      (place) => place.country && <Flag key={place.key} code={place.country} />
-    );
-};
-
-const CARD_W = 240;
+const CARD_W = 264;
 const CARD_H = 112;
 const GAP_X = 80;
 const GAP_Y = 80;
@@ -142,13 +202,22 @@ const layout = (rows: ServiceRow[], links: ServiceLink[]) => {
   return { boxes, width, height };
 };
 
-const route = (a: Box, b: Box): string => {
+// Straight segments only: down out of the bottom of one card (below its
+// stack), across halfway to the next row, and down into the other; or
+// across between their sides when they share a row.
+const route = (a: Box, b: Box, below: number): string => {
   if (b.y > a.y) {
-    return `M${a.x + CARD_W / 2} ${a.y + CARD_H} L${b.x + CARD_W / 2} ${b.y}`;
+    const x1 = a.x + CARD_W / 2;
+    const x2 = b.x + CARD_W / 2;
+    const y1 = a.y + CARD_H + below;
+    const mid = b.y - GAP_Y / 2 + LAYER;
+    return x1 === x2
+      ? `M${x1} ${y1} V${b.y}`
+      : `M${x1} ${y1} V${mid} H${x2} V${b.y}`;
   }
   const right = b.x > a.x;
   const y = a.y + CARD_H / 2;
-  return `M${right ? a.x + CARD_W : a.x} ${y} L${right ? b.x : b.x + CARD_W} ${y}`;
+  return `M${right ? a.x + CARD_W : a.x} ${y} H${right ? b.x : b.x + CARD_W}`;
 };
 
 const shortSource = (service: ServiceRow["service"]): string => {
@@ -171,36 +240,65 @@ const Node = ({
   const { service, latest } = row;
   const busy = isBusy(service.status);
   const version = latest?.commit_sha?.slice(0, 7);
+  const regions = regionsOf(row, places);
+  const layers = layersOf(row, places);
   return (
     <div
-      className="absolute flex flex-col gap-1.5 rounded-lg border border-line-strong bg-canvas p-3 text-start transition-colors hover:border-ink-subtle"
+      className="group absolute"
       style={{ left: box.x, top: box.y, width: CARD_W, height: CARD_H }}
     >
-      <Link
-        href={`/services/${service.id}`}
-        className="absolute inset-0 rounded-lg"
-        aria-label={`Open ${service.name}`}
-      />
-      <span className="flex items-center gap-2 text-sm">
-        <Icon name={serviceIcon(service)} className="text-ink-muted" />
-        <span className="truncate font-semibold">{service.name}</span>
-        <span className="relative ms-auto flex items-center gap-1.5 text-xs">
-          {busy && (
-            <span className="text-info">
-              {deploymentLook(service.status ?? "queued").label}
-            </span>
+      {Array.from({ length: layers }, (_, i) => layers - i).map((depth) => (
+        <div
+          key={depth}
+          aria-hidden="true"
+          className={cx(
+            "absolute rounded-lg border bg-canvas",
+            depth === 1 ? "border-line-strong" : "border-line"
           )}
-          <StateMark service={service} />
+          style={{
+            left: depth * LAYER,
+            top: depth * LAYER,
+            width: CARD_W - depth * LAYER * 2,
+            height: CARD_H
+          }}
+        />
+      ))}
+      <div
+        className={cx(
+          "absolute inset-0 flex flex-col gap-1.5 rounded-lg border bg-canvas p-3 text-start transition-colors",
+          busy
+            ? "border-info-line"
+            : regions.length === 0
+              ? "border-dashed border-line-strong"
+              : "border-line-strong group-hover:border-ink-subtle"
+        )}
+      >
+        <Link
+          href={`/services/${service.id}`}
+          className="absolute inset-0 rounded-lg"
+          aria-label={`Open ${service.name}`}
+        />
+        <span className="flex items-center gap-2 text-sm">
+          <Icon name={serviceIcon(service)} className="text-ink-muted" />
+          <span className="truncate font-semibold">{service.name}</span>
+          <span className="relative ms-auto flex items-center gap-1.5 text-xs">
+            {busy && (
+              <span className="text-info">
+                {deploymentLook(service.status ?? "queued").label}
+              </span>
+            )}
+            <StateMark service={service} />
+          </span>
         </span>
-      </span>
-      <Truncate
-        text={[shortSource(service), version].filter(Boolean).join(" · ")}
-        mono
-        className="text-xs text-ink-muted"
-      />
-      <span className="relative mt-auto w-fit">
-        <RunsOn service={service} cells={row.cells} places={places} />
-      </span>
+        <Truncate
+          text={[shortSource(service), version].filter(Boolean).join(" · ")}
+          mono
+          className="text-xs text-ink-muted"
+        />
+        <span className="mt-auto">
+          <RegionChips regions={regions} />
+        </span>
+      </div>
     </div>
   );
 };
@@ -215,10 +313,15 @@ export const ServicesFlow = ({
   places: Map<string, Place>;
 }) => {
   const { boxes, width, height } = layout(rows, links);
+  const below = new Map(
+    rows.map((r) => [r.service.id, layersOf(r, places) * LAYER])
+  );
   const drawn = links.flatMap((l) => {
     const a = boxes.get(l.from);
     const b = boxes.get(l.to);
-    return a && b && l.from !== l.to ? [{ link: l, d: route(a, b) }] : [];
+    return a && b && l.from !== l.to
+      ? [{ link: l, d: route(a, b, below.get(l.from) ?? 0) }]
+      : [];
   });
   return (
     <div className="relative m-auto shrink-0" style={{ width, height }}>
@@ -247,6 +350,7 @@ export const ServicesFlow = ({
             d={d}
             fill="none"
             strokeWidth={1.5}
+            strokeLinejoin="round"
             markerEnd="url(#flow-head)"
             className="stroke-ink-subtle"
           />

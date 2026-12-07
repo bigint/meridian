@@ -1,7 +1,3 @@
-//! A join: one use of a join token, which adds the server (or takes back
-//! its live row when the same machine joined before) with its node index
-//! and a new agent token of its own.
-
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -15,13 +11,7 @@ use crate::ingest;
 use crate::servers::{self, Role, Server};
 use crate::store::{Store, Tx};
 
-/// Uses `request`'s token once to add its server. A node gets the lowest
-/// free node index; a machine joining again keeps its own, but only from
-/// the same Tailscale node, since a machine id alone is the client's word,
-/// and only once its old agent has gone quiet. One whose server was deleted
-/// gets that server's node index back, from that Tailscale node, while it
-/// is free. Every other server reaches it at its tailnet name, so the name
-/// is checked before the token is spent.
+// A machine id is only the client's word, so a rejoin keeps its node index only from the same Tailscale node.
 pub async fn join(
     store: &Store,
     request: &JoinRequest,
@@ -100,27 +90,20 @@ pub async fn join(
     })
 }
 
-/// A joining server's row.
 struct Joined<'a> {
     host: &'a str,
     machine_id: Option<&'a str>,
     roles: &'a [Role],
     tailnet_name: &'a str,
-    /// Its Tailscale node ID.
     key: &'a str,
     node_index: Option<i64>,
 }
 
-/// Whether `id` looks like a Tailscale stable node ID, such as
-/// `nXXXXXXXXX11CNTRL`: ASCII letters and digits, 1 to 64 of them.
 fn tailscale_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-/// Refuses a join from a Tailscale node another live server already is,
-/// such as a copied container: the tailnet would route both servers'
-/// subnets to one machine. The machine's own live row, `existing`, is no
-/// other server.
+// A copied container would make the tailnet route both servers' subnets to one machine.
 async fn taken_elsewhere(
     tx: &mut Tx,
     existing: Option<&Server>,
@@ -138,15 +121,7 @@ async fn taken_elsewhere(
     }
 }
 
-/// What Meridian holds of the machine `machine`, which joins again from
-/// Tailscale node `key`: its live row, or the node index its deleted server gave up. A
-/// removed server's row isn't taken back: it keeps the removed server's
-/// services and their variables, and its removal may still have to rotate
-/// the tunnel secret. It gives up the machine id and the node index it
-/// remembered instead, so the machine joins as a new server, and stays as
-/// it was for history. The machine may take that node index back, when it
-/// joins from the Tailscale node that server was: the units' network it
-/// kept is on the index's subnet, and Docker can't move a network.
+// A removed server's row isn't reused, but its node index may come back: Docker can't move a network.
 async fn rejoining(
     tx: &mut Tx,
     machine: &str,
@@ -174,12 +149,6 @@ async fn rejoining(
     Ok((None, former))
 }
 
-/// The server's node index when it is a node. A machine joining again
-/// keeps its own, but only from the Tailscale node it was, and only once
-/// its agent has stopped reporting: the row holds the server's services and
-/// their variables. One whose
-/// server was deleted gets back `former`, the node index that server gave
-/// up, unless another node took it meanwhile.
 async fn place(
     tx: &mut Tx,
     existing: Option<&Server>,
@@ -212,8 +181,6 @@ async fn place(
     Ok(node_index)
 }
 
-/// Writes the server's row: the one `existing` names, whose old agent
-/// tokens die with the old install, or a new one. Returns its id.
 async fn save(
     tx: &mut Tx,
     existing: Option<Uuid>,
@@ -267,7 +234,6 @@ async fn save(
     .await
 }
 
-/// The lowest index from 1 to `max` that `used` lacks.
 fn lowest_free(used: Vec<i64>, max: i64) -> Result<i64, JoinError> {
     let used: HashSet<i64> = used.into_iter().collect();
     (1..=max).find(|n| !used.contains(n)).ok_or(JoinError::Full)

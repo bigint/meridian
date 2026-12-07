@@ -1,7 +1,3 @@
-//! Sign-in: the one user, their sessions behind the `meridian_session`
-//! cookie, the first-run setup code, password hashes, and the live grants
-//! pages stream with.
-
 pub mod grants;
 pub mod keys;
 pub mod password;
@@ -21,16 +17,12 @@ use crate::store::Store;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
-    /// Any failed sign-in, whatever the cause.
     #[error("auth: invalid credentials")]
     InvalidCredentials,
-    /// A user exists, so first run is over.
     #[error("auth: first run is closed")]
     FirstRunClosed,
-    /// There is no user yet, so there is no password to reset.
     #[error("auth: there is no user yet")]
     NoUser,
-    /// A form with problems, by field.
     #[error(transparent)]
     Invalid(FieldErrors),
     #[error("auth: {0}")]
@@ -45,8 +37,6 @@ impl AuthError {
     }
 }
 
-/// The sign-in rules over the store. Cloning it is cheap: clones share the
-/// first-run lock.
 #[derive(Clone, Debug)]
 pub struct Auth {
     inner: Arc<Inner>,
@@ -63,8 +53,6 @@ struct Inner {
 }
 
 impl Auth {
-    /// The rules for the install whose secret is `secret_key`. `https` makes
-    /// the session cookie Secure.
     pub fn new(store: Store, secret_key: &str, https: bool) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -89,12 +77,10 @@ impl Auth {
         self.inner.first_run.lock().await
     }
 
-    /// The code that opens first run.
     pub fn setup_code(&self) -> &str {
         &self.inner.setup_code
     }
 
-    /// The live-grant signer.
     pub fn grants(&self) -> &Grants {
         &self.inner.grants
     }

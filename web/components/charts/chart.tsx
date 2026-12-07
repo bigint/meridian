@@ -19,10 +19,6 @@ import { useVars } from "./vars";
 
 export type { ChartDeploy, ChartSeries } from "./draw";
 
-// A history chart: a title, its figure and a line under it, a legend when
-// there's more than one series, then the plot with its y ticks (max, half,
-// 0), times along the bottom and deploys marked. Hovering reads out every
-// series at that time. bare drops the card around it.
 export const Chart = ({
   title,
   value,
@@ -46,18 +42,12 @@ export const Chart = ({
   // Up to 4; any past that are left out.
   series: readonly ChartSeries[];
   deploys?: readonly ChartDeploy[];
-  // The first series' unit when not given.
   unit?: Unit;
-  // The top of the scale, in the series' unit; a round number above the
-  // highest point when not given.
   max?: number;
-  // A dotted line at value, labelled ("1 GB limit").
   limit?: { value: number; label: string };
-  // The plot's height in px.
   height?: number;
   bare?: boolean;
   range: Range;
-  // The range the answer covers ({from, to} of a history answer).
   from?: number | string;
   to?: number | string;
 }) => {

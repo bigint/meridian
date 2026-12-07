@@ -18,10 +18,8 @@ import { clockSeconds } from "@/lib/time";
 import { type Request, statusTone } from "./requests";
 
 const COLUMNS = 8;
-const ROW = 37; // px a row takes before it is measured
+const ROW = 37;
 
-// The Cloudflare location that took a request, from its ray: its flag and
-// name (cf-lhr), its city as a tooltip. Nothing for a request that came past none.
 const Edge = ({ ray }: { ray: string }) => {
   const code = rayLocation(ray);
   if (!code) return null;
@@ -34,9 +32,6 @@ const Edge = ({ ray }: { ray: string }) => {
   );
 };
 
-// One request. Memoised: a row is the same object until its request
-// changes, so a new batch draws only the rows it brought. index is its place
-// in the list, for the table to measure it by.
 const RequestRow = memo(
   ({
     r,
@@ -47,7 +42,6 @@ const RequestRow = memo(
   }: {
     r: Request;
     name: string;
-    // The serving server's country, for its flag; "" when unknown.
     country: string;
     index: number;
     measure: (el: HTMLElement | null) => void;
@@ -89,10 +83,6 @@ const RequestRow = memo(
 );
 RequestRow.displayName = "RequestRow";
 
-// The requests, newest first, and below them where the stored pages stand:
-// loading, Load older, the oldest kept, or what went wrong. Only the rows
-// in view are drawn; the columns are fixed, so they hold their width
-// whichever rows are.
 export const RequestsTable = ({
   shown,
   any,
@@ -104,19 +94,12 @@ export const RequestsTable = ({
   problem
 }: {
   shown: readonly Request[];
-  // There are rows, before the filters.
   any: boolean;
   nameOf: (r: Request) => string;
-  // A server's country by its name, for the Served by flag.
   countryOf: (server: string) => string;
-  // The first stored page is on its way.
   loading: boolean;
-  // Older stored pages: whether there are more, whether the oldest rows
-  // were let go, and where a read of them stands.
   older: { more: boolean; cut: boolean; state: OlderState; load: () => void };
-  // The first stored page failed for another reason than the two below.
   failed: boolean;
-  // A 422's own sentence.
   problem: string | null;
 }) => {
   const scroller = useRef<HTMLDivElement>(null);

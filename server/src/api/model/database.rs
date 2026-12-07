@@ -1,6 +1,3 @@
-//! Settings → Database: the Postgres Meridian keeps its records in and the
-//! `ClickHouse` it keeps history in, both run beside it by the installer.
-
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -10,8 +7,7 @@ pub struct Database {
     pub clickhouse: ClickHouseHealth,
 }
 
-// `version` and `bytes` are read only while it answers: blank, and null,
-// otherwise.
+// `version` and `bytes` are read only while it answers.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct PostgresHealth {
     pub ready: bool,

@@ -3,10 +3,7 @@ import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { useSearchParams } from "@/lib/navigation";
 import { isRange, RANGES, type Range } from "./format";
 
-// useRange is the page's history range, kept in the URL as ?range= so a
-// link or a reload shows the same one. The default leaves the URL bare.
-// Changing it replaces the history entry rather than adding one, and the
-// router follows (TanStack's history hears replaceState).
+// Kept in ?range= and changed with replaceState, which TanStack's history hears.
 export const useRange = (
   defaultRange: Range = "24h"
 ): [Range, (range: Range) => void] => {
@@ -29,7 +26,6 @@ export const useRange = (
   return [range, setRange];
 };
 
-// The 1h to 30d switch above a page's tiles and charts.
 export const RangePicker = ({
   value,
   onChange

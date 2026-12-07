@@ -1,5 +1,3 @@
-// What the explorer knows about its sources, ranges and rows, apart from
-// how it draws them. Times are UTC, like every chart.
 import type { QueryResult } from "@/lib/api/queries";
 import {
   clock,
@@ -14,8 +12,6 @@ import type { Source } from "./filters";
 
 export type Row = QueryResult["rows"][number];
 
-// A range preset as the URL keeps it (?range=), or a custom one (?from= and
-// ?to=). 15 min is the default and leaves the URL bare.
 export type RangeKey = "15m" | "1h" | "6h" | "24h" | "7d" | "30d" | "custom";
 
 export const RANGES: { key: RangeKey; label: string; seconds: number }[] = [
@@ -37,8 +33,6 @@ const FIRST = { key: "15m" as RangeKey, label: "15 min", seconds: 900 };
 export const rangeOf = (key: RangeKey) =>
   RANGES.find((r) => r.key === key) ?? FIRST;
 
-// The groups a source's histogram stacks, in the legend's order, and the
-// order they stack from the bottom.
 export const GROUPS: Record<Source, string[]> = {
   logs: ["info", "warn", "error", "debug"],
   http: ["2xx", "3xx", "4xx", "5xx"]
@@ -48,8 +42,6 @@ export const STACK: Record<Source, string[]> = {
   http: ["5xx", "4xx", "3xx", "2xx"]
 };
 
-// A group's colours: its bar and key, its dot, the level word, and the
-// message.
 type Look = { bar: string; dot: string; word: string; text: string };
 const INFO: Look = {
   bar: "text-chart-1",
@@ -89,7 +81,6 @@ const LOOKS: Record<string, Look> = {
 };
 export const lookOf = (group: string): Look => LOOKS[group] ?? INFO;
 
-// A service's badge colour, the same for the same service.
 const SERVICE_TONES = [
   "bg-chart-1/15 text-chart-1",
   "bg-chart-2/15 text-chart-2",
@@ -104,7 +95,6 @@ export const serviceTone = (id: unknown) =>
       SERVICE_TONES.length
   ];
 
-// Reading a row's fields, which the API types loosely.
 export const text = (row: Row, key: string): string => {
   const v = row[key];
   return typeof v === "string" ? v : typeof v === "number" ? String(v) : "";
@@ -124,7 +114,6 @@ export const attributesOf = (row: Row): Record<string, string> => {
   );
 };
 
-// A row's group: its level, or its status class.
 export const groupOf = (row: Row, source: Source): string => {
   if (source === "http") {
     const status = num(row, "status") ?? 0;
@@ -133,7 +122,6 @@ export const groupOf = (row: Row, source: Source): string => {
   return text(row, "level") || "info";
 };
 
-// A request's duration: 38 ms, 1.85 s.
 export const duration = (us: number | null): string => {
   if (us == null) return "";
   if (us >= 1_000_000) return `${(us / 1_000_000).toFixed(2)} s`;
@@ -141,21 +129,18 @@ export const duration = (us: number | null): string => {
   return `${us} µs`;
 };
 
-// The line a row shows: its message, or the request.
 export const lineOf = (row: Row, source: Source): string => {
   if (source !== "http") return text(row, "message");
   const query = text(row, "query");
   return `${text(row, "method")} ${text(row, "path")}${query ? `?${query}` : ""} · ${duration(num(row, "duration_us"))}`;
 };
 
-// A row's time to the millisecond: Dec 3 14:29:58.412.
 export const stamp = (iso: string): { day: string; clock: string } => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return { day: "", clock: iso };
   return { day: shortDate(d), clock: clockMs(d) };
 };
 
-// A range in words: Dec 3, 14:15 – 14:30, or Dec 2, 14:30 – Dec 3, 14:30.
 export const span = (fromS: number, toS: number): string => {
   const a = new Date(fromS * 1000);
   const b = new Date(toS * 1000);
@@ -164,13 +149,11 @@ export const span = (fromS: number, toS: number): string => {
     : `${shortDate(a)}, ${clock(a)} – ${shortDate(b)}, ${clock(b)}`;
 };
 
-// A time as Oldest in range says it: Dec 3, 14:15:00.
 export const moment = (s: number): string => {
   const d = new Date(s * 1000);
   return `${shortDate(d)}, ${clockSeconds(d)}`;
 };
 
-// A histogram step: 15 s, 1 min, 2 h 48 min.
 export const stepWords = (seconds: number): string => {
   if (seconds < 60) return `${seconds} s`;
   const minutes = Math.round(seconds / 60);
@@ -181,8 +164,6 @@ export const stepWords = (seconds: number): string => {
   return m ? `${h} h ${m} min` : `${h} h`;
 };
 
-// The labels under the histogram, five from its start to its end: clock
-// times, the weekday where the day changes, or dates past two days.
 export const ticks = (fromS: number, toS: number): string[] => {
   const length = toS - fromS;
   const times = [0, 0.25, 0.5, 0.75, 1].map(
@@ -197,7 +178,6 @@ export const ticks = (fromS: number, toS: number): string[] => {
   });
 };
 
-// A datetime-local input's value in UTC, and back.
 export const toInput = (s: number): string => {
   const d = new Date(s * 1000);
   return `${dayKey(d)}T${clock(d)}`;
@@ -207,7 +187,6 @@ export const fromInput = (value: string): number | null => {
   return Number.isNaN(t) ? null : Math.floor(t / 1000);
 };
 
-// A Unix time in the URL: 2026-12-03T14:00:00Z; and back.
 export const toParam = (s: number) =>
   new Date(s * 1000).toISOString().replace(".000Z", "Z");
 export const fromParam = (value: string | null): number | null => {

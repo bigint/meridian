@@ -1,12 +1,4 @@
-//! What agents send, a table at a time, and the rows ClickHouse's columns
-//! take. Agents' rows are `meridian-proto`'s; a line that isn't one, or
-//! whose time ClickHouse can't hold, or that names a service that doesn't
-//! exist or that never ran on the sending server, is skipped and counted.
-//!
-//! The agent reads a container's ids from its labels, which anything on the
-//! node can set, so only the service is taken from a row: the project is the
-//! one the service belongs to in the store, and a deployment that isn't that
-//! service's is dropped to 0.
+//! Only the service is taken from a row: anything on a node can set container labels.
 
 use meridian_proto::agent::telemetry::{ContainerRow, HostRow, HttpRow, LogRow, LogStream};
 use serde::Serialize;
@@ -20,16 +12,12 @@ use super::levels::{Attributes, clip, level};
 use super::resolve::Resolver;
 use crate::store::Store;
 
-/// The longest log message, request path and query, and user agent; the
-/// other strings (host and so on) are cut at [`MAX_SHORT`].
 pub const MAX_MESSAGE: usize = 8 << 10;
 const MAX_PATH: usize = 2 << 10;
 const MAX_USER_AGENT: usize = 512;
-/// The longest trace kept: a few hops and a ray.
 const MAX_TRACE: usize = 256;
 const MAX_SHORT: usize = 1 << 10;
-/// Containers are kept by the first 12 characters of their id, as the proxy
-/// and `docker ps` show them.
+// As the proxy and `docker ps` show them.
 const REPLICA_LEN: usize = 12;
 
 const SECONDS: &[FormatItem<'static>] =
@@ -39,36 +27,28 @@ const MILLIS: &[FormatItem<'static>] =
 const NANOS: &[FormatItem<'static>] =
     format_description!("[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:9]");
 
-/// Why a batch's rows couldn't be made.
 #[derive(Debug, thiserror::Error)]
 pub enum ConvertError {
-    /// None of the body's lines is a row, and at least one isn't JSON.
     #[error("the body isn't NDJSON")]
     NotNdjson,
     #[error("look up a row's service")]
     Store(#[from] sqlx::Error),
 }
 
-/// What turns a table's rows into ClickHouse's: the server they came from
-/// and where to look up services.
 pub struct Convert<'a> {
     pub server: Uuid,
     pub store: &'a Store,
     pub resolver: &'a Resolver,
 }
 
-/// The rows made from a batch, as NDJSON, and how many were skipped.
 #[derive(Debug, Default)]
 pub struct Converted {
     pub rows: Vec<u8>,
     pub skipped: usize,
 }
 
-/// Why a line makes no row.
 enum RowError {
-    /// A time out of range, or a service that doesn't exist: skipped.
     Bad,
-    /// The store couldn't say: the batch fails.
     Store(sqlx::Error),
 }
 
@@ -78,7 +58,6 @@ impl From<sqlx::Error> for RowError {
     }
 }
 
-/// `ts` in UTC, when ClickHouse's `DateTime` can hold it.
 fn timestamp(ts: OffsetDateTime) -> Result<OffsetDateTime, RowError> {
     let ts = ts.to_offset(time::UtcOffset::UTC);
     if (1970..=2105).contains(&ts.year()) {
@@ -98,10 +77,7 @@ fn replica(container: &str) -> String {
 }
 
 impl Convert<'_> {
-    /// The project and deployment a row of `service` is filed under. A row
-    /// with no service has no project; one whose service doesn't exist, or
-    /// never ran on this server, is skipped, so a node can't file rows
-    /// under another node's services.
+    // Rows for a service that never ran here are skipped, so a node can't file rows under another's.
     async fn ids(&self, service: Uuid, deployment: Uuid) -> Result<(Uuid, Uuid), RowError> {
         if service.is_nil() {
             return Ok((Uuid::nil(), Uuid::nil()));
@@ -244,16 +220,12 @@ impl Convert<'_> {
     }
 }
 
-/// A body's NDJSON lines that are rows of `T`, and how many lines weren't
-/// JSON at all.
 struct Lines<T> {
     rows: Vec<T>,
     garbage: usize,
 }
 
 impl<T: DeserializeOwned> Lines<T> {
-    /// Parses `body`, counting the lines that aren't rows as skipped in the
-    /// output it starts.
     fn parse(body: &[u8]) -> (Self, Output) {
         let mut lines = Self {
             rows: Vec::new(),
@@ -277,7 +249,6 @@ impl<T: DeserializeOwned> Lines<T> {
     }
 }
 
-/// Converted rows as they are made.
 #[derive(Default)]
 struct Output {
     converted: Converted,
@@ -285,8 +256,6 @@ struct Output {
 }
 
 impl Output {
-    /// Adds a row, or counts a bad one as skipped; a store failure fails
-    /// the batch.
     fn push(&mut self, row: Result<impl Serialize, RowError>) -> Result<(), ConvertError> {
         match row {
             Ok(row) => {
@@ -305,7 +274,6 @@ impl Output {
         }
     }
 
-    /// The rows, unless nothing converted and some lines weren't JSON.
     fn finish(self, garbage: usize) -> Result<Converted, ConvertError> {
         if self.good == 0 && garbage > 0 {
             return Err(ConvertError::NotNdjson);

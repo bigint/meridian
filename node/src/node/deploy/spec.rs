@@ -1,8 +1,3 @@
-//! What a unit becomes on the host: its image reference, its container's
-//! name and labels, how it is health-checked, and the container spec, its
-//! limits included, with the hash that tells a later deploy whether
-//! anything in it changed.
-
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::Duration;
@@ -18,26 +13,17 @@ use serde::Serialize;
 use crate::node::docker::{ImageRef, Limits, Restart, Spec};
 use crate::node::proxy::NETWORK;
 
-/// The label holding [`spec_hash`] of the spec a container was made from.
 pub const SPEC_HASH_LABEL: &str = "meridian.spec.hash";
-/// How many processes and threads a unit's container may have at once: far
-/// more than any app needs, and far fewer than it takes to starve the host,
-/// the proxy and the tunnel connector on it, of their own.
+// Far more than any app needs, far fewer than it takes to starve the host.
 const PIDS_LIMIT: i64 = 4096;
-/// Taken from every unit: with raw sockets an app could forge ARP and
-/// addresses on the shared bridge, posing as the tunnel connector or the
-/// proxy to the other.
+// Raw sockets would let an app forge ARP on the shared bridge and pose as the proxy or tunnel connector.
 const CAP_DROP: [&str; 1] = ["NET_RAW"];
 
-/// How a unit's container is named, labelled and checked.
 #[derive(Debug)]
 pub struct Target<'a> {
     pub unit: &'a Unit,
-    /// `svc-<service>`: the containers' app, and the proxy's service.
     pub app: String,
-    /// The image tag, which names the container.
     pub version: &'a str,
-    /// What is pulled and run.
     pub reference: String,
 }
 
@@ -52,40 +38,27 @@ impl<'a> Target<'a> {
         }
     }
 
-    /// `<app>-<version>`.
     pub fn container_name(&self) -> String {
         container::container_name(&self.app, self.version)
     }
 
-    /// Whether the proxy routes the unit: it has domains. The proxy
-    /// health-checks a new container of one before switching to it.
     pub fn routed(&self) -> bool {
         !self.unit.domains.is_empty()
     }
 
-    /// The path the proxy's health check requests; none checks only that
-    /// the container's port takes connections.
     pub fn health_path(&self) -> Option<&str> {
         self.unit.health_path.as_deref()
     }
 
-    /// How long a new container has to pass its health check.
     pub fn health_timeout(&self) -> Duration {
         Duration::from_secs(self.unit.health_timeout.into())
     }
 
-    /// Whether the unit limits its container's CPU, which takes the host's
-    /// CPU count to apply: see [`Target::spec`].
     pub fn limits_cpu(&self) -> bool {
         self.unit.cpu_millicores > 0
     }
 
-    /// What the container may use of the host: the unit's memory and CPU
-    /// limits, when it sets them, and always [`PIDS_LIMIT`]. Docker refuses
-    /// a CPU limit above the `host_cpus` it can run containers on, and one
-    /// at them limits nothing, so on a node with no more CPUs than the limit
-    /// the container may use them all; with `host_cpus` unknown the limit
-    /// stands as set.
+    // Docker refuses a CPU limit above the host's CPUs, and one equal to them limits nothing.
     fn limits(&self, host_cpus: Option<i64>) -> Limits {
         let unit = self.unit;
         Limits {
@@ -100,22 +73,14 @@ impl<'a> Target<'a> {
         }
     }
 
-    /// Whether the unit keeps data in its service's volume: such a unit
-    /// never runs two containers at once.
     pub fn has_volume(&self) -> bool {
         self.unit.volume.is_some()
     }
 
-    /// The service's volume, [`volume_name`], when it has one.
     pub fn volume(&self) -> Option<String> {
         self.has_volume().then(|| volume_name(self.unit.service))
     }
 
-    /// The new container's spec, its hash among the labels. `dns` is the
-    /// node's private DNS, the only server the container asks for every
-    /// name Docker's own resolver doesn't know; none keeps the host's
-    /// resolvers. `host_cpus` is how many CPUs Docker can run containers
-    /// on here, which only a unit that [`Target::limits_cpu`] needs.
     pub fn spec(&self, dns: Option<IpAddr>, host_cpus: Option<i64>) -> Spec {
         let unit = self.unit;
         let mut labels = HashMap::from([
@@ -160,11 +125,7 @@ impl<'a> Target<'a> {
     }
 }
 
-/// The SHA-256, in hex, of everything that makes a container what it is:
-/// image, command, environment (secret values included, so only the hash
-/// is kept), volume, network, DNS servers, restart policy, dropped
-/// capabilities, the limits as applied on this host, and the ids
-/// telemetry files it under.
+// Secret values are included, so only the hash is kept.
 fn spec_hash(spec: &Spec, unit: &Unit) -> String {
     #[derive(Serialize)]
     struct Identity<'a> {

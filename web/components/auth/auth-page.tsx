@@ -2,8 +2,6 @@ import { Icon } from "@/components/icon";
 import { Card } from "@/components/ui/card";
 import { cx } from "@/lib/cx";
 
-// The page outside the shell: the mark, a title and a line of context, then
-// the page's content. Setup is a little wider than Sign in.
 export const AuthPage = ({
   title,
   intro,
@@ -14,7 +12,6 @@ export const AuthPage = ({
   title: string;
   intro: React.ReactNode;
   wide?: boolean;
-  // The server's version, for the line at the foot.
   version: string;
   children: React.ReactNode;
 }) => {
@@ -40,7 +37,6 @@ export const AuthPage = ({
   );
 };
 
-// The card a form sits in.
 export const AuthCard = ({
   label,
   children
@@ -55,9 +51,6 @@ export const AuthCard = ({
   );
 };
 
-// Where the steps of getting started stand: the first is the one this page
-// does; Overview's getting-started list goes on with the rest, in the same
-// words.
 const steps = [
   "Create account",
   "Connect GitHub",

@@ -1,11 +1,3 @@
-//! The agent: meridian-node's read-only observer, running on every server
-//! beside the rest of meridian-node. It lists the server's Meridian
-//! containers through the Docker API and posts a snapshot of them to
-//! Meridian on a jittered interval. While someone has the server's page
-//! open it streams live stats over an outbound WebSocket, and the logs
-//! someone is reading. It also ships metrics, logs and requests for
-//! Meridian's history.
-
 mod collect;
 mod config;
 mod containers;
@@ -27,11 +19,8 @@ use self::hub::StatsHub;
 use self::reporter::Reporter;
 use crate::meridian;
 
-/// The live line may take this long to say goodbye; shutdown never waits
-/// longer for it.
 const LIVE_GOODBYE: Duration = Duration::from_secs(2);
 
-/// The agent, ready to run.
 pub struct Agent {
     config: Config,
     server: meridian::Config,
@@ -39,8 +28,6 @@ pub struct Agent {
 }
 
 impl Agent {
-    /// The agent with its own settings, Meridian's, and the connection to
-    /// Docker it shares with the rest of meridian-node.
     pub fn new(config: Config, server: meridian::Config, docker: bollard::Docker) -> Self {
         Self {
             config,
@@ -49,7 +36,6 @@ impl Agent {
         }
     }
 
-    /// Reports, streams and collects until `shutdown`.
     pub async fn run(self, shutdown: CancellationToken) -> anyhow::Result<()> {
         let Self {
             config,

@@ -1,5 +1,3 @@
-//! Which containers are Meridian's, and the ids they carry in their labels.
-
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -10,20 +8,14 @@ use meridian_proto::container::{
     service_of_app,
 };
 
-/// What a container's name and labels say it is to Meridian.
 #[derive(Debug)]
 pub struct Class {
     pub kind: ContainerKind,
-    /// Its `service` label; none for the proxy.
     pub service: Option<String>,
-    /// Its `meridian.version` label, which a container renamed out of a
-    /// new one's way still carries; none for the proxy.
+    /// A container renamed out of a new one's way still carries it.
     pub version: Option<String>,
 }
 
-/// Whether a container is Meridian's. An app carries a `service` label
-/// naming a service's app, `svc-<id>`, the way meridian-node labels it; the
-/// proxy by its label, [`PROXY_LABEL`]. Nothing else is Meridian's.
 pub fn classify(labels: &HashMap<String, String>) -> Option<Class> {
     let label = |key: &str| labels.get(key).map_or("", String::as_str);
     let service = label(APP_LABEL);
@@ -43,7 +35,6 @@ pub fn classify(labels: &HashMap<String, String>) -> Option<Class> {
     })
 }
 
-/// The Meridian ids in a container's labels; nil for one it doesn't carry.
 pub fn label_ids(labels: &HashMap<String, String>) -> Ids {
     let id = |key: &str| label_id(labels, key).unwrap_or_default();
     Ids {
@@ -53,7 +44,6 @@ pub fn label_ids(labels: &HashMap<String, String>) -> Ids {
     }
 }
 
-/// The id a container's label `key` holds, when it holds one.
 pub fn label_id(labels: &HashMap<String, String>, key: &str) -> Option<Uuid> {
     labels
         .get(key)
@@ -61,7 +51,6 @@ pub fn label_id(labels: &HashMap<String, String>, key: &str) -> Option<Uuid> {
         .filter(|id| !id.is_nil())
 }
 
-/// A full container id: 64 lowercase hex digits.
 pub fn is_container_id(id: &str) -> bool {
     id.len() == 64 && is_hex(id)
 }

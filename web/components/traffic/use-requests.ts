@@ -7,12 +7,8 @@ import { parseRequest, type Request, storedRequest } from "./requests";
 
 type LogView = components["schemas"]["LogView"];
 
-// Stored rows a page.
 const PAGE = 100;
 
-// useRequests is the requests list and how it fills: the proxy's live lines
-// at the top as they come (held back while paused), the stored ones paged in
-// below, back to the oldest ClickHouse keeps.
 export const useRequests = ({ view }: { view: LogView | undefined }) => {
   const client = useQueryClient();
   const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
@@ -62,7 +58,6 @@ export const useRequests = ({ view }: { view: LogView | undefined }) => {
     keyOf: (r) => r.key,
     atOf: (r) => r.at
   });
-  // Newest first, as the table shows them.
   const rows = useMemo(() => tail.rows.toReversed(), [tail.rows]);
   return { rows, first, refused, tail };
 };

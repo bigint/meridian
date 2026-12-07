@@ -1,8 +1,6 @@
 import { Explorer } from "@/components/explorer/explorer";
 import { useProject, useProjectCrumbs } from "@/components/projects/frame";
 
-// A project's Observability tab: the explorer over its logs, build logs and
-// requests.
 export const ObservabilityView = () => {
   const project = useProject();
   useProjectCrumbs({ label: "Observability" });

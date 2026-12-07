@@ -1,5 +1,3 @@
-//! Jump: services, servers and projects by name.
-
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -26,7 +24,6 @@ pub struct JumpResults {
     pub results: Vec<JumpResult>,
 }
 
-// `GET /api/jump`.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct JumpParams {

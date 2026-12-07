@@ -23,7 +23,7 @@ export const SPANS: [Span, string, number][] = [
 const PAGE = 100;
 
 export type Line = {
-  id: string; // server, container and the line's identity: shared with its twin
+  id: string;
   live: boolean;
   ts: string;
   ms: number;
@@ -31,7 +31,6 @@ export type Line = {
   message: string;
 };
 
-// The shortest span that reaches back to when the deployment was made.
 const spanFor = (d: Deployment): Span => {
   const ago = (Date.now() - Date.parse(d.created_at)) / 1000;
   return SPANS.find(([, , s]) => s >= ago)?.[0] ?? "30d";
@@ -43,9 +42,6 @@ const windowOf = (span: Span): { from: number; to: number } => {
   return { from: to - seconds, to };
 };
 
-// A deployment's runtime lines, newest first: its stored rows over a span
-// (filters), older pages as the reader scrolls, and while it runs, its
-// containers' lines live on top (live).
 export const useRuntimeLines = ({
   d,
   projectId,
@@ -58,8 +54,7 @@ export const useRuntimeLines = ({
   live: LogView | null;
 }) => {
   const [span, setSpan] = useState<Span>(() => spanFor(d));
-  // The window opens with the page and stays until Refresh or another span,
-  // so neither a refocus nor the page's refresh shifts the pages read.
+  // Fixed until Refresh or another span, so a refocus or refresh doesn't shift the pages.
   const [pageWindow, setPageWindow] = useState(() => ({
     ...windowOf(spanFor(d)),
     generation: 0
@@ -133,7 +128,6 @@ export const useRuntimeLines = ({
     keyOf: (l) => l.id,
     atOf: (l) => l.ms
   });
-  // Newest first, as the table shows them.
   const lines = useMemo(() => tail.rows.toReversed(), [tail.rows]);
 
   const total = first.data

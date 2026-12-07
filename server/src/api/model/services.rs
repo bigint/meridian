@@ -1,6 +1,3 @@
-//! Services: making one, its settings and draft, variables, auto-deploy and
-//! domains.
-
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -27,7 +24,7 @@ pub struct ServiceSummary {
     /// The newest deployment's status; null before the first
     #[schema(required)]
     pub status: Option<Status>,
-    /// Its public domain: the first one added.
+    /// The first domain added.
     #[schema(required)]
     pub domain: Option<String>,
     /// The port it listens on, at its private name too.
@@ -36,16 +33,14 @@ pub struct ServiceSummary {
     pub volume: bool,
 }
 
-// A missing name reads as blank, which the handler refuses. No `Debug`:
-// the registry's password is a secret.
+// No `Debug`: the registry's password is a secret.
 #[derive(Clone, Deserialize, ToSchema)]
 pub struct ServiceInput {
     #[serde(default)]
     #[schema(required)]
     pub name: String,
     pub source: Source,
-    /// The port it listens on, which Meridian sets PORT to; 8080 when
-    /// left out.
+    /// Meridian sets PORT to it; 8080 when left out.
     #[serde(default)]
     pub port: Option<i64>,
     /// For an image from a private registry, what it takes to pull it.
@@ -53,19 +48,15 @@ pub struct ServiceInput {
     pub registry: Option<RegistryCredentials>,
 }
 
-// What a private registry takes to pull an image service's image. No
-// `Debug`: the password is a secret, never answered.
+// No `Debug`: the password is a secret.
 #[derive(Clone, Deserialize, ToSchema)]
 pub struct RegistryCredentials {
     pub username: String,
-    /// The password, or a token, such as a GitHub token that can read
-    /// packages for GHCR.
+    /// Or a token, such as a GitHub token that can read packages for GHCR.
     pub password: String,
 }
 
-/// The registry an image service's credentials sign in to, and their
-/// username; the password is never answered. They sign in only to an image
-/// on that registry: one on another is pulled without them.
+/// Used only for an image on this registry; the password is never answered.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct RegistrySignIn {
     /// Its host, and port, in lower case; Docker Hub is `docker.io`.
@@ -88,38 +79,33 @@ pub struct ServiceDetail {
     pub settings: Settings,
     #[schema(required)]
     pub draft: Option<Settings>,
-    /// How many settings the draft changes, plus one when nodes are staged, plus one when the variables changed since the newest deployment.
+    /// Draft settings changed, plus one for staged nodes, plus one for changed variables.
     pub pending_changes: usize,
-    /// Whether the variables changed since the newest deployment: one of the pending changes.
+    /// Variables changed since the newest deployment; counts as a pending change.
     pub variables_changed: bool,
     #[schema(required)]
     pub active: Option<Deployment>,
     pub auto_deploy_paused: bool,
-    /// Its public domain: the first of domains.
+    /// The first of domains.
     #[schema(required)]
     pub domain: Option<String>,
-    /// The domains it is served on, in the order they were added.
+    /// In the order they were added.
     pub domains: Vec<String>,
     /// The credentials its image is pulled with from a private registry.
     #[schema(required)]
     pub registry: Option<RegistrySignIn>,
-    /// The nodes it is set to run on, by server id, in id order: one by
-    /// default, which Meridian picks on its first deploy; none before then.
+    /// One by default, picked on the first deploy; none before then.
     pub node_ids: Vec<Uuid>,
-    /// The nodes staged for it to run on, by server id, in id order: they
-    /// take over `node_ids` on the next apply. Null when none are staged.
+    /// Take over `node_ids` on the next apply; null when none are staged.
     #[schema(required)]
     pub draft_node_ids: Option<Vec<Uuid>>,
-    /// The nodes it runs on, in id order: the live ones its current
-    /// deployment runs on, or with a volume the first of them alone. Empty
-    /// before its first deployment, or with no node to run on.
+    /// Live nodes its current deployment runs on; with a volume only the first.
     pub nodes: Vec<NamedRef>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct ServiceNodesInput {
-    /// The nodes to run it on, by server id, each a live node: at least
-    /// one, and one alone for a service with a volume.
+    /// Live nodes: at least one, and only one for a service with a volume.
     pub node_ids: Vec<Uuid>,
 }
 
@@ -145,7 +131,6 @@ pub struct DomainInput {
     pub name: String,
 }
 
-// `DELETE /api/services/{id}/domains/{name}`.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
 pub struct RemoveServiceDomainParams {

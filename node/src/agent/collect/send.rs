@@ -1,13 +1,3 @@
-//! One batch's way to Meridian: gzipped, posted under one batch id, and
-//! retried until Meridian takes it, refuses it, or the agent stops.
-//!
-//! A 429, a 5xx or a network failure retries the same batch (so a retry
-//! Meridian already took is a no-op) after `Retry-After` or a jittered
-//! backoff of 1 s doubling to a minute. A 401, 404, or a 403 other than
-//! `E_WRONG_SERVER`, retries too: it is a setup problem, not bad rows. Any
-//! other 4xx drops the batch and counts its rows; its rows' log positions
-//! still move on, as reading them again would only be refused again.
-
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::time::Duration;
@@ -36,35 +26,27 @@ const TELEMETRY_TIMEOUT: Duration = Duration::from_secs(30);
 const BACKOFF_MIN: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
 
-/// How a batch ended.
 #[derive(Debug)]
 pub enum Outcome {
-    /// Meridian took it, skipping `skipped` rows as invalid.
     Taken { skipped: u64 },
-    /// It can't be delivered: `rows` rows are lost.
     Refused { error: String, rows: u64 },
-    /// The shutdown stopped it.
     Aborted,
 }
 
-/// What one attempt got back.
 struct Answer {
     status: StatusCode,
     after: Duration,
     skipped: u64,
-    /// The code in a refusal's body, when it has one.
     code: Option<TelemetryCode>,
 }
 
 impl Answer {
-    /// `: <code>` for a refusal with a code, else empty.
     fn detail(&self) -> String {
         self.code
             .map_or_else(String::new, |code| format!(": {}", code.as_str()))
     }
 }
 
-/// Posts batches to `/agent/telemetry`.
 #[derive(Debug)]
 pub struct Sender {
     meridian: Meridian,
@@ -82,9 +64,7 @@ impl Sender {
         })
     }
 
-    /// Delivers `batch` of `table`, reporting retries on `events`, until it
-    /// is taken or refused or `abort` is cancelled. A batch Meridian took
-    /// moves the positions its rows carry before anything else happens.
+    /// A taken batch moves its rows' positions before anything else happens.
     pub async fn send(
         &self,
         table: Table,
@@ -118,8 +98,7 @@ impl Sender {
         let mut backoff = BACKOFF_MIN;
         loop {
             let attempt = tokio::select! {
-                // A batch Meridian answered is settled, even as the agent
-                // stops.
+                // A batch Meridian answered is settled, even as the agent stops.
                 biased;
                 attempt = self.post(table, &id, body.clone()) => attempt,
                 () = abort.cancelled() => return Outcome::Aborted,
@@ -224,9 +203,7 @@ impl Sender {
     }
 }
 
-/// Answers that keep the batch for another try: Meridian busy or down, or
-/// set up wrong (a lapsed token, a host check, an old server), none of which
-/// is the rows' fault. A machine that is another server's never gets in.
+/// Busy, down or set up wrong all retry, as none is the rows' fault.
 fn retries(status: StatusCode, code: Option<TelemetryCode>) -> bool {
     match status {
         StatusCode::FORBIDDEN => code != Some(TelemetryCode::WrongServer),
@@ -243,8 +220,7 @@ fn gzip(rows: &[Queued]) -> std::io::Result<Vec<u8>> {
     encoder.finish()
 }
 
-/// 16 random bytes in hex: Meridian's deduplication token, the same for
-/// every attempt of one batch.
+/// Meridian's dedup token: the same for every attempt of one batch.
 fn batch_id() -> String {
     let bytes: [u8; 16] = rand::random();
     bytes

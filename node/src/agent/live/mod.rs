@@ -1,6 +1,3 @@
-//! The live path: the line into Meridian, the stats sampler and the log
-//! tailer, beside the snapshot loop, which they never touch.
-
 mod batcher;
 mod lease;
 mod line;
@@ -20,8 +17,6 @@ use line::Line;
 use sampler::Sampler;
 use tailer::Tailer;
 
-/// Starts the line, the sampler and the tailer. The task ends once all
-/// three have stopped after `shutdown`.
 pub fn start(
     config: &Config,
     server: &crate::meridian::Config,

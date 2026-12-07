@@ -5,12 +5,8 @@ import { pluralize } from "@/lib/text";
 type WorldMap = components["schemas"]["WorldMap"];
 type Cell = components["schemas"]["BoardCell"];
 
-// A place servers stand in, as the world map groups them, and its country
-// as an ISO alpha-2 code ("" when nothing says).
 export type Place = { key: string; name: string; country: string };
 
-// Each server's place, by server id. A server with no location has none.
-// A place's country comes from its servers' labels, else its coordinates.
 export const placesOf = (
   map: WorldMap | undefined,
   servers: { id: string; labels: Record<string, string> }[] = []
@@ -29,13 +25,10 @@ export const placesOf = (
   return out;
 };
 
-// A service's cells that are its own: the servers it is placed on. A stray
-// one runs it without being asked to.
 export const placedCells = (cells: Cell[]): Cell[] => {
   return cells.filter((c) => c.state !== "stray");
 };
 
-// The places a set of servers stand in, each with its servers, by name.
 export const groupByPlace = (
   ids: string[],
   places: Map<string, Place>
@@ -53,7 +46,6 @@ export const groupByPlace = (
   );
 };
 
-// "5 servers in 4 places", or "1 server in Bengaluru" when there is one.
 export const serversIn = (
   ids: string[],
   places: Map<string, Place>
@@ -65,7 +57,6 @@ export const serversIn = (
   return `${servers} in ${pluralize(groups.length, "place")}`;
 };
 
-// A cell that needs a look: placed, but not running or not heard from.
 export const troubled = (c: Cell): boolean => {
   return c.state === "missing" || c.state === "stale";
 };

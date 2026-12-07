@@ -17,8 +17,6 @@ import { ChartGrid } from "@/components/charts/stat-tile";
 import { marks } from "./metric-series";
 import { averagePerMinute, WindowNote, windowOf } from "./window";
 
-// The charts, each with the deploys of the range marked. The headlines
-// over the whole range come from the summary, as the tiles' do.
 export const MetricCharts = ({
   data,
   summary,
@@ -49,7 +47,6 @@ export const MetricCharts = ({
   );
   const points = (key: string) => lineOf(data, key)?.points;
   const window = windowOf(range, data);
-  // The range's average, as the Requests tile says it.
   const perMin = summary
     ? averagePerMinute(
         tileOf(summary, "requests")?.value,
@@ -120,7 +117,6 @@ export const MetricCharts = ({
   );
 };
 
-// The disk, from the service's own series.
 export const DiskChart = ({
   data,
   range
@@ -155,9 +151,6 @@ export const DiskChart = ({
 
 const TONES = ["1", "2", "3", "4"] as const;
 
-// CPU, memory and network replica by replica: which one runs hot. The same
-// four replicas (the busiest by CPU) are drawn in every chart, each in the
-// same colour.
 export const ReplicaCharts = ({
   data,
   range
@@ -186,8 +179,7 @@ export const ReplicaCharts = ({
   }, [data, groups]);
   const count = groups.length;
   const hasOther = data.series.some((s) => s.group === "other");
-  // Every container seen in the range counts, a deploy's old ones too, so
-  // this is containers, not the replicas running now.
+  // Every container seen counts, old ones too, so this is containers, not replicas.
   const value = `${count}${hasOther ? "+" : ""} ${count === 1 && !hasOther ? "container" : "containers"}`;
   const more =
     count > 4 || hasOther

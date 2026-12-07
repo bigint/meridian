@@ -4,8 +4,6 @@ import type { components } from "@/lib/api/schema";
 
 type QueryError = components["schemas"]["QueryError"];
 
-// Why the read was refused (422 with {code, message}); null for any other
-// failure.
 export const queryErrorOf = (error: unknown): QueryError | null => {
   if (!(error instanceof ApiError) || error.status !== 422) return null;
   const body = error.body as Partial<QueryError> | null;
@@ -16,7 +14,6 @@ export const queryErrorOf = (error: unknown): QueryError | null => {
     : null;
 };
 
-// Why the read didn't run: its code and message.
 export const QueryErrorBox = ({ problem }: { problem: QueryError }) => {
   return (
     <div className="p-4">

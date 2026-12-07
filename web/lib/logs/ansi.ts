@@ -1,18 +1,15 @@
-// A log message as runs of text, ready to draw as text nodes. Log text comes
-// from containers, so it only ever reaches the page as text, never as markup.
+// Container text only ever reaches the page as text, never as markup.
 
-// A run of text and the classes it is drawn with.
 export type Segment = { text: string; classes: readonly string[] };
 
 // Control characters, other than tab and newline, are cut from whatever is drawn.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
 export const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f]/g;
 
-// The classes of an unstyled run, shared so plain lines allocate nothing.
+// Shared so plain lines allocate nothing.
 export const PLAIN: readonly string[] = Object.freeze([]);
 
-// ANSI, as the agent passes it through. SGR colours and styles become
-// classes; every other escape sequence (cursor moves, OSC titles…) is cut.
+// SGR becomes classes; every other escape (cursor moves, OSC titles) is cut.
 const ESCAPE =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: matching escape sequences is the point
   /\x1b(?:\[([0-?]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_]|[\s\S]?)/g;

@@ -5,13 +5,11 @@ import {
 } from "@/components/settings/layout";
 import { useIdParam } from "@/lib/navigation";
 
-// A project's settings sections, each a page of its own; the first opens.
 const sections: SettingsSection[] = [
   ["general", "General", "projects"],
   ["danger", "Danger zone", "trash"]
 ];
 
-// A project's settings: the section nav around every section.
 const Layout = () => {
   return (
     <SettingsFrame

@@ -5,7 +5,6 @@ import { pluralize, toSentence } from "@/lib/text";
 import { deleteService } from "../../../changes";
 import { useDeployments, useService, useServiceCrumbs } from "../../frame";
 
-// A service's settings · Danger zone: deleting it.
 export const ServiceDangerView = () => {
   const service = useService();
   const deployments = useDeployments().length;

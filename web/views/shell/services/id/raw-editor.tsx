@@ -2,9 +2,6 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Hint } from "@/components/ui/field";
 import { MASK, type Row } from "./env";
 
-// The Variables tab as one .env text. With the values hidden it is a
-// read-only view of the rows, each value masked; shown, it is the text to
-// edit.
 export const RawEditor = ({
   rows,
   showAll,

@@ -5,9 +5,7 @@ import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
 import type { Row } from "./env";
 
-// The Variables tab's table: a name and a value a row, each value hidden
-// until shown. Rows the filter leaves out stay in the page, hidden, so what
-// was typed in them stays too.
+// Rows the filter hides stay in the page, so what was typed in them stays too.
 export const VariablesTable = ({
   rows,
   showAll,
@@ -21,15 +19,10 @@ export const VariablesTable = ({
   onClearQuery
 }: {
   rows: Row[];
-  // Every value shown (the Show values button).
   showAll: boolean;
-  // The rows shown one by one, by key.
   shown: ReadonlySet<number>;
-  // The name filter, as typed.
   query: string;
-  // Whether the variables changed since the last deploy.
   changed: boolean;
-  // The API's errors: a name's under vars.<name>.
   errors?: Record<string, string[]>;
   onToggle: (key: number) => void;
   onChange: (key: number, change: Partial<Row>) => void;
@@ -118,9 +111,7 @@ export const VariablesTable = ({
                           }
                         />
                       ) : open ? (
-                        // An input would drop the line breaks; a textarea
-                        // keeps them. As many rows as the value has lines,
-                        // up to 8, then it scrolls.
+                        // A textarea keeps the line breaks an input would drop; up to 8 rows, then it scrolls.
                         <textarea
                           id={`value-${row.key}`}
                           className="max-h-48 max-w-none min-w-0 flex-1 resize-y font-mono"
@@ -133,9 +124,7 @@ export const VariablesTable = ({
                           }
                         />
                       ) : (
-                        // Hidden, it is masked as the others are, and
-                        // read-only: typing into a one-line field would drop
-                        // its line breaks. Show it to edit.
+                        // Masked and read-only while hidden: a one-line field would drop its line breaks.
                         <input
                           type="password"
                           id={`value-${row.key}`}

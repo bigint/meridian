@@ -15,11 +15,9 @@ import { totalOf } from "./storage";
 
 type ClickHouse = components["schemas"]["ClickHouseHealth"];
 
-// The word the API wants typed before it empties the tables.
+// The API wants this word typed before it empties the tables.
 const WORD = "meridian";
 
-// What a failed delete says: history's own states in its words, else the
-// API's.
 const failure = (
   error: unknown
 ): {
@@ -111,12 +109,9 @@ const Confirm = ({
   );
 };
 
-// DangerCard empties Meridian's tables in ClickHouse, once meridian is
-// typed to confirm.
 export const DangerCard = ({ ch }: { ch: ClickHouse }) => {
   const [asking, setAsking] = useState(false);
-  // The opener is gone while the confirm is open (as on the board), so
-  // closing it hands focus back once the button is there again.
+  // The opener is gone while the confirm is open, so focus goes back once it returns.
   const opener = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
   useEffect(() => {

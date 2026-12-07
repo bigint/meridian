@@ -1,7 +1,3 @@
-//! Meridian's build endpoints, on top of the shared [`Meridian`] client:
-//! claim a build, fetch its source, append to its log and say how it ended;
-//! and, between builds, ask which images the registry may let go of.
-
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -18,30 +14,16 @@ use tokio_util::sync::CancellationToken;
 use crate::backoff::{doubled, jittered, unit};
 use crate::meridian::{BodyEnd, Meridian, MeridianError, read_body};
 
-/// Each call's whole time, the answer's body included.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-/// A source download's whole time: GitHub may take minutes for a big
-/// repository.
+/// GitHub may take minutes for a big repository.
 const SOURCE_TIMEOUT: Duration = Duration::from_mins(10);
-/// The most of an answer's body read: a job, or an error.
 const MAX_ANSWER_BYTES: usize = 1 << 20;
-/// How long a finish is tried for, at most. The heartbeats between its tries
-/// keep the build alive while Meridian answers them; while it can't be
-/// reached, the build's quiet clock runs from the last post it wrote down,
-/// and once that reaches [`build::BUILDER_QUIET_AFTER`] the build fails and
-/// a later result changes nothing. A minute short of that, so a control
-/// plane restarting or upgrading meanwhile still gets the result: the
-/// minute covers Meridian's `HEAR_EVERY`, the 30 s it may go between
-/// writing heartbeats down, and one [`REQUEST_TIMEOUT`], how long the last
-/// try may run past this.
+/// A minute short of the build's quiet limit, so a restarting control plane still gets the result.
 pub(super) const FINISH_FOR: Duration =
     build::BUILDER_QUIET_AFTER.saturating_sub(Duration::from_mins(1));
-/// The wait after a finish's first failed try, doubled after each one up to
-/// the ceiling.
 const FINISH_BACKOFF: Duration = Duration::from_secs(1);
 const FINISH_BACKOFF_CEILING: Duration = Duration::from_secs(30);
 
-/// A call to Meridian failed.
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
     #[error(transparent)]
@@ -65,29 +47,21 @@ pub enum ApiError {
     EncodePrune(#[source] serde_json::Error),
 }
 
-/// What Meridian said to a log post.
 #[derive(Debug)]
 pub(super) enum Appended {
     Yes,
-    /// 409: the build was cancelled or replaced, and should stop; 404: it
-    /// is no longer this builder's (gone, or claimed again by another).
+    /// 409: cancelled or replaced; 404: no longer this builder's.
     Cancelled,
 }
 
-/// What Meridian said to a finish.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Finished {
-    /// The result landed, on this try or, its answer lost, an earlier one:
-    /// Meridian answers a repeat of a result it recorded as it did the
-    /// first time.
+    /// Also a repeat of a recorded result whose first answer was lost.
     Recorded,
-    /// 409: the build stopped building before its result arrived, cancelled
-    /// or failed as quiet, or 404: it is no longer this builder's; nothing
-    /// changed.
+    /// 409: the build stopped first; 404: no longer this builder's.
     Stopped,
 }
 
-/// Meridian's build endpoints. Cheap to clone.
 #[derive(Debug, Clone)]
 pub(super) struct Api {
     meridian: Meridian,
@@ -98,8 +72,6 @@ impl Api {
         Self { meridian }
     }
 
-    /// The oldest queued build, now this builder's; none when nothing is
-    /// queued.
     pub(super) async fn claim(&self) -> Result<Option<BuildJob>, ApiError> {
         let (status, body) = self.call(Method::POST, CLAIM_PATH, None, None).await?;
         match status {
@@ -115,8 +87,6 @@ impl Api {
         }
     }
 
-    /// Build `id`'s source tarball, gzipped, as a response whose body is
-    /// still to be read.
     pub(super) async fn source(&self, id: Uuid) -> Result<Response, ApiError> {
         let path = build::source_path(id);
         let response = self
@@ -132,8 +102,7 @@ impl Api {
         Ok(response)
     }
 
-    /// Appends `text`, at most [`build::MAX_LOG_POST`] bytes, to build
-    /// `id`'s log. An empty post is the builder's heartbeat.
+    /// An empty post is the builder's heartbeat.
     pub(super) async fn append_log(&self, id: Uuid, text: Bytes) -> Result<Appended, ApiError> {
         let path = build::log_path(id);
         let (status, _) = self
@@ -151,12 +120,6 @@ impl Api {
         }
     }
 
-    /// Says how build `id` ended, trying again for up to `within` while
-    /// Meridian can't be reached or fails; a refusal is final. A try whose
-    /// answer was lost may have landed, and the next is answered as it
-    /// was. Between tries it sends heartbeats, so the build isn't failed as
-    /// quiet while only its finish fails. `stop` ends the waiting between
-    /// tries.
     pub(super) async fn finish(
         &self,
         id: Uuid,
@@ -191,10 +154,7 @@ impl Api {
             if failures == 0 {
                 tracing::warn!("build {id}: {}; trying again", report(&err));
             }
-            // Keeps the build from failing as quiet while only its finish
-            // fails. Its answer is no use here: a 409 comes as well for a
-            // build a lost-answer try already finished as for one that was
-            // cancelled, and only the finish's own next try tells them apart.
+            // A heartbeat, so the build isn't failed as quiet; its 409 can't tell a done build from a cancelled one.
             let _ = self.append_log(id, Bytes::new()).await;
             let wait = jittered(
                 doubled(FINISH_BACKOFF, FINISH_BACKOFF_CEILING, failures),
@@ -211,8 +171,6 @@ impl Api {
         }
     }
 
-    /// The images this builder's registry may let go of, given the
-    /// repositories it holds.
     pub(super) async fn prune(&self, request: &PruneRequest) -> Result<PruneList, ApiError> {
         let body = Bytes::from(serde_json::to_vec(request).map_err(ApiError::EncodePrune)?);
         let (status, answer) = self
@@ -229,7 +187,6 @@ impl Api {
         serde_json::from_slice(&answer).map_err(ApiError::DecodePrune)
     }
 
-    /// Says which deployments' images are gone from the registry.
     pub(super) async fn pruned(&self, pruned: &Pruned) -> Result<(), ApiError> {
         let body = Bytes::from(serde_json::to_vec(pruned).map_err(ApiError::EncodePrune)?);
         let (status, _) = self
@@ -246,8 +203,6 @@ impl Api {
         Ok(())
     }
 
-    /// Sends one bounded request and reads at most [`MAX_ANSWER_BYTES`] of
-    /// the answer.
     async fn call(
         &self,
         method: Method,

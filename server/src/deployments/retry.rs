@@ -1,5 +1,3 @@
-//! Retrying a build that failed or was cancelled.
-
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -10,14 +8,7 @@ use crate::service::{self, SourceKind};
 use crate::store::Store;
 use crate::vault::Vault;
 
-/// Builds a failed or cancelled deployment's commit again, with the
-/// service's settings and variables as they are now. Only a deployment of a
-/// repository service, from the repository and branch it still builds, has
-/// a commit to build (one from another branch would deploy that branch's
-/// code under this one's settings), and only while nothing newer is on its
-/// way or live: building it then would replace newer code, or undo a
-/// rollback ([`DeployError::NotRetryable`]). The service's last head stays
-/// as it is: the commit may be older than the branch's.
+/// Only while nothing newer is on its way or live, else it would replace newer code or undo a rollback.
 pub async fn retry(
     store: &Store,
     vault: &Vault,

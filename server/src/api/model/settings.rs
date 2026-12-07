@@ -1,5 +1,3 @@
-//! Settings: where the hub is, and the signed-in user's account.
-
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -12,7 +10,6 @@ pub struct Settings {
     pub user: User,
 }
 
-// Where Meridian itself is, for the map.
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 pub struct HubLocation {
     #[schema(required)]
@@ -23,7 +20,7 @@ pub struct HubLocation {
     pub longitude: Option<f64>,
 }
 
-/// Every key is required, so a missing key is a 422 and never a clear. A blank location_name clears it; null latitude and longitude take the hub off the map.
+/// Every key is required (a missing one is a 422); a blank location_name or null coordinates clear them.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct HubLocationRequest {
     #[serde(default)]
@@ -37,7 +34,7 @@ pub struct HubLocationRequest {
     pub longitude: Field<f64>,
 }
 
-/// Every key but current_password is required, so a missing key is a 422. A blank password keeps the current one. Changing email_address or password needs current_password.
+/// Every key but current_password is required. A blank password keeps the current one.
 // No `Debug`: it carries passwords.
 #[derive(Clone, Deserialize, ToSchema)]
 pub struct UserSettingsRequest {

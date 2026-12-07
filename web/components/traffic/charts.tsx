@@ -27,9 +27,6 @@ const LATENCY_TONE: Record<
   p99: { tone: "3", dash: true }
 };
 
-// Each chart works out its lines once per answer (useMemo), so the chart's
-// own drawing, which is keyed on them, isn't done again on every render.
-
 const StatusChart = ({ data, range }: { data: Series; range: Range }) => {
   const rate = useMemo(
     () =>
@@ -166,8 +163,6 @@ const BandwidthChart = ({ data, range }: { data: Series; range: Range }) => {
   );
 };
 
-// The four charts: requests by status, response time, requests by service
-// and bandwidth. Each reads its own history query.
 export const TrafficCharts = ({
   range,
   status,
@@ -181,7 +176,7 @@ export const TrafficCharts = ({
   latency: Read;
   service: Read;
   egress: Read;
-  // The range's p95 from the summary, so it matches the tile.
+  // From the summary so it matches the tile.
   p95: number | null;
 }) => {
   return (

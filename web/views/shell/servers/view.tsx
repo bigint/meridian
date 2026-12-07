@@ -15,7 +15,6 @@ import { FleetSummary, useFleetSummaryReads } from "./fleet-summary";
 import { IssuesModal } from "./issues";
 import { labelValues, ServersTable } from "./servers-table";
 
-// Servers: every one that joined or reports, with what each is doing now.
 export const ServersView = () => {
   useCrumbs([{ label: "Servers", href: "/servers" }]);
   const [range, setRange] = useRange();
@@ -25,8 +24,7 @@ export const ServersView = () => {
   const figures = useFleetSummaryReads(range);
   const load = useFleetLoadRead(range);
 
-  // The page shows once its figures and charts have answered too, so they
-  // don't push the list down as they land.
+  // Waits for the figures and charts too, so they don't push the list down.
   if (
     !list.data ||
     !session.data ||

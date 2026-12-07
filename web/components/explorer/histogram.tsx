@@ -12,8 +12,6 @@ const H = 88;
 const keyOf = (group: string) =>
   group === "debug" ? "bg-mute/55" : lookOf(group).dot;
 
-// Every row the filters keep in the range, one bar per step, stacked by
-// level or by status class. A legend entry narrows the filters to it.
 export const Histogram = ({
   histogram,
   source,
@@ -29,7 +27,6 @@ export const Histogram = ({
   rangeLabel: string;
   onTerm: (group: string) => void;
 }) => {
-  // The groups the board names, then any other the answer counts (1xx).
   const seen = new Set(histogram.buckets.flatMap((b) => Object.keys(b.counts)));
   const extra = [...seen].filter((g) => !GROUPS[source].includes(g)).sort();
   const groups = [...GROUPS[source], ...extra];
@@ -112,7 +109,6 @@ export const Histogram = ({
                 />
                 {stack.map((g) => {
                   const n = b.counts[g] ?? 0;
-                  // At least a sliver, but never past the top.
                   const h = Math.min(Math.max((n / top) * H, 1.5), H - acc);
                   if (!n || h <= 0) return null;
                   acc += h;

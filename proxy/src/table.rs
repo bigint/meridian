@@ -1,8 +1,4 @@
-//! The routing table: which service serves a host, and where its requests go.
-//!
-//! Readers never lock. Every change builds a new immutable [`Snapshot`] and
-//! publishes it at once, so a request sees either the table before a change
-//! or after it, never half of one.
+//! Readers never lock: each change publishes a new snapshot, so no request sees half a change.
 
 use std::collections::HashMap;
 use std::pin::pin;
@@ -15,22 +11,17 @@ use tokio::sync::Notify;
 
 use crate::service::Service;
 
-/// Lowercases `host` and strips a port and IPv6 brackets: `Example.com:443`
-/// is `example.com`, `[::1]:80` is `::1`.
 pub fn normalize_host(host: &str) -> String {
     host_only(host).to_ascii_lowercase()
 }
 
-/// `host` without a port or IPv6 brackets, its case kept: `Example.com:443`
-/// is `Example.com`.
 pub fn host_only(host: &str) -> &str {
     let host = without_port(host);
     let host = host.strip_prefix('[').unwrap_or(host);
     host.strip_suffix(']').unwrap_or(host)
 }
 
-/// `host` without its `:port`, when it has one. A bare IPv6 address has
-/// several colons and no port.
+/// A bare IPv6 address has several colons and no port.
 fn without_port(host: &str) -> &str {
     if let Some(rest) = host.strip_prefix('[') {
         return match rest.find("]:") {
@@ -44,7 +35,6 @@ fn without_port(host: &str) -> &str {
     }
 }
 
-/// Normalizes `hosts`, dropping empty and repeated ones and keeping order.
 fn normalize_hosts(hosts: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(hosts.len());
     for host in hosts {
@@ -56,22 +46,16 @@ fn normalize_hosts(hosts: &[String]) -> Vec<String> {
     out
 }
 
-/// How long a target whose connect failed is taken as unreachable: requests
-/// for its service go to a copy on another node first meanwhile.
+/// After a failed connect; meanwhile its requests try another node's copy first.
 const UNREACHABLE_FOR: Duration = Duration::from_secs(10);
 
-/// One backend address. It counts the requests in flight to it, so a target
-/// that a deploy or remove has replaced can be drained before its container
-/// stops, and remembers a failed connect for a while.
 #[derive(Debug)]
 pub struct Target {
     addr: String,
     in_flight: AtomicUsize,
     idle: Notify,
-    /// When the target was made: `down_until` counts from it.
     made: Instant,
-    /// Until when, in milliseconds after `made`, the target is taken as
-    /// unreachable; 0 while it isn't.
+    /// Milliseconds after `made`; 0 while reachable.
     down_until: AtomicU64,
 }
 
@@ -86,20 +70,15 @@ impl Target {
         })
     }
 
-    /// The backend's `host:port`.
     pub fn addr(&self) -> &str {
         &self.addr
     }
 
-    /// Whether a connect to the backend failed within the last
-    /// [`UNREACHABLE_FOR`], with none reaching it since.
     pub fn is_unreachable(&self) -> bool {
         let until = self.down_until.load(Ordering::Relaxed);
         until != 0 && self.age_ms() < until
     }
 
-    /// Takes the backend as unreachable for [`UNREACHABLE_FOR`]: a connect
-    /// to it just failed.
     pub fn unreachable(&self) {
         let until = self
             .age_ms()
@@ -107,10 +86,8 @@ impl Target {
         self.down_until.store(until, Ordering::Relaxed);
     }
 
-    /// Takes the backend as reachable again: a request reached it.
     pub fn reached(&self) {
-        // Read first: most requests find nothing to clear, and leave the
-        // shared count's cache line alone.
+        // Read first: most requests find nothing to clear and leave the shared cache line alone.
         if self.down_until.load(Ordering::Relaxed) != 0 {
             self.down_until.store(0, Ordering::Relaxed);
         }
@@ -125,17 +102,13 @@ impl Target {
         Lease(Arc::clone(self))
     }
 
-    /// Waits until no request holds this target, for up to `timeout`.
     pub async fn drain(&self, timeout: Duration) -> Result<(), DrainTimeout> {
         let idle = async {
             loop {
-                // Register for the wake-up before looking at the count, so a
-                // lease dropped between the two can't be missed.
+                // Register before reading the count, so a lease dropped in between isn't missed.
                 let mut notified = pin!(self.idle.notified());
                 notified.as_mut().enable();
-                // Pairs with the fence in `Table::acquire`: either this load
-                // sees that request's lease, or that request sees the table
-                // without this target and lets the lease go.
+                // Pairs with the fence in `Table::acquire`: we see its lease, or it sees this target gone.
                 fence(Ordering::SeqCst);
                 if self.in_flight.load(Ordering::SeqCst) == 0 {
                     return;
@@ -152,8 +125,7 @@ impl Target {
     }
 }
 
-/// A drain that ran out of time with requests still in flight. Stopping the
-/// old container is the caller's job either way.
+/// Stopping the old container is the caller's job either way.
 #[derive(Debug, thiserror::Error)]
 #[error("{in_flight} request(s) still in flight after {timeout:?}")]
 pub struct DrainTimeout {
@@ -161,12 +133,10 @@ pub struct DrainTimeout {
     pub timeout: Duration,
 }
 
-/// One request's hold on a target. Dropping it lets the target drain.
 #[derive(Debug)]
 pub struct Lease(Arc<Target>);
 
 impl Lease {
-    /// The target this lease holds.
     pub fn target(&self) -> &Arc<Target> {
         &self.0
     }
@@ -182,19 +152,16 @@ impl Drop for Lease {
 
 #[derive(Debug, Clone)]
 struct Entry {
-    /// Shared with the requests routed to it, which only read it.
     service: Arc<Service>,
     target: Arc<Target>,
 }
 
 #[derive(Debug, Clone, Default)]
 struct Snapshot {
-    /// Normalized host to service name.
     hosts: HashMap<String, String>,
     services: HashMap<String, Entry>,
 }
 
-/// Maps hosts to services and each service to its current target.
 #[derive(Debug, Default)]
 pub struct Table {
     snapshot: ArcSwap<Snapshot>,
@@ -207,10 +174,7 @@ impl Table {
         Self::default()
     }
 
-    /// The service for `host` and a lease on its current target. A target
-    /// that a change has already replaced is never handed out: after taking
-    /// the lease the table is read again, and a replaced target's lease is
-    /// let go and the lookup retried.
+    /// A replaced target is never handed out: the table is reread after leasing and the lookup retried.
     pub fn acquire(&self, host: &str) -> Option<(Arc<Service>, Lease)> {
         let host = normalize_host(host);
         loop {
@@ -232,9 +196,7 @@ impl Table {
         }
     }
 
-    /// Installs `service` with a fresh target and returns the target it
-    /// replaced, if the service existed. Hosts that belonged to another
-    /// service move to this one.
+    /// Hosts that belonged to another service move to this one.
     pub fn swap(&self, mut service: Service) -> Option<Arc<Target>> {
         let _write = self.write.lock().unwrap_or_else(PoisonError::into_inner);
         let mut next = Snapshot::clone(&self.snapshot.load());
@@ -270,8 +232,6 @@ impl Table {
         old
     }
 
-    /// Deletes the service called `name` and returns its target, or `None`
-    /// when there is no such service.
     pub fn remove(&self, name: &str) -> Option<Arc<Target>> {
         let _write = self.write.lock().unwrap_or_else(PoisonError::into_inner);
         let mut next = Snapshot::clone(&self.snapshot.load());
@@ -288,7 +248,6 @@ impl Table {
         Some(entry.target)
     }
 
-    /// Every service, sorted by name.
     pub fn services(&self) -> Vec<Service> {
         let mut out: Vec<Service> = self
             .snapshot

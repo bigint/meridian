@@ -5,16 +5,10 @@ import { enter } from "@/lib/motion";
 
 type Box = { x: number; y: number; width: number; height: number };
 
-// The chosen one of a row of toggles: a button marked aria-pressed, or a
-// link marked aria-current.
 const CHOSEN =
   ':scope > [aria-pressed="true"], :scope > [aria-current="true"], :scope > [aria-current="page"]';
 
-// Glide is the chosen item's fill in a row of toggles (a Segmented, the
-// range picker), drawn once behind the row and sliding to whichever item is
-// chosen. Put it first inside the row, which must be relative; the items
-// paint over it (relative). While it is there the row carries data-glide, so
-// the items drop their own fill; before the page runs, they keep it.
+// Put it first in a relative row; the row's data-glide makes the items drop their own fill.
 export const Glide = ({ className }: { className: string }) => {
   const self = useRef<HTMLSpanElement>(null);
   const [box, setBox] = useState<Box | null>(null);

@@ -1,17 +1,4 @@
-//! Meridian's recurring work, in the server's own process: deleting expired
-//! sessions, trimming old deployments and asking GitHub to send again the
-//! pushes it couldn't deliver every hour, settling deployments no node's
-//! report moves every 15 seconds, and failing builds whose builder went
-//! quiet every minute, after giving builds claimed before a restart back to
-//! the queue.
-//!
-//! Each job runs at once and then on its own interval, never overlapping
-//! itself, until shutdown; one that panics is logged and runs again at its
-//! next tick. Settling deployments at once is safe: it counts nodes'
-//! silence and deployments' waits from no earlier than this process's
-//! start (`AppState::started`), so nothing times out before the nodes are
-//! back. The scheduler's group is cancelled before HTTP drains, so no
-//! job starts while requests finish.
+//! Settling at once is safe: silences and waits count from this process's start, not earlier.
 
 use std::future::Future;
 use std::time::Duration;
@@ -23,14 +10,10 @@ use crate::api::AppState;
 use crate::tasks::{Group, Tasks};
 use crate::{buildjobs, deployments, desired, github, store};
 
-/// How often expired sessions are deleted.
 pub const SESSIONS_EVERY: Duration = Duration::from_hours(1);
-/// How often old deployments are trimmed.
 pub const TRIM_EVERY: Duration = Duration::from_hours(1);
-/// How long after start GitHub is first asked for missed deliveries.
 const REDELIVER_AFTER: Duration = Duration::from_mins(1);
 
-/// Starts the scheduled jobs in the "scheduler" group.
 pub fn spawn(state: &AppState, tasks: &mut Tasks) {
     let group = tasks.group("scheduler");
 
@@ -87,8 +70,7 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
         }
     });
 
-    // A build claimed before a restart and never heard from goes back to
-    // the queue before the sweep can fail it.
+    // Requeue builds claimed before a restart before the sweep can fail them.
     let requeued = {
         let store = state.store.clone();
         async move {
@@ -99,8 +81,7 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
             }
         }
     };
-    // A build is quiet no sooner than its timeout after Meridian started:
-    // its builder may have kept building while Meridian was down.
+    // Its builder may have kept building while Meridian was down.
     let up = state.started.at;
     let sweep = {
         let state = state.clone();
@@ -125,7 +106,6 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
     });
 }
 
-/// Asks GitHub to send again the deliveries Meridian missed.
 async fn redeliver(state: AppState) {
     match github::redeliver_missed(&state).await {
         Ok(0) => {}
@@ -134,7 +114,6 @@ async fn redeliver(state: AppState) {
     }
 }
 
-/// Runs `job` in `group` now and every `period` until the group stops.
 fn every<F, Fut>(group: &Group, name: &'static str, period: Duration, job: F)
 where
     F: Fn() -> Fut + Send + 'static,
@@ -143,7 +122,6 @@ where
     group.spawn(run(group.token(), name, period, job));
 }
 
-/// [`every`], but first after `delay`.
 fn every_after<F, Fut>(group: &Group, name: &'static str, delay: Duration, period: Duration, job: F)
 where
     F: Fn() -> Fut + Send + 'static,
@@ -158,10 +136,7 @@ where
     });
 }
 
-/// Runs `job` now and every `period` until `cancel`. A run that outlasts its
-/// period delays the next tick instead of overlapping. Each run is its own
-/// task, so a panic in it ends that run, not the schedule; cancelling stops
-/// a run in progress.
+// A slow run delays the next tick; each run is its own task, so a panic ends only that run.
 async fn run<F, Fut>(cancel: CancellationToken, name: &'static str, period: Duration, job: F)
 where
     F: Fn() -> Fut + Send + 'static,

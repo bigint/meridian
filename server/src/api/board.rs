@@ -1,7 +1,4 @@
-//! The board: services by server, with states, attention items and the
-//! getting-started steps. Its JSON is built here for the map and the server
-//! page too. (`fleet` calls the board's rows apps; the API calls them
-//! services.)
+//! `fleet` calls the board's rows apps; the API calls them services.
 
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -65,7 +62,6 @@ async fn get_board(
     }))
 }
 
-/// The label filters a request asked for, by label.
 pub(super) fn label_filters(region: String, provider: String, role: String) -> Labels {
     LABELS
         .iter()
@@ -74,8 +70,6 @@ pub(super) fn label_filters(region: String, provider: String, role: String) -> L
         .collect()
 }
 
-/// The filters a page was shown with, for its form: the project, the
-/// `extra` ones and the labels, each only when set.
 pub(super) fn echo(filters: &Filters, extra: &[(&str, &str)]) -> StringMap {
     let project = filters.project.map_or_default(|id| id.to_string());
     let labels = filters
@@ -93,8 +87,6 @@ pub(super) fn echo(filters: &Filters, extra: &[(&str, &str)]) -> StringMap {
     )
 }
 
-/// The JSON of a loaded board: every cell, and only the services and
-/// servers they or the attention list name.
 pub(super) fn board_json(board: &Board) -> model::Board {
     let mut services = BTreeSet::new();
     let mut servers = BTreeSet::new();
@@ -129,7 +121,6 @@ pub(super) fn board_json(board: &Board) -> model::Board {
     }
 }
 
-/// The board's services with these ids, by name then id.
 pub(super) fn services_json(board: &Board, ids: &BTreeSet<Uuid>) -> Vec<BoardService> {
     let mut out: Vec<BoardService> = ids
         .iter()
@@ -145,7 +136,6 @@ pub(super) fn services_json(board: &Board, ids: &BTreeSet<Uuid>) -> Vec<BoardSer
     out
 }
 
-/// These servers, by name then id.
 pub(super) fn servers_json<'a>(hosts: impl Iterator<Item = &'a Host>) -> Vec<BoardServer> {
     let mut out: Vec<BoardServer> = hosts.map(server_json).collect();
     out.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
@@ -175,7 +165,6 @@ pub(super) fn cell_json(cell: &Cell) -> BoardCell {
     }
 }
 
-/// `s`, or `None` when it is blank.
 fn optional(s: &str) -> Option<String> {
     (!s.is_empty()).then(|| s.to_owned())
 }

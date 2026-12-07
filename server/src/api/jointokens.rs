@@ -1,6 +1,3 @@
-//! Adding and removing servers: a join token with its install line, and
-//! deleting a server.
-
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -61,17 +58,12 @@ async fn create_join_token(
     ))
 }
 
-/// This release's tag, such as `v0.2.0`; `None` in development, where
-/// installs take main's `install.sh` and the latest images.
+/// `None` in development, where installs take main's `install.sh` and the latest images.
 fn release(config: &Config) -> Option<&str> {
     Some(config.version.as_str()).filter(|v| !matches!(*v, "" | "dev"))
 }
 
-/// The copy-paste command that installs and joins a server: the
-/// `install.sh` attached to this release, which installs its images by
-/// digest (main's, and the latest images, in development), from the
-/// repository Meridian was built from. The token goes in the environment,
-/// which only root can read, not in `sh`'s world-readable arguments.
+/// The token goes in the environment, which only root can read, not in `sh`'s world-readable arguments.
 fn join_line(config: &Config, roles: &[&str], token: &str) -> String {
     let release = release(config);
     let url = config.url.as_str().trim_end_matches('/');
@@ -123,8 +115,7 @@ async fn delete_server(
         Err(e) => return Err(ApiError::internal(e)),
     };
     tx.commit().await?;
-    // The agent lines that authenticated with the tokens the delete just
-    // revoked hang up now, not at their next recheck.
+    // Agent lines on the revoked tokens hang up now, not at their next recheck.
     for token in revoked {
         state.live.disconnect_token(token);
     }

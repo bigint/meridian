@@ -12,14 +12,11 @@ import { useServersNow } from "./use-fleet";
 
 type Server = components["schemas"]["ServerSummary"];
 
-// The agent versions in play: Meridian's release (none in development) and
-// how many agents are behind it.
 type Agents = {
   release: string | null;
   behind: number;
 };
 
-// The reads the fleet's figures come from, for the page to wait on too.
 export const useFleetSummaryReads = (range: Range) => {
   const now = useServersNow();
   const hour = useFleetHourRead();
@@ -30,8 +27,6 @@ export const useFleetSummaryReads = (range: Range) => {
   return { now, hour, summary, total };
 };
 
-// The fleet's key figures: who reports, CPU, memory, disk, containers and
-// agent versions.
 export const FleetSummary = ({
   servers,
   agents,

@@ -13,7 +13,7 @@ import { countryName } from "@/lib/country";
 
 type Server = components["schemas"]["ServerSummary"];
 
-// The world map's equirectangular drawing, the same as /world.svg's land.
+// Same projection as /world.svg's land.
 const W = 1000;
 const NORTH = 84;
 const SOUTH = -58;
@@ -24,25 +24,19 @@ const project = (lat: number, lng: number) => ({
   y: ((NORTH - Math.min(NORTH, Math.max(SOUTH, lat))) / (NORTH - SOUTH)) * H
 });
 
-// The narrowest view, so two places a city apart don't fill the map, and
-// the margin around the route, both in map units.
 const MIN_SPAN = 140;
 const MARGIN = 40;
 
-// One stop on a request's way: the Cloudflare location that took it, or a
-// node it passed. lat and lng are null for a stop with no known place.
 type Stop = {
   kind: "cloudflare" | "node";
   name: string;
   detail: string;
-  // Its country, as an ISO alpha-2 code: "" when unknown.
   country: string;
   lat: number | null;
   lng: number | null;
 };
 
-// A server's hop in a trace, as its proxy writes it: its region label, else
-// its name, lowercase letters, digits and dashes only.
+// As the proxy writes it: region label, else name.
 const hopOf = (server: Server): string =>
   (server.labels.region?.trim() || server.name.trim())
     .toLowerCase()
@@ -72,15 +66,11 @@ const cloudflareStop = (code: string): Stop => {
   };
 };
 
-// A trace's parts, as the proxy writes them: lowercase letters, digits and
-// dashes, and the ray, Cloudflare's hex id, last.
+// As the proxy writes them; the ray, Cloudflare's hex id, is last.
 const HOP = /^[a-z0-9-]{1,32}$/;
 const RAY = /^[0-9a-f]{16,64}$/i;
 
-// An X-Meridian-Trace, `cf-lhr::edge-blr-01::edge-sin-01::<ray>`: the
-// Cloudflare location, when the request came through Cloudflare, and the
-// nodes it passed, the last the one that served it. null when it isn't one,
-// as for a row stored before traces.
+// `cf-lhr::edge-blr-01::edge-sin-01::<ray>`; null for rows stored before traces.
 const parseTrace = (
   trace: string
 ): { cloudflare: string | null; nodes: string[] } | null => {
@@ -95,9 +85,7 @@ const parseTrace = (
   return { cloudflare, nodes: parts };
 };
 
-// The stops a request made, from its trace; for a request stored without
-// one, the Cloudflare location its CF-Ray ends in, then the server that
-// served it. The last node is always the server that served it.
+// Without a trace, fall back to the CF-Ray's location and the serving server.
 const stopsOf = (
   trace: string,
   cfRay: string,
@@ -126,13 +114,11 @@ const stopsOf = (
 
 type Placed = Stop & { x: number; y: number };
 
-// A gentle arc between two places, bowed up.
 const arc = (a: Placed, b: Placed): string => {
   const lift = Math.hypot(b.x - a.x, b.y - a.y) * 0.2;
   return `M${a.x} ${a.y} Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 - lift} ${b.x} ${b.y}`;
 };
 
-// The view that fits every placed stop with a margin, in the map's shape.
 const viewOf = (placed: Placed[]) => {
   const xs = placed.map((p) => p.x);
   const ys = placed.map((p) => p.y);
@@ -152,10 +138,6 @@ const viewOf = (placed: Placed[]) => {
   return { x, y, width, height };
 };
 
-// Where a request went: the Cloudflare location that took it, then each
-// node it passed, drawn on the map with the route between them, and listed
-// below it. Nothing for a request that came past no Cloudflare location and
-// was served by a server Meridian no longer knows.
 export const RouteMap = ({
   trace,
   cfRay,
@@ -175,7 +157,7 @@ export const RouteMap = ({
       : []
   );
   const view = placed.length > 0 ? viewOf(placed) : null;
-  // Labels and marks stay at screen size whatever the view's zoom.
+  // Labels and marks stay at screen size whatever the zoom.
   const unit = view ? view.width / px : 1;
   const label = stops.map((s) => s.name).join(" to ");
   return (
@@ -192,7 +174,7 @@ export const RouteMap = ({
             viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
             className="block h-auto w-full"
           >
-            {/* The land is a symbol: sized to the whole map, not the view. */}
+            {/* A symbol sized to the whole map, not the view. */}
             <use
               href="/world.svg#land"
               x={0}

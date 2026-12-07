@@ -1,8 +1,4 @@
-// The browser's end of /live: one WebSocket per stream, reconnecting with
-// backoff, saying "renew" every RENEW_EVERY so the agents keep streaming
-// while the page is open. A stream the server turns down (signed out, or a
-// grant that lapsed) is "rejected" and stops: trying the same address again
-// can't help. useLive then asks for a fresh grant.
+// Says "renew" every RENEW_EVERY so agents keep streaming; a rejected stream stops.
 const RENEW_EVERY = 10_000;
 const RETRY_FIRST = 1_000;
 const RETRY_MAX = 30_000;
@@ -65,9 +61,7 @@ export const openLive = (
     }, RENEW_EVERY);
   };
 
-  // A plain request to the same address says why an upgrade failed: the
-  // server answers 401, 403 or 404 before it would upgrade. One that hasn't
-  // answered in 5 s is given up on, and the stream tries again.
+  // A failed upgrade hides why; a plain request gets the 401, 403 or 404. Gives up after 5 s.
   const refused = async (): Promise<boolean> => {
     try {
       const response = await fetch(`/live?${query}`, {

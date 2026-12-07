@@ -1,7 +1,4 @@
-//! History's charts. Each answers 503 `E_HISTORY_UNAVAILABLE` while
-//! ClickHouse isn't answering, and 422 `E_PARAM` with a message for a
-//! parameter history can't use, one it can't read among them (where other
-//! routes answer 400), or a range too long for ClickHouse's read limits.
+//! A parameter history can't read is 422 `E_PARAM`, where other routes answer 400.
 
 use axum::Json;
 use axum::extract::{FromRequestParts, State};
@@ -28,22 +25,16 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(history_top))
 }
 
-/// What a 503 `E_HISTORY_UNAVAILABLE` says.
 const MSG_UNAVAILABLE: &str = "History isn't available: ClickHouse isn't answering.";
 
-/// A history read that can't be answered, as the pages expect it.
 #[derive(Debug)]
 pub enum HistoryFailure {
-    /// 503 `E_HISTORY_UNAVAILABLE`.
     Unavailable,
-    /// 422 `E_PARAM` with what is wrong.
     Invalid(String),
-    /// Anything else, such as a 500.
     Api(ApiError),
 }
 
 impl HistoryFailure {
-    /// History can't be read now: ClickHouse is down.
     pub fn check(clickhouse: &Client) -> Result<(), Self> {
         if clickhouse.ready() {
             Ok(())
@@ -52,11 +43,7 @@ impl HistoryFailure {
         }
     }
 
-    /// How a ClickHouse failure answers: down as such, including when it
-    /// went down meanwhile, or a query that got no answer in time (which
-    /// doesn't mark ClickHouse down, but can't be answered now either); a
-    /// read too big for ClickHouse's limits a 422 that says to ask for less;
-    /// anything else a 500.
+    /// A query that timed out doesn't mark ClickHouse down but can't be answered now either.
     pub fn of(clickhouse: &Client, err: ClickHouseError) -> Self {
         match err.root() {
             ClickHouseError::Unavailable | ClickHouseError::Timeout(_) => Self::Unavailable,
@@ -104,8 +91,7 @@ impl IntoResponse for HistoryFailure {
     }
 }
 
-/// A history route's query parameters: one it can't read is 422 `E_PARAM`,
-/// as any other wrong parameter is.
+/// One it can't read is 422 `E_PARAM`, as any other wrong parameter is.
 pub struct Params<T>(pub T);
 
 impl<S: Send + Sync, T: DeserializeOwned> FromRequestParts<S> for Params<T> {
@@ -119,7 +105,6 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequestParts<S> for Params<T> {
     }
 }
 
-/// The scope, or 422 for one that needs an id without it.
 fn scope(scope: super::model::HistoryScope, id: Option<Uuid>) -> Result<Scope, HistoryFailure> {
     Scope::new(scope, id).map_err(|err| HistoryFailure::Invalid(err.message))
 }

@@ -1,36 +1,26 @@
 import { animate, type Transition, useReducedMotion } from "motion/react";
 
-// The app's motion: short, eased out, over a few pixels. Things arrive a
-// little slower than they leave, and never bounce. With reduced motion
-// everything only fades.
-
 type Look = { opacity: number; transform: string };
 type Pose = { hidden: Look; shown: Look };
 
-// Transforms are whole strings, so Motion runs them on the compositor and
-// the first frame is drawn the moment an animation starts.
+// Whole transform strings let Motion run them on the compositor.
 const poses = {
-  // A menu or a list that drops from what opened it.
   menu: {
     hidden: { opacity: 0, transform: "translateY(-4px) scale(0.98)" },
     shown: { opacity: 1, transform: "translateY(0px) scale(1)" }
   },
-  // A dialog that settles into the middle of the screen.
   dialog: {
     hidden: { opacity: 0, transform: "translateY(8px) scale(0.97)" },
     shown: { opacity: 1, transform: "translateY(0px) scale(1)" }
   },
-  // The phone navigation, sliding in from the start edge.
   drawer: {
     hidden: { opacity: 1, transform: "translateX(-100%)" },
     shown: { opacity: 1, transform: "translateX(0%)" }
   },
-  // A side panel, sliding in from the end edge.
   sheet: {
     hidden: { opacity: 1, transform: "translateX(100%)" },
     shown: { opacity: 1, transform: "translateX(0%)" }
   },
-  // A notice or a floating button that rises into place.
   rise: {
     hidden: { opacity: 0, transform: "translateY(4px)" },
     shown: { opacity: 1, transform: "translateY(0px)" }
@@ -53,7 +43,6 @@ const reducedNow = () =>
   typeof window !== "undefined" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// What a pose hides to: with reduced motion, only the fade.
 const hiddenOf = (name: PoseName, reduced: boolean): Look => {
   const { hidden, shown } = poses[name];
   return reduced ? { opacity: 0, transform: shown.transform } : hidden;
@@ -62,9 +51,6 @@ const hiddenOf = (name: PoseName, reduced: boolean): Look => {
 // One animation per element: a new one stops the one before.
 const running = new WeakMap<Element, { stop: () => void }>();
 
-// play moves an element that is already on screen (an open dialog, a
-// popover) into or out of its pose. It resolves once the move is done, then
-// hands the element's look back to its classes.
 export const play = async (
   el: HTMLElement,
   name: PoseName,
@@ -98,8 +84,6 @@ export const play = async (
   }
 };
 
-// settle clears what play left on an element that has gone away, so its
-// next appearance (or its desktop layout) starts from its classes.
 export const settle = (el: HTMLElement) => {
   running.get(el)?.stop();
   running.delete(el);
@@ -107,8 +91,6 @@ export const settle = (el: HTMLElement) => {
   el.style.removeProperty("transform");
 };
 
-// usePose gives a motion element mounted inside AnimatePresence the props to
-// come in and go out in a pose.
 export const usePose = (name: PoseName) => {
   const reduced = useReducedMotion() ?? false;
   const hidden = hiddenOf(name, reduced);
@@ -119,10 +101,7 @@ export const usePose = (name: PoseName) => {
   };
 };
 
-// revealVariants are a block that opens in place (a confirm under a button,
-// a disclosure's body): it grows from nothing and folds back, clipped only
-// while it moves, so focus rings inside it show once it is open. With
-// reduced motion the height jumps and only the fade plays.
+// Clipped only while it moves, so focus rings inside show once open.
 export const useRevealVariants = () => {
   const reduced = useReducedMotion() ?? false;
   const height = (t: Transition): Transition =>

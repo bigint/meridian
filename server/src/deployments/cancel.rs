@@ -1,5 +1,3 @@
-//! Cancelling a deployment before it has an image.
-
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -7,8 +5,6 @@ use uuid::Uuid;
 use super::DeployError;
 use super::row::{self, Deployment};
 
-/// Stops a queued or building deployment. A
-/// builder hears so at its next log write. Pass a write transaction.
 pub async fn cancel(
     conn: &mut PgConnection,
     deployment_id: Uuid,

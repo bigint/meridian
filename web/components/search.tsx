@@ -24,12 +24,7 @@ const KINDS: Record<
 const href = (r: Result) => `${KINDS[r.kind].path}/${r.id}`;
 const optionId = (r: Result) => `search-${r.kind}-${r.id}`;
 
-// The top bar's search, a combobox: results appear as you type; the arrow
-// keys pick one, Enter opens it (or the first match), Escape and leaving the
-// box close the list (Escape again empties the box). Each answer says what it answers, and Enter waits for
-// the answer to what the box says now. The list drops in with the first
-// answer and stays while you type, dimmed until the answer to the new query
-// arrives, so it doesn't flicker on every key.
+// The list stays while typing, dimmed until the new answer, so it doesn't flicker.
 export const Search = () => {
   const router = useRouter();
   const client = useQueryClient();
@@ -47,7 +42,6 @@ export const Search = () => {
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  // reset empties the box and closes the list.
   const reset = () => {
     clearTimeout(timer.current);
     opening.current = false;
@@ -57,7 +51,6 @@ export const Search = () => {
     setActive(-1);
   };
 
-  // go opens a result, leaving the box empty and unfocused behind it.
   const go = (r: Result) => {
     reset();
     input.current?.blur();
@@ -78,8 +71,7 @@ export const Search = () => {
       if (opening.current && first) go(first);
       opening.current = false;
     } catch {
-      // Search is a convenience: a failed answer leaves the box as it was. A
-      // 401 still sends the person to sign in (the query cache sees it).
+      // A failed answer leaves the box as it was; the query cache still handles a 401.
     }
   };
 
@@ -97,7 +89,6 @@ export const Search = () => {
   const results = shown?.results ?? [];
   const picked = results[active];
 
-  // Closed (after Escape), an arrow opens the list again.
   const move = (step: number) => {
     if (!shown) {
       setOpen(true);
@@ -113,11 +104,9 @@ export const Search = () => {
       case "ArrowDown":
       case "ArrowUp":
         event.preventDefault();
-        // One past the last is "none": back in the box.
         move(event.key === "ArrowDown" ? 1 : -1);
         return;
       case "Escape":
-        // The first closes the list; the next empties the box.
         if (shown) {
           event.preventDefault();
           setOpen(false);
@@ -172,8 +161,7 @@ export const Search = () => {
           value={query}
           onChange={(e) => change(e.target.value)}
           onFocus={() => setOpen(true)}
-          // Focus never leaves for the list (its options keep it here), so
-          // leaving the box is leaving the search: the list closes.
+          // Options never take focus, so leaving the box closes the list.
           onBlur={() => {
             setOpen(false);
             setActive(-1);
@@ -218,8 +206,7 @@ export const Search = () => {
                       role="option"
                       aria-selected={r === picked}
                       tabIndex={-1}
-                      // Keeps focus in the box, so the list stays open
-                      // until the click lands.
+                      // Keeps focus in the box so the list stays open until the click lands.
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         reset();

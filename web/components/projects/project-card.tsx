@@ -6,10 +6,7 @@ import { serviceLook } from "./data";
 import { HealthBadge, Tile } from "./parts";
 import { lastDeploy, type ProjectRow } from "./project-row";
 
-// One project as a card: its health, services and newest deploy. Only the
-// name is a link, stretched over the card, so the link's name is the
-// project's and not every word on the card. What else takes the pointer or
-// focus sits above it (relative z-1).
+// Only the name is a link, stretched over the card, so the link's name is the project's.
 export const ProjectCard = ({ row }: { row: ProjectRow }) => {
   const { project, services } = row;
   const deploy = lastDeploy(row.newest);

@@ -30,10 +30,8 @@ import { DETAIL_ID, RowDetail } from "./row-detail";
 import { type Run, useResults } from "./use-results";
 import { useView, writeView } from "./use-view";
 
-// How often a live run reads again, while the table is at its top.
 const LIVE_EVERY = 10_000;
 
-// Whether the tab is hidden: live waits while it is.
 const onVisibility = (changed: () => void) => {
   document.addEventListener("visibilitychange", changed);
   return () => document.removeEventListener("visibilitychange", changed);
@@ -50,9 +48,6 @@ const TITLE: Record<Source, string> = {
   http: "HTTP requests"
 };
 
-// The explorer: the filter bar and the range, then the result's histogram,
-// rows and the picked row's detail. Live runs the view again every
-// LIVE_EVERY while the table is at its top.
 export const Explorer = ({
   projectId,
   services
@@ -65,9 +60,7 @@ export const Explorer = ({
   const fkey = filtersKey(filters);
   const viewKey = `${fkey}\n${range}\n${view.from}\n${view.to}`;
 
-  // When the view last ran: a new view runs at once, and Run runs the same
-  // view again. Null until the page is in the browser, so the server's
-  // render and the first client one agree.
+  // Null until in the browser, so the server and first client render agree.
   const [ran, setRan] = useState<{ key: string; at: number } | null>(null);
   useEffect(() => {
     setRan((r) => (r?.key === viewKey ? r : { key: viewKey, at: Date.now() }));
@@ -98,8 +91,6 @@ export const Explorer = ({
   const { first, answer } = results;
   const problem = queryErrorOf(first.error);
 
-  // New filters go into the URL, as a step Back undoes; the same ones run
-  // again.
   const setFilters = useCallback(
     (next: Filters) => {
       if (filtersKey(next) !== fkey) writeView({ filters: next }, true);
@@ -120,12 +111,10 @@ export const Explorer = ({
   const narrow = (patch: Partial<Filters>) =>
     setFilters({ ...filters, ...patch });
 
-  // The row whose line was clicked; a new run picks none.
   const [pick, setPick] = useState<{ key: string; id: string } | null>(null);
   const picked = pick?.key === results.key ? pick.id : null;
   const pickedRow = results.rows.find((r) => r.id === picked) ?? null;
 
-  // Live: on while the range ends now and the tab shows.
   const [live, setLive] = useState(true);
   const hidden = usePageHidden();
   const following = live && run?.relative != null;
@@ -140,7 +129,6 @@ export const Explorer = ({
     return () => clearTimeout(timer);
   }, [following, hidden, ready, viewKey]);
 
-  // The run again from now: the newest rows, at the top.
   const rerun = () => {
     setRan({ key: viewKey, at: Date.now() });
     scroller.current?.scrollTo({ top: 0 });
@@ -237,7 +225,6 @@ export const Explorer = ({
         {problem ? (
           <QueryErrorBox problem={problem} />
         ) : !answer || first.error ? (
-          // Loading, history unavailable, or another failure.
           <div className="flex flex-col gap-1.5 p-4">
             <HistoryState query={first}>{null}</HistoryState>
             {unavailable && (
@@ -283,7 +270,6 @@ export const Explorer = ({
                 onPick={(id) =>
                   setPick(id === null ? null : { key: results.key, id })
                 }
-                // The detail draws once the pick is in.
                 onOpen={() =>
                   requestAnimationFrame(() =>
                     document.getElementById(DETAIL_ID)?.focus()
@@ -308,7 +294,6 @@ export const Explorer = ({
                 source={answer.source}
                 onFilter={narrow}
                 onClose={() => {
-                  // Back to the line that opened it.
                   if (picked)
                     scroller.current
                       ?.querySelector<HTMLButtonElement>(

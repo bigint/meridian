@@ -2,8 +2,6 @@ import { Button } from "@/components/ui/button";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { CLASSES, type Class } from "./requests";
 
-// Above the requests: the status classes with their counts, the host or
-// path filter, and Pause or Resume.
 export const RequestsToolbar = ({
   only,
   onOnly,
@@ -18,7 +16,6 @@ export const RequestsToolbar = ({
 }: {
   only: Class;
   onOnly: (only: Class) => void;
-  // The rows shown before the filters, and how many of each class.
   total: number;
   counts: ReadonlyMap<Class, number>;
   query: string;

@@ -1,6 +1,3 @@
-//! The API's request and response types, which utoipa writes into
-//! `server/api/openapi.yaml`.
-
 mod board;
 mod cloudflare;
 mod common;
@@ -77,8 +74,7 @@ pub use session::{FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, Us
 pub use settings::{HubLocation, HubLocationRequest, Settings, UserSettingsRequest};
 pub use tokens::{JoinRole, JoinTokenCreated, JoinTokenInput};
 
-/// The schemas no route answers with, so the API document carries them too:
-/// the live stream's frames and the history and explorer error bodies.
+/// Schemas no route answers with: the live frames and the history and explorer error bodies.
 #[derive(OpenApi)]
 #[openapi(components(schemas(
     LiveStats,
@@ -92,9 +88,7 @@ pub use tokens::{JoinRole, JoinTokenCreated, JoinTokenInput};
 )))]
 pub struct ModelDoc;
 
-/// How a label names an id in passing, as the web app does: its last 8 hex
-/// digits. A v7 id leads with its time, so its head is shared by ids made
-/// close together; its tail is random.
+/// The last 8 hex digits: a v7 id leads with its time, so its tail is the random part.
 pub fn short_id(id: uuid::Uuid) -> String {
     let id = id.simple().to_string();
     id[id.len() - 8..].to_owned()

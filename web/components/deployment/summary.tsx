@@ -22,12 +22,10 @@ import { PinnedImage } from "./image";
 type Service = components["schemas"]["ServiceDetail"];
 type LogSource = components["schemas"]["LogSource"];
 
-// The day and time in UTC: "Wed Dec 3, 14:12:04 UTC".
 const utcDay = (time: string): string => {
   return `${SHORT_WEEKDAYS[new Date(time).getUTCDay()]} ${shortDate(time)}, ${clockSeconds(time)} UTC`;
 };
 
-// A span of seconds, or a dash when it isn't known.
 const Took = ({ s }: { s: number | null }) => {
   return s == null ? <NoValue label="Unknown" /> : duration(s);
 };
@@ -39,7 +37,6 @@ const via: Record<Deployment["kind"], string> = {
   redeploy: "as a redeploy"
 };
 
-// How a deployment ended, after its finish time.
 const ending: Record<Deployment["status"], string> = {
   queued: "",
   building: "",
@@ -50,9 +47,6 @@ const ending: Record<Deployment["status"], string> = {
   cancelled: "cancelled"
 };
 
-// What a deployment is: its commit, who asked for it, its image, where it
-// runs, and its times. How long it took sits beside the median time the
-// service's deploys took to go live; a replaced one's own time isn't known.
 export const FactsCard = ({
   d,
   service,
@@ -62,7 +56,6 @@ export const FactsCard = ({
   d: Deployment;
   service: Service;
   deployments: Deployment[];
-  // The containers it runs as, when it is the service's live deployment.
   containers: LogSource[];
 }) => {
   const source = service.settings.source;
@@ -173,9 +166,6 @@ export const FactsCard = ({
   );
 };
 
-// The deployment's phases, from its times: queued until a builder took it,
-// then built and started until it went live, failed or was cancelled. Only
-// the phases it has a time for.
 export const TimelineCard = ({ d }: { d: Deployment }) => {
   const queued = seconds(d.created_at, d.started_at);
   const rest = seconds(d.started_at, d.finished_at);
@@ -271,7 +261,6 @@ export const TimelineCard = ({ d }: { d: Deployment }) => {
   );
 };
 
-// How it ended, in a line.
 const Outcome = ({ d }: { d: Deployment }) => {
   if (wentLive(d) && d.finished_at) {
     return (

@@ -1,25 +1,12 @@
-//! Trimming old deployments: a service keeps its newest [`KEEP`] rows, and
-//! an older one goes once nothing can still need it.
-//!
-//! An older row stays while it is queued, building, deploying or active;
-//! while its builder's registry may still hold its image (built, and not
-//! yet pruned there: the row is how the builder learns to delete the tag);
-//! while a node reports running it or applying it; or while it is the
-//! service's newest with a volume, which says the service's nodes hold one
-//! to delete when the service goes.
+//! Old rows stay while active, on a node, holding a registry image, or the newest with a volume.
 
 use sqlx::PgConnection;
 
 use crate::store::Store;
 
-/// How many of a service's newest deployments are kept, whatever became of
-/// them.
 pub const KEEP: i64 = 100;
-/// The most rows one transaction deletes.
 const BATCH: i64 = 500;
 
-/// Deletes every deployment no longer needed, a batch per transaction.
-/// Returns how many went.
 pub async fn trim(store: &Store) -> Result<u64, sqlx::Error> {
     let mut trimmed = 0;
     loop {

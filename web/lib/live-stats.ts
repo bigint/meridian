@@ -2,12 +2,9 @@ import { formatBytes } from "@/components/charts/format";
 import type { components } from "@/lib/api/schema";
 import { pluralize } from "@/lib/text";
 
-// What the live stats on a server's page show, worked out from the frames its
-// agent streams on /live. Pure: components/live-stats.tsx draws it.
-
-export const WINDOW = 120; // frames kept for the averages and sparklines
-const PAUSED_AFTER = 5_000; // ms without a frame
-export const HINT_AFTER = 15_000; // ms without ever getting one
+export const WINDOW = 120;
+const PAUSED_AFTER = 5_000;
+export const HINT_AFTER = 15_000;
 
 export type Host = components["schemas"]["LiveHost"];
 type ContainerStats = components["schemas"]["LiveContainerStats"];
@@ -15,7 +12,6 @@ export type Frame = components["schemas"]["LiveStats"];
 
 type Level = "warn" | "bad" | null;
 
-// Bytes per second: 14.7 B/s, 1.2 KB/s, 3.0 MB/s.
 const formatRate = (bytes: number): string => {
   if (bytes === 0) return "0 B/s";
   if (bytes < 1024) return `${bytes.toFixed(1)} B/s`;
@@ -35,15 +31,12 @@ const level = (percentage: number | null): Level => {
 
 type Metric = {
   value: (host: Host) => number | null;
-  // How full the value makes it, in percent; null when it already is one.
   share: ((host: Host) => number | null) | null;
   format: (value: number) => string;
   caption: (host: Host) => string;
-  // The most the value can be, for the sparkline's scale.
   capacity: (host: Host) => number | undefined;
 };
 
-// Memory and disk: bytes used out of a total.
 const bytesUsed = (
   used: "memory_used" | "disk_used",
   total: "memory_total" | "disk_total"
@@ -92,8 +85,6 @@ const EMPTY_TILE: TileView = {
   level: null
 };
 
-// One host tile, from the latest host and the window of host frames before
-// it (latest included).
 export const tile = (
   name: MetricName,
   host: Host | null | undefined,
@@ -112,18 +103,14 @@ export const tile = (
   return {
     value: metric.format(current),
     capacity: metric.caption(host),
-    // The space lives in here, not between the spans, where it would slide
-    // as the value changes width.
+    // The space lives here, not between the spans, where it would slide as the value changes width.
     share: metric.share && used != null ? ` ${percent(used)}` : "",
     range: `avg ${metric.format(average)} · peak ${metric.format(peak)}`,
     level: level(used)
   };
 };
 
-// A tile's sparkline: each frame's value, newest on the right, against a
-// scale that tops out at 20% above the window's peak but never below a
-// tenth of capacity, so an idle machine reads as idle, not as a mountain
-// range.
+// Tops out 20% above the peak but never below a tenth of capacity, so idle reads as idle.
 export const spark = (
   name: MetricName,
   host: Host | null | undefined,
@@ -162,8 +149,7 @@ const EMPTY_CONTAINER: ContainerView = {
   tx: "—"
 };
 
-// One running container's cells. Without the host's core count, CPU is
-// shown against one core.
+// Without the host's core count, CPU is shown against one core.
 export const container = (
   stats: ContainerStats | undefined,
   host: Host | null | undefined

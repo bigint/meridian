@@ -3,14 +3,12 @@ import { Alert } from "@/components/ui/alert";
 import { problemsOf } from "@/lib/api/action";
 import { toSentence } from "@/lib/text";
 
-// Password managers leave these fields alone.
 export const noManager = {
   "data-1p-ignore": "",
   "data-lpignore": "true",
   "data-bwignore": ""
 } as const;
 
-// A card's title: the icon, the name, what it is for.
 export const Title = ({
   icon,
   name,
@@ -36,7 +34,6 @@ export const Title = ({
   );
 };
 
-// What a form shows that none of its fields do.
 export const FormProblems = ({
   title,
   error,

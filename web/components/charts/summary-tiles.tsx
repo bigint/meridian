@@ -40,9 +40,6 @@ const TONES: Record<Exclude<Key, "error_rate">, ChartTone> = {
   egress: "2"
 };
 
-// A summary's tiles over the window it covers (see windowOf), each against
-// the range before: requests (avg/min), error rate, p95, CPU, memory and
-// egress, or the keys asked for. children are more tiles after them.
 export const SummaryTiles = ({
   summary,
   window,
@@ -53,12 +50,10 @@ export const SummaryTiles = ({
   summary: HistorySummary;
   window: Window;
   keys?: Key[];
-  // What the tiles sum up, for screen readers.
   label: string;
   children?: React.ReactNode;
 }) => {
   const requests = tileOf(summary, "requests");
-  // "the 24h before"; shortened, "the 14 days before".
   const prior = window.shortened
     ? window.label.replace(/^last /, "")
     : window.label;

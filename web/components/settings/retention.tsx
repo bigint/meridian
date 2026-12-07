@@ -16,8 +16,6 @@ import type { components } from "@/lib/api/schema";
 
 type ClickHouse = components["schemas"]["ClickHouseHealth"];
 
-// days reads a whole number of days; anything else is left for the field
-// error to name.
 const days = (
   form: FormData,
   name: string,
@@ -67,8 +65,7 @@ const DaysInput = ({
   );
 };
 
-// RetentionForm is the dialog's form. It exists only while the dialog is
-// open, so it opens on the saved days every time.
+// Mounted only while open, so it starts from the saved days.
 const RetentionForm = ({
   ch,
   onClose,
@@ -144,9 +141,6 @@ const RetentionForm = ({
   );
 };
 
-// RetentionDialog sets how long ClickHouse keeps events and metrics. Saving
-// applies it at once when ClickHouse answers, or when it answers again.
-// Cancel, Escape or a save closes it and drops what was typed.
 export const RetentionDialog = ({
   ch,
   open,
@@ -156,8 +150,7 @@ export const RetentionDialog = ({
   open: boolean;
   onClose: () => void;
 }) => {
-  // Cancel and Escape wait while a save runs, so a late refusal shows in the
-  // form instead of vanishing with it.
+  // Cancel and Escape wait during a save so a late refusal shows in the form.
   const [busy, setBusy] = useState(false);
   return (
     <Modal

@@ -1,9 +1,4 @@
-//! The credentials an image service's private registry takes, kept in
-//! `registry_credentials` with the password sealed for the service, and
-//! the registry they are for. They apply at once, not with the next deploy:
-//! they are access to the image, not part of what runs. They sign in only
-//! to an image on their registry: one on another is pulled without them.
-//! The API shows the registry and the username, never the password.
+//! Registry credentials apply at once and sign in only to their own registry; the API never shows the password.
 
 use meridian_proto::node::RegistryAuth;
 use sqlx::PgExecutor;
@@ -25,8 +20,6 @@ pub enum CredentialsError {
     Store(#[from] sqlx::Error),
 }
 
-/// The service's registry credentials to pull `image` with, opened; `None`
-/// when it has none for the image's registry.
 pub async fn credentials(
     db: impl PgExecutor<'_>,
     vault: &Vault,
@@ -50,8 +43,6 @@ pub async fn credentials(
     Ok(Some(RegistryAuth { username, password }))
 }
 
-/// The registry the service's credentials are for, and their username,
-/// without opening the password; `None` when it has none.
 pub async fn registry_account(
     db: impl PgExecutor<'_>,
     service: Uuid,
@@ -64,9 +55,6 @@ pub async fn registry_account(
     .await
 }
 
-/// Keeps `auth` as the service's registry credentials for `image`'s
-/// registry, replacing any kept before, for whichever registry. Pass a
-/// write transaction.
 pub async fn set_credentials(
     db: impl PgExecutor<'_>,
     vault: &Vault,
@@ -95,8 +83,6 @@ pub async fn set_credentials(
     Ok(())
 }
 
-/// Forgets the service's registry credentials. Returns whether it had
-/// some. Pass a write transaction.
 pub async fn clear_credentials(
     db: impl PgExecutor<'_>,
     service: Uuid,

@@ -1,9 +1,4 @@
-//! The boundary for what agents send, and the messages the hub sends.
-//!
-//! Agents' frames arrive as `meridian-proto`'s types; what pages get of them
-//! is held to the contract here, value by value: a container id, line or
-//! number that breaks it drops itself rather than the frame. What goes to
-//! pages is written with its keys sorted.
+//! A value that breaks the contract drops itself rather than the frame.
 
 use axum::extract::ws::Utf8Bytes;
 use meridian_proto::agent::line::{
@@ -15,21 +10,16 @@ use utoipa::ToSchema;
 use utoipa::openapi::schema::{Object, ObjectBuilder, Type};
 use uuid::Uuid;
 
-/// The longest timestamp a log line may carry, in characters.
 const MAX_TIME: usize = 40;
-/// The longest message, in characters: the agent cuts at
-/// [`MAX_MESSAGE_BYTES`] bytes and adds an ellipsis.
+/// The agent cuts at [`MAX_MESSAGE_BYTES`] bytes and adds an ellipsis.
 const MAX_MESSAGE: usize = MAX_MESSAGE_BYTES + 1;
-/// The longest reason a tail may be refused with.
 const MAX_REASON: usize = 80;
 
-/// A full container id: 12 to 64 lowercase hex digits.
 pub fn is_container_id(id: &str) -> bool {
     (12..=64).contains(&id.len()) && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// A host's figures in a stats frame; each is left out when the agent sent
-/// no good number for it.
+/// A host's figures; each is left out when the agent sent no good number.
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = LiveHost)]
 pub struct Host {
@@ -62,8 +52,7 @@ pub struct Host {
     memory_used: Option<f64>,
 }
 
-/// One container's figures in a stats frame; each is left out when the
-/// agent sent no good number for it. Rates are bytes a second.
+/// One container's figures; rates are bytes a second.
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = LiveContainerStats)]
 pub struct ContainerStats {
@@ -89,8 +78,7 @@ pub struct ContainerStats {
     net_tx: Option<f64>,
 }
 
-/// The data of a `stats` frame: a server's host and its running
-/// containers, as its agent last sampled them.
+/// A server's host and running containers, as its agent last sampled them.
 #[derive(Debug, Serialize, ToSchema)]
 #[schema(as = LiveStats)]
 pub struct Stats {
@@ -101,8 +89,6 @@ pub struct Stats {
     host: Option<Host>,
 }
 
-/// Reads a stats frame. At most [`MAX_LIVE_CONTAINERS`] containers, each
-/// with a full id.
 pub fn parse_stats(frame: StatsFrame) -> Stats {
     let containers = frame
         .containers
@@ -130,12 +116,11 @@ pub fn parse_stats(frame: StatsFrame) -> Stats {
     Stats { containers, host }
 }
 
-/// `n`, when it is a finite number of zero or more.
 fn number(n: f64) -> Option<f64> {
     (n.is_finite() && n >= 0.0).then_some(n)
 }
 
-/// A byte count as pages read every figure: a JSON float.
+/// Pages read every figure as a JSON float.
 #[expect(
     clippy::cast_precision_loss,
     reason = "byte counts are far below 2^53, where f64 stops being exact"
@@ -155,7 +140,7 @@ pub struct Line {
     pub m: String,
 }
 
-/// `LineStream`'s schema, which the proto crate doesn't derive.
+/// The proto crate doesn't derive `LineStream`'s schema.
 fn line_stream() -> Object {
     ObjectBuilder::new()
         .schema_type(Type::String)
@@ -164,7 +149,6 @@ fn line_stream() -> Object {
         .build()
 }
 
-// A log batch after the boundary.
 /// A batch of one container's log lines, with what its tail says
 #[derive(Clone, Debug, Default, Serialize, ToSchema)]
 #[schema(as = LogBatch)]
@@ -188,9 +172,7 @@ pub struct Batch {
     pub refused: Option<String>,
 }
 
-/// The data of a `logs` or `traffic` frame: a batch from one container and
-/// the placement it came from. A traffic batch carries only request lines,
-/// and never a backlog.
+/// One container's batch and its placement; a traffic batch carries no backlog.
 #[derive(Serialize, ToSchema)]
 #[schema(as = LiveBatch)]
 pub struct Sourced<'a> {
@@ -202,14 +184,11 @@ pub struct Sourced<'a> {
 }
 
 impl Batch {
-    /// Whether the batch says anything about its tail besides lines.
     pub fn has_status(&self) -> bool {
         self.dropped > 0 || self.ended || self.refused.is_some()
     }
 }
 
-/// Reads a logs frame: lines that break the contract are dropped one by
-/// one, and a batch that says nothing is no batch.
 pub fn parse_logs(frame: LogsFrame) -> Option<Batch> {
     let batch = match frame {
         LogsFrame::Batch(sent) => Batch {
@@ -261,7 +240,6 @@ fn is_zero(value: &u64) -> bool {
     *value == 0
 }
 
-/// A message to a page: `{"data": …, "type": …}`, keys sorted.
 #[derive(Serialize)]
 struct ToPage<'a, T> {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -270,7 +248,6 @@ struct ToPage<'a, T> {
     kind: &'a str,
 }
 
-/// A page message of `kind` carrying `data`.
 pub fn to_page<T: Serialize>(kind: &str, data: T) -> Utf8Bytes {
     encode(&ToPage {
         data: Some(data),
@@ -278,7 +255,6 @@ pub fn to_page<T: Serialize>(kind: &str, data: T) -> Utf8Bytes {
     })
 }
 
-/// The first message on every page stream: it was taken.
 pub fn confirm() -> Utf8Bytes {
     encode(&ToPage::<()> {
         data: None,
@@ -286,7 +262,6 @@ pub fn confirm() -> Utf8Bytes {
     })
 }
 
-/// A message down an agent's line.
 pub fn to_agent(message: &ServerMessage) -> Utf8Bytes {
     encode(message)
 }
@@ -294,8 +269,7 @@ pub fn to_agent(message: &ServerMessage) -> Utf8Bytes {
 fn encode<T: Serialize>(value: &T) -> Utf8Bytes {
     match serde_json::to_string(value) {
         Ok(text) => Utf8Bytes::from(text),
-        // Every message here is structs, strings and numbers, which always
-        // serialize; an empty object is sent should that ever change.
+        // Only structs, strings and numbers here, which always serialize.
         Err(err) => {
             tracing::error!(error = %err, "live: encode a message");
             Utf8Bytes::from_static("{}")

@@ -1,13 +1,3 @@
-//! How a checkout is built: BuildKit's Dockerfile frontend with the
-//! service's Dockerfile path, or its root directory's `Dockerfile`, else a
-//! Railpack plan with the service's own build and start commands. The root
-//! directory is the build's context either way, and either way the build
-//! sees the job's variables, as Railway's do: Railpack's steps get every one
-//! in their environment, and a Dockerfile gets those it declares with `ARG`,
-//! and any as a secret, `RUN --mount=type=secret,id=NAME`. BuildKit exports
-//! the image as an OCI layout into the build's directory, for
-//! meridian-builder to push: BuildKit's network can't reach the registry.
-
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io;
@@ -18,13 +8,9 @@ use sha2::{Digest as _, Sha256};
 
 use super::path::inside;
 
-/// The BuildKit frontend that builds a Railpack plan, by digest: it runs in
-/// privileged buildkitd. Its version matches the `railpack` binary in
-/// meridian-builder's image.
+/// Must match the `railpack` binary in meridian-builder's image.
 pub(super) const RAILPACK_FRONTEND: &str = "ghcr.io/railwayapp/railpack-frontend:v0.45.0@sha256:3620d603951c274718afae19c23b6fb86cfa1b2a48b0b5e107b8c8e8d6a2ef01";
 
-/// A build's directory holds the checkout in `src`, the Railpack plan in
-/// `plan` and the built image, an OCI layout, in `image`.
 pub(super) fn source_dir(work: &Path) -> PathBuf {
     work.join("src")
 }
@@ -37,8 +23,6 @@ pub(super) fn image_dir(work: &Path) -> PathBuf {
     work.join("image")
 }
 
-/// The service's root directory isn't a directory of the repository, or
-/// its Dockerfile path isn't a file in it.
 #[derive(Debug, thiserror::Error)]
 pub enum PlanError {
     #[error("root directory {0:?} isn't in the repository")]
@@ -49,14 +33,10 @@ pub enum PlanError {
     Checkout(#[source] io::Error),
 }
 
-/// One program a build runs. Its arguments and environment hold the job's
-/// variables, which may be secrets: it has no `Debug`, and its `Display`
-/// leaves their values out.
+/// Its arguments may hold secrets: no `Debug`, and `Display` hides their values.
 pub(super) struct Step {
     pub program: &'static str,
     pub args: Vec<OsString>,
-    /// Set on top of what [`super::command`] passes from meridian-builder's
-    /// own environment: where `buildctl` reads the secrets from.
     pub env: Vec<(String, String)>,
 }
 
@@ -74,10 +54,7 @@ impl Step {
         self
     }
 
-    /// Every one of `job`'s variables as a BuildKit secret, its id the
-    /// variable's name, its value in this step's environment under a name
-    /// of its own, so that no variable can replace one `buildctl` itself
-    /// reads, such as `PATH`.
+    /// Under names of their own, so no variable can replace one `buildctl` reads, such as `PATH`.
     fn secrets(mut self, job: &BuildJob) -> Self {
         for (name, value) in &job.build_args {
             let env = format!("{SECRET_ENV}{name}");
@@ -87,7 +64,6 @@ impl Step {
         self
     }
 
-    /// The program and its first argument, which say which step failed.
     pub(super) fn name(&self) -> String {
         match self.args.first() {
             Some(first) => format!("{} {}", self.program, first.to_string_lossy()),
@@ -96,9 +72,6 @@ impl Step {
     }
 }
 
-/// The command as the build log shows it: a variable's value may be a
-/// secret, so only its name shows, in a build argument and in Railpack's
-/// `--env`.
 impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.program)?;
@@ -122,20 +95,12 @@ impl fmt::Display for Step {
     }
 }
 
-/// How BuildKit's frontends take a build argument:
-/// `--opt build-arg:NAME=value`.
 const BUILD_ARG: &str = "build-arg:";
-/// How `railpack prepare` takes a variable: `--env NAME=value`.
 const RAILPACK_ENV: &str = "--env";
-/// The prefix of the environment variables `buildctl` reads the secrets
-/// from.
 const SECRET_ENV: &str = "MERIDIAN_SECRET_";
 
-/// The steps that build `job` from the checkout in `work` and export it to
-/// [`image_dir`].
 pub(super) async fn plan(work: &Path, job: &BuildJob) -> Result<Vec<Step>, PlanError> {
     let root = root_dir(&source_dir(work), job.root_dir.as_deref()).await?;
-    // An unpacked layout, written by buildctl here on the builder's side.
     let export = |step: Step| {
         let mut output = OsString::from("type=oci,tar=false,dest=");
         output.push(image_dir(work));
@@ -183,8 +148,7 @@ pub(super) async fn plan(work: &Path, job: &BuildJob) -> Result<Vec<Step>, PlanE
     if let Some(command) = &job.start_command {
         prepare = prepare.arg("--start-cmd").arg(command);
     }
-    // Railpack reads its own settings, `RAILPACK_*`, from these too, and
-    // lists every one in the plan as a secret its steps mount.
+    // Railpack reads its own `RAILPACK_*` settings from these too, and mounts each as a secret.
     for (key, value) in &job.build_args {
         prepare = prepare.arg(RAILPACK_ENV).arg(format!("{key}={value}"));
     }
@@ -210,11 +174,7 @@ pub(super) async fn plan(work: &Path, job: &BuildJob) -> Result<Vec<Step>, PlanE
     ])
 }
 
-/// What Railpack's frontend keys the cache of a step that mounts secrets
-/// on, so that a step reruns once a variable changes: the variables'
-/// names and values, hashed. Meridian's [`PER_DEPLOYMENT_ARGS`] are left
-/// out, or every build would miss the cache of every such step, even a
-/// redeploy of the same commit.
+/// Leaves out `PER_DEPLOYMENT_ARGS`, or every build, even a redeploy, would miss the cache.
 fn secrets_hash(job: &BuildJob) -> String {
     let mut hash = Sha256::new();
     let cached = job
@@ -222,16 +182,12 @@ fn secrets_hash(job: &BuildJob) -> String {
         .iter()
         .filter(|(name, _)| !PER_DEPLOYMENT_ARGS.contains(&name.as_str()));
     for (name, value) in cached {
-        // A name has no `=` and neither has a NUL, which no environment
-        // variable can hold: no two sets of variables hash alike.
+        // A name has no `=` and no variable holds a NUL, so no two sets hash alike.
         hash.update(format!("{name}={value}\0"));
     }
     hex::encode(hash.finalize())
 }
 
-/// The Dockerfile to build with: `relative` inside `root` when it is set,
-/// a file reached without leaving `root`, even through a symlink; else
-/// `root`'s own `Dockerfile` when it has one, and `None` for Railpack.
 async fn dockerfile(root: &Path, relative: Option<&str>) -> Result<Option<PathBuf>, PlanError> {
     let Some(relative) = relative.filter(|r| !r.trim_matches('/').is_empty()) else {
         let file = root.join("Dockerfile");
@@ -259,8 +215,6 @@ async fn dockerfile(root: &Path, relative: Option<&str>) -> Result<Option<PathBu
     }
 }
 
-/// The service's root directory inside the checkout `src`: a directory that
-/// exists there, reached without leaving `src`, even through a symlink.
 async fn root_dir(src: &Path, relative: Option<&str>) -> Result<PathBuf, PlanError> {
     let Some(relative) = relative.filter(|r| !r.trim_matches('/').is_empty()) else {
         return Ok(src.to_owned());

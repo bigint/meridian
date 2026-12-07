@@ -1,5 +1,3 @@
-//! The board: services by servers and what needs attention.
-
 use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
@@ -9,7 +7,6 @@ use utoipa::{IntoParams, ToSchema};
 use super::common::StringMap;
 use crate::fleet::State;
 
-// A service as the board and the map show it.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BoardService {
     pub id: Uuid,
@@ -32,7 +29,7 @@ pub struct BoardServer {
     pub last_seen_at: Option<OffsetDateTime>,
 }
 
-// One service on one server. A blank version is null.
+// A blank version is null.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BoardCell {
     pub service_id: Uuid,
@@ -53,8 +50,7 @@ pub struct AttentionItem {
     pub count: usize,
 }
 
-// Every cell by service name then server name, and only the services and
-// servers they or the attention list name.
+// Only the services and servers the cells or attention list name.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Board {
     pub attention: Vec<AttentionItem>,
@@ -70,7 +66,6 @@ pub struct BoardPage {
     pub getting_started: GettingStarted,
 }
 
-// What the empty board's first steps have done.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub struct GettingStarted {
     pub projects: bool,
@@ -78,7 +73,7 @@ pub struct GettingStarted {
     pub deploys: bool,
 }
 
-// `GET /api/board`. A missing project is the whole fleet.
+// A missing project is the whole fleet.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct GetBoardParams {

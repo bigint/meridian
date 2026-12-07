@@ -8,9 +8,6 @@ import { Alert } from "@/components/ui/alert";
 import { ApiError } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
 
-// SourceStep is the second step of making a service: the form for the
-// source picked, for project projectId or, with none, for a new project.
-// summary draws the aside beside the form from what is typed so far.
 export const SourceStep = ({
   source,
   projectId,
@@ -70,7 +67,6 @@ const RepoStep = ({
   );
 };
 
-// NoGithub is the warning that a repository needs GitHub connected first.
 const NoGithub = () => {
   return (
     <Alert tone="warn" title="Connect GitHub first">

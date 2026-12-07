@@ -1,20 +1,3 @@
-//! `meridian`: serves Meridian (the API and the built web app), and the
-//! commands run beside it.
-//!
-//! ```text
-//! meridian                              serve
-//! meridian setup-code                   print the code that opens first run
-//! meridian join-token --roles R[,R...]  make a join token and print it
-//! meridian reset-password               set the user's password from stdin
-//! meridian openapi                      print the API's openapi.yaml
-//! meridian healthcheck                  exit 0 when this server's /up says ok
-//! ```
-//!
-//! The log goes to stdout, as every Meridian binary's does; a command's
-//! errors go to stderr, so `$(meridian setup-code)` never captures one as
-//! the code. A configuration error exits 78 (`EX_CONFIG`), which the
-//! installer's units don't restart.
-
 use std::io::{self, BufRead as _, IsTerminal as _, Write as _};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::process::ExitCode;
@@ -68,10 +51,8 @@ mod web;
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-/// How long requests get to finish at shutdown.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long the whole shutdown may take: the drain, then every group of
-/// background tasks, within the 30 seconds the container gets to stop.
+// Fits within the 30 seconds the container gets to stop.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(25);
 
 #[derive(Parser)]
@@ -90,26 +71,22 @@ enum Command {
     Serve,
     /// Print the code that opens first run.
     SetupCode,
-    /// Make a one-time token for a server joining with these roles and
-    /// print it. The installer uses it for the control server.
+    /// Make a one-time join token for a server with these roles and print it.
     JoinToken {
         /// The server's roles, comma-separated: control, builder, node.
         #[arg(long, value_name = "R[,R...]")]
         roles: String,
     },
-    /// Set a new password for the one user and sign out every session: the
-    /// way back in for a forgotten password. The password is read from
-    /// stdin, asked for twice at a terminal.
+    /// Set the user's password from stdin and sign out every session.
     ResetPassword,
-    /// Print the API's description, openapi.yaml.
+    /// Print the API's openapi.yaml.
     Openapi,
-    /// Ask the server on this machine's `PORT` whether it is up: exit 0
-    /// when `/up` answers 200, else 1. The image's health check.
+    /// Exit 0 when this server's `/up` answers 200, else 1.
     Healthcheck,
 }
 
 fn main() -> ExitCode {
-    // The release is known only at run time; `--version` prints it once.
+    // The version is known only at run time.
     let version: &'static str = Box::leak(config::version_from_env().into_boxed_str());
     let matches = Cli::command().version(version).get_matches();
     let cli = match Cli::from_arg_matches(&matches) {
@@ -126,13 +103,9 @@ fn main() -> ExitCode {
     }
 }
 
-/// How long `meridian healthcheck` waits to connect, send and read.
 const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// `meridian healthcheck`: `GET /up` on 127.0.0.1 at `PORT` (3000 when
-/// unset, as the server has it). Nothing else of the config matters, so it
-/// works without the server's secrets. Plain HTTP/1.1 over a socket: the
-/// image has nothing else to ask with.
+// Plain HTTP/1.1 over a socket: the image has no HTTP client.
 fn healthcheck() -> ExitCode {
     let port = std::env::var("PORT")
         .ok()
@@ -158,7 +131,6 @@ fn healthcheck() -> ExitCode {
     }
 }
 
-/// `meridian setup-code`: only `MERIDIAN_SECRET_KEY` matters.
 fn setup_code() -> ExitCode {
     match config::secret_key_from_env() {
         Ok(secret) => print_line(&auth::setup_code(&secret)),
@@ -169,8 +141,6 @@ fn setup_code() -> ExitCode {
     }
 }
 
-/// `meridian join-token --roles R[,R...]`, beside the server: only
-/// `MERIDIAN_DATABASE_URL` matters.
 fn join_token(roles: &str) -> ExitCode {
     let words: Vec<&str> = roles.split(',').collect();
     let roles = match join::valid_roles(&words) {
@@ -202,9 +172,7 @@ fn join_token(roles: &str) -> ExitCode {
     }
 }
 
-/// `meridian reset-password`, beside the server: only
-/// `MERIDIAN_DATABASE_URL` matters. The password comes from stdin, never the
-/// command line, where `ps` would show it, and is printed nowhere.
+// The password comes from stdin, never argv, where `ps` would show it.
 fn reset_password() -> ExitCode {
     let password = match read_new_password() {
         Ok(password) => password,
@@ -248,9 +216,6 @@ fn reset_password() -> ExitCode {
     }
 }
 
-/// The new password. At a terminal it is asked for twice, on stderr, with
-/// echo off where `stty` can turn it off; otherwise it is the first line of
-/// stdin, as `docker exec -i` pipes it.
 fn read_new_password() -> anyhow::Result<String> {
     let stdin = io::stdin();
     if !stdin.is_terminal() {
@@ -267,8 +232,7 @@ fn read_new_password() -> anyhow::Result<String> {
     Ok(first)
 }
 
-/// One line of stdin without its line ending, or `None` at the end of
-/// input. Other whitespace is kept, as the sign-in form keeps it.
+// Keeps other whitespace, as the sign-in form does.
 fn read_secret_line() -> anyhow::Result<Option<String>> {
     let mut line = String::new();
     let read = io::stdin()
@@ -287,8 +251,6 @@ fn read_secret_line() -> anyhow::Result<Option<String>> {
     Ok(Some(line))
 }
 
-/// The terminal's echo, off while this lives, so a typed password isn't
-/// shown. Without `stty` it stays on, and the person is told so.
 struct Quiet {
     off: bool,
 }
@@ -311,7 +273,6 @@ impl Drop for Quiet {
     }
 }
 
-/// Runs `stty` on the terminal on stdin; says whether it worked.
 fn stty(setting: &str) -> bool {
     std::process::Command::new("stty")
         .arg(setting)
@@ -320,7 +281,6 @@ fn stty(setting: &str) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-/// `meridian openapi`.
 fn openapi() -> ExitCode {
     match api::openapi().to_yaml() {
         Ok(yaml) => match io::stdout().write_all(yaml.as_bytes()) {
@@ -337,7 +297,6 @@ fn openapi() -> ExitCode {
     }
 }
 
-/// `meridian` and `meridian serve`: serves until SIGINT or SIGTERM.
 fn serve_command() -> ExitCode {
     let config = match Config::from_env() {
         Ok(config) => config,
@@ -365,7 +324,6 @@ fn serve_command() -> ExitCode {
     }
 }
 
-/// Opens the store, serves, and closes the store however serving ended.
 async fn serve(config: Config) -> anyhow::Result<()> {
     let store = Store::open(&config.database_url).await?;
     let served = serve_with(config, store.clone()).await;
@@ -373,22 +331,12 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     served
 }
 
-/// Why serving stopped.
 enum Stopped {
-    /// SIGINT or SIGTERM.
     Signal,
-    /// A background task panicked.
     Panicked,
-    /// The HTTP server ended by itself.
     Served(Result<(), tokio::task::JoinError>),
 }
 
-/// Runs until SIGINT or SIGTERM, then stops the scheduler, stops accepting,
-/// lets requests finish for up to [`DRAIN_TIMEOUT`], and stops the
-/// background tasks, newest group first, all within [`SHUTDOWN_TIMEOUT`]. A
-/// second signal exits at once. A background task that panics stops it the
-/// same way, as an error. While no user exists it says how to get the setup
-/// code.
 async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     let port = config.port;
     let version = config.version.clone();
@@ -438,8 +386,7 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
         };
     }
     tracing::info!("shutting down");
-    // The scheduler stops before requests drain, so no job starts while
-    // they finish.
+    // Stop the scheduler first so no job starts while requests drain.
     tasks.cancel("scheduler");
     stop.cancel();
     if let Err(err) = served.await {
@@ -452,9 +399,7 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     }
 }
 
-/// Says how to get the setup code that opens first run. A person at a
-/// terminal (`bin/dev`) sees the code itself; a log that others can read,
-/// such as the journal, gets only the command that prints it.
+// A terminal sees the code; a shared log gets only the command that prints it.
 fn announce_setup(state: &AppState) {
     if io::stdout().is_terminal() {
         tracing::info!(
@@ -470,8 +415,6 @@ fn announce_setup(state: &AppState) {
     }
 }
 
-/// Once shutdown has begun, exits at once with [`EXIT_INTERRUPTED`] on the
-/// next SIGINT or SIGTERM, for a shutdown that hangs.
 fn exit_on_second_signal(mut interrupt: Signal, mut terminate: Signal) {
     tokio::spawn(async move {
         tokio::select! {
@@ -483,8 +426,6 @@ fn exit_on_second_signal(mut interrupt: Signal, mut terminate: Signal) {
     });
 }
 
-/// Listens on every address on `port`: IPv6 and IPv4 where the host has
-/// IPv6, else IPv4.
 async fn listen(port: u16) -> io::Result<TcpListener> {
     match TcpListener::bind((Ipv6Addr::UNSPECIFIED, port)).await {
         Ok(listener) => Ok(listener),
@@ -492,7 +433,6 @@ async fn listen(port: u16) -> io::Result<TcpListener> {
     }
 }
 
-/// Runs `future` on a multi-threaded runtime.
 fn block_on<F: Future>(future: F) -> anyhow::Result<F::Output> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -501,7 +441,6 @@ fn block_on<F: Future>(future: F) -> anyhow::Result<F::Output> {
     Ok(runtime.block_on(future))
 }
 
-/// Writes `value` and a newline to stdout.
 fn print_line(value: &str) -> ExitCode {
     match writeln!(io::stdout(), "{value}") {
         Ok(()) => ExitCode::SUCCESS,

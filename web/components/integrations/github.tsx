@@ -31,8 +31,6 @@ const title = (
   />
 );
 
-// AddApp keeps an App made by hand on GitHub: what to set there, then its
-// id and private key. Meridian gives the webhook its secret.
 const AddApp = ({ webhookUrl }: { webhookUrl: string }) => {
   const save = useAction({
     run: saveGitHubApp,
@@ -134,7 +132,6 @@ const AddApp = ({ webhookUrl }: { webhookUrl: string }) => {
   );
 };
 
-// Installations lists the accounts the App is installed on.
 const Installations = () => {
   const read = useQuery(queries.githubInstallations());
   if (read.isPending) {
@@ -176,8 +173,6 @@ const Installations = () => {
   );
 };
 
-// AppCard is the App Meridian keeps: where it lives, where its pushes go,
-// and the accounts it is installed on.
 const AppCard = ({
   app,
   connected,
@@ -262,7 +257,6 @@ const AppCard = ({
   );
 };
 
-// Settings · GitHub: the App Meridian reads your repositories as.
 export const GitHubTab = () => {
   useCrumbs([
     { label: "Settings", href: "/settings" },

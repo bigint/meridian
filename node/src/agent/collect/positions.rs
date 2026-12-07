@@ -1,11 +1,3 @@
-//! The shipped positions: per followed container, the stamp of the last log
-//! line Meridian took, so a restart resumes after it.
-//!
-//! They are kept in memory and saved to [`FILE`]
-//! (`{"containers": {<id>: <RFC 3339 stamp>}}`) at most every two seconds,
-//! atomically. A file that can't be written costs a warning; positions are
-//! then kept only until the agent restarts.
-
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read as _};
@@ -25,12 +17,9 @@ const FILE: &str = "/var/lib/meridian-node/ship.json";
 const SAVE_EVERY: Duration = Duration::from_secs(2);
 const MAX_FILE: u64 = 16 << 20;
 
-/// The positions. Cheap to clone; every clone shares them.
 #[derive(Debug, Clone)]
 pub struct Positions {
-    /// A mutex, because the follower reads positions where it decides where
-    /// a stream starts while the shipper moves them as batches land; never
-    /// held across an await.
+    /// A mutex: the follower reads while the shipper moves them; never held across an await.
     state: Arc<Mutex<State>>,
 }
 
@@ -38,13 +27,10 @@ pub struct Positions {
 struct State {
     stamps: HashMap<String, OffsetDateTime>,
     dirty: bool,
-    /// A failed save has been logged; the next success is too.
     warned: bool,
 }
 
 impl Positions {
-    /// Reads the saved positions. A missing or unreadable file is an empty
-    /// set: followers then start where they would for a new container.
     pub async fn load() -> Self {
         let read = tokio::task::spawn_blocking(|| read_file(Path::new(FILE)))
             .await
@@ -92,12 +78,10 @@ impl Positions {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Container `id`'s last shipped stamp.
     pub fn get(&self, id: &str) -> Option<OffsetDateTime> {
         self.lock().stamps.get(id).copied()
     }
 
-    /// Moves `id`'s position to `at`, never backwards.
     pub fn advance(&self, id: &str, at: OffsetDateTime) {
         let mut state = self.lock();
         if state.stamps.get(id).is_some_and(|current| at <= *current) {
@@ -107,7 +91,6 @@ impl Positions {
         state.dirty = true;
     }
 
-    /// Drops the positions of containers gone for good.
     pub fn forget(&self, ids: &[String]) {
         let mut state = self.lock();
         for id in ids {
@@ -117,13 +100,11 @@ impl Positions {
         }
     }
 
-    /// Every container with a position.
     pub fn containers(&self) -> Vec<String> {
         self.lock().stamps.keys().cloned().collect()
     }
 
-    /// Saves what changed every two seconds until `shutdown`. The last save
-    /// is the caller's, once nothing can move a position any more.
+    /// The last save is the caller's, once nothing can move a position.
     pub async fn run(self, shutdown: CancellationToken) {
         let mut ticker = tokio::time::interval(SAVE_EVERY);
         loop {
@@ -134,7 +115,6 @@ impl Positions {
         }
     }
 
-    /// Writes the file now if anything changed.
     pub async fn save(&self) {
         let document = {
             let mut state = self.lock();
@@ -181,14 +161,12 @@ impl Positions {
     }
 }
 
-/// The file: per container id, the stamp of its last line taken.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Saved<K: Eq + std::hash::Hash> {
     #[serde(default)]
     containers: HashMap<K, String>,
 }
 
-/// The file's text; none when there is no file.
 fn read_file(path: &Path) -> io::Result<Option<String>> {
     let file = match fs::File::open(path) {
         Ok(file) => file,

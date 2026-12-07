@@ -10,8 +10,6 @@ import { Field } from "@/components/ui/field";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { createProject } from "./changes";
 
-// ProjectNameField is a project's name, as making one and renaming one
-// ask for it.
 export const ProjectNameField = ({
   errors,
   defaultValue
@@ -41,7 +39,6 @@ export const ProjectNameField = ({
   );
 };
 
-// ProjectForm makes an empty project and opens it.
 export const ProjectForm = () => {
   const create = useAction({
     run: createProject,

@@ -1,7 +1,3 @@
-//! A stats frame a second while somebody watches. A watch that makes the
-//! sampler live takes hold of the stats hub's streams; when the lease
-//! lapses it lets them go.
-
 use std::time::Duration;
 
 use meridian_proto::agent::line::{AgentFrame, StatsFrame};
@@ -19,10 +15,9 @@ const FRAME_EVERY: Duration = Duration::from_secs(1);
 pub struct Sampler {
     hub: StatsHub,
     outbox: Outbox,
-    /// Its own: the collector's measures 10-second windows.
+    /// Its own, as the collector's measures 10-second windows.
     host: HostMetrics,
     lease: Lease,
-    /// Held while somebody watches.
     streams: Option<HubLease>,
 }
 
@@ -37,8 +32,6 @@ impl Sampler {
         }
     }
 
-    /// Takes watch leases from `watches` and sends a frame a second while
-    /// one lasts, until `shutdown`.
     pub async fn run(mut self, mut watches: mpsc::Receiver<u32>, shutdown: CancellationToken) {
         let mut ticker = tokio::time::interval_at(Instant::now() + FRAME_EVERY, FRAME_EVERY);
         ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -64,8 +57,6 @@ impl Sampler {
         }
     }
 
-    /// This second's frame: the host, and every stream with two fresh
-    /// samples to compare.
     async fn send_frame(&mut self) {
         let host = self.host.sample().await;
         let now = Instant::now();

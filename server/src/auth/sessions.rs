@@ -1,8 +1,4 @@
-//! Sessions: one per sign-in, kept on the server behind the
-//! `meridian_session` cookie. The cookie carries a random token; the database
-//! keeps only its SHA-256, so neither a copy of the database nor a log line
-//! signs anyone in. A session ends when it goes unused for
-//! [`IDLE_TIMEOUT`], or [`MAX_AGE`] after it began, however used.
+//! The database keeps only the token's SHA-256, so neither a copy of it nor a log line signs anyone in.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -14,17 +10,12 @@ use uuid::Uuid;
 use super::{Auth, AuthError, User};
 use crate::store;
 
-/// The cookie's name, which a page load is checked for too (`web::sign_in`).
 pub const COOKIE: &str = "meridian_session";
-/// A session nobody has used for this long ends.
 pub const IDLE_TIMEOUT: Duration = Duration::days(14);
-/// A session ends this long after it began, however used.
 pub const MAX_AGE: Duration = Duration::days(90);
-/// The least time between moves of a session's `last_used_at`, so reading
-/// pages doesn't make every request a write.
+// So reading pages doesn't make every request a write.
 pub const TOUCH_EVERY: Duration = Duration::hours(1);
 
-/// One sign-in.
 #[derive(Clone, Debug)]
 pub struct Session {
     pub id: Uuid,
@@ -33,13 +24,11 @@ pub struct Session {
 }
 
 impl Session {
-    /// When the session lapses if it isn't used again.
     pub fn expires_at(&self) -> OffsetDateTime {
         (self.last_used_at + IDLE_TIMEOUT).min(self.created_at + MAX_AGE)
     }
 }
 
-/// The secret a session's cookie carries: 32 random bytes, base64url.
 #[derive(Clone)]
 pub struct SessionToken(String);
 
@@ -61,7 +50,6 @@ impl std::fmt::Debug for SessionToken {
     }
 }
 
-/// A session and its user's name and address, as `resume_session` reads them.
 #[derive(sqlx::FromRow)]
 struct SessionRow {
     id: Uuid,
@@ -77,8 +65,6 @@ fn digest(token: &str) -> Vec<u8> {
 }
 
 impl Auth {
-    /// Records a sign-in for the user and returns the session and the token
-    /// its cookie carries.
     pub async fn start_session(&self, user_id: Uuid) -> Result<(Session, SessionToken), AuthError> {
         let token = SessionToken::generate();
         let token_digest = digest(token.as_str());
@@ -110,8 +96,6 @@ impl Auth {
         Ok((session, token))
     }
 
-    /// The session a cookie's token names and its user, while the session is
-    /// active. Its `last_used_at` moves when it hasn't for [`TOUCH_EVERY`].
     pub async fn resume_session(&self, token: &str) -> Result<Option<(Session, User)>, AuthError> {
         if token.is_empty() {
             return Ok(None);
@@ -163,7 +147,6 @@ impl Auth {
         Ok(Some((session, user)))
     }
 
-    /// Deletes the session. One already gone is not an error.
     pub async fn end_session(&self, id: Uuid) -> Result<(), AuthError> {
         let mut tx = self
             .store()
@@ -178,9 +161,6 @@ impl Auth {
         tx.commit().await.map_err(AuthError::store("end session"))
     }
 
-    /// Deletes the sessions [`Auth::resume_session`] would refuse: unused
-    /// for [`IDLE_TIMEOUT`], or begun more than [`MAX_AGE`] ago. Returns how
-    /// many.
     pub async fn delete_expired_sessions(&self) -> Result<u64, AuthError> {
         let now = store::now();
         let idle_before = now - IDLE_TIMEOUT;
@@ -202,9 +182,7 @@ impl Auth {
         Ok(done.rows_affected())
     }
 
-    /// The `Set-Cookie` value that signs this session in. It expires when the
-    /// session can last no longer; the server alone decides whether it is
-    /// still good, so it is never renewed.
+    // Never renewed: the server alone decides whether the session is still good.
     pub fn session_cookie(&self, session: &Session, token: &SessionToken) -> String {
         let expires = (session.created_at + MAX_AGE)
             .format(format_description!(
@@ -218,7 +196,6 @@ impl Auth {
         )
     }
 
-    /// The `Set-Cookie` value that signs the browser out.
     pub fn cleared_cookie(&self) -> String {
         let secure = if self.https() { "; Secure" } else { "" };
         format!("{COOKIE}=; Path=/; Max-Age=0; HttpOnly{secure}; SameSite=Lax")

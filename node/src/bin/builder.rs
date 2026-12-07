@@ -1,6 +1,3 @@
-//! The `meridian-builder` command on a builder: builds Meridian's
-//! deployments with BuildKit.
-
 use std::process::ExitCode;
 
 #[global_allocator]

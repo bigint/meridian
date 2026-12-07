@@ -10,8 +10,7 @@ export type WorldMap = components["schemas"]["WorldMap"];
 type MapSite = components["schemas"]["MapSite"];
 type GeoPoint = components["schemas"]["GeoPoint"];
 
-// Equirectangular, cropped to inhabited latitudes, the same crop as
-// /world.svg's land.
+// Same crop as /world.svg's land.
 const W = 1000;
 const NORTH = 84;
 const SOUTH = -58;
@@ -22,7 +21,6 @@ const project = (p: GeoPoint) => ({
   y: ((NORTH - Math.min(NORTH, Math.max(SOUTH, p.lat))) / (NORTH - SOUTH)) * H
 });
 
-// A gentle arc between two points; bend bows it up (positive) or down.
 const arc = (from: GeoPoint, to: GeoPoint, bend: number): string => {
   const a = project(from);
   const b = project(to);
@@ -30,7 +28,6 @@ const arc = (from: GeoPoint, to: GeoPoint, bend: number): string => {
   return `M${a.x} ${a.y} Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 - lift} ${b.x} ${b.y}`;
 };
 
-// Whether a place's agents are heard: silent when none reports fresh.
 export const agentsLook = (site: MapSite): Look =>
   site.stale
     ? { ...driftLook("stale"), tone: "warn", label: "Silent" }
@@ -39,7 +36,6 @@ export const agentsLook = (site: MapSite): Look =>
 const siteTitle = (site: MapSite): string =>
   `${site.name}: ${pluralize(site.servers.length, "server")}, ${agentsLook(site).label.toLowerCase()}`;
 
-// A plain left click: no modifier asking for a new tab or window.
 const plainClick = (event: MouseEvent) =>
   event.button === 0 &&
   !event.metaKey &&
@@ -47,13 +43,10 @@ const plainClick = (event: MouseEvent) =>
   !event.shiftKey &&
   !event.altKey;
 
-// The land, the hub's flows, and every place. Silent places are named; the
-// table below the map lists every place.
 export const World = ({ map }: { map: WorldMap }) => {
   const router = useRouter();
   const hub = map.hub ? project(map.hub) : null;
-  // Place names stay at screen size: the drawing scales with its card, so a
-  // name sized in viewBox units would shrink to a few pixels on a narrow one.
+  // Names sized in viewBox units would shrink to a few px on a narrow card.
   const [box, px] = useWidth<HTMLDivElement>();
   const unit = W / px;
   return (
@@ -154,16 +147,12 @@ export const World = ({ map }: { map: WorldMap }) => {
   );
 };
 
-// degrees reads a typed coordinate: null when blank or not a number.
 export const degrees = (text: string): number | null => {
   if (text.trim() === "") return null;
   const n = Number(text);
   return Number.isFinite(n) ? n : null;
 };
 
-// A small world map that marks a latitude and longitude, as the hub is
-// marked on the map. Nothing is marked without both, or out of range. What
-// it marks, "Hub" or "Server", names the spot for screen readers.
 export const MiniMap = ({
   latitude,
   longitude,

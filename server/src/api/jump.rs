@@ -1,6 +1,3 @@
-//! The jump box: services, servers and projects whose names match what was
-//! typed, names that start with it first, then the shortest.
-
 use std::cmp::Reverse;
 use uuid::Uuid;
 
@@ -12,9 +9,7 @@ use utoipa_axum::routes;
 use super::model::{JumpKind, JumpParams, JumpResult, JumpResults};
 use super::{ApiError, AppState, Query};
 
-/// How many matches the menu shows; each query fetches as many.
 const LIMIT: usize = 8;
-/// The longest search kept, in characters.
 const MAX_QUERY: usize = 100;
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -47,8 +42,6 @@ async fn jump(
     let read = state.store.read();
     let limit = i64::try_from(LIMIT).unwrap_or(i64::MAX);
 
-    // Each query already orders its own matches; the merge below orders
-    // them all the same way.
     let services = sqlx::query_as::<_, (Uuid, String)>(
         "SELECT id, name FROM services WHERE name ILIKE $1 ESCAPE '!'
            ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT $3",
@@ -105,8 +98,7 @@ async fn jump(
     Ok(Json(JumpResults { results }))
 }
 
-/// `text` with LIKE's wildcards escaped by the `!` the queries name as
-/// ESCAPE.
+/// Escaped with the `!` the queries name as ESCAPE.
 fn escape_like(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for c in text.chars() {

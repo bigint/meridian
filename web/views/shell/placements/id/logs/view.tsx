@@ -18,8 +18,6 @@ import { formatNumber, sentenceCase } from "@/lib/text";
 import { clockUtc } from "@/lib/time";
 import { shortId } from "@/lib/uuid";
 
-// How a container's Docker state and health check show: a tone, an icon and
-// a word. One Docker doesn't name here shows as its own word, quietly.
 const CONTAINER: Record<string, Look> = {
   running: { tone: "ok", icon: "check", label: "Running" },
   restarting: { tone: "warn", icon: "deploying", label: "Restarting" },
@@ -43,10 +41,7 @@ const containerLook = (state: string | null): Look => {
 
 type Deployment = components["schemas"]["Deployment"];
 
-// A guess at the deployment that built a container whose placement names
-// none (one from before Meridian recorded it): the only one with its image,
-// or of several, the newest made before the container started. "unclear"
-// when that still leaves none.
+// For containers from before Meridian recorded it: the one with its image, else the newest before it started.
 const guessBuilder = (
   deployments: Deployment[] | undefined,
   info: { image: string | null; started_at: string | null } | undefined
@@ -62,8 +57,6 @@ const guessBuilder = (
   return before[0] ?? "unclear";
 };
 
-// One container: what it is and where, its numbers live, and its lines as
-// they come.
 export const PlacementLogsView = () => {
   const id = useIdParam();
   const read = useQuery(queries.placementLogs(id));
@@ -81,8 +74,7 @@ export const PlacementLogsView = () => {
     ...queries.deployments(serviceId ?? ""),
     enabled: serviceId != null
   });
-  // A container is named by the service it runs: its own name embeds the
-  // service's and deployment's ids.
+  // A container's name embeds its service's and deployment's ids.
   const title = p?.service?.name ?? p?.name;
   const crumbs: Crumb[] = [{ label: "Servers", href: "/servers" }];
   if (p) {

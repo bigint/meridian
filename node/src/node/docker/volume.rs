@@ -1,5 +1,3 @@
-//! Named volumes: the one a service with a volume keeps its data in.
-
 use std::collections::HashMap;
 
 use bollard::models::VolumeCreateRequest;
@@ -8,8 +6,6 @@ use bollard::query_parameters::RemoveVolumeOptions;
 use super::{DockerError, Engine, api, status};
 
 impl Engine {
-    /// Makes local volume `name` with `labels` unless it exists. Docker
-    /// answers with the volume already there, untouched, when it does.
     pub async fn ensure_volume(
         &self,
         name: &str,
@@ -28,7 +24,6 @@ impl Engine {
             .map_err(|err| api(format!("create volume {name}"), err))
     }
 
-    /// Whether volume `name` exists.
     pub async fn volume_exists(&self, name: &str) -> Result<bool, DockerError> {
         match self.docker.inspect_volume(name).await {
             Ok(_) => Ok(true),
@@ -37,9 +32,6 @@ impl Engine {
         }
     }
 
-    /// Deletes volume `name` and the data in it; a missing one is fine. A
-    /// volume a container still uses, even a stopped one, stays:
-    /// [`DockerError::VolumeInUse`].
     pub async fn remove_volume(&self, name: &str) -> Result<(), DockerError> {
         match self
             .docker

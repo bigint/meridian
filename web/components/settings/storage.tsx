@@ -6,9 +6,6 @@ import type { components } from "@/lib/api/schema";
 
 type ClickHouse = components["schemas"]["ClickHouseHealth"];
 
-// What each of Meridian's tables holds, and which retention keeps it: raw
-// 10-second samples for 7 days, per-minute rows for the metrics days, and
-// logs and requests for the events days.
 const tables: Record<
   string,
   { holds: string; kept: "raw" | "metrics" | "events" }
@@ -35,17 +32,12 @@ const keptFor = (ch: ClickHouse, table: string): React.ReactNode => {
   return <NoValue label="Unknown" />;
 };
 
-// totalOf is what Meridian keeps in ClickHouse, in bytes on disk.
 export const totalOf = (ch: ClickHouse): number => {
   return ch.tables.reduce((sum, t) => sum + t.bytes, 0);
 };
 
-// StorageCard lists Meridian's tables in ClickHouse: rows, size on disk and
-// how long each is kept.
 export const StorageCard = ({ ch }: { ch: ClickHouse }) => {
   const rows = ch.tables.reduce((sum, t) => sum + t.rows, 0);
-  // The boards' order: each family's raw table, then its per-minute one.
-  // A table this page doesn't know goes last.
   const order = Object.keys(tables);
   const rank = (name: string) =>
     order.includes(name) ? order.indexOf(name) : order.length;

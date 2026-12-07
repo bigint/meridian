@@ -1,8 +1,3 @@
-//! The logs and traffic pages' JSON: the containers a page merges, each
-//! with a label and a tone, the names the proxy's request lines can be read
-//! with, and the grant the page's `/live` stream opens with. The endpoints
-//! (`api::logs`) answer with these.
-
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
@@ -16,14 +11,12 @@ use crate::api::model::{
 };
 use crate::servers::short_name;
 
-/// How many tones tell merged containers apart.
 const TONES: usize = 8;
 
 #[derive(Debug, thiserror::Error)]
 #[error("live pages")]
 pub struct PagesError(#[from] sqlx::Error);
 
-/// A container as the logs pages need it.
 #[derive(Debug, sqlx::FromRow)]
 struct Row {
     id: Uuid,
@@ -35,17 +28,12 @@ struct Row {
     state: Option<String>,
     deployment_id: Option<Uuid>,
     service_id: Option<Uuid>,
-    /// The name of the service it runs, if any.
     service_name: Option<String>,
     server_name: String,
-    /// How many containers the query found before its limit.
     total: i64,
 }
 
 impl Hub {
-    /// `GET /api/services/{id}/logs`: the service's current containers,
-    /// running ones first, the first [`super::MAX_PLACEMENTS`]. `None` for no such
-    /// service.
     pub async fn service_logs(
         &self,
         user: Uuid,
@@ -64,8 +52,6 @@ impl Hub {
         Ok(Some(self.logs_view(user, &rows).await?))
     }
 
-    /// `GET /api/placements/{id}/logs`: one container. `None` for no such
-    /// placement.
     pub async fn placement_logs(
         &self,
         user: Uuid,
@@ -111,10 +97,7 @@ impl Hub {
         Ok(Some(view))
     }
 
-    /// `GET /api/projects/{id}/logs`: the running containers of the
-    /// project's services, at most [`super::MAX_PLACEMENTS`]. Every service
-    /// gets one before any gets a second, so a project with more containers
-    /// than that still hears from each service. `None` for no such project.
+    /// Every service gets one before any gets a second, so each is heard from.
     pub async fn project_logs(
         &self,
         user: Uuid,
@@ -126,8 +109,6 @@ impl Hub {
         Ok(Some(self.logs_view(user, &rows).await?))
     }
 
-    /// `GET /api/services/{id}/logs/containers`: the ids of the containers
-    /// [`Self::service_logs`] would stream now. `None` for no such service.
     pub async fn service_log_containers(
         &self,
         service: Uuid,
@@ -145,8 +126,6 @@ impl Hub {
         Ok(Some(rows.iter().map(|r| r.id).collect()))
     }
 
-    /// `GET /api/projects/{id}/logs/containers`: the ids of the containers
-    /// [`Self::project_logs`] would stream now. `None` for no such project.
     pub async fn project_log_containers(
         &self,
         project: Uuid,
@@ -155,8 +134,6 @@ impl Hub {
         Ok(rows.map(|rows| rows.iter().map(|r| r.id).collect()))
     }
 
-    /// `GET /api/traffic`: the proxy on every server, the first
-    /// [`super::MAX_PLACEMENTS`] by server.
     pub async fn fleet_traffic(&self, user: Uuid) -> Result<LogView, PagesError> {
         let db = self.store().read();
         let rows = sqlx::query_as::<_, Row>(
@@ -182,7 +159,6 @@ impl Hub {
         Ok(view)
     }
 
-    /// A logs view of `rows`, granted by their placement ids.
     async fn logs_view(&self, user: Uuid, rows: &[Row]) -> Result<LogView, PagesError> {
         let ids: Vec<String> = rows.iter().map(|r| r.id.to_string()).collect();
         let subject: Vec<&str> = std::iter::once("logs")
@@ -217,10 +193,7 @@ impl Hub {
     }
 }
 
-/// A service's current containers, running ones first, the first
-/// [`super::MAX_PLACEMENTS`]: the ones its logs page streams. A container is
-/// current while it runs, or while it is its slot's newest (by start, then
-/// id) and none there runs.
+/// A container is current while it runs, or while it is its slot's newest and none there runs.
 async fn service_rows(db: &PgPool, service: Uuid) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as::<_, Row>(
         "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
@@ -244,9 +217,6 @@ async fn service_rows(db: &PgPool, service: Uuid) -> Result<Vec<Row>, sqlx::Erro
     .await
 }
 
-/// The running containers of a project's services, at most
-/// [`super::MAX_PLACEMENTS`], every service's first before any service's
-/// second: the ones its logs page streams. `None` for no such project.
 async fn project_rows(db: &PgPool, project: Uuid) -> Result<Option<Vec<Row>>, sqlx::Error> {
     if sqlx::query_scalar::<_, Uuid>("SELECT id FROM projects WHERE id = $1")
         .bind(project)
@@ -275,9 +245,7 @@ async fn project_rows(db: &PgPool, project: Uuid) -> Result<Option<Vec<Row>>, sq
     Ok(Some(rows))
 }
 
-/// What the viewer needs about each container it merges: a short name that
-/// tells them apart, and a tone that stays the same for the same container
-/// while the set doesn't change.
+/// A tone stays the same for the same container while the set doesn't change.
 fn sources(rows: &[Row]) -> Vec<LogSource> {
     let mut per_server: HashMap<Uuid, usize> = HashMap::new();
     for row in rows {
@@ -310,10 +278,7 @@ fn sources(rows: &[Row]) -> Vec<LogSource> {
         .collect()
 }
 
-/// How a container is named to people: by the service it runs (and its
-/// kind, when that isn't the app), not by its long Docker name, which embeds
-/// the service's and deployment's ids. A container of no service keeps its
-/// own name.
+/// Not by its long Docker name, which embeds the service's and deployment's ids.
 fn shown_name(row: &Row) -> String {
     match &row.service_name {
         Some(service) if row.kind == ContainerKind::App => service.clone(),
@@ -322,9 +287,7 @@ fn shown_name(row: &Row) -> String {
     }
 }
 
-/// For the proxy's request lines: the containers a proxy among `rows` can send
-/// a request to, by the 12-character id meridian-node deploys them with, named by
-/// service and deployment, such as `web #7fe467d1`.
+/// Keyed by the 12-character id meridian-node deploys them with.
 async fn targets(db: &PgPool, rows: &[Row]) -> Result<StringMap, sqlx::Error> {
     let servers: Vec<Uuid> = rows
         .iter()

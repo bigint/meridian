@@ -1,8 +1,3 @@
-//! The resolver's container, [`NAME`]: `meridian-node dns` from
-//! meridian-node's own image, on the host's network, with [`DIR`] mounted.
-//! An upgrade starts the new one beside the old one, under [`NEXT_NAME`],
-//! and once it listens, names it [`NAME`] and stops the old one.
-
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -12,24 +7,14 @@ use tokio_util::sync::CancellationToken;
 use super::{DIR, DnsError, INSTANCE_ENV, ready_path};
 use crate::node::docker::{Engine, Limits, Restart, Spec, State};
 
-/// The resolver's container.
 pub const NAME: &str = "meridian-dns";
-/// The name a new resolver starts under, beside the old one.
 const NEXT_NAME: &str = "meridian-dns-next";
-/// The name the old resolver stops under once the new one listens.
 const OLD_NAME: &str = "meridian-dns-old";
-/// Holds a hash of how meridian-node made the container, [`spec`], so an
-/// upgrade replaces one made otherwise.
 const HASH_LABEL: &str = "meridian.dns.hash";
-/// How long a resolver has to stop: it answers in milliseconds.
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long a new resolver has to listen.
 pub(super) const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const READY_INTERVAL: Duration = Duration::from_millis(250);
 
-/// Makes the resolver run from `image`: what is left of an upgrade cut
-/// short is cleared, a stopped one started, and one made when there is
-/// none, which then has [`READY_TIMEOUT`] to listen.
 pub(super) async fn keep(
     engine: &Engine,
     image: &str,
@@ -47,9 +32,6 @@ pub(super) async fn keep(
     }
 }
 
-/// Replaces the resolver with one from `image` when it was made otherwise,
-/// such as from another image: a running one goes on answering until the
-/// new one listens beside it, and when the new one never does.
 pub(super) async fn upgrade(
     engine: &Engine,
     image: &str,
@@ -82,7 +64,6 @@ pub(super) async fn upgrade(
     Ok(())
 }
 
-/// Removes the resolver; whether there was one.
 pub(super) async fn remove(engine: &Engine) -> Result<bool, DnsError> {
     recover(engine).await?;
     let Some(container) = engine.inspect(NAME).await? else {
@@ -93,9 +74,6 @@ pub(super) async fn remove(engine: &Engine) -> Result<bool, DnsError> {
     Ok(true)
 }
 
-/// What is left of an upgrade cut short: a new resolver that never took
-/// over is removed, or named the resolver when the old one is gone, and an
-/// old one that was being stopped is removed.
 async fn recover(engine: &Engine) -> Result<(), DnsError> {
     if let Some(next) = engine.inspect(NEXT_NAME).await? {
         if engine.inspect(NAME).await?.is_some() {
@@ -110,8 +88,6 @@ async fn recover(engine: &Engine) -> Result<(), DnsError> {
     Ok(())
 }
 
-/// Makes and starts resolver `name` from `image`, and waits until it
-/// listens.
 async fn create(
     engine: &Engine,
     name: &str,
@@ -141,9 +117,6 @@ async fn create(
     }
 }
 
-/// How meridian-node makes a resolver from `image`: `meridian-node dns` on
-/// the host's network, where the gateway is, with [`DIR`] at the same path,
-/// `instance`, which it marks once it listens, and [`HASH_LABEL`].
 fn spec(image: &str, instance: &str) -> Spec {
     Spec {
         image: image.to_owned(),
@@ -166,8 +139,6 @@ fn spec(image: &str, instance: &str) -> Spec {
 const CMD: [&str; 1] = ["dns"];
 const NETWORK: &str = "host";
 
-/// A hash of [`spec`] but for the image, which is told by its id, and the
-/// instance.
 fn made() -> String {
     let made = format!(
         "{:?}",

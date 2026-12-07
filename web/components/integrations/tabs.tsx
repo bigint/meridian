@@ -22,15 +22,12 @@ import { TunnelFacts } from "./tunnel";
 
 type Cloudflare = components["schemas"]["Cloudflare"];
 
-// The tone and icon the token's state wears. A token that isn't set is quiet.
 const looks: Record<NonNullable<Cloudflare["tone"]>, [Tone, IconName]> = {
   ok: ["ok", "in_sync"],
   warn: ["warn", "warn"],
   bad: ["bad", "bad"]
 };
 
-// Settings · Cloudflare: the token and how it is doing, the shared tunnel,
-// and the DNS record Meridian keeps for every service domain.
 export const CloudflareTab = () => {
   useCrumbs([
     { label: "Settings", href: "/settings" },

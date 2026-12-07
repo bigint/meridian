@@ -3,8 +3,6 @@ import { Link } from "@/components/link";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { useServer, useServerCrumbs } from "../frame";
 
-// A server's services: every service placed here, what it runs and its
-// state.
 export const ServerAppsView = () => {
   const server = useServer();
   useServerCrumbs({ label: "Services" });

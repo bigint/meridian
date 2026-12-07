@@ -1,9 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 
-// useVars sets CSS custom properties on an element through the DOM, for the
-// positions and widths utilities read with w-(--share) or left-(--at): the
-// CSP allows no style attribute. The layout effect sets them before the
-// browser paints.
+// Sets CSS custom properties through the DOM: the CSP allows no style attribute.
 export const useVars = <T extends HTMLElement | SVGElement>(
   vars: Record<`--${string}`, string>
 ) => {
@@ -22,7 +19,6 @@ export const useVars = <T extends HTMLElement | SVGElement>(
   return ref;
 };
 
-// percent is a fraction as a CSS percentage, clamped to 0–100%.
 export const percent = (fraction: number): string => {
   const f = Number.isFinite(fraction) ? Math.min(Math.max(fraction, 0), 1) : 0;
   return `${(f * 100).toFixed(2)}%`;

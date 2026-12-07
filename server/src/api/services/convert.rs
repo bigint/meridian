@@ -1,5 +1,3 @@
-//! A service's settings as sent, and its deployments as the API shows them.
-
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
@@ -8,7 +6,6 @@ use crate::auth::display_name;
 use crate::deployments::Deployment;
 use crate::service::{Settings, Source};
 
-/// `source` as sent, with a blank part as none.
 pub fn source_in(mut source: Source) -> Source {
     for text in [
         &mut source.repo,
@@ -22,7 +19,6 @@ pub fn source_in(mut source: Source) -> Source {
     source
 }
 
-/// `settings` as sent, with a blank text setting as none.
 pub fn settings_in(mut settings: Settings) -> Settings {
     settings.source = source_in(settings.source);
     for text in [
@@ -36,8 +32,7 @@ pub fn settings_in(mut settings: Settings) -> Settings {
     settings
 }
 
-/// How many settings differ between `old` and `new`; each part of the
-/// source counts on its own.
+/// Each part of the source counts on its own.
 pub fn changes(old: &Settings, new: &Settings) -> usize {
     let (o, n) = (&old.source, &new.source);
     [
@@ -64,8 +59,6 @@ pub fn changes(old: &Settings, new: &Settings) -> usize {
     .count()
 }
 
-/// `d` as the API shows it; `actor` is who asked, if anyone: their display
-/// name and email address.
 pub fn deployment_out(d: &Deployment, actor: Option<(String, String)>) -> model::Deployment {
     let (actor, actor_email) = actor.unzip();
     model::Deployment {
@@ -88,8 +81,6 @@ pub fn deployment_out(d: &Deployment, actor: Option<(String, String)>) -> model:
     }
 }
 
-/// The display name and email address of the user with id `actor`, if any
-/// is left.
 pub async fn actor_of(
     db: impl PgExecutor<'_>,
     actor: Option<Uuid>,
@@ -109,7 +100,6 @@ pub async fn actor_of(
     }))
 }
 
-/// `d` as the API shows it, with who asked for it.
 pub async fn deployment_with_actor(
     db: impl PgExecutor<'_>,
     d: &Deployment,

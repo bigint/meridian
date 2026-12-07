@@ -1,9 +1,6 @@
 import { Alert } from "@/components/ui/alert";
 import { pluralize, toSentence } from "@/lib/text";
 
-// ErrorSummary lists every field error above a form: "<label> <message>",
-// one to a line. labels
-// names each field the way a sentence starts.
 export const ErrorSummary = ({
   errors,
   labels
@@ -31,7 +28,6 @@ export const ErrorSummary = ({
   );
 };
 
-// FieldErrors is a field's own messages under it, with no label.
 export const FieldErrors = ({
   errors,
   name,
@@ -39,7 +35,6 @@ export const FieldErrors = ({
 }: {
   errors?: Record<string, string[]>;
   name: string;
-  // The id an input's aria-describedby points at; Field supplies it.
   id?: string;
 }) => {
   const messages = errors?.[name];

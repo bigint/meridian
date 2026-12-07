@@ -1,5 +1,3 @@
-//! The servers pages and the fleet's recent deployments.
-
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
@@ -68,9 +66,7 @@ async fn get_server(
         .await?
         .filter(|server| server.deleted_at.is_none())
         .ok_or_else(|| ApiError::not_found("server"))?;
-    // What runs now: every running container, else the newest stopped one
-    // per service. A container that never said when it started is
-    // the oldest.
+    // Every running container, else the newest stopped one per service; one with no start time is the oldest.
     let rows = sqlx::query_as::<_, PlacementRow>(
         "SELECT p.id, p.service_id, p.container_id, p.name, p.kind, p.service, p.image,
            p.version, p.state, p.health, p.started_at, p.deployment_id
@@ -136,8 +132,6 @@ async fn get_server(
     }))
 }
 
-/// How the server's logs are shipping, as its agent last reported; `None`
-/// before it has said.
 fn log_shipping(server: &servers::Server) -> Option<LogShipping> {
     let health = server.collect_health.as_ref()?;
     let mut sources =
@@ -154,7 +148,6 @@ fn log_shipping(server: &servers::Server) -> Option<LogShipping> {
     })
 }
 
-/// A placement as `get_server` reads it.
 #[derive(sqlx::FromRow)]
 struct PlacementRow {
     id: Uuid,
@@ -222,8 +215,7 @@ async fn update_server_location(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Adds what is wrong with a place on the map to `errors`: each coordinate in
-/// range, and both or neither, never half a place.
+/// Both coordinates or neither, never half a place.
 pub(super) fn check_coordinates(
     errors: &mut FieldErrors,
     latitude: Option<f64>,
@@ -242,8 +234,6 @@ pub(super) fn check_coordinates(
     }
 }
 
-/// Every server with what its summary counts: the board of the whole fleet
-/// (its stray cells), and the containers running on each.
 pub(super) struct Fleet {
     board: Board,
     running: HashMap<Uuid, usize>,
@@ -251,7 +241,7 @@ pub(super) struct Fleet {
 }
 
 impl Fleet {
-    /// Reads it. Pass a read transaction.
+    /// Pass a read transaction.
     pub(super) async fn load(db: &mut PgConnection, now: OffsetDateTime) -> Result<Self, ApiError> {
         let running = sqlx::query_as::<_, (Uuid, i64)>(
             "SELECT server_id, COUNT(*) AS running FROM placements
@@ -273,7 +263,6 @@ impl Fleet {
         })
     }
 
-    /// Every server not deleted, by name then id.
     pub(super) fn hosts(&self) -> impl Iterator<Item = &Host> {
         let mut hosts: Vec<&Host> = self.board.servers.values().collect();
         hosts.sort_by(|a, b| a.name().cmp(b.name()).then(a.id().cmp(&b.id())));

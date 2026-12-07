@@ -1,39 +1,25 @@
-//! TLS for everything Meridian runs: rustls on aws-lc-rs, with rustls's
-//! defaults. Meridian itself speaks plain HTTP; HTTPS to it is whatever sits
-//! in front, such as Tailscale Serve or a Cloudflare Tunnel, so meridian-node,
-//! its agent and meridian-builder check an `https://` Meridian against the
-//! system's trusted roots, like any HTTPS client.
-
 use std::sync::Arc;
 
 use rustls::crypto::CryptoProvider;
 use rustls::{ClientConfig, RootCertStore};
 
-/// TLS could not be set up.
 #[derive(Debug, thiserror::Error)]
 pub enum TlsError {
     #[error("setting up TLS")]
     Rustls(#[source] rustls::Error),
 }
 
-/// The TLS provider for everything Meridian runs: rustls's default,
-/// aws-lc-rs.
 pub fn provider() -> CryptoProvider {
     rustls::crypto::aws_lc_rs::default_provider()
 }
 
-/// Makes [`provider`] the process's TLS provider, for anything that builds
-/// its own rustls config, such as a reqwest client without
-/// `use_preconfigured_tls`. Call it first thing in `main`; a second call
-/// changes nothing.
+/// Call first thing in `main`; a second call changes nothing.
 pub fn install_provider() {
     // An error only means a provider is installed already.
     let _ = provider().install_default();
 }
 
-/// The client TLS config for an `https://` Meridian: the system's roots,
-/// TLS 1.3 and 1.2, with no ALPN, so it works as is for reqwest's
-/// `use_preconfigured_tls` and for tokio-tungstenite's `Connector::Rustls`.
+/// No ALPN, so it works as is for reqwest and tokio-tungstenite.
 pub fn client_config() -> Result<ClientConfig, TlsError> {
     let config = ClientConfig::builder_with_provider(Arc::new(provider()))
         .with_safe_default_protocol_versions()
@@ -43,9 +29,7 @@ pub fn client_config() -> Result<ClientConfig, TlsError> {
     Ok(config)
 }
 
-/// The system's trusted roots. Unreadable or unparsable ones are skipped;
-/// with none at all, every handshake fails as untrusted,
-/// which names the problem better than failing here.
+/// Bad roots are skipped; with none, handshakes fail as untrusted, which names the problem better.
 fn system_roots() -> RootCertStore {
     let mut roots = RootCertStore::empty();
     roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);

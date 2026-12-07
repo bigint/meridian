@@ -5,8 +5,6 @@ import { Facts } from "@/components/ui/facts";
 import { useServer, useServerCrumbs } from "../frame";
 import { sourceTrouble } from "../log-shipping";
 
-// The machine a server is, as its agent reports it: names and addresses,
-// the agent, log shipping, roles and where it is.
 export const ServerMachineView = () => {
   const server = useServer();
   useServerCrumbs({ label: "Machine" });

@@ -1,10 +1,3 @@
-//! `POST /agent/snapshots`: authenticate, read, check, queue, and answer
-//! fast. The queue's task does the writing.
-//!
-//! Answers: 202, 401 or 413 with no body; 400 (not JSON) or 422 (not a
-//! snapshot, or one refused) with `{"errors": ["…"]}`; 429 with
-//! `Retry-After` when the queue is full.
-
 use axum::body::{Body, to_bytes};
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
@@ -19,7 +12,6 @@ use crate::agents;
 use crate::api::AppState;
 use crate::join::{bearer, json_line};
 
-/// What a full queue tells the agent to wait, in seconds.
 const QUEUE_RETRY_AFTER: u64 = 15;
 
 #[derive(Serialize)]
@@ -27,7 +19,6 @@ struct Problems {
     errors: Vec<String>,
 }
 
-/// `POST /agent/snapshots`.
 pub async fn serve(State(state): State<AppState>, headers: HeaderMap, body: Body) -> Response {
     let Some(value) = bearer(&headers) else {
         return StatusCode::UNAUTHORIZED.into_response();

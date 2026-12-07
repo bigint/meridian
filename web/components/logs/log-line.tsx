@@ -5,9 +5,6 @@ import { selecting } from "@/lib/selecting";
 import { clockMs } from "@/lib/time";
 import type { Row } from "./model";
 
-// One row: its time, its container, its stream and the line. Clicking a
-// JSON line opens it to its fields; nothing else in the row does.
-// Memoized: new lines draw only themselves.
 export const LogLine = memo(
   ({
     row,
@@ -93,19 +90,16 @@ export const LogLine = memo(
   }
 );
 
-// The line's own column: as wide as the row lets it be.
 const line =
   "min-w-0 flex-1 whitespace-pre group-data-wrap:wrap-anywhere group-data-wrap:whitespace-pre-wrap";
 
-// What the viewer says itself is quieter than the container's own lines.
 const notices: Record<NonNullable<Row["notice"]>, string> = {
   refused: "font-sans text-xs text-warn italic",
   dropped: "font-sans text-xs text-ink-muted italic",
   ended: "font-sans text-xs text-ink-muted italic"
 };
 
-// The line's runs, the filter's matches marked. Text only ever reaches the
-// page as React text, never as markup.
+// Text only reaches the page as React text, never as markup.
 const Text = ({ row, query }: { row: Row; query: string }) => {
   const ranges = query ? matchRanges(row.lower, query) : [];
   const { segments } = row;
@@ -138,8 +132,6 @@ const Text = ({ row, query }: { row: Row; query: string }) => {
   });
 };
 
-// A run's classes (lib/logs/ansi.ts and structured.ts name them) as
-// utilities, as the live viewer draws them.
 const SEGMENT: Record<string, string> = {
   "json-level":
     "me-0.5 inline-block min-w-9 rounded-sm px-1 text-center font-semibold",

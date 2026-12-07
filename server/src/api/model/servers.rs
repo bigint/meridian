@@ -1,6 +1,3 @@
-//! Servers: the list, one server and what runs on it, and its place on the
-//! map.
-
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -10,15 +7,13 @@ use super::board::Board;
 use super::common::StringMap;
 use super::field::Field;
 
-// Fields are in the contract's order, which puts the three it explains
-// first.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ServerSummary {
     /// Any of control, builder and node.
     pub roles: Vec<String>,
     /// How many containers run on it, as its agent last reported.
     pub running: usize,
-    /// How many services run on it that Meridian didn't place there: its board cells in the stray state. 0 while it isn't reporting or has gone silent, as the board judges no cell stray there.
+    /// Services Meridian didn't place there (stray board cells); 0 while it isn't reporting.
     pub stray: usize,
     pub id: Uuid,
     pub name: String,
@@ -38,7 +33,7 @@ pub struct ServerSummary {
     pub last_seen_at: Option<OffsetDateTime>,
     pub reporting: bool,
     pub stale: bool,
-    /// Whether it can run services now: a node, not deleted. A service's nodes are chosen among these.
+    /// A node, not deleted: a service's nodes are chosen among these.
     pub live_node: bool,
 }
 
@@ -47,19 +42,17 @@ pub struct ServerList {
     pub servers: Vec<ServerSummary>,
 }
 
-// A container on a server, as its agent last reported it.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct PlacementInfo {
     pub container_id: String,
-    /// The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
+    /// From the meridian.deployment label; null when the container has none.
     #[schema(required)]
     pub deployment_id: Option<Uuid>,
     pub id: Uuid,
-    /// The Meridian service it runs, if any.
     #[schema(required)]
     pub service_id: Option<Uuid>,
     pub name: String,
-    /// What runs in it: a service's container (app), or one of Meridian's own.
+    /// A service's container (app), or one of Meridian's own.
     pub kind: String,
     /// The service name its labels give.
     #[schema(required)]
@@ -83,21 +76,21 @@ pub struct ServerDetail {
     pub server: ServerSummary,
     pub placements: Vec<PlacementInfo>,
     pub board: Board,
-    /// Its MagicDNS name, where the other servers reach it; null until it has said one.
+    /// Its MagicDNS name, where other servers reach it; null until said.
     #[schema(required)]
     pub tailnet_name: Option<String>,
-    /// Its tailnet IPv4 address, as its last report said; null until one said.
+    /// Its tailnet IPv4 address; null until reported.
     #[schema(required)]
     pub tailnet_ip: Option<String>,
-    /// Its container subnet, such as 10.0.8.0/22, when it is a node; null otherwise.
+    /// Such as 10.0.8.0/22 on a node; null otherwise.
     #[schema(required)]
     pub subnet: Option<String>,
-    /// How its logs are shipping to history, as its agent last reported; null before it has said.
+    /// Log shipping to history, as its agent last reported; null before.
     #[schema(required)]
     pub log_shipping: Option<LogShipping>,
 }
 
-// How a server's logs are shipping. A blank error is null.
+// A blank error is null.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct LogShipping {
     #[serde(with = "time::serde::rfc3339::option")]
@@ -108,7 +101,7 @@ pub struct LogShipping {
     pub last_error: Option<String>,
 }
 
-/// Both keys are required, so a missing key is a 422 and never a clear. Null latitude and longitude take the server off the map.
+/// Both keys are required, so a missing key is a 422; null takes the server off the map.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct LocationRequest {
     #[serde(default)]

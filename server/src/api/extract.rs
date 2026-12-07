@@ -1,9 +1,4 @@
-//! Extractors whose failures answer as the frontend expects: a body, path or
-//! query that can't be read is 400 "That request couldn't be read.", and a
-//! handler that needs a user gets one or 401 "Not signed in.".
-//!
-//! Use these instead of axum's `Json`, `Path` and `Query`, whose rejections
-//! are plain-text bodies of their own.
+//! Use these instead of axum's `Json`, `Path` and `Query`, whose rejections are plain-text bodies.
 
 use std::convert::Infallible;
 use std::future::ready;
@@ -15,12 +10,8 @@ use serde::de::DeserializeOwned;
 use super::error::ApiError;
 use crate::auth::{Session, User};
 
-/// The most an `/api` request body may be: 1 MiB.
 pub const MAX_BODY: usize = 1 << 20;
 
-/// The signed-in user and their session, which the gate resolved from the
-/// cookie. As `SignedIn` it is required (401 without); as
-/// `Option<SignedIn>` it is not, for the routes that answer signed out.
 #[derive(Clone, Debug)]
 pub struct SignedIn {
     pub user: User,
@@ -55,10 +46,7 @@ impl<S: Send + Sync> OptionalFromRequestParts<S> for SignedIn {
     }
 }
 
-/// A JSON request body. Every body the API takes is required: an empty or
-/// unreadable one, or one over [`MAX_BODY`], is 400, and so is one with a
-/// NUL (`\u0000`) in a string, which Postgres can't keep. Fields the type
-/// doesn't name are ignored, and so is anything after the first JSON value.
+/// A NUL in a string is 400 too: Postgres can't keep it.
 #[derive(Clone, Debug)]
 pub struct JsonBody<T>(pub T);
 
@@ -82,8 +70,7 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for JsonBody<T> {
     }
 }
 
-/// Whether JSON text escapes a NUL (`\u0000`) in a string. JSON has
-/// backslashes only in strings' escapes, so each one starts an escape.
+/// JSON has backslashes only in strings' escapes, so each one starts an escape.
 fn has_nul(json: &[u8]) -> bool {
     let mut rest = json;
     while let Some(at) = rest.iter().position(|&b| b == b'\\') {
@@ -97,7 +84,6 @@ fn has_nul(json: &[u8]) -> bool {
     false
 }
 
-/// Path parameters, such as `{id}`. One of the wrong type is 400.
 #[derive(Clone, Debug)]
 pub struct Path<T>(pub T);
 
@@ -112,8 +98,6 @@ impl<S: Send + Sync, T: DeserializeOwned + Send> FromRequestParts<S> for Path<T>
     }
 }
 
-/// Query parameters. A missing required one, or one of the wrong type, is
-/// 400.
 #[derive(Clone, Debug)]
 pub struct Query<T>(pub T);
 

@@ -1,6 +1,4 @@
-// Cloudflare's locations, by the IATA code that ends a CF-Ray (`…-LHR`):
-// city, country and where it is. From https://speed.cloudflare.com/locations;
-// a location missing here is drawn without a place.
+// From https://speed.cloudflare.com/locations, keyed by the IATA code that ends a CF-Ray.
 
 export type CloudflareLocation = {
   city: string;
@@ -323,7 +321,6 @@ const RAW: Record<string, [string, string, number, number]> = {
   ZRH: ["Zurich", "CH", 47.465, 8.549]
 };
 
-// The location `code` names, in any case; null when it isn't one.
 export const cloudflareLocation = (code: string): CloudflareLocation | null => {
   const raw = RAW[code.toUpperCase()];
   if (!raw) return null;
@@ -331,8 +328,6 @@ export const cloudflareLocation = (code: string): CloudflareLocation | null => {
   return { city, country, lat, lng };
 };
 
-// The location nearest lat and lng, if one is within km of it: where a
-// server with coordinates but no country is, near enough to say its country.
 export const nearestCloudflareLocation = (
   lat: number,
   lng: number,
@@ -356,13 +351,9 @@ export const nearestCloudflareLocation = (
   return best;
 };
 
-// How a Cloudflare location reads wherever it shows: "cf-" and its code in
-// lowercase, `LHR` → "cf-lhr".
 export const cloudflareName = (code: string): string =>
   `cf-${code.toLowerCase()}`;
 
-// The location code a CF-Ray ends in, `8f1a…-LHR` → "LHR"; "" for a ray
-// without one.
 export const rayLocation = (ray: string): string => {
   const at = ray.lastIndexOf("-");
   return at === -1 ? "" : ray.slice(at + 1).toUpperCase();

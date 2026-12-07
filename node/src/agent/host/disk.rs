@@ -1,18 +1,13 @@
-//! The size and use of the host's disk, by statfs.
-
 use std::io;
 use std::path::Path;
 
-/// A filesystem's size and use, in bytes.
 #[derive(Debug, Clone, Copy)]
 pub struct Usage {
     pub total: u64,
     pub used: u64,
 }
 
-/// The filesystem holding `path`. One that lives in memory (a tmpfs, as
-/// `/etc/hostname` is inside Docker-in-Docker) describes memory, not the
-/// disk, so it is refused rather than shown.
+/// A tmpfs (as in Docker-in-Docker) describes memory, not disk, so it is refused.
 #[cfg(target_os = "linux")]
 pub fn usage(path: &Path) -> io::Result<Usage> {
     use nix::sys::statfs::{TMPFS_MAGIC, statfs};
@@ -49,7 +44,6 @@ fn as_u64<T: TryInto<u64>>(value: T) -> Option<u64> {
     value.try_into().ok()
 }
 
-/// The agent runs on Linux; elsewhere the disk is unknown.
 #[cfg(not(target_os = "linux"))]
 pub fn usage(_path: &Path) -> io::Result<Usage> {
     Err(io::ErrorKind::Unsupported.into())

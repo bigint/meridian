@@ -1,10 +1,3 @@
-//! `meridian-node dns`: the resolver itself. It reads [`TABLE`] again
-//! whenever meridian-node rewrites it, listens on the gateway it names, for
-//! the clients of the subnet it names, and answers from it. It listens
-//! with `SO_REUSEPORT`, so a new resolver listens beside the old one while
-//! it takes over, and marks that it listens, [`ready_path`], for
-//! meridian-node.
-
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::os::unix::fs::MetadataExt as _;
@@ -19,21 +12,16 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::{INSTANCE_ENV, PORT, Subnet, TABLE, Table, Wanted, ready_path, serve, table_path};
 
-/// How often [`TABLE`] is looked at for a change.
 const POLL: Duration = Duration::from_millis(250);
-/// How often the host's resolvers are read again.
 const UPSTREAMS_EVERY: Duration = Duration::from_secs(5);
-/// Where the host's resolvers are listed: the resolver runs on the host's
-/// network, so these are the host's own.
+// The resolver runs on the host's network, so these are the host's own.
 const RESOLV_CONF: &str = "/etc/resolv.conf";
-/// Asked when the host lists no resolver.
 const FALLBACK_UPSTREAM: IpAddr = IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1));
-/// The most of the host's resolvers used, as the C library does.
+// As the C library does.
 const MAX_UPSTREAMS: usize = 3;
-/// How many connections wait to be accepted, as tokio's own `bind` has it.
+// As tokio's own `bind` has it.
 const BACKLOG: i32 = 1024;
 
-/// The resolver while it listens; dropping it stops it.
 #[derive(Debug)]
 struct Listening {
     gateway: Ipv4Addr,
@@ -41,7 +29,6 @@ struct Listening {
     _stop: DropGuard,
 }
 
-/// Runs the resolver until `shutdown`.
 pub async fn run(shutdown: CancellationToken) {
     let ready = std::env::var(INSTANCE_ENV)
         .ok()
@@ -125,7 +112,6 @@ pub async fn run(shutdown: CancellationToken) {
     }
 }
 
-/// Logs `error` unless it is the one logged last.
 fn warn_once(failing: &mut Option<String>, error: String) {
     if failing.as_ref() != Some(&error) {
         tracing::warn!("private DNS: {error}");
@@ -133,8 +119,7 @@ fn warn_once(failing: &mut Option<String>, error: String) {
     }
 }
 
-/// What tells one [`TABLE`] from the next: meridian-node writes it to
-/// another file and renames that over it. None when there is none.
+// meridian-node writes a new file and renames it over, so these tell versions apart.
 async fn file_id() -> Option<(u64, u64, i64, i64)> {
     let meta = tokio::fs::metadata(table_path()).await.ok()?;
     Some((meta.dev(), meta.ino(), meta.mtime(), meta.mtime_nsec()))
@@ -145,8 +130,6 @@ async fn load() -> io::Result<Wanted> {
     serde_json::from_slice(&data).map_err(io::Error::other)
 }
 
-/// Binds the gateway's port 53 over UDP and TCP, beside a resolver that
-/// already does, and starts answering.
 fn listen(
     gateway: Ipv4Addr,
     clients: Subnet,
@@ -186,7 +169,6 @@ fn listen(
     })
 }
 
-/// A socket of `kind` bound to `addr` with `SO_REUSEPORT`.
 fn bind(addr: SocketAddr, kind: Type) -> io::Result<Socket> {
     let socket = Socket::new(Domain::IPV4, kind, None)?;
     socket.set_reuse_address(true)?;
@@ -205,9 +187,6 @@ struct BindError {
     source: io::Error,
 }
 
-/// The host's resolvers, from [`RESOLV_CONF`], at most [`MAX_UPSTREAMS`]
-/// of them and never the resolver's own `gateway`; [`FALLBACK_UPSTREAM`]
-/// when it lists none.
 async fn read_upstreams(gateway: Option<Ipv4Addr>) -> Vec<SocketAddr> {
     let conf = tokio::fs::read_to_string(RESOLV_CONF)
         .await

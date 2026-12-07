@@ -1,7 +1,3 @@
-//! The GitHub App kept in Settings: made by hand on GitHub, its id and
-//! private key pasted here, its key and the webhook secret Meridian gave it
-//! sealed in the vault, and the process's GitHub client pointed at it.
-
 use meridian_proto::runtime::report;
 use sqlx::{PgConnection, PgExecutor};
 
@@ -10,7 +6,6 @@ use crate::githost::{AppInfo, AppKey, GitHub};
 use crate::store::{self, Store};
 use crate::vault::{Secret, Vault, secrets};
 
-/// Where GitHub sends the App's webhook deliveries, under `MERIDIAN_URL`.
 pub const WEBHOOK_PATH: &str = "/hooks/github";
 
 #[derive(Debug, thiserror::Error)]
@@ -21,25 +16,21 @@ pub enum AppError {
     Secret(#[from] secrets::SecretError),
 }
 
-/// The App as Settings keeps it.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct AppRecord {
     pub app_id: i64,
     pub slug: String,
     pub name: String,
     pub html_url: String,
-    /// The account that owns it.
     pub owner: String,
 }
 
 impl AppRecord {
-    /// Where an account installs the App, picking its repositories.
     pub fn install_url(&self) -> String {
         format!("https://github.com/apps/{}/installations/new", self.slug)
     }
 }
 
-/// The App kept in Settings, if there is one.
 pub async fn load(db: impl PgExecutor<'_>) -> Result<Option<AppRecord>, sqlx::Error> {
     sqlx::query_as::<_, AppRecord>(
         "SELECT app_id, slug, name, html_url, owner FROM github_app WHERE id = 1",
@@ -48,8 +39,6 @@ pub async fn load(db: impl PgExecutor<'_>) -> Result<Option<AppRecord>, sqlx::Er
     .await
 }
 
-/// Keeps the App `info` describes, with its key and webhook secret sealed,
-/// in place of any before. Pass a write transaction.
 pub async fn save(
     conn: &mut PgConnection,
     vault: &Vault,
@@ -85,8 +74,7 @@ pub async fn save(
     Ok(())
 }
 
-/// Forgets the App, its key and its webhook secret. The App stays on
-/// GitHub until someone deletes it there. Pass a write transaction.
+// The App stays on GitHub until someone deletes it there.
 pub async fn forget(conn: &mut PgConnection) -> Result<(), AppError> {
     sqlx::query("DELETE FROM github_app WHERE id = 1")
         .execute(&mut *conn)
@@ -96,7 +84,6 @@ pub async fn forget(conn: &mut PgConnection) -> Result<(), AppError> {
     Ok(())
 }
 
-/// The App's id and key, when there is an App and the vault opens its key.
 async fn key(store: &Store, vault: &Vault) -> Result<Option<AppKey>, String> {
     let Some(app) = load(store.read()).await.map_err(|e| report(&e))? else {
         return Ok(None);
@@ -112,9 +99,7 @@ async fn key(store: &Store, vault: &Vault) -> Result<Option<AppKey>, String> {
         .map_err(|e| e.message)
 }
 
-/// Points `git` at the App kept in Settings, or at none. One whose key
-/// can't be opened, such as after `MERIDIAN_SECRETS_KEY` changed, is logged
-/// and passed over, so Meridian still starts and Settings can take another.
+// A key that won't open (`MERIDIAN_SECRETS_KEY` changed) is logged and passed over, so Meridian still starts.
 pub async fn use_app(store: &Store, vault: &Vault, git: &GitHub) {
     let app = match key(store, vault).await {
         Ok(app) => app,
@@ -130,7 +115,6 @@ pub async fn use_app(store: &Store, vault: &Vault, git: &GitHub) {
     git.set_app(app);
 }
 
-/// What GitHub signs the App's deliveries with, when there is one.
 pub async fn webhook_secret(store: &Store, vault: &Vault) -> Option<String> {
     match secrets::get(store.read(), vault, Secret::GitHubWebhook).await {
         Ok(secret) => secret.filter(|s| !s.is_empty()),
@@ -141,8 +125,6 @@ pub async fn webhook_secret(store: &Store, vault: &Vault) -> Option<String> {
     }
 }
 
-/// Where GitHub sends the App's deliveries: `MERIDIAN_URL`'s
-/// `/hooks/github`.
 pub fn webhook_url(config: &Config) -> String {
     config
         .url

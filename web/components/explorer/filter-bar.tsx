@@ -22,13 +22,9 @@ const SOURCE_LABEL: Record<Source, string> = {
   http: "HTTP"
 };
 
-// Adds `v` to `list`, or takes it out.
 const toggle = <T,>(list: readonly T[] | undefined, v: T): T[] =>
   list?.includes(v) ? list.filter((x) => x !== v) : [...(list ?? []), v];
 
-// The filter bar: the source, a service, levels or status classes, the
-// stream, and a search; then the range, the span it reads, and Live. Every
-// change runs at once; the search runs on Enter or when the field is left.
 export const FilterBar = ({
   filters,
   onFilters,
@@ -45,7 +41,6 @@ export const FilterBar = ({
   services: { id: string; name: string }[];
   range: RangeKey;
   onRange: (key: RangeKey) => void;
-  // The custom range's ends, when it is one.
   custom: { from: number; to: number } | null;
   spanText: string;
   following: boolean;
@@ -64,7 +59,6 @@ export const FilterBar = ({
     if (draft.trim() !== search) set({ search: draft.trim() || undefined });
   };
   return (
-    // data-dense: its fields take the bar's height, level with the buttons.
     <div
       className="flex flex-col gap-2.5 rounded-card border border-line bg-surface p-3"
       data-dense=""
@@ -76,7 +70,6 @@ export const FilterBar = ({
               key={s}
               type="button"
               aria-pressed={s === source}
-              // Another source keeps the service and the search only.
               onClick={() =>
                 s !== source &&
                 onFilters({ source: s, service: filters.service, search })
@@ -228,9 +221,6 @@ export const FilterBar = ({
   );
 };
 
-// From and to for a custom range, in UTC. A complete, ordered pair moves
-// the URL when a field is left or Enter is pressed; Back or another range
-// puts the fields back.
 const CustomRange = ({ from, to }: { from: number; to: number }) => {
   const shown = { from: toInput(from), to: toInput(to) };
   const [fields, setFields] = useState(shown);

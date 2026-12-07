@@ -1,14 +1,10 @@
-// Pages a sign-in must never return to: it would land on the form again.
+// Returning here would land on the form again.
 const refused = new Set(["/sign-in"]);
 
-// The origin a candidate is resolved against. Only its shape matters: a value
-// that resolves to any other origin points off-site.
+// Only its shape matters: resolving to any other origin means off-site.
 const base = "http://meridian.invalid";
 
-// isLocalPath reports whether a browser reads value as a path on this site.
-// It refuses scheme-relative ("//host") and backslash ("/\host") forms, which
-// browsers read as another host, and control characters, which URL parsing
-// strips silently.
+// Refuses //host and /\host (browsers read another host) and control characters (URL parsing strips them).
 const isLocalPath = (value: string): boolean => {
   return (
     value.startsWith("/") &&
@@ -18,9 +14,7 @@ const isLocalPath = (value: string): boolean => {
   );
 };
 
-// safeReturnTo returns value when it is a path on this site, else "/". The
-// result is checked again after parsing, because resolving dot segments can
-// turn "/..//host" into "//host".
+// Checked again after parsing: dot segments can turn "/..//host" into "//host".
 export const safeReturnTo = (value: string | null | undefined): string => {
   if (!value || !isLocalPath(value)) return "/";
   let url: URL;

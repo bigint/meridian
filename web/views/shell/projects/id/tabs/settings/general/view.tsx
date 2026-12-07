@@ -7,7 +7,6 @@ import { Facts } from "@/components/ui/facts";
 import { shortDate } from "@/lib/time";
 import { NameCard } from "./name-form";
 
-// A project's settings · General: its name and what it is.
 export const ProjectGeneralView = () => {
   const project = useProject();
   useProjectCrumbs(

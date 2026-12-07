@@ -5,7 +5,6 @@ import { queries } from "@/lib/api/queries";
 import { useService, useServiceCrumbs } from "../frame";
 import { Variables } from "../variables";
 
-// A service's Variables tab: its values, decrypted only on this page.
 export const ServiceVariablesView = () => {
   const service = useService();
   useServiceCrumbs({ label: "Variables" });

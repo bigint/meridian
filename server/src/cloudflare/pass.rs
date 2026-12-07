@@ -1,13 +1,4 @@
-//! One pass of the reconciler: make or adopt the tunnel, read its status and
-//! change its token once a node that had it is removed, hang up the
-//! connectors no live node vouches for (a removed node's at once, the live
-//! nodes' old ones once they run the new token), then
-//! make, point and delete DNS records so that each of every service's
-//! domains in a zone the token sees is a CNAME to it; the others are noted
-//! as outside, with no record. Records changed or deleted by hand at Cloudflare
-//! are put back. A record that fails is a problem of the pass, and the rest
-//! go on; only the record Meridian keeps failing to be read or written ends
-//! the pass early.
+//! Records changed or deleted by hand at Cloudflare are put back; only Meridian's own record failing ends a pass early.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
@@ -26,24 +17,13 @@ use super::{Client, CloudflareError, ORIGIN, Record, Zone, tunnel_target, tunnel
 use crate::store::{self, Store};
 use crate::vault::{Binding, Vault};
 
-/// How long a live node's connector still running the tunnel's old token
-/// waits, at most, for its node to run one with the new token: past it, it
-/// is hung up as soon as any node's connector with the new one serves. A
-/// node busy with a long deploy replaces its connector only once that is
-/// done.
+/// Past it, a live node's old-token connector is hung up once any new-token connector serves.
 const STALE_FOR: time::Duration = time::Duration::minutes(10);
-/// Longer than a node's report takes from its look at its connectors
-/// (just before it sends) to Meridian taking it: a request's 30 s at most,
-/// and the look. So a report Meridian took this long after it found a
-/// connector no node reports was looked at after the connector had started,
-/// and would carry it were it the reporting node's.
+/// Longer than a report takes from its look at the connectors to Meridian taking it: 30 s request plus the look.
 const REPORT_LAG: time::Duration = time::Duration::minutes(1);
 
-/// When the reconciler first found each of the tunnel's connectors that no
-/// node reports, by Cloudflare's client id for it, on Meridian's own clock.
 pub(super) type Unreported = HashMap<String, OffsetDateTime>;
 
-/// A pass in progress.
 pub(super) struct Pass<'a> {
     store: &'a Store,
     vault: &'a Vault,
@@ -51,15 +31,11 @@ pub(super) struct Pass<'a> {
     client: Client,
     unreported: &'a mut Unreported,
     pub problems: Vec<String>,
-    /// The problems that name one domain, by name.
     pub domains: BTreeMap<String, String>,
-    /// The domains in no zone the token sees, which get no record.
     pub outside: BTreeSet<String>,
-    /// Whether anything a page shows changed.
     pub moved: bool,
 }
 
-/// A domain's record as the pass wants it.
 struct Want {
     zone: String,
     service: Uuid,
@@ -90,7 +66,6 @@ impl<'a> Pass<'a> {
         self.problems.push(message);
     }
 
-    /// A problem with the record of the domain `name`.
     fn domain_problem(&mut self, name: &str, message: String) {
         self.domains.insert(name.to_owned(), message.clone());
         self.problems.push(message);
@@ -113,9 +88,6 @@ impl<'a> Pass<'a> {
         self.records(&zones, &target).await
     }
 
-    /// Makes the tunnel when there is none, or none in the account in use,
-    /// and reads its status. Gives the tunnel's CNAME target, `None` while
-    /// it has none.
     async fn tunnel(&mut self) -> Result<Option<String>, CloudflareError> {
         let row = match rows::tunnel(self.store.read()).await? {
             None => self.new_row().await?,
@@ -183,16 +155,7 @@ impl<'a> Pass<'a> {
         Ok(Some(tunnel_target(&tunnel_id)))
     }
 
-    /// Gives the tunnel a new secret, so the token a removed node (or one
-    /// whose agent token was revoked) had can't connect again, and keeps the
-    /// new token for the nodes' desired state. Every connector up now runs
-    /// the old token and keeps its connections, so the tunnel keeps serving
-    /// while each node replaces its connector: meridian-node starts the one
-    /// with the new token beside the old one and stops the old one only once
-    /// the new one has connected, so no node's swap leaves a gap, whether or
-    /// not the removed node is still up. [`Pass::retire`] hangs up the old
-    /// ones left, the removed node's among them. A pass that fails part way
-    /// starts over: until the token is kept, no node has the secret it set.
+    /// Old connectors keep their connections, and meridian-node stops the old one only once the new one connects, so no gap.
     async fn rotate(&self, tunnel_id: &str) -> Result<(), CloudflareError> {
         let account = &self.settings.account_id;
         let mut secret = [0u8; 32];
@@ -209,29 +172,7 @@ impl<'a> Pass<'a> {
         Ok(())
     }
 
-    /// Hangs up the tunnel's connectors that no live node runs with the
-    /// tunnel's token, telling whose each is by the connector id and token
-    /// hash its node reports (see `desired::record`), never by the address
-    /// it connects from or when it connected:
-    /// - a removed node's, at once: that node has no say any more, and its
-    ///   token no longer works once the token changed after it, so it can't
-    ///   connect again.
-    /// - once a connector a live node reports with the tunnel's token
-    ///   serves, so a new token never leaves the tunnel with no connector:
-    ///   - a live node's still running an old token, once that node's
-    ///     connector with the new one serves (it stops the old one itself as
-    ///     soon as the new one connects; this is for one it couldn't), or
-    ///     past [`STALE_FOR`] since the token changed;
-    ///   - one no node reports, once every live node has reported its
-    ///     connectors since it was found so (by [`REPORT_LAG`]), so none of
-    ///     them runs it. A node's new connector, whether its pass started
-    ///     it, Docker restarted it, or it started while the node couldn't
-    ///     reach Meridian, waits for that node's next report however long
-    ///     that takes: a node reports its connectors with every report, and
-    ///     at least every minute between deploys.
-    ///
-    /// A connector hung up with the tunnel's token connects again, and is
-    /// hung up again until a node reports it.
+    /// Tells whose each connector is by reported id and token hash, never by address or connect time.
     async fn retire(
         &mut self,
         row: &TunnelRow,
@@ -242,11 +183,9 @@ impl<'a> Pass<'a> {
             return Ok(());
         };
         let current = token_hash(&token);
-        // Read before the connectors: a report taken in between then counts
-        // only once a later pass reads the connectors it carried.
+        // Read before the connectors: a report taken in between counts only on a later pass.
         let reports = rows::connector_reports(self.store.read()).await?;
-        // The earliest of the live nodes' last reports: none while one never
-        // reported.
+        // None while a node never reported.
         let all_reported = reports.iter().map(|&(_, at)| at).min().flatten();
         let reported: HashMap<String, ReportedConnector> = rows::connectors(self.store.read())
             .await?
@@ -257,7 +196,6 @@ impl<'a> Pass<'a> {
         self.unreported
             .retain(|id, _| connectors.contains_key(id.as_str()) && !reported.contains_key(id));
         let fresh = |c: &ReportedConnector| c.live && c.token_hash == current;
-        // The nodes whose connector with the tunnel's token serves.
         let serving: BTreeSet<Uuid> = connectors
             .iter()
             .filter(|&(_, &serves)| serves)
@@ -268,8 +206,6 @@ impl<'a> Pass<'a> {
         let overdue = now - row.updated_at > STALE_FOR;
         let mut hang_up = Vec::new();
         let mut waiting = 0;
-        // The live nodes that haven't reported since a connector no node
-        // reports was found, long ago.
         let mut lagging = BTreeSet::new();
         for &id in connectors.keys() {
             let stale = match reported.get(id) {
@@ -322,8 +258,7 @@ impl<'a> Pass<'a> {
         Ok(())
     }
 
-    /// Names the tunnel before Cloudflare makes it, so a pass that crashes
-    /// after Cloudflare made it finds it again by name.
+    /// Named before Cloudflare makes it, so a pass that crashes after finds it by name.
     async fn new_row(&self) -> Result<TunnelRow, CloudflareError> {
         let mut suffix = [0u8; 3];
         rand::fill(&mut suffix);
@@ -335,8 +270,6 @@ impl<'a> Pass<'a> {
         Ok(row)
     }
 
-    /// Has Cloudflare make the row's tunnel, or finds the one a crashed pass
-    /// made, points it at [`ORIGIN`] and keeps its token. Gives its id.
     async fn make(&self, row: &TunnelRow) -> Result<String, CloudflareError> {
         let account = &self.settings.account_id;
         let tunnel = match self.client.find_tunnel(account, &row.name).await? {
@@ -354,10 +287,7 @@ impl<'a> Pass<'a> {
         Ok(tunnel.id)
     }
 
-    /// Reads the tunnel's status, and gives the tunnel. A tunnel deleted at
-    /// Cloudflare is forgotten, so the next pass makes it again: `None` says
-    /// so. A tunnel Cloudflare says isn't there is looked for by name before
-    /// it is forgotten, since a new tunnel means a new token on every node.
+    /// A tunnel Cloudflare says is gone is looked for by name first: a new tunnel means a new token on every node.
     async fn check(
         &mut self,
         row: &TunnelRow,
@@ -399,7 +329,6 @@ impl<'a> Pass<'a> {
         Ok(Some(tunnel))
     }
 
-    /// Keeps `err` as the tunnel's error.
     async fn note(&self, row: &TunnelRow, err: &CloudflareError) {
         let message = report(err);
         let noted = async {
@@ -419,7 +348,6 @@ impl<'a> Pass<'a> {
         }
     }
 
-    /// Deletes the tunnel at Cloudflare, then forgets it.
     async fn drop_tunnel(&mut self, row: &TunnelRow) -> Result<(), CloudflareError> {
         if let Some(id) = &row.tunnel_id {
             self.client.delete_tunnel(&row.account_id, id).await?;
@@ -431,17 +359,13 @@ impl<'a> Pass<'a> {
         Ok(())
     }
 
-    /// Makes, points and deletes records so that each of every service's
-    /// domains is a CNAME to `target`, in whichever zone the token sees it
-    /// in.
     async fn records(&mut self, zones: &[Zone], target: &str) -> Result<(), CloudflareError> {
         let wanted = self.wanted(zones).await?;
         let visible: HashSet<&str> = zones.iter().map(|z| z.id.as_str()).collect();
         let mut have = HashMap::new();
         for row in rows::dns_records(self.store.read()).await? {
             if !visible.contains(row.zone_id.as_str()) {
-                // Out of the token's reach (another account, or narrower
-                // permissions): deleting it would fail on every pass.
+                // Out of the token's reach: deleting it would fail on every pass.
                 self.problem(format!(
                     "{} is in a zone the token can no longer see: delete its record in Cloudflare by hand",
                     row.name
@@ -482,8 +406,7 @@ impl<'a> Pass<'a> {
                         .put_cname(&want.zone, Some(&row.record_id), name, target)
                         .await
                     {
-                        // Deleted at Cloudflare since it was listed: make it
-                        // again.
+                        // Deleted at Cloudflare since it was listed: make it again.
                         Err(err) if err.is_not_found() => {
                             self.forget(row).await?;
                             self.create(name, &want.zone, target).await
@@ -517,9 +440,6 @@ impl<'a> Pass<'a> {
         Ok(())
     }
 
-    /// Each domain's record as it should be: in the zone the token sees it
-    /// in, for its service. A domain with no such zone wants no record, and
-    /// is noted as outside.
     async fn wanted(&mut self, zones: &[Zone]) -> Result<BTreeMap<String, Want>, CloudflareError> {
         let mut wanted = BTreeMap::new();
         for domain in rows::domains(self.store.read()).await? {
@@ -546,10 +466,7 @@ impl<'a> Pass<'a> {
         Ok(wanted)
     }
 
-    /// Makes `name`'s CNAME to `target` in `zone`, or takes over the one
-    /// Meridian made before it kept it. `Ok(None)` when a record Meridian
-    /// didn't make is in the way (a problem of the pass); `Err` is the
-    /// problem when Cloudflare refused.
+    /// `Ok(None)` when a record Meridian didn't make is in the way.
     async fn create(
         &mut self,
         name: &str,
@@ -577,11 +494,7 @@ impl<'a> Pass<'a> {
             .map_err(|err| format!("{name}: {}", report(&err)))
     }
 
-    /// Compares the records Meridian keeps with Cloudflare's, one listing
-    /// per zone: a record deleted at Cloudflare is forgotten (and so made
-    /// again), and the ids of those changed there (pointed elsewhere, or no
-    /// longer proxied) are returned, to be put back. A zone that can't be
-    /// listed is a problem, and its records are taken as kept.
+    /// A zone that can't be listed is a problem, and its records are taken as kept.
     async fn drifted(
         &mut self,
         have: &mut HashMap<String, DnsRow>,
@@ -619,7 +532,6 @@ impl<'a> Pass<'a> {
         Ok(drifted)
     }
 
-    /// Forgets a record Meridian kept.
     async fn forget(&mut self, row: &DnsRow) -> Result<(), CloudflareError> {
         let mut tx = self.store.write().await?;
         rows::delete_dns_record(&mut *tx, row.id).await?;

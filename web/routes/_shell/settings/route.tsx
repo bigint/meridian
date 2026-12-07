@@ -1,8 +1,6 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { SettingsFrame } from "@/components/settings/layout";
 
-// Settings: the section nav around every section, each section a page of
-// its own.
 const Layout = () => {
   return (
     <SettingsFrame>

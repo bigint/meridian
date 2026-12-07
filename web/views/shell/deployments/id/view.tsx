@@ -39,8 +39,6 @@ import {
 } from "../../services/changes";
 import { BuildLog } from "./build-log";
 
-// The deployment that ran before this one, to compare it with: the newest
-// older one that went live.
 const before = (
   deployments: readonly Deployment[],
   d: Deployment
@@ -48,16 +46,9 @@ const before = (
   return deployments.find((x) => x.id < d.id && wentLive(x)) ?? null;
 };
 
-// One deployment: what it is, its phases, how the service did before and
-// after it went live, its build log, and its runtime logs.
 export const DeploymentView = () => {
   const id = useIdParam();
-  // The log (up to 1 MB) is read when the page opens, not on every refresh
-  // of it: while the deployment builds, the live view streams it and reads
-  // the kept copy on each connect itself, and once it is built it no longer
-  // changes. The status comes from the service's deployments, which the
-  // refresh reads anyway; when they say the build ended, the log is read
-  // once more for its end.
+  // Read once on open: the live view streams it while building, and it's fixed after.
   const read = useQuery({ ...queries.buildLog(id), meta: { history: true } });
   const serviceId = read.data?.deployment.service_id;
   const owner = useQuery({
@@ -68,7 +59,6 @@ export const DeploymentView = () => {
     ...queries.deployments(serviceId ?? ""),
     enabled: serviceId !== undefined
   });
-  // The tab: "Deploy 4f2c1a9 · api · Meridian".
   const sha = read.data?.deployment.commit_sha;
   useDocumentTitle(
     owner.data &&
@@ -77,8 +67,7 @@ export const DeploymentView = () => {
         owner.data.name
       )
   );
-  // The deployment as the service's list has it now; as the log read it
-  // when it is older than the list's newest 50.
+  // Falls back to the log's copy when older than the list's newest 50.
   const d =
     list.data?.deployments.find((x) => x.id === id) ?? read.data?.deployment;
   const readWhileBuilding =
@@ -94,8 +83,7 @@ export const DeploymentView = () => {
     ...queries.serviceLogs(serviceId ?? ""),
     enabled: serviceId !== undefined && isActive
   });
-  // It goes active before every server has reported its new containers:
-  // the view follows them as they do.
+  // It goes active before every server reports its new containers; the view follows them.
   const containers = useQuery({
     ...queries.serviceLogContainers(serviceId ?? ""),
     enabled: serviceId !== undefined && isActive
@@ -135,10 +123,6 @@ export const DeploymentView = () => {
   }
   useCrumbs(crumbs);
 
-  // The facts and the actions come from the service's list and its live
-  // containers too, so the page waits for those as well and shows whole.
-  // Before and after's reads, asked before the page shows so it can wait
-  // for them too.
   const listed = list.data?.deployments ?? [];
   const wentLiveAt = d && wentLive(d) && d.finished_at ? d.finished_at : null;
   const compare = useBeforeAfterReads(
@@ -163,11 +147,8 @@ export const DeploymentView = () => {
   const deployments = list.data?.deployments ?? [];
   const activeId = service.active?.id ?? null;
   const previous = before(deployments, d);
-  // What Roll back starts: the same one the service page's active card
-  // offers.
   const target = isActive ? rollbackTarget(deployments, activeId) : null;
-  // The service's live view stands for this deployment's lines only while
-  // it is the one running and no newer one is rolling out beside it.
+  // The live view shows this deployment's lines only while it runs and no newer one rolls out.
   const rolling = deployments.some(
     (x) => x.id > d.id && x.status === "deploying"
   );
@@ -243,9 +224,7 @@ export const DeploymentView = () => {
             Roll back to #{shortId(target.id)}
           </RollbackButton>
         )}
-        {/* With changes staged, the service page's Deploy changes is the one
-            way to deploy: a redeploy would ship the saved variables but not
-            the staged settings. */}
+        {/* With changes staged, only Deploy changes ships the staged settings. */}
         {isActive && service.pending_changes === 0 && (
           <Button
             type="button"

@@ -12,11 +12,6 @@ import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
 import { setServiceNodes } from "../../../changes";
 
-// NodesCard picks the nodes a service runs on, a copy on each: one by
-// default, which Meridian picks on its first deploy, or more to run it in
-// several places. A service with a volume runs on one, so it gets a radio
-// instead. Saving stages them, as the other settings do: they move it when
-// the changes deploy.
 export const NodesCard = ({
   id,
   nodeIds,
@@ -41,8 +36,7 @@ export const NodesCard = ({
       <CardHeader id="h-nodes" title="Nodes">
         {draftNodeIds && <Badge tone="info">Nodes staged</Badge>}
       </CardHeader>
-      {/* The ticks start over from what is stored when it changes: a save,
-          a Discard or a deploy. */}
+      {/* Keyed so the ticks start over when what is stored changes. */}
       <form
         key={shown.join()}
         onSubmit={onSubmit((fields) => save.mutate(fields))}

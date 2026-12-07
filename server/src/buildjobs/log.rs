@@ -1,5 +1,4 @@
-//! `POST /agent/builds/{id}/log`: a build's log, appended as it comes, the
-//! last 1 MiB kept. An empty post is the builder's heartbeat.
+//! An empty post is the builder's heartbeat.
 
 use std::time::Duration;
 use uuid::Uuid;
@@ -17,17 +16,14 @@ use crate::api::{ApiError, AppState};
 use crate::deployments::Status;
 use crate::store;
 
-/// How often a heartbeat is written down: a builder posts every second, but
-/// a quiet build only fails after minutes.
+/// A builder posts every second, but a quiet build only fails after minutes.
 const HEAR_EVERY: Duration = Duration::from_secs(30);
 
-/// Why a body couldn't be taken.
 pub(super) enum Unread {
     TooLarge,
     Broken,
 }
 
-/// The body, unless it is longer than `max` or breaks off.
 pub(super) async fn read_capped(body: Body, max: usize) -> Result<Bytes, Unread> {
     let mut stream = body.into_data_stream();
     let mut out = Vec::new();
@@ -41,13 +37,7 @@ pub(super) async fn read_capped(body: Body, max: usize) -> Result<Bytes, Unread>
     Ok(out.into())
 }
 
-/// Appends to the build's log. 409 once the build stopped building, which
-/// tells the builder to stop: it was cancelled or replaced.
-///
-/// Builders post every second, so the global write lock is taken only for a
-/// write, and held for one statement: a heartbeat writes only every
-/// [`HEAR_EVERY`], and an append is done in SQL, the log read back only when
-/// it outgrew what is kept.
+/// 409 tells the builder to stop. Builders post every second, so the write lock is held for one statement.
 pub(super) async fn log(
     State(state): State<AppState>,
     builder: Builder,
@@ -123,7 +113,6 @@ pub(super) async fn log(
     Ok(StatusCode::OK.into_response())
 }
 
-/// The build's status now.
 async fn status(conn: &mut PgConnection, id: Uuid) -> Result<Status, sqlx::Error> {
     sqlx::query_scalar::<_, Status>("SELECT status FROM deployments WHERE id = $1")
         .bind(id)
@@ -131,13 +120,10 @@ async fn status(conn: &mut PgConnection, id: Uuid) -> Result<Status, sqlx::Error
         .await
 }
 
-/// 409 for a build that stopped building.
 fn stopped(status: Status) -> Response {
     refuse(StatusCode::CONFLICT, &format!("This build is {status}."))
 }
 
-/// The last `max` bytes of `text`, from a line's start when it had to cut,
-/// and never splitting a character.
 pub fn tail(text: &str, max: usize) -> &str {
     if text.len() <= max {
         return text;

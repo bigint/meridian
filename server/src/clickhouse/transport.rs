@@ -1,9 +1,3 @@
-//! Requests to ClickHouse's HTTP interface: a POST to `<url>/` with the
-//! database, the settings and the parameters in the query string, the SQL
-//! (or the rows) as the body, and the login in ClickHouse's own headers.
-//! These go around the ready gate: the keeper and `connect` use them to make
-//! a connection ready.
-
 use bytes::Bytes;
 use reqwest::{Response, StatusCode, Url};
 use serde::Deserialize;
@@ -11,20 +5,11 @@ use serde::de::DeserializeOwned;
 
 use super::{ClickHouseError, Client, Conn, Params};
 
-/// The most of a read's answer taken into memory.
 const MAX_ANSWER: usize = 64 << 20;
-/// The most of a refusal's message kept: enough that the code name
-/// ClickHouse ends its message with, such as `(TIMEOUT_EXCEEDED)`, which
-/// the explorer answers by, survives a message that quotes a long query.
+/// Enough to keep the code name ClickHouse ends with, even after a long quoted query.
 const MAX_MESSAGE: usize = 16 << 10;
 
-/// What every read runs with: read-only, bounded in time, memory and rows,
-/// and 64-bit integers as JSON numbers. A result past the row limit is
-/// refused (`TOO_MANY_ROWS`) rather than cut, which would chart a part as
-/// the whole; reads that mean to cap their rows say `LIMIT`. [`Limit::says`]
-/// names the time and memory bounds to the person whose read hit them.
-///
-/// [`Limit::says`]: super::Limit::says
+/// Past the row limit is refused, not cut, so a chart never shows a part as the whole.
 const READ_SETTINGS: [(&str, &str); 6] = [
     ("readonly", "2"),
     ("max_execution_time", "15"),
@@ -34,19 +19,15 @@ const READ_SETTINGS: [(&str, &str); 6] = [
     ("output_format_json_quote_64bit_integers", "0"),
 ];
 
-/// What every request runs with: times are written and read as UTC
-/// whatever ClickHouse's own time zone, since Meridian sends them without
-/// one.
+/// Meridian sends times without a zone, so they are read and written as UTC.
 const SESSION_SETTINGS: [(&str, &str); 1] = [("session_timezone", "UTC")];
 
-/// A `FORMAT JSON` answer: its rows, under `data`.
 #[derive(Deserialize)]
 struct Answer<T> {
     data: Vec<T>,
 }
 
 impl Client {
-    /// Runs `sql` with the read settings and decodes its rows.
     pub(super) async fn read_rows<T: DeserializeOwned>(
         &self,
         conn: &Conn,
@@ -66,7 +47,6 @@ impl Client {
         Ok(answer.data)
     }
 
-    /// Runs a statement that returns no rows.
     pub(super) async fn run(
         &self,
         conn: &Conn,
@@ -78,9 +58,7 @@ impl Client {
             .map(drop)
     }
 
-    /// Inserts NDJSON rows into `table`, synchronously, deduplicated by
-    /// `token`. Fields the table doesn't have are skipped, so a newer agent
-    /// doesn't stop an older Meridian's storage.
+    /// Unknown fields are skipped, so a newer agent doesn't break an older Meridian.
     pub(super) async fn put_rows(
         &self,
         conn: &Conn,
@@ -102,9 +80,6 @@ impl Client {
         self.post(conn, pairs, rows).await.map(drop)
     }
 
-    /// Posts `body` and returns the answer once it is 200. A failure to
-    /// reach ClickHouse, or a gateway's, says it is down; running out of
-    /// time doesn't.
     async fn post(
         &self,
         conn: &Conn,
@@ -129,9 +104,7 @@ impl Client {
         if !conn.password.is_empty() {
             request = request.header("X-ClickHouse-Key", &conn.password);
         }
-        // Without the URL: it carries the parameters, which may be what
-        // someone searched for. A request that ran out of time reached a
-        // ClickHouse that is slow, not down.
+        // Without the URL: its parameters may hold what someone searched for.
         let response = request.send().await.map_err(|e| {
             if e.is_timeout() {
                 ClickHouseError::Timeout(e.without_url())
@@ -149,8 +122,6 @@ impl Client {
         ) {
             return Err(ClickHouseError::Gateway(status.as_u16()));
         }
-        // A message cut at the limit is still the message; one that can't
-        // be read is none.
         let message = read_limited(response, MAX_MESSAGE).await.map_or_else(
             |_| String::new(),
             |(bytes, _)| String::from_utf8_lossy(&bytes).trim().to_owned(),
@@ -162,15 +133,12 @@ impl Client {
     }
 }
 
-/// The parameters as `param_<name>` pairs.
 fn query(params: &Params) -> impl Iterator<Item = (String, String)> + '_ {
     params
         .iter()
         .map(|(name, value)| (format!("param_{name}"), value.clone()))
 }
 
-/// The answer's body, at most `limit` bytes of it, and whether there was
-/// more.
 async fn read_limited(
     mut response: Response,
     limit: usize,

@@ -16,7 +16,6 @@ import { statusTone } from "./requests";
 type Top = components["schemas"]["HistoryTop"];
 type TopRead = UseQueryResult<Top>;
 
-// The share column: a meter and the percentage.
 const Share = ({ value, total }: { value: number; total: number }) => {
   const share = total > 0 ? value / total : 0;
   return (
@@ -29,14 +28,12 @@ const Share = ({ value, total }: { value: number; total: number }) => {
   );
 };
 
-// Services by requests, the rest of the range's total as "others".
 export const TopServices = ({
   read,
   total,
   range
 }: {
   read: TopRead;
-  // Every request in the range, from the summary.
   total: number | null;
   range: Range;
 }) => {
@@ -111,14 +108,12 @@ export const TopServices = ({
   );
 };
 
-// Countries by requests, the rest of the range's total as "others".
 export const TopCountries = ({
   read,
   total,
   range
 }: {
   read: TopRead;
-  // Every request in the range, from the summary.
   total: number | null;
   range: Range;
 }) => {

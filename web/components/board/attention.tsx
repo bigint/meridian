@@ -16,7 +16,6 @@ type BoardService = components["schemas"]["BoardService"];
 type BoardServer = components["schemas"]["BoardServer"];
 type AttentionItem = components["schemas"]["AttentionItem"];
 
-// How long, roughly: "40 min", "3 h", "2 days".
 const silentFor = (from: Date, now: Date): string => {
   const s = Math.max(Math.round((now.getTime() - from.getTime()) / 1000), 0);
   if (s < 3600) return `${Math.max(Math.floor(s / 60), 1)} min`;
@@ -24,8 +23,6 @@ const silentFor = (from: Date, now: Date): string => {
   return pluralize(Math.floor(s / 86400), "day");
 };
 
-// A failed deployment that is still its service's newest, for the
-// attention list.
 type FailedDeploy = {
   id: string;
   service: { id: string; name: string };
@@ -33,8 +30,6 @@ type FailedDeploy = {
   serving?: string;
 };
 
-// One thing that needs attention: what kind, a plain sentence, what it
-// means, and where to go next.
 const AttentionRow = ({
   tone,
   icon,
@@ -175,8 +170,6 @@ const DriftRow = ({
   }
 };
 
-// What needs attention: the board's drift, then deploys that failed and are
-// still their service's newest.
 export const Attention = ({
   board,
   failed = []

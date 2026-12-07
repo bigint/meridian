@@ -1,10 +1,7 @@
 import { countryName } from "@/lib/country";
 import { cx } from "@/lib/cx";
 
-// Flagpack's flags (flagpack-core), one per ISO 3166-1 alpha-2 code, in
-// their medium cut, drawn small. Each is a file of its own in assets/, never
-// inlined: the bundle holds only their names, and a page fetches the flags
-// it shows.
+// Each flag is its own file, never inlined: the bundle holds only names.
 const DIR = "/node_modules/flagpack-core/lib/flags/m/";
 const FILES = import.meta.glob<string>(
   [
@@ -17,17 +14,13 @@ const FILES = import.meta.glob<string>(
 // Codes Flagpack files under another name: the United Kingdom's is GB-UKM.
 const FILE_OF: Record<string, string> = { GB: "GB-UKM", UK: "GB-UKM" };
 
-// A country's flag, as Flagpack draws it: 4:3, rounded, with a fine edge
-// and a light from the top. Nothing for a code with no flag (Cloudflare's
-// "XX" and "T1"). Its name is a tooltip; the words beside it say the rest,
-// so screen readers skip it unless label says otherwise.
+// Nothing for codes with no flag (Cloudflare's "XX" and "T1").
 export const Flag = ({
   code,
   label = false,
   className
 }: {
   code: string;
-  // Read the country's name out: for a flag with no words beside it.
   label?: boolean;
   className?: string;
 }) => {

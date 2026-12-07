@@ -1,11 +1,8 @@
-//! Signing in and out, and first run.
-
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-// The signed-in user. `display_name` is the name, or the email address when
-// they have none.
+// `display_name` is the name, or the email address when they have none.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct User {
     pub id: Uuid,
@@ -32,8 +29,7 @@ pub struct SignInRequest {
     pub password: String,
 }
 
-// No `Debug`: it carries the setup code and a password. A missing key reads
-// as blank.
+// No `Debug`: it carries the setup code and a password.
 #[derive(Clone, Deserialize, ToSchema)]
 pub struct FirstRunRequest {
     #[serde(default)]

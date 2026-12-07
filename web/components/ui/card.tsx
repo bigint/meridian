@@ -1,8 +1,5 @@
 import { cx } from "@/lib/cx";
 
-// A bordered surface with no shadow. Rows (components/ui/row.tsx) wear the
-// same border, so a list and a card look alike. A danger card (one whose
-// actions can't be undone) wears a red border.
 export const Card = ({
   as: Root = "div",
   danger = false,
@@ -11,7 +8,6 @@ export const Card = ({
 }: {
   as?: "div" | "section";
   danger?: boolean;
-  // Layout only: margin, alignment.
   className?: string;
 } & React.ComponentProps<"div">) => {
   return (
@@ -26,11 +22,6 @@ export const Card = ({
   );
 };
 
-// The card's title line: a real heading (h2 unless as says otherwise), so
-// screen readers can jump between cards, then whatever sits at the far end
-// (a note, a button). id lets the card's section point aria-labelledby at
-// it. Without a title it is a plain title line, for a header that is more
-// than a heading.
 export const CardHeader = ({
   title,
   as: Heading = "h2",
@@ -57,14 +48,10 @@ export const CardHeader = ({
   );
 };
 
-// The card's content, its parts spaced evenly.
 export const CardBody = ({ children }: { children: React.ReactNode }) => {
   return <div className="flex flex-col gap-4 p-4">{children}</div>;
 };
 
-// A quiet line at the bottom: a sentence, and the card's action at the far
-// end. A settings form's action is one primary small "Save" (the card's
-// title already names what it saves).
 export const CardFooter = ({
   action,
   children

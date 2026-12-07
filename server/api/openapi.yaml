@@ -710,7 +710,6 @@ paths:
           description: Deleted.
     patch:
       summary: Rename a project
-      description: 'Its services keep running: nothing in them has the name.'
       operationId: updateProject
       parameters:
       - name: id
@@ -731,10 +730,6 @@ paths:
   /api/projects/{id}/links:
     get:
       summary: Which of a project's services reach which
-      description: |-
-        A link is a service's variable whose value names another service of the
-        project at its private name, `<service>.meridian.internal`. Only the
-        variables' names are answered, never their values.
       operationId: getProjectLinks
       parameters:
       - name: id
@@ -876,12 +871,7 @@ paths:
                 $ref: '#/components/schemas/Deployment'
   /api/services/{id}/deploy-latest:
     post:
-      summary: Build the branch's newest commit, or pull the image's tag, whether auto-deploy is on or not
-      description: |-
-        A repository service builds its branch's newest commit. An image service
-        pins its tag to the digest it names now and deploys that, unless it
-        already runs it or is deploying it: then the answer is 200 with that
-        deployment, and nothing starts.
+      summary: Build the newest commit or pull the image's tag, even with auto-deploy off
       operationId: deployLatest
       parameters:
       - name: id
@@ -1014,13 +1004,6 @@ paths:
   /api/services/{id}/nodes:
     put:
       summary: Stage the nodes a service runs on; nothing moves until they are applied
-      description: |-
-        It runs a copy on each of them. Applying deploys it: copies start on the
-        new nodes, and the ones left out keep serving until the new ones are
-        healthy. A service with a volume runs on one node; moving it stops it on
-        the old one and copies its data to the new one, and a move that fails
-        starts it on the old one again. Nodes the same as it is set to are no
-        change.
       operationId: putServiceNodes
       parameters:
       - name: id
@@ -1076,7 +1059,7 @@ paths:
                 $ref: '#/components/schemas/Deployment'
   /api/deployments/{id}/retry:
     post:
-      summary: Build a failed or cancelled deployment's commit again, with the service's settings and variables as they are
+      summary: Rebuild a failed or cancelled deployment's commit with current settings and variables
       operationId: retryDeployment
       parameters:
       - name: id
@@ -1376,7 +1359,7 @@ components:
           type: string
         truncated:
           type: boolean
-          description: 'True when the log lost its start to the 1 MiB a deployment keeps: log is the end of it.'
+          description: 'The log lost its start to the 1 MiB kept: log is the end of it.'
         deployment:
           $ref: '#/components/schemas/Deployment'
         log_days:
@@ -1455,7 +1438,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CloudflareDomain'
-          description: Every service's domains, by name, with their DNS records as Meridian last made them.
+          description: By name, with their DNS records as Meridian last made them.
     CloudflareDomain:
       type: object
       required:
@@ -1484,11 +1467,11 @@ components:
           type:
           - string
           - 'null'
-          description: The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel. For a domain outside the zones, where to send it.
+          description: The tunnel's <id>.cfargotunnel.com; null with no tunnel.
         dns:
           oneOf:
           - $ref: '#/components/schemas/DnsState'
-            description: 'ok: Meridian made the CNAME to the tunnel. pending: not made yet. problem: the last pass couldn''t make it (dns_error says why). outside: in no zone the token sees, so served with no record of Meridian''s; someone else sends it to the tunnel, such as a Cloudflare for SaaS custom hostname. null while Cloudflare isn''t connected.'
+            description: ok, pending, problem (see dns_error), outside (no zone the token sees), or null while Cloudflare isn't connected.
           - type: 'null'
         dns_error:
           type:
@@ -1526,7 +1509,7 @@ components:
           type:
           - string
           - 'null'
-          description: What Cloudflare last said, such as inactive, healthy, degraded or down; null until checked.
+          description: Such as inactive, healthy, degraded or down; null until checked.
         connections:
           type: integer
           description: How many connections the nodes' connectors hold open.
@@ -1612,7 +1595,7 @@ components:
           type:
           - string
           - 'null'
-          description: The commit it builds; null for a deployment of an image.
+          description: Null for an image deployment.
         commit_message:
           type:
           - string
@@ -1622,24 +1605,20 @@ components:
           type:
           - string
           - 'null'
-          description: |-
-            The repository it builds from, `owner/name`; null for a deployment
-            of an image.
+          description: '`owner/name`; null for an image deployment.'
         branch:
           type:
           - string
           - 'null'
-          description: The branch it builds from; null for a deployment of an image.
+          description: Null for an image deployment.
         image:
           type:
           - string
           - 'null'
-          description: What it runs; null until a build pushes one.
+          description: Null until a build pushes one.
         image_available:
           type: boolean
-          description: |-
-            Whether its image can run again: it has one, and its builder's
-            registry hasn't given it up.
+          description: It has one, and its builder's registry hasn't given it up.
         status:
           $ref: '#/components/schemas/DeploymentStatus'
         error:
@@ -1655,9 +1634,7 @@ components:
           type:
           - string
           - 'null'
-          description: |-
-            The email address of who asked for it, for their picture; null for
-            Meridian itself
+          description: For their picture; null for Meridian itself
         created_at:
           type: string
           format: date-time
@@ -1682,7 +1659,6 @@ components:
             $ref: '#/components/schemas/Deployment'
     DeploymentStatus:
       type: string
-      description: Where a deployment stands.
       enum:
       - queued
       - building
@@ -1878,7 +1854,7 @@ components:
           - type: 'null'
         webhook_url:
           type: string
-          description: 'The App''s webhook URL: `MERIDIAN_URL`''s `/hooks/github`.'
+          description: '`MERIDIAN_URL`''s `/hooks/github`.'
     HistoryError:
       type: object
       required:
@@ -2070,7 +2046,7 @@ components:
       - count
     HistoryWarning:
       type: object
-      description: 'What an answer left out, said for people in message: W_RANGE_SHORTENED when table keeps only days of data, so the range starts later; W_METRIC_UNAVAILABLE when metric can''t be read as asked.'
+      description: 'What an answer left out: W_RANGE_SHORTENED or W_METRIC_UNAVAILABLE; message says it for people.'
       required:
       - code
       - message
@@ -2113,7 +2089,7 @@ components:
           format: double
     HubLocationRequest:
       type: object
-      description: Every key is required, so a missing key is a 422 and never a clear. A blank location_name clears it; null latitude and longitude take the hub off the map.
+      description: Every key is required (a missing one is a 422); a blank location_name or null coordinates clear them.
       required:
       - location_name
       - latitude
@@ -2146,7 +2122,7 @@ components:
           format: date-time
     JoinTokenInput:
       type: object
-      description: A server added from Meridian is a builder, a node or both. The control server runs Meridian itself and is set up with install.sh --role control.
+      description: A builder, a node or both; the control server is set up with install.sh --role control.
       required:
       - roles
       properties:
@@ -2213,15 +2189,10 @@ components:
             type: string
             format: uuid
             description: The placement's id
-      description: |-
-        The data of a `logs` or `traffic` frame: a batch from one container and
-        the placement it came from. A traffic batch carries only request lines,
-        and never a backlog.
+      description: One container's batch and its placement; a traffic batch carries no backlog.
     LiveContainerStats:
       type: object
-      description: |-
-        One container's figures in a stats frame; each is left out when the
-        agent sent no good number for it. Rates are bytes a second.
+      description: One container's figures; rates are bytes a second.
       required:
       - id
       properties:
@@ -2248,9 +2219,7 @@ components:
           format: double
     LiveHost:
       type: object
-      description: |-
-        A host's figures in a stats frame; each is left out when the agent sent
-        no good number for it.
+      description: A host's figures; each is left out when the agent sent no good number.
       properties:
         cpu_cores:
           type: number
@@ -2300,9 +2269,7 @@ components:
           type: string
     LiveStats:
       type: object
-      description: |-
-        The data of a `stats` frame: a server's host and its running
-        containers, as its agent last sampled them.
+      description: A server's host and running containers, as its agent last sampled them.
       required:
       - containers
       properties:
@@ -2315,7 +2282,7 @@ components:
           description: Left out until the agent has two samples of the host to compare
     LocationRequest:
       type: object
-      description: Both keys are required, so a missing key is a 422 and never a clear. Null latitude and longitude take the server off the map.
+      description: Both keys are required, so a missing key is a 422; null takes the server off the map.
       required:
       - latitude
       - longitude
@@ -2367,7 +2334,7 @@ components:
           items:
             type: string
             format: uuid
-          description: Their placement ids, in the view's order.
+          description: In the view's order.
     LogPlacement:
       type: object
       required:
@@ -2387,7 +2354,7 @@ components:
           - string
           - 'null'
           format: uuid
-          description: The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
+          description: From the meridian.deployment label; null when the container has none.
         name:
           type: string
         state:
@@ -2401,7 +2368,6 @@ components:
         service:
           oneOf:
           - $ref: '#/components/schemas/NamedRef'
-            description: The Meridian service it runs, if any.
           - type: 'null'
     LogShipping:
       type: object
@@ -2438,22 +2404,19 @@ components:
           format: uuid
         container_id:
           type: string
-          description: The container's full id, as its agent reported it. Stored log rows keep its first 12 characters as replica.
+          description: As its agent reported it; stored log rows keep its first 12 characters as replica.
         label:
           type: string
         server:
           type: string
         title:
           type: string
-          description: |-
-            What it runs and where, such as `web on edge-1`: the service's name,
-            or the container's own when it runs no service.
+          description: Such as `web on edge-1`; the container's own name when it runs no service.
         service_id:
           type:
           - string
           - 'null'
           format: uuid
-          description: The service it runs, if any.
         tone:
           type: integer
           minimum: 0
@@ -2491,9 +2454,7 @@ components:
           minimum: 0
         hidden:
           type: integer
-          description: |-
-            How many more containers the page is about than it streams: past
-            the most one page reads at once, the rest are left out.
+          description: Containers past the most one page reads at once.
           minimum: 0
         log_days:
           type: integer
@@ -2525,7 +2486,7 @@ components:
         site:
           type: string
           format: uuid
-          description: 'The site it leaves from: its key.'
+          description: The site's key.
         from:
           $ref: '#/components/schemas/GeoPoint'
         to:
@@ -2605,7 +2566,7 @@ components:
           - string
           - 'null'
           format: uuid
-          description: The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
+          description: From the meridian.deployment label; null when the container has none.
         id:
           type: string
           format: uuid
@@ -2614,12 +2575,11 @@ components:
           - string
           - 'null'
           format: uuid
-          description: The Meridian service it runs, if any.
         name:
           type: string
         kind:
           type: string
-          description: 'What runs in it: a service''s container (app), or one of Meridian''s own.'
+          description: A service's container (app), or one of Meridian's own.
         service:
           type:
           - string
@@ -2683,7 +2643,7 @@ components:
           format: date-time
         last_deploy:
           $ref: '#/components/schemas/LastDeploy'
-          description: The project's newest deployment, of any service and status. Absent when it has none, and on the made project's answer.
+          description: Of any service and status; absent when none, and on the made project's answer.
     ProjectDetail:
       type: object
       required:
@@ -2734,7 +2694,6 @@ components:
       properties:
         name:
           type: string
-          description: Its new name; its services restart with it.
     QueryBucket:
       type: object
       required:
@@ -2769,7 +2728,7 @@ components:
           type: string
     QueryHistogram:
       type: object
-      description: Every row the filters keep in the range, about 60 steps, by level (logs) or status class (http).
+      description: Rows by level or status class over about 60 steps.
       required:
       - step
       - buckets
@@ -2842,7 +2801,7 @@ components:
           description: 'A cursor from an earlier page: the rows older than it'
         after:
           type: string
-          description: 'A cursor from an earlier page: the rows newer than it, the oldest first in the page'
+          description: 'A cursor from an earlier page: newer rows, oldest first'
         limit:
           type: integer
           format: int64
@@ -2851,7 +2810,7 @@ components:
           minimum: 1
         histogram:
           type: boolean
-          description: Whether to count the histogram; true when left out. False skips that read, and the answer's histogram has its step and no buckets.
+          description: Count the histogram; true when left out. False returns only its step.
     QueryResult:
       type: object
       required:
@@ -2874,7 +2833,7 @@ components:
             additionalProperties: {}
             propertyNames:
               type: string
-          description: 'Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now, or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica, stream, message and attributes; http rows add status, method, host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto, rx_bytes, tx_bytes, cf_ray and trace (X-Meridian-Trace: the Cloudflare location, each node''s region, then the ray, `cf-lhr::edge-blr-01::<ray>`).'
+          description: 'Newest first: id (its cursor), ts, service, service_id and deployment, plus the source''s own columns.'
         before:
           type: string
           description: The cursor for older rows; absent when this page reaches the start of the range
@@ -2942,15 +2901,10 @@ components:
           type: string
         password:
           type: string
-          description: |-
-            The password, or a token, such as a GitHub token that can read
-            packages for GHCR.
+          description: Or a token, such as a GitHub token that can read packages for GHCR.
     RegistrySignIn:
       type: object
-      description: |-
-        The registry an image service's credentials sign in to, and their
-        username; the password is never answered. They sign in only to an image
-        on that registry: one on another is pulled without them.
+      description: Used only for an image on this registry; the password is never answered.
       required:
       - registry
       - username
@@ -2994,21 +2948,21 @@ components:
             type:
             - string
             - 'null'
-            description: Its MagicDNS name, where the other servers reach it; null until it has said one.
+            description: Its MagicDNS name, where other servers reach it; null until said.
           tailnet_ip:
             type:
             - string
             - 'null'
-            description: Its tailnet IPv4 address, as its last report said; null until one said.
+            description: Its tailnet IPv4 address; null until reported.
           subnet:
             type:
             - string
             - 'null'
-            description: Its container subnet, such as 10.0.8.0/22, when it is a node; null otherwise.
+            description: Such as 10.0.8.0/22 on a node; null otherwise.
           log_shipping:
             oneOf:
             - $ref: '#/components/schemas/LogShipping'
-              description: How its logs are shipping to history, as its agent last reported; null before it has said.
+              description: Log shipping to history, as its agent last reported; null before.
             - type: 'null'
     ServerList:
       type: object
@@ -3050,7 +3004,7 @@ components:
           minimum: 0
         stray:
           type: integer
-          description: 'How many services run on it that Meridian didn''t place there: its board cells in the stray state. 0 while it isn''t reporting or has gone silent, as the board judges no cell stray there.'
+          description: Services Meridian didn't place there (stray board cells); 0 while it isn't reporting.
           minimum: 0
         id:
           type: string
@@ -3093,7 +3047,7 @@ components:
           type: boolean
         live_node:
           type: boolean
-          description: 'Whether it can run services now: a node, not deleted. A service''s nodes are chosen among these.'
+          description: 'A node, not deleted: a service''s nodes are chosen among these.'
     ServiceCreated:
       type: object
       required:
@@ -3141,11 +3095,11 @@ components:
           - type: 'null'
         pending_changes:
           type: integer
-          description: How many settings the draft changes, plus one when nodes are staged, plus one when the variables changed since the newest deployment.
+          description: Draft settings changed, plus one for staged nodes, plus one for changed variables.
           minimum: 0
         variables_changed:
           type: boolean
-          description: 'Whether the variables changed since the newest deployment: one of the pending changes.'
+          description: Variables changed since the newest deployment; counts as a pending change.
         active:
           oneOf:
           - $ref: '#/components/schemas/Deployment'
@@ -3156,12 +3110,12 @@ components:
           type:
           - string
           - 'null'
-          description: 'Its public domain: the first of domains.'
+          description: The first of domains.
         domains:
           type: array
           items:
             type: string
-          description: The domains it is served on, in the order they were added.
+          description: In the order they were added.
         registry:
           oneOf:
           - $ref: '#/components/schemas/RegistrySignIn'
@@ -3172,9 +3126,7 @@ components:
           items:
             type: string
             format: uuid
-          description: |-
-            The nodes it is set to run on, by server id, in id order: one by
-            default, which Meridian picks on its first deploy; none before then.
+          description: One by default, picked on the first deploy; none before then.
         draft_node_ids:
           type:
           - array
@@ -3182,17 +3134,12 @@ components:
           items:
             type: string
             format: uuid
-          description: |-
-            The nodes staged for it to run on, by server id, in id order: they
-            take over `node_ids` on the next apply. Null when none are staged.
+          description: Take over `node_ids` on the next apply; null when none are staged.
         nodes:
           type: array
           items:
             $ref: '#/components/schemas/NamedRef'
-          description: |-
-            The nodes it runs on, in id order: the live ones its current
-            deployment runs on, or with a volume the first of them alone. Empty
-            before its first deployment, or with no node to run on.
+          description: Live nodes its current deployment runs on; with a volume only the first.
     ServiceInput:
       type: object
       required:
@@ -3208,9 +3155,7 @@ components:
           - integer
           - 'null'
           format: int64
-          description: |-
-            The port it listens on, which Meridian sets PORT to; 8080 when
-            left out.
+          description: Meridian sets PORT to it; 8080 when left out.
         registry:
           oneOf:
           - $ref: '#/components/schemas/RegistryCredentials'
@@ -3236,7 +3181,7 @@ components:
           type: array
           items:
             type: string
-          description: The names of the variables that name it, by name. Never their values.
+          description: The variables that name it. Never their values.
     ServiceNodesInput:
       type: object
       required:
@@ -3247,9 +3192,7 @@ components:
           items:
             type: string
             format: uuid
-          description: |-
-            The nodes to run it on, by server id, each a live node: at least
-            one, and one alone for a service with a volume.
+          description: 'Live nodes: at least one, and only one for a service with a volume.'
     ServiceRestart:
       type: object
       description: What Docker does when the service's container exits.
@@ -3268,10 +3211,7 @@ components:
           format: int64
     ServiceSettings:
       type: object
-      description: |-
-        A service's settings, as the UI edits them and a deployment keeps them.
-        Unset commands, health path and volume path, and no watch paths, are
-        left out.
+      description: A service's settings, as the UI edits them and a deployment keeps them.
       required:
       - source
       - port
@@ -3292,58 +3232,39 @@ components:
           format: int64
         health_path:
           type: string
-          description: |-
-            The path a new container must answer 2xx or 3xx at, asked for the
-            service's public domain, before it takes traffic; none waits only
-            for its port to take connections.
+          description: Path a new container must answer 2xx or 3xx at before it takes traffic; none waits for its port.
         health_timeout:
           type: integer
           format: int64
-          description: |-
-            How long a new container has to pass its health check, in seconds:
-            1 to 600.
+          description: 'Seconds a new container has to pass its health check: 1 to 600.'
         restart:
           $ref: '#/components/schemas/ServiceRestart'
         auto_deploy:
           type: boolean
         volume_path:
           type: string
-          description: |-
-            Where the service's volume is mounted in its container: an absolute
-            path, if it has one; with one the service runs on one node, the
-            first it names, where its data lives.
+          description: Absolute mount path of the service's volume; with one it runs on one node.
         memory_mib:
           type: integer
           format: int64
-          description: |-
-            The most memory each of its containers may use, in MiB; 0 for no
-            limit.
+          description: Memory limit per container, in MiB; 0 for none.
         cpu_millicores:
           type: integer
           format: int64
-          description: |-
-            The most CPU each of its containers may use, in thousandths of a
-            core (500 is half a core); 0 for no limit.
+          description: CPU limit per container, in thousandths of a core; 0 for none.
         watch_paths:
           type: array
           items:
             type: string
-          description: |-
-            For a repository service: gitignore-style patterns, `!` before one
-            to exclude, of the files a push must change to deploy. Empty is
-            every file under the root directory.
+          description: Gitignore-style patterns a push must change to deploy, `!` to exclude; empty is the whole root directory.
     ServiceSource:
       type: object
-      description: |-
-        Where a service's image comes from: a GitHub repository's branch that
-        Meridian builds, or an image someone else built. The parts that don't
-        apply are left out.
+      description: A GitHub branch Meridian builds, or an image built elsewhere; parts that don't apply are left out.
       required:
       - kind
       properties:
         kind:
           type: string
-          description: What kind of source a service has.
           enum:
           - repo
           - image
@@ -3354,13 +3275,10 @@ components:
           type: string
         root_dir:
           type: string
-          description: The directory to build in; none is the repository's root.
+          description: The directory to build in; none is the repository root.
         dockerfile_path:
           type: string
-          description: |-
-            The Dockerfile to build with, relative to `root_dir`, which stays the
-            build's context; none is `Dockerfile` there when it has one, else
-            Railpack.
+          description: Relative to `root_dir`; none uses its `Dockerfile` if there is one, else Railpack.
         image:
           type: string
           description: A full image reference with a tag or a digest.
@@ -3391,7 +3309,7 @@ components:
           type:
           - string
           - 'null'
-          description: 'Its public domain: the first one added.'
+          description: The first domain added.
         port:
           type: integer
           format: int64
@@ -3462,7 +3380,7 @@ components:
           type: string
     UserSettingsRequest:
       type: object
-      description: Every key but current_password is required, so a missing key is a 422. A blank password keeps the current one. Changing email_address or password needs current_password.
+      description: Every key but current_password is required. A blank password keeps the current one.
       required:
       - name
       - email_address
@@ -3512,7 +3430,7 @@ components:
             type: string
         label_values:
           type: object
-          description: Each server label's values, by label, for the label filters.
+          description: For the label filters.
           additionalProperties:
             type: array
             items:

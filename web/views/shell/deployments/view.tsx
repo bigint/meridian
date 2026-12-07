@@ -18,8 +18,6 @@ import { shortId } from "@/lib/uuid";
 
 type Filter = "all" | "running" | "failed";
 
-// Each filter, its label, and the statuses it asks the API for (none is
-// every status).
 const filters: Record<Filter, { label: string; status: string }> = {
   all: { label: "All", status: "" },
   running: { label: "In progress", status: "queued,building,deploying" },
@@ -31,8 +29,6 @@ const isFilter = (value: string | null): value is Filter =>
 
 const LIMIT = 100;
 
-// Deployments: the newest across every project, newest first, filtered by
-// ?status= (in progress or failed).
 export const DeploymentsView = () => {
   useCrumbs([{ label: "Deployments", href: "/deployments" }]);
   const asked = useSearchParams().get("status");

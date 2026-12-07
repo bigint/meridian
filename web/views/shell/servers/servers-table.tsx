@@ -30,7 +30,6 @@ type Server = components["schemas"]["ServerSummary"];
 
 const CAPPED = `Only the ${TOP_SERVERS} busiest servers have figures`;
 
-// The values one label takes across servers, sorted.
 export const labelValues = (servers: Server[], key: string): string[] => {
   return [
     ...new Set(
@@ -39,8 +38,6 @@ export const labelValues = (servers: Server[], key: string): string[] => {
   ].sort();
 };
 
-// Every server with what it does now, narrowed by the filters in the URL:
-// the search as you type, the selects as you pick.
 export const ServersTable = ({
   servers,
   release,
@@ -82,8 +79,7 @@ export const ServersTable = ({
     );
   });
 
-  // Filters replace the URL, so the list keeps its place and focus stays on
-  // the control.
+  // Filters replace the URL, so the list keeps its place and focus stays put.
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(search.toString());
     if (value) next.set(key, value);
@@ -197,8 +193,6 @@ export const ServersTable = ({
   );
 };
 
-// One server's row. A silent one keeps full ink, so its last figures stay
-// readable, and says so in words and with a mark on its edge.
 const ServerRow = ({
   server: s,
   host: h,
@@ -340,8 +334,6 @@ const ServerRow = ({
   );
 };
 
-// A figure the history does not have: a dash with the reason when the
-// split left the server out, else "no data".
 const NoFigure = ({ capped }: { capped: boolean }) => {
   return capped ? (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reads the reason
@@ -353,7 +345,6 @@ const NoFigure = ({ capped }: { capped: boolean }) => {
   );
 };
 
-// The search box, applied as you type (useTypedFilter).
 const SearchBox = ({
   value,
   onChange
@@ -379,8 +370,6 @@ const SearchBox = ({
   );
 };
 
-// A select that narrows the list as soon as it changes, with its label for
-// screen readers.
 const Pick = ({
   label,
   all,

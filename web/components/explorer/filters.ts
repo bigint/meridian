@@ -1,5 +1,3 @@
-// What the explorer reads: a source and a few filters, kept in the URL as
-// plain parameters (?source=http&service=<id>&status=5xx&search=checkout).
 import type { QueryFilters } from "@/lib/api/queries";
 import { asId } from "@/lib/uuid";
 
@@ -21,7 +19,6 @@ const id = (v: string | null): string | undefined => asId(v);
 const list = <T extends string>(v: string | null, of: readonly T[]): T[] =>
   (v ?? "").split(",").filter((x): x is T => of.includes(x as T));
 
-// The filters a URL's parameters hold; logs when it names no source.
 export const filtersFrom = (params: URLSearchParams): Filters => {
   const source = params.get("source");
   const stream = params.get("stream");
@@ -38,8 +35,6 @@ export const filtersFrom = (params: URLSearchParams): Filters => {
   };
 };
 
-// Writes `f` into `params`, leaving out what is unset; logs, the default
-// source, too.
 export const writeFilters = (params: URLSearchParams, f: Filters) => {
   const put = (key: string, value: string | number | undefined) => {
     if (value === undefined || value === "") params.delete(key);
@@ -56,15 +51,12 @@ export const writeFilters = (params: URLSearchParams, f: Filters) => {
   put("search", f.search?.trim());
 };
 
-// A stable key for a set of filters.
 export const filtersKey = (f: Filters): string => {
   const params = new URLSearchParams();
   writeFilters(params, f);
   return `${f.source}?${params.toString()}`;
 };
 
-// The explorer's address for a set of filters and a range: the project's
-// Observability page.
 export const explorerHref = (
   projectId: string,
   f: Filters,

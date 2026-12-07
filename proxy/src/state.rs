@@ -1,11 +1,3 @@
-//! The proxy's state on disk, in the volume meridian-node mounts: the
-//! services it routes, and its part in the mesh (the remote routes, the
-//! peers and the node's region), so a restarted proxy serves what it served
-//! before.
-//!
-//! Each file is written atomically ([`write_atomic`]), so a crash leaves
-//! either the old file or the new one.
-
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -36,22 +28,18 @@ pub enum StateError {
     Join(#[from] tokio::task::JoinError),
 }
 
-/// The services saved; none when the file doesn't exist.
 pub async fn load_services() -> Result<Vec<Service>, StateError> {
     load(Path::new(SERVICES)).await
 }
 
-/// Saves `services`.
 pub async fn save_services(services: &[Service]) -> Result<(), StateError> {
     save(Path::new(SERVICES), &services).await
 }
 
-/// The mesh saved; an empty one when the file doesn't exist.
 pub async fn load_mesh() -> Result<Mesh, StateError> {
     load(Path::new(MESH)).await
 }
 
-/// Saves `mesh`.
 pub async fn save_mesh(mesh: &Mesh) -> Result<(), StateError> {
     save(Path::new(MESH), mesh).await
 }

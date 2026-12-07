@@ -1,6 +1,3 @@
-//! Telemetry for Meridian's history, with container logs on: host and
-//! container metrics every 10 seconds, container logs and the proxy's requests.
-
 mod drops;
 mod follow;
 mod metrics;
@@ -24,21 +21,17 @@ use positions::Positions;
 use send::Sender;
 use shipper::Shipper;
 
-/// The handle the snapshot loop holds: how the sources are doing.
 #[derive(Debug)]
 pub struct Collection {
     shipper: Shipper,
 }
 
 impl Collection {
-    /// Each table's health, for the snapshot.
     pub async fn health(&self) -> BTreeMap<Table, SourceHealth> {
         self.shipper.health().await
     }
 }
 
-/// Starts the shipper, the saved positions and the sources. The task ends
-/// once all have stopped after `shutdown`, the positions saved a last time.
 pub async fn start(
     config: &Config,
     server: &meridian::Config,
@@ -62,8 +55,7 @@ pub async fn start(
                 tracing::error!(error = %err, "a collection source panicked");
             }
         }
-        // Every batch has stopped, so no taken batch can move a position
-        // after this last save.
+        // Every batch has stopped, so no taken batch can move a position after this last save.
         positions.save().await;
     });
     tracing::info!("collection started: Meridian keeps this server's history");

@@ -17,15 +17,12 @@ type Server = components["schemas"]["ServerDetail"];
 
 const ServerContext = createContext<Server | null>(null);
 
-// useServer is the server the frame around the page has read.
 export const useServer = (): Server => {
   const server = use(ServerContext);
   if (!server) throw new Error("useServer is only for pages in ServerFrame");
   return server;
 };
 
-// useServerCrumbs names the page: Servers, this server, then the page's own,
-// and the tab after them.
 export const useServerCrumbs = (
   ...more: { label: string; href?: string }[]
 ) => {
@@ -38,9 +35,6 @@ export const useServerCrumbs = (
   ]);
 };
 
-// ServerFrame is what every page of one server shares: its name and state,
-// its labels, where it is, and the tabs. The pages under it come once the
-// server is read.
 export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
   const id = useIdParam();
   const read = useQuery(queries.server(id));
@@ -52,8 +46,6 @@ export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
       </div>
     );
   }
-  // The server pages' tabs, by the path under /servers/[id]: Overview is
-  // the server page itself.
   const tabs: PathTab[] = [
     { path: "", label: "Overview" },
     {

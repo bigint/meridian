@@ -1,16 +1,3 @@
-//! `meridian-builder` builds Meridian's deployments on a builder: every
-//! [`INTERVAL`] it claims the oldest queued build, fetches the commit's source through
-//! Meridian, builds it with its Dockerfile or Railpack on BuildKit, pushes
-//! the image BuildKit exported to the builder's registry itself, streams the
-//! log as it goes and says how the build ended. A 409 or 404 on the log
-//! means the build was cancelled, or is no longer this builder's.
-//!
-//! While no build is queued it cleans its registry up every
-//! [`prune::PRUNE_EVERY`], deleting the images Meridian lets go of.
-//!
-//! Which build runs is Meridian's call: it skips a `[skip ci]` commit and
-//! replaces a queued build with a newer commit's before a builder claims it.
-
 mod api;
 mod command;
 mod job;
@@ -33,34 +20,23 @@ use self::registry::RegistryError;
 use crate::env_or;
 use crate::meridian::{self, Meridian, MeridianError};
 
-/// How often to ask Meridian for a build.
 const INTERVAL: Duration = Duration::from_secs(3);
 
-/// buildkitd as the installer runs it: its unix socket, in the volume the
-/// installer shares between `meridian-buildkitd` and `meridian-builder`.
 pub const DEFAULT_BUILDKIT_HOST: &str = "unix:///run/buildkit/buildkitd.sock";
 
-/// The User-Agent of a builder's requests.
 pub fn user_agent() -> String {
     format!("meridian-builder/{}", crate::version())
 }
 
-/// What `meridian-builder` needs, from the environment.
 #[derive(Debug)]
 pub struct Config {
     pub meridian: meridian::Config,
-    /// `BUILDKIT_HOST`, passed on to `buildctl`.
     pub buildkit_host: String,
-    /// `MERIDIAN_REGISTRY`: the builder's registry on its loopback,
-    /// `host:port`, which builds push to and which is cleaned up between
-    /// builds.
     pub registry: String,
-    /// `MERIDIAN_REGISTRY_LOCK`: the file whose lock a push holds, shared,
-    /// so the registry's garbage collector never runs during one.
+    /// A push holds this lock shared, so the registry's garbage collector never runs during one.
     pub registry_lock: PathBuf,
 }
 
-/// A missing or malformed `meridian-builder` setting.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error(transparent)]
@@ -86,7 +62,6 @@ impl Config {
     }
 }
 
-/// Why `meridian-builder` stopped.
 #[derive(Debug, thiserror::Error)]
 pub enum BuildError {
     #[error("setting up the Meridian client")]
@@ -95,11 +70,8 @@ pub enum BuildError {
     Registry(#[from] RegistryError),
 }
 
-/// Runs `meridian-builder` until `shutdown`, one build at a time. Returns an
-/// error only for what retrying can't fix.
 pub async fn run(config: Config, shutdown: CancellationToken) -> Result<(), BuildError> {
-    // No overall timeout: each request sets its own, as a source download
-    // may take minutes.
+    // No overall timeout: a source download may take minutes.
     let api = api::Api::new(Meridian::new(&config.meridian, &user_agent(), None)?);
     let registry = registry::Registry::new(&config.registry, &user_agent())?;
     let mut prune_at = Instant::now() + prune::PRUNE_FIRST;

@@ -1,7 +1,3 @@
-// The chart kit's numbers, times and tones: pure, shared by every chart,
-// tile, meter and bar in components/charts/, and the one home of the app's
-// figure formatters (bytes, rates, deltas).
-
 import {
   clock,
   clockUtc,
@@ -10,7 +6,6 @@ import {
   shortDate
 } from "@/lib/time";
 
-// A history range, as the history endpoints take it.
 export type Range = "1h" | "6h" | "24h" | "7d" | "30d";
 export const RANGES: Range[] = ["1h", "6h", "24h", "7d", "30d"];
 
@@ -26,8 +21,6 @@ export const RANGE_MS: Record<Range, number> = {
   "30d": 30 * DAY
 };
 
-// What a range shows, for the line beside the range picker. The steps are
-// the ones the history endpoints answer with.
 export const RANGE_NOTE: Record<Range, string> = {
   "1h": "Last hour, one point every 30 s",
   "6h": "Last 6 hours, one point every 3 min",
@@ -36,7 +29,6 @@ export const RANGE_NOTE: Record<Range, string> = {
   "30d": "Last 30 days, one point every 6 hours"
 };
 
-// A range in words, for labels: "CPU, last 24 hours".
 export const RANGE_WORDS: Record<Range, string> = {
   "1h": "last hour",
   "6h": "last 6 hours",
@@ -49,8 +41,6 @@ export const isRange = (value: unknown): value is Range => {
   return typeof value === "string" && (RANGES as string[]).includes(value);
 };
 
-// The unit a series is in. The history endpoints name them cores, percent,
-// bytes, bytes/s, req/min, load, ms and count, and those pass straight in.
 export type Unit =
   | "cores"
   | "percent"
@@ -61,9 +51,6 @@ export type Unit =
   | "ms"
   | "count";
 
-// A series' colour. 1 to 4 are the chart hues (ink, teal, fuchsia, lime);
-// ok, warn and bad are the states (2xx, 4xx, 5xx); mute, faint and line are
-// the quiet greys for "other" parts.
 export type ChartTone =
   | "1"
   | "2"
@@ -76,16 +63,13 @@ export type ChartTone =
   | "faint"
   | "line";
 
-// An error rate's tone (a percentage, 0 to 100), at the thresholds the
-// Errors badges use: quiet below 1%, warning from 1%, bad from 2%.
+// Same thresholds as the Errors badges.
 export const errorTone = (rate: number | null | undefined): ChartTone =>
   rate == null || rate < 1 ? "mute" : rate < 2 ? "warn" : "bad";
 
-// The tone of the nth series when none is given.
 export const toneAt = (index: number): ChartTone =>
   (["1", "2", "3", "4"] as const)[index % 4] ?? "1";
 
-// A tone as text colour: SVG strokes and fills use currentColor.
 export const toneText: Record<ChartTone, string> = {
   "1": "text-chart-1",
   "2": "text-chart-2",
@@ -99,7 +83,6 @@ export const toneText: Record<ChartTone, string> = {
   line: "text-line-strong"
 };
 
-// A tone as a fill: meters, stacked bars and legend keys.
 export const toneBg: Record<ChartTone, string> = {
   "1": "bg-chart-1",
   "2": "bg-chart-2",
@@ -113,12 +96,10 @@ export const toneBg: Record<ChartTone, string> = {
   line: "bg-line-strong"
 };
 
-// Drops trailing zeros: "2.10" → "2.1", "1.0" → "1".
 const trim = (text: string): string => {
   return text.includes(".") ? text.replace(/\.?0+$/, "") : text;
 };
 
-// Two decimals under 10, one under 100, none above: 1.24, 16.8, 412.
 const fixed = (n: number): string => {
   const a = Math.abs(n);
   return trim(n.toFixed(a < 10 ? 2 : a < 100 ? 1 : 0));
@@ -126,8 +107,7 @@ const fixed = (n: number): string => {
 
 const SUFFIXES = ["", "k", "M", "B"];
 
-// Counts: 640, 9.4k, 1.24k, 412k, 1.06M. A value that rounds up to 1000
-// moves to the next suffix: 999,999 is 1M, not 1000k.
+// A value that rounds up to 1000 moves to the next suffix: 999,999 is 1M, not 1000k.
 const compact = (v: number): string => {
   let n = v;
   let i = 0;
@@ -150,8 +130,6 @@ const compact = (v: number): string => {
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
 
-// The binary step a byte count reads in: 0 for B, 1 for KB, and so on. The
-// same units as the live numbers (lib/live-stats.ts).
 const byteStep = (v: number): number => {
   let step = 0;
   let a = Math.abs(v);
@@ -162,7 +140,6 @@ const byteStep = (v: number): number => {
   return step;
 };
 
-// 412 MB, 18.4 GB, 3.1 MB.
 const bytes = (v: number, whole: boolean): string => {
   const step = byteStep(v);
   const n = v / 1024 ** step;
@@ -173,12 +150,10 @@ const bytes = (v: number, whole: boolean): string => {
   return `${text} ${BYTE_UNITS[step]}`;
 };
 
-// formatBytes is a byte count in binary units: "512 B", "3.4 MB", "412 MB".
 export const formatBytes = (v: number): string => {
   return bytes(v, false);
 };
 
-// 0.42%, 4.2%, 19%, 99.98%.
 const percent = (v: number): string => {
   const a = Math.abs(v);
   if (a === 0) return "0%";
@@ -188,15 +163,12 @@ const percent = (v: number): string => {
   return `${Math.round(v)}%`;
 };
 
-// 41 ms, 1.8 s.
 const ms = (v: number): string => {
   return Math.abs(v) >= 1000
     ? `${trim((v / 1000).toFixed(1))} s`
     : `${Math.round(v)} ms`;
 };
 
-// formatValue is a figure as a tile, readout or chart heading shows it, or a
-// dash when there is none.
 export const formatValue = (
   v: number | null | undefined,
   unit: Unit
@@ -222,17 +194,13 @@ export const formatValue = (
   }
 };
 
-// A tick's number: three significant figures, whole from 100 up. The ticks
-// are a round top (niceMax) and its half, so a small scale still reads
-// apart: 0.012 and 0.006, not 0.01 twice.
+// Three significant figures, so a small scale reads 0.012 and 0.006, not 0.01 twice.
 const tickNumber = (v: number): string => {
   return Math.abs(v) >= 100
     ? String(Math.round(v))
     : String(Number(v.toPrecision(3)));
 };
 
-// formatAxis is a y-axis tick: shorter than formatValue, whole numbers where
-// it can, and as many decimals as a small scale needs.
 export const formatAxis = (v: number, unit: Unit): string => {
   if (v === 0) return "0";
   switch (unit) {
@@ -255,10 +223,7 @@ export const formatAxis = (v: number, unit: Unit): string => {
 
 const NICE = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
 
-// niceMax is the top of a scale that holds peak: a round number, so the
-// ticks at the top and half way read cleanly. Bytes round in binary steps.
-// Bytes never scale below 1 KB, nor times below 10 ms, so a quiet chart's
-// ticks don't round to "1 B" twice.
+// Floors keep a quiet chart's ticks from reading "1 B" twice.
 const FLOOR: Partial<Record<Unit, number>> = {
   bytes: 1024,
   "bytes/s": 1024,
@@ -278,8 +243,6 @@ export const niceMax = (raw: number, unit: Unit): number => {
   return step * pow * base;
 };
 
-// toMs reads a time as the history endpoints may send it: Unix seconds, Unix
-// milliseconds or an ISO string.
 export const toMs = (t: number | string | null | undefined): number | null => {
   if (t == null) return null;
   if (typeof t === "string") {
@@ -292,14 +255,8 @@ export const toMs = (t: number | string | null | undefined): number | null => {
   return Math.abs(t) < 1e11 ? t * 1000 : t;
 };
 
-// Times are UTC, like every time the app shows (lib/time.ts); the readout
-// says so.
 const long = (range: Range) => range === "7d" || range === "30d";
 
-// xLabels are the five times under a chart, from its start to its end: a
-// clock time for the short ranges (with the weekday where the day changes,
-// past 6 hours), a date for the long ones, and "now" or "today" at the end
-// when the chart ends now.
 export const xLabels = (
   from: number,
   to: number,
@@ -320,8 +277,6 @@ export const xLabels = (
   });
 };
 
-// readoutTime is a hovered point's time: "Tue 14:32 UTC", or "Nov 26 14:00
-// UTC" on the long ranges.
 export const readoutTime = (t: number, range: Range): string => {
   const d = new Date(t);
   return long(range)
@@ -329,17 +284,10 @@ export const readoutTime = (t: number, range: Range): string => {
     : `${SHORT_WEEKDAYS[d.getUTCDay()]} ${clockUtc(d)}`;
 };
 
-// Which way a change is good: up (requests), down (errors, latency) or
-// neither (load).
 export type Better = "up" | "down" | "none";
 export type DeltaTone = "good" | "bad" | "flat";
 export type Delta = { text: string; tone: DeltaTone };
 
-// deltaOf is a figure's change against the range before, as a tile shows
-// it: "+11%" as a share of the previous figure (relative), "+0.2 pt" for a
-// percentage, else the difference in the figure's own unit ("−18 ms").
-// "flat" when the change rounds to nothing in the text shown; undefined when
-// there is nothing to compare with.
 export const deltaOf = (
   value: number | null | undefined,
   previous: number | null | undefined,

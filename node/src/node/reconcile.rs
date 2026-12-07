@@ -1,17 +1,4 @@
-//! One pass of `meridian-node`: fetch the desired state, then make the host
-//! match it, in an order where each step has what it needs: the units'
-//! network and the private DNS on it, the firewall, which lets the private
-//! DNS's questions in from that network's bridge, the private names the DNS
-//! answers, the proxy with its remote routes and peers, the
-//! tunnel connector, each unit that changed, each unit to remove, the
-//! volumes of deleted services, the proxy's remote routes again, and last
-//! where each unit is served, for the reports and the private DNS.
-//!
-//! While Meridian can't be reached, the node keeps serving what it last
-//! asked for, after a restart or a reboot too: the firewall, the private DNS,
-//! the proxy with its remote routes and the tunnel connector, from what was
-//! saved of it, and starts again the units the host or Docker stopped. It
-//! starts serving that before its first fetch.
+// Steps run in dependency order; while Meridian is unreachable the node keeps serving its last saved state.
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -42,15 +29,11 @@ use super::{Config, NodeError, STATE_PATH, user_agent};
 use crate::meridian::{Meridian, cut};
 use crate::network::{Firewall, NetworkError};
 
-/// How long a failed unit waits before it is tried again.
 const RETRY_AFTER: Duration = Duration::from_secs(60);
-/// Each request to Meridian's whole time.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-/// How often an unchanged firewall is applied again, so a rule lost on the
-/// host (Tailscale or Docker restarting, ufw reloading) comes back.
+// Reapplied so rules lost to Tailscale, Docker or ufw restarts come back.
 const FIREWALL_REAPPLY: Duration = Duration::from_secs(60);
 
-/// Why a pass stopped short. The next pass starts over.
 #[derive(Debug, thiserror::Error)]
 pub enum PassError {
     #[error("fetch the desired state")]
@@ -67,7 +50,6 @@ pub enum PassError {
     Cancelled,
 }
 
-/// Why a unit didn't apply.
 #[derive(Debug, thiserror::Error)]
 enum ApplyError {
     #[error("make its volume from the old node's data")]
@@ -76,65 +58,36 @@ enum ApplyError {
     Deploy(#[from] deploy::DeployError),
 }
 
-/// What a node holds between passes.
 #[derive(Debug)]
 pub struct Node {
     pub(super) api: NodeApi,
     pub(super) engine: Engine,
     firewall: Firewall,
     proxy_image: String,
-    /// The proxy's control socket.
     proxy_control: ControlClient,
     pub(super) shutdown: CancellationToken,
     pub(super) store: Store,
     pub(super) state: State,
-    /// Kept for the node's life: no other `meridian-node` uses this state.
+    // Held for the node's life: one meridian-node per state file.
     _lock: Lock,
-    /// The last desired state Meridian served; none until this process
-    /// has fetched one.
     last: Option<Arc<Desired>>,
-    /// What this server keeps serving while Meridian can't be reached, from
-    /// the last desired state fetched, by this process or an earlier one;
-    /// none before the first.
     pub(super) offline: Option<Arc<Offline>>,
-    /// Where [`Node::offline`] is saved.
     offline_store: Store,
-    /// A report failed this pass: send no more in it.
     pub(super) reports_held: bool,
-    /// The tunnel connectors Meridian last took from this process, and
-    /// when.
     pub(super) connectors_sent: Option<(Vec<node::Connector>, tokio::time::Instant)>,
-    /// This server's MagicDNS name, from `MERIDIAN_TAILNET_NAME`, which
-    /// the installer sets: every report carries it, so the other servers
-    /// reach this one at the name it has now.
     pub(super) tailnet_name: Option<String>,
-    /// What Tailscale last said of this server, for the reports, and when
-    /// it was asked.
     pub(super) tailscale: Option<crate::network::tailscale::Status>,
     pub(super) tailscale_at: Option<tokio::time::Instant>,
-    /// The bridge the last successful firewall apply let the private DNS's
-    /// questions in from, and when.
     firewall_applied: Option<(Option<&'static str>, tokio::time::Instant)>,
-    /// The mesh the proxy last took from this process.
     mesh_applied: Option<Mesh>,
-    /// The private DNS, on a node.
     dns: Dns,
-    /// The units' network's gateway, where the private DNS listens, which
-    /// new containers are made with as their DNS server; none on a server
-    /// that runs no units.
     gateway: Option<Ipv4Addr>,
-    /// Deleted services whose volume this process found gone or deleted,
-    /// so it isn't looked for again.
     pub(super) volumes_dropped: BTreeSet<Uuid>,
-    /// Why each deleted service's volume was last kept, so the reason is
-    /// logged once and not every pass.
     pub(super) volumes_kept: HashMap<Uuid, String>,
-    /// When the next sweep is due.
     pub(super) sweep_at: tokio::time::Instant,
 }
 
 impl Node {
-    /// Takes the state's lock and loads the state.
     pub async fn open(
         config: Config,
         docker: bollard::Docker,
@@ -195,13 +148,7 @@ impl Node {
         }
     }
 
-    /// Serves what was saved of the last desired state at once, as
-    /// [`Node::keep_serving`] does, so after a reboot the containers have
-    /// their private DNS and the node is in the tunnel before the first
-    /// fetch, which may take a while to fail while Meridian can't be
-    /// reached. Then brings the proxy to the configured image before any
-    /// deploy, [`Node::upgrade_proxy`], and the private DNS to this
-    /// release's; a failed upgrade is only logged.
+    // Serve saved state before the first fetch, which may be slow to fail while Meridian is unreachable.
     pub async fn start(&mut self) {
         if self.keep_serving().await.is_err() {
             return;
@@ -214,15 +161,6 @@ impl Node {
         }
     }
 
-    /// Replaces the proxy with one from the configured image when
-    /// [`Proxy::outdated`] says so. When the new one starts beside the old
-    /// one, the node stays in the tunnel. Else this node's tunnel
-    /// connectors stop first, so Cloudflare sends its requests to the other
-    /// nodes until a proxy answers again, and are noted in the state,
-    /// [`State::paused`], before they do. They start again behind whichever
-    /// proxy answers then, the new one or one from the old image; when none
-    /// does, or the upgrade was cut short, [`Node::keep_serving`] starts
-    /// them once one does, while Meridian can't be reached too.
     async fn upgrade_proxy(&mut self) -> Result<(), PassError> {
         let Some(upgrade) = self.proxy().outdated(&self.shutdown).await? else {
             return Ok(());
@@ -261,17 +199,11 @@ impl Node {
         Ok(upgraded?)
     }
 
-    /// Sends what Meridian hasn't taken yet, fetches the desired state,
-    /// applies each unit that changed or is due for a retry, removes each
-    /// listed unit it knows, and reports as it goes. A failed fetch deploys
-    /// and removes nothing: the node keeps serving what it last fetched.
     pub async fn pass(&mut self) -> Result<(), PassError> {
         self.reports_held = false;
         self.flush().await?;
 
-        // After a restart nothing is in memory: ask for the whole desired
-        // state, so the firewall, the tunnel and the proxy's routes are applied
-        // again and failed units retried.
+        // After a restart, ask for the whole state so everything is applied again.
         let revision = self
             .last
             .as_ref()
@@ -284,8 +216,7 @@ impl Node {
             .ok_or(PassError::Cancelled)?;
         let fetched = match fetched {
             Ok(fetched) => fetched,
-            // keep_serving logs whatever else fails, so the pass reports
-            // why it couldn't fetch.
+            // keep_serving logs its own failures; the pass reports why it couldn't fetch.
             Err(err) => {
                 self.keep_serving().await?;
                 return Err(err.into());
@@ -307,15 +238,13 @@ impl Node {
         };
 
         self.apply_network(offline.subnet.as_deref()).await?;
-        // A proxy made before its address was known, such as when what was
-        // saved couldn't be read, or on the subnet before, moves to it.
+        // A proxy made before its address was known moves to it.
         if proxy_moved && let Err(err) = self.upgrade_proxy().await {
             self.check_cancelled()?;
             tracing::warn!("{}", report(&err));
         }
         let off_version = self.revive(&desired.units).await;
-        // The private DNS answers from here on, not only once the deploys
-        // below are done: after a restart it knows no name yet.
+        // Answer names now: after a restart the DNS knows none yet.
         let serving = self.serving().await;
         let serves = self.serves(serving.as_ref());
         self.refresh(&offline, serving.as_ref()).await;
@@ -340,8 +269,7 @@ impl Node {
             }
             let record = match self.state.units.get(key) {
                 Some(record) => retry_due(record).then(|| record.clone()),
-                // Only on a fresh desired state: looking costs a Docker
-                // call per key, and an unchanged one was looked at.
+                // Only on a fresh state: each lookup costs a Docker call.
                 None if fresh => self.orphan(key, &wanted_services).await,
                 None => None,
             };
@@ -359,8 +287,7 @@ impl Node {
         let serving = self.serving().await;
         self.refresh(&offline, serving.as_ref()).await;
 
-        // Every unit in it was applied or failed: only now is its revision
-        // safe to send back as the ETag.
+        // Only now is the revision safe to send back as the ETag.
         self.state.revision = Some(desired.revision.clone());
         self.store.save(&self.state).await?;
         self.sweep().await;
@@ -374,16 +301,6 @@ impl Node {
         Ok(())
     }
 
-    /// While Meridian can't be reached, keeps serving what it last asked
-    /// for, from what was saved of it after a restart or a reboot too: the
-    /// firewall, applied again every [`FIREWALL_REAPPLY`], the private DNS
-    /// with its names, which every unit's container resolves every name
-    /// through, the proxy with its remote routes and peers, and the tunnel
-    /// connectors a proxy upgrade stopped. The proxy and those connectors
-    /// need nothing saved: they are kept too when what was saved couldn't
-    /// be read. No unit is deployed or removed, but one the host or Docker
-    /// stopped is started again. Each step that fails is only logged, so the
-    /// others still run; only an interruption stops them.
     async fn keep_serving(&mut self) -> Result<(), PassError> {
         let offline = self.offline.clone();
         let mut serves = None;
@@ -413,8 +330,6 @@ impl Node {
         self.logged(saved.map_err(PassError::from))
     }
 
-    /// Logs a step's failure, so the steps after it still run; fails only
-    /// when the node is stopping.
     fn logged(&self, step: Result<(), PassError>) -> Result<(), PassError> {
         if let Err(err) = step {
             self.check_cancelled()?;
@@ -423,8 +338,6 @@ impl Node {
         Ok(())
     }
 
-    /// Makes the proxy run and answer on a node in the tunnel or that runs
-    /// units; whether it does.
     async fn keep_proxy(&self) -> Result<bool, PassError> {
         let connectors = match tunnel::ours(&self.engine).await {
             Ok(connectors) => connectors,
@@ -444,11 +357,7 @@ impl Node {
         Ok(true)
     }
 
-    /// Starts again the tunnel connectors a proxy upgrade stopped,
-    /// [`State::paused`], for a proxy that answers, and forgets each one
-    /// that runs again or is gone. Only those: a connector Meridian meant
-    /// to remove, left stopped when that failed, stays stopped. The caller
-    /// saves the state.
+    // Only those: a connector Meridian meant to remove stays stopped.
     async fn resume_paused(&mut self) {
         if self.state.paused.is_empty() {
             return;
@@ -468,15 +377,7 @@ impl Node {
         }
     }
 
-    /// Runs the tunnel connector `desired` asks for, or removes it. The
-    /// proxy runs first, with `offline`'s remote routes, before the
-    /// connector starts: on a new node, whose own copies take a while to
-    /// pull and start, every request Cloudflare sends it then reaches a
-    /// copy on another node. A connector that won't start holds back no
-    /// unit: it is tried again next pass. From then on, `desired` decides
-    /// which connectors run, not what a proxy upgrade stopped. While the
-    /// node holds units and runs none of them, `serves` false, it is kept
-    /// out of the tunnel instead, [`Node::hold_tunnel`].
+    // Proxy first: a new node's requests then reach copies on other nodes while its own pull.
     async fn tunnel(
         &mut self,
         desired: &Desired,
@@ -507,9 +408,7 @@ impl Node {
         Ok(())
     }
 
-    /// Whether this node can serve what Cloudflare sends it: it holds no
-    /// unit yet, so the proxy sends every request to other nodes' copies,
-    /// or one of its units runs. None when Docker can't say.
+    // True with no units (the proxy forwards to other nodes) or with one running; None when Docker can't say.
     fn serves(&self, serving: Option<&Serving>) -> Option<bool> {
         let serving = serving?;
         Some(
@@ -522,11 +421,7 @@ impl Node {
         )
     }
 
-    /// Takes this node out of the tunnel while it holds units and runs none
-    /// of them, `serves` false, so Cloudflare sends their visitors to the
-    /// other nodes' connectors, not to a proxy with nothing to serve them
-    /// with; the connectors a proxy upgrade stopped are held with them.
-    /// Puts it back once `serves` is true. Saves the state when it changes.
+    // Out of the tunnel while it holds units but runs none, so Cloudflare sends visitors elsewhere.
     async fn hold_tunnel(&mut self, serves: Option<bool>) -> Result<(), PassError> {
         match serves {
             Some(false) => {
@@ -559,12 +454,7 @@ impl Node {
         Ok(self.store.save(&self.state).await?)
     }
 
-    /// Notes that Meridian now speaks to this node as `server`. When that
-    /// is another server than before, this one deleted and joined again,
-    /// Meridian has none of its reports: every unit is applied again, which
-    /// keeps each container already made as asked, so its outcome and
-    /// address are reported, and the proxy's listener is sent again. The
-    /// caller saves the state.
+    // A new server id means this one was deleted and rejoined: apply and report everything again.
     fn joined_as(&mut self, server: Uuid) {
         if self.state.server.is_some_and(|was| was != server) {
             tracing::info!("joined again as server {server}: reporting every unit afresh");
@@ -576,13 +466,7 @@ impl Node {
         self.state.server = Some(server);
     }
 
-    /// Starts again each unit's container the host or Docker stopped,
-    /// [`revive::revive`]: its record says it is this node's still. Gives
-    /// the keys of the `units` whose service runs a container of another
-    /// version than the unit's, such as one an interrupted deploy left
-    /// running or one started by hand: [`Self::due`] deploys those again,
-    /// which keeps the right container and stops the others. Empty when the
-    /// containers can't be listed: the next pass looks again.
+    // Also gives the units whose service runs another version, which `due` deploys again.
     async fn revive(&self, units: &[Unit]) -> BTreeSet<String> {
         // A service moving off this node stays stopped.
         let apps: BTreeSet<&str> = self
@@ -611,10 +495,6 @@ impl Node {
         off_version(units, &containers)
     }
 
-    /// Whether `unit` needs applying: it is new or changed, its volume is
-    /// to be made from the data of the node it moves off, it failed and is
-    /// due for a retry, or it is among `off_version`, whose service runs
-    /// another version than its own.
     fn due(&self, unit: &Unit, off_version: &BTreeSet<String>) -> bool {
         if self.restore_due(unit) && self.state.units.get(&unit.key).is_none_or(retry_due) {
             return true;
@@ -637,13 +517,7 @@ impl Node {
         }
     }
 
-    /// A record for unit `key` that Meridian listed for removal but this
-    /// node has none of, such as one whose state was lost, or whose first
-    /// apply was cut short, so removing it takes any of its containers off
-    /// the host and reports it removed, which Meridian waits for: with the
-    /// deployment of its newest container, or 0 when none is left. None
-    /// when its containers can't be looked for, and none for a service a
-    /// `wanted` unit still runs, whose containers they are.
+    // Meridian waits for a removal report even when this node has no record, such as after lost state.
     async fn orphan(&self, key: &str, wanted: &BTreeSet<Uuid>) -> Option<UnitRecord> {
         let (app, _replica) = key.rsplit_once('-')?;
         let service = meridian_proto::container::service_of_app(app)
@@ -681,23 +555,13 @@ impl Node {
         })
     }
 
-    /// Makes sure the units' network is on the server's subnet with the
-    /// private DNS on it, [`Node::serve_network`], then the firewall,
-    /// [`Node::guard`], which lets the DNS's questions in from that
-    /// network's bridge. The firewall is applied even when the network
-    /// fails, so the isolation rules stay current: only the DNS's rules
-    /// wait, on the bridge last known. Units wait for both.
+    // The firewall applies even when the network fails, so isolation rules stay current.
     async fn apply_network(&mut self, subnet: Option<&str>) -> Result<(), PassError> {
         let network = self.serve_network(subnet).await;
         self.guard().await?;
         network
     }
 
-    /// Applies the firewall when the private DNS's bridge changed, and
-    /// again every [`FIREWALL_REAPPLY`]. Applying it unchanged again only
-    /// logs a failure: the rules still stand as they were. While the
-    /// private DNS listens on the units' network's gateway, its questions
-    /// come in from that network's bridge, which is named for it.
     async fn guard(&mut self) -> Result<(), PassError> {
         let bridge = self.gateway.map(|_| NETWORK);
         match &self.firewall_applied {
@@ -723,11 +587,6 @@ impl Node {
         Ok(())
     }
 
-    /// Makes sure the units' network is on this node's `subnet`, made there
-    /// before anything joins it, and the private DNS listens on its
-    /// gateway; with no subnet, on a server that isn't a node, stops the
-    /// private DNS. The private DNS that won't start is only logged, and
-    /// tried again next pass.
     async fn serve_network(&mut self, subnet: Option<&str>) -> Result<(), PassError> {
         let Some(subnet) = subnet else {
             self.gateway = None;
@@ -748,18 +607,13 @@ impl Node {
         Ok(())
     }
 
-    /// Deploys `unit`, one of the desired state's, and records how it went,
-    /// with where it is served from then; `offline` is what was saved of
-    /// that state. Fails only when the outcome can't be trusted: the node
-    /// is stopping, or the state can't be saved.
     async fn apply(&mut self, unit: &Unit, offline: &Offline) -> Result<(), PassError> {
         let fingerprint = unit.fingerprint.clone();
         let Target { app, reference, .. } = Target::new(unit);
         let previous = self.state.units.get(&unit.key);
         // Whatever served it still does while the new version starts.
         let address = previous.and_then(|record| record.address.clone());
-        // The image the last apply ran, such as a failed deployment's, which
-        // nothing else would ever remove.
+        // Nothing else would ever remove the last apply's image.
         let replaced = previous
             .and_then(|record| record.image.clone())
             .filter(|image| *image != reference);
@@ -779,8 +633,6 @@ impl Node {
             unit.image
         );
 
-        // A unit moving here with its volume makes it from the old node's
-        // data first.
         let restored = self.restore(unit).await;
         self.check_cancelled()?;
         self.store.save(&self.state).await?;
@@ -797,11 +649,9 @@ impl Node {
             .map_err(ApplyError::from),
             Err(err) => Err(err.into()),
         };
-        // Interrupted: the state stays as it was, so the next run applies
-        // the unit again.
+        // Interrupted: the state stays, so the next run applies the unit again.
         self.check_cancelled()?;
-        // Docker keeps it while a container uses it, such as the one still
-        // serving when this deploy failed, or one kept for a rollback.
+        // Docker keeps it while a container still uses it.
         if let Some(image) = replaced
             && let Err(err) = self.engine.remove_image(&image).await
         {
@@ -849,8 +699,6 @@ impl Node {
         Ok(self.store.save(&self.state).await?)
     }
 
-    /// The addresses on [`NETWORK`] of the running containers of each app
-    /// on this host. None when Docker can't say, which is logged.
     async fn serving(&self) -> Option<Serving> {
         let containers = match self
             .engine
@@ -899,14 +747,7 @@ impl Node {
         })
     }
 
-    /// With `serving`, what [`Node::serving`] found: reports each unit
-    /// whose serving address changed since it was reported, with the
-    /// status and error it was last reported with, failed ones too: the old
-    /// container of a unit whose last deploy failed still serves. Then
-    /// gives the private DNS every private name of `offline`'s units, by
-    /// project, with this node's copies, and the other nodes' copies, and
-    /// the project of each of this node's containers. Without `serving`,
-    /// nothing changes. The caller saves the state.
+    // Failed units are reported too: the old container still serves.
     async fn refresh(&mut self, offline: &Offline, serving: Option<&Serving>) {
         let Some(serving) = serving else {
             return;
@@ -939,10 +780,7 @@ impl Node {
         if self.gateway.is_none() {
             return;
         }
-        // Every unit's name, even one with no copy up here, in its project;
-        // and the project of each of its containers, old ones a deploy
-        // still holds too: the resolver answers a container only the names
-        // of its own project.
+        // The resolver answers a container only its own project's names.
         let mut local: BTreeMap<Uuid, BTreeMap<String, Vec<Ipv4Addr>>> = BTreeMap::new();
         let mut callers: HashMap<Ipv4Addr, Uuid> = HashMap::new();
         for (&service, private) in &offline.private {
@@ -962,11 +800,7 @@ impl Node {
         self.dns.update(&local, &offline.internal, callers).await;
     }
 
-    /// Takes a unit Meridian listed for removal off the host and forgets
-    /// it. A failure is recorded and retried later, across restarts too. A
-    /// unit whose app isn't a service's is only forgotten: its containers
-    /// and the proxy route are someone else's, such as Meridian's own on a
-    /// one-server install.
+    // A unit whose app isn't a service's is only forgotten: its containers are someone else's.
     async fn remove(&mut self, key: &str, mut record: UnitRecord) -> Result<(), PassError> {
         let removed = if record
             .app
@@ -980,8 +814,7 @@ impl Node {
         self.check_cancelled()?;
         match removed {
             Ok(()) => {
-                // A failed deployment's image, which no removed container
-                // took with it.
+                // A failed deployment's image, which no removed container took with it.
                 if let Some(image) = &record.image
                     && let Err(err) = self.engine.remove_image(image).await
                 {
@@ -1013,8 +846,6 @@ impl Node {
         Ok(())
     }
 
-    /// [`Node::apply_routes`] with `offline`'s. A failure is only logged:
-    /// the proxy keeps the routes it had, and the next pass tries again.
     async fn push_routes(&mut self, offline: &Offline) -> Result<(), PassError> {
         if let Err(err) = self.apply_routes(offline.mesh()).await {
             self.check_cancelled()?;
@@ -1023,10 +854,6 @@ impl Node {
         Ok(())
     }
 
-    /// Gives the proxy the mesh (the remote routes, the peers and the
-    /// region) when it changed, and notes the proxy's peer listener for the
-    /// next report. A node without a running proxy has nothing to give it
-    /// to: its first deploy, or its tunnel connector, makes one.
     async fn apply_routes(&mut self, mesh: Mesh) -> Result<(), ProxyError> {
         let Some(ip) = self.proxy().listener().await? else {
             return Ok(());
@@ -1050,9 +877,6 @@ impl Node {
     }
 }
 
-/// Whether a unit may be tried now: it didn't fail, or long enough ago.
-/// The keys of the `units` whose service has a running container among
-/// `containers` of another version than the unit's image.
 fn off_version(units: &[Unit], containers: &[Summary]) -> BTreeSet<String> {
     use meridian_proto::container::{APP_LABEL, VERSION_LABEL};
     let mut running: HashMap<&str, Vec<&str>> = HashMap::new();
@@ -1088,19 +912,13 @@ fn retry_due(record: &UnitRecord) -> bool {
     }
 }
 
-/// The running containers of each app on this host, as [`Node::serving`]
-/// found them.
 #[derive(Debug)]
 struct Serving {
-    /// The address of the container that serves each app: its newest
-    /// running one.
     newest: HashMap<String, Ipv4Addr>,
-    /// Every running container's address, by app.
     every: HashMap<String, Vec<Ipv4Addr>>,
 }
 
 impl Serving {
-    /// The address of the container that serves `app`.
     fn get(&self, app: &str) -> Option<&Ipv4Addr> {
         self.newest.get(app)
     }

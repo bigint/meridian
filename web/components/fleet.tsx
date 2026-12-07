@@ -12,17 +12,11 @@ type Labelled = {
   longitude?: number | null;
 };
 
-// Labels that say where a server is, shown in a column of their own.
 const PLACE_LABELS = ["city", "region", "country", "lat", "lng"];
 
-// How far from a Cloudflare location a server's coordinates may be and still
-// take its country.
 const NEAR_KM = 150;
 
-// The country a server is in, as an ISO alpha-2 code: its country label,
-// else its region label when that is an airport code Cloudflare has a
-// location at (blr, lhr), else the Cloudflare location near its coordinates.
-// "" when none says.
+// Country label, else a region that is a Cloudflare airport code, else the nearest Cloudflare location.
 export const countryOf = (server: Labelled): string => {
   const label = server.labels.country?.trim();
   if (label) return label.toUpperCase();
@@ -37,7 +31,6 @@ export const countryOf = (server: Labelled): string => {
   return "";
 };
 
-// Where a server is: its flag, its city, then its region.
 export const Place = ({ server }: { server: Labelled }) => {
   const city = server.labels.city;
   const region = server.labels.region;
@@ -54,7 +47,6 @@ export const Place = ({ server }: { server: Labelled }) => {
   );
 };
 
-// A server's labels as badges, but for the ones that say where it is.
 export const Labels = ({ labels }: { labels: Record<string, string> }) => {
   const entries = Object.entries(labels)
     .filter(([key]) => !PLACE_LABELS.includes(key))

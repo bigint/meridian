@@ -1,5 +1,4 @@
-//! `GET /agent/builds/{id}/source`: the commit's tarball, streamed from
-//! GitHub, so the builder never holds a GitHub token.
+//! Streamed from GitHub, so the builder never holds a GitHub token.
 
 use axum::body::Body;
 use axum::extract::{Path, State};

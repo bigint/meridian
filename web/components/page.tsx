@@ -5,10 +5,6 @@ import { cx } from "@/lib/cx";
 import { parameterize } from "@/lib/text";
 import { longTime, timeAgoInWords } from "@/lib/time";
 
-// Every page's head, the same everywhere: a tile with the page's icon (pages
-// of one thing: a project, a service, a server), the title, badges beside
-// it, a line of facts under it, and the actions (the children) at the far
-// end.
 export const PageHeader = ({
   title,
   icon,
@@ -19,7 +15,6 @@ export const PageHeader = ({
 }: {
   title: string;
   icon?: IconName;
-  // For names that are identifiers, such as a container's.
   mono?: boolean;
   badge?: React.ReactNode;
   meta?: React.ReactNode;
@@ -53,7 +48,6 @@ export const PageHeader = ({
   );
 };
 
-// A page's h1, as PageHeader and the pages outside the shell show it.
 export const PageTitle = ({
   mono = false,
   children
@@ -73,12 +67,10 @@ export const PageTitle = ({
   );
 };
 
-// A block of a page: a SectionHeader, then its content.
 export const Section = ({
   className,
   ...props
 }: {
-  // Layout only: margin, alignment.
   className?: string;
 } & React.ComponentProps<"section">) => {
   return (
@@ -86,8 +78,6 @@ export const Section = ({
   );
 };
 
-// A section's title line. Anything after the SectionTitle sits at the far
-// end, or with align="start" just after the title.
 export const SectionHeader = ({
   align = "between",
   children
@@ -107,7 +97,6 @@ export const SectionHeader = ({
   );
 };
 
-// A section's h2, with how many things it lists.
 export const SectionTitle = ({
   id,
   count,
@@ -129,7 +118,6 @@ export const SectionTitle = ({
   );
 };
 
-// A titled block of a page, labelled for screen readers by its heading.
 export const TitledSection = ({
   title,
   count,
@@ -152,8 +140,7 @@ export const TitledSection = ({
   );
 };
 
-// A small label: a kind, a role, a state. A tooltip carries information,
-// so a badge with one takes focus for the keyboard to read it.
+// A badge with a tooltip takes focus so the keyboard can read it.
 export const Badge = ({
   tone,
   mono,
@@ -176,8 +163,6 @@ export const Badge = ({
   );
 };
 
-// What a list or a section shows when it has nothing to show: a dashed box
-// around the same icon, title, text and action as EmptyPage.
 export const EmptyState = ({
   title,
   icon,
@@ -198,8 +183,6 @@ export const EmptyState = ({
   );
 };
 
-// What a whole page shows when there is nothing yet for it, such as no
-// projects or no servers. It stands in for the page's header too.
 export const EmptyPage = ({
   title,
   icon,
@@ -250,9 +233,7 @@ const Empty = ({
   );
 };
 
-// How long ago a time was, with the time in full (UTC) as a tooltip. It
-// takes focus, so the keyboard gets the tooltip, and screen readers hear
-// both. "never" when there is no time.
+// Takes focus so the keyboard gets the tooltip.
 export const TimeAgo = ({ time }: { time: string | null | undefined }) => {
   const date = time ? new Date(time) : null;
   if (!date || Number.isNaN(date.getTime())) {

@@ -1,6 +1,3 @@
-//! What every Meridian binary does the same way: says its version, logs,
-//! writes an error as one line, and stops on a signal.
-
 use std::error::Error;
 use std::io::{self, IsTerminal};
 use std::sync::OnceLock;
@@ -9,9 +6,7 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::MakeWriter;
 
-/// The release this is: `MERIDIAN_VERSION` as the process has it, which
-/// each image sets, else `dev`. Read at run time, never compiled in, so a
-/// release's build reuses the compile its commit already had on main.
+/// Read at run time, not compiled in, so a release build reuses main's compile.
 pub fn version() -> &'static str {
     static VERSION: OnceLock<String> = OnceLock::new();
     VERSION.get_or_init(|| {
@@ -23,18 +18,13 @@ pub fn version() -> &'static str {
     })
 }
 
-/// How a process that a second signal stopped exits: 128 + SIGINT, as a
-/// shell reports an interrupted command.
+/// 128 + SIGINT, as a shell reports an interrupted command.
 pub const EXIT_INTERRUPTED: i32 = 130;
 
-/// How a process exits on a setting that a restart can't fix (`EX_CONFIG`):
-/// the installer's units don't restart it.
+/// `EX_CONFIG`: the installer's units don't restart on it.
 pub const EXIT_CONFIG: u8 = 78;
 
-/// `err` and each of its sources, joined by `: `, for places that need one
-/// line: error bodies, log fields, health and the CLI's output. A source
-/// whose message the line already ends with (some errors print their source
-/// too) is said once.
+/// A source whose message the line already ends with is said once.
 pub fn report(err: &(dyn Error + 'static)) -> String {
     let mut out = err.to_string();
     let mut source = err.source();
@@ -49,22 +39,16 @@ pub fn report(err: &(dyn Error + 'static)) -> String {
     out
 }
 
-/// The log target written whatever the level: what a person must see to
-/// get in, such as where the setup code is.
+/// Written whatever the level: what a person must see to get in.
 pub const ANNOUNCE: &str = "announce";
 
-/// How a process writes its logs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogFormat {
-    /// Text in colour, for a person at a terminal.
     Text,
-    /// One flat JSON object a line, for journald, `docker logs` and log
-    /// shippers.
     Json,
 }
 
 impl LogFormat {
-    /// Text when `stream` is a terminal, else JSON.
     pub fn of(stream: &impl IsTerminal) -> Self {
         if stream.is_terminal() {
             Self::Text
@@ -74,17 +58,11 @@ impl LogFormat {
     }
 }
 
-/// Installs the process's logger on stdout, in [`LogFormat::of`] stdout.
-/// See [`init_tracing_to`].
 pub fn init_tracing(default: &str) {
     init_tracing_to(io::stdout, LogFormat::of(&io::stdout()), default);
 }
 
-/// Installs the process's logger, writing to `writer` in `format`. Its
-/// filter is `RUST_LOG` when that is set and valid, else `default`
-/// (directives such as `info` or `info,meridian=debug`); [`ANNOUNCE`] is
-/// written at info either way. Panics are logged through it too. Call it
-/// once, first thing.
+/// Call once, first thing; panics are logged through it too.
 pub fn init_tracing_to<W>(writer: W, format: LogFormat, default: &str)
 where
     W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
@@ -118,11 +96,7 @@ where
     }));
 }
 
-/// A future that resolves on the first SIGINT or SIGTERM, for a graceful
-/// shutdown. Once it has, a second one exits the process at once with
-/// [`EXIT_INTERRUPTED`], so a shutdown that hangs can still be stopped: the
-/// handlers replace the signals' default action for the process's life.
-/// Call it inside a Tokio runtime; it listens from the call on.
+/// A second signal exits at once with `EXIT_INTERRUPTED`, so a hung shutdown can still be stopped.
 pub fn shutdown_signal() -> io::Result<impl Future<Output = ()> + Send + 'static> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;

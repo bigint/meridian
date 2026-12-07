@@ -6,8 +6,6 @@ import { formatNumber, sentenceCase } from "@/lib/text";
 
 type Tunnel = components["schemas"]["CloudflareTunnel"];
 
-// How Cloudflare's word for a tunnel looks. A word we don't know, or none yet,
-// is quiet.
 const states: Record<string, Omit<Look, "label">> = {
   healthy: { tone: "ok", icon: "in_sync" },
   degraded: { tone: "warn", icon: "warn" },
@@ -15,8 +13,6 @@ const states: Record<string, Omit<Look, "label">> = {
   inactive: { tone: "mute", icon: "unknown" }
 };
 
-// The Cloudflare card's tunnel rows. No tunnel is a normal state: Meridian
-// makes it once a token is saved.
 export const TunnelFacts = ({ tunnel }: { tunnel: Tunnel | null }) => {
   if (!tunnel) {
     return (

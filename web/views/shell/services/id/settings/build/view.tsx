@@ -3,8 +3,6 @@ import { Field, Hint } from "@/components/ui/field";
 import { useService, useServiceCrumbs } from "../../frame";
 import { SectionForm } from "../section-form";
 
-// A service's settings · Build: how its image is made and started.
-// Saving stages it for the next deploy.
 export const ServiceBuildView = () => {
   const service = useService();
   useServiceCrumbs(

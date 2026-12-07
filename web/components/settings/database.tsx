@@ -13,7 +13,6 @@ import { totalOf } from "./storage";
 type Postgres = components["schemas"]["PostgresHealth"];
 type ClickHouse = components["schemas"]["ClickHouseHealth"];
 
-// Health says whether a database answers.
 const Health = ({ ready }: { ready: boolean }) => {
   if (!ready) {
     return (
@@ -31,11 +30,8 @@ const Health = ({ ready }: { ready: boolean }) => {
   );
 };
 
-// What a fact shows before the database has answered it.
 const unknown = <NoValue label="Unknown" />;
 
-// PostgresCard is the Postgres Meridian keeps its records in: whether it
-// answers, its version and how big it is.
 export const PostgresCard = ({ pg }: { pg: Postgres }) => {
   return (
     <Card
@@ -74,9 +70,6 @@ export const PostgresCard = ({ pg }: { pg: Postgres }) => {
   );
 };
 
-// ClickHouseCard is the ClickHouse Meridian keeps history in: whether it
-// answers, its version and how big it is, with Retention to change how
-// long it keeps data.
 export const ClickHouseCard = ({ ch }: { ch: ClickHouse }) => {
   const [editing, setEditing] = useState(false);
   return (
@@ -96,8 +89,7 @@ export const ClickHouseCard = ({ ch }: { ch: ClickHouse }) => {
           </>
         }
       >
-        {/* Into the header's padding, so the header is as tall as
-            Postgres's beside it and their facts line up. */}
+        {/* Into the header's padding so it lines up with Postgres's beside it. */}
         <Button
           type="button"
           size="small"

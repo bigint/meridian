@@ -20,9 +20,6 @@ import { NodeLinks } from "./node-links";
 
 type Service = components["schemas"]["ServiceDetail"];
 
-// What a rollback to deployment `to` throws away besides what runs: the
-// staged settings, and the variables saved since the last deploy, which go
-// back to `to`'s. Empty when nothing would be lost.
 const rollbackLosses = (service: Service, to: string): string[] => {
   const lost: string[] = [];
   const names = staged(service.settings, service.draft);
@@ -40,8 +37,6 @@ const rollbackLosses = (service: Service, to: string): string[] => {
   return lost;
 };
 
-// A button that rolls service back to deployment `to`, after asking. The
-// question says what comes back and, as a danger, what is lost for good.
 export const RollbackButton = ({
   service,
   to,
@@ -78,8 +73,6 @@ export const RollbackButton = ({
   );
 };
 
-// The deployment that runs now: what it is, where it runs, how long it took
-// from being asked for to being live, and a way back to the one before.
 export const ActiveDeployment = ({
   service,
   active,

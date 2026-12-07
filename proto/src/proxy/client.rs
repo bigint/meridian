@@ -1,6 +1,3 @@
-//! The control API's client side, used by meridian-node and the proxy's
-//! `list`: one HTTP/1 connection over the Unix socket per call.
-
 use std::io;
 use std::path::PathBuf;
 
@@ -17,7 +14,6 @@ use super::{DeployRequest, ErrorBody, Mesh, Service};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ControlError {
-    /// The proxy refused the call; `message` is its reason, shown as is.
     #[error("{message}")]
     Server { status: StatusCode, message: String },
     #[error("{method} {path}: {status}")]
@@ -48,36 +44,28 @@ impl ControlClient {
         Self { socket }
     }
 
-    /// Health-checks `req.target`, switches `name` to it, and drains the
-    /// target it replaced.
     pub async fn deploy(&self, name: &str, req: &DeployRequest) -> Result<(), ControlError> {
         let path = format!("/services/{}", escape_segment(name));
         self.call(Method::PUT, &path, Some(req)).await.map(drop)
     }
 
-    /// Stops routing `name`, and drains its target.
     pub async fn remove(&self, name: &str) -> Result<(), ControlError> {
         let path = format!("/services/{}", escape_segment(name));
         self.call::<()>(Method::DELETE, &path, None).await.map(drop)
     }
 
-    /// Every routed service, sorted by name.
     pub async fn list(&self) -> Result<Vec<Service>, ControlError> {
         decode(&self.call::<()>(Method::GET, "/services", None).await?)
     }
 
-    /// The id meridian-node made the proxy with, [`super::INSTANCE_ENV`];
-    /// empty for one made without.
     pub async fn instance(&self) -> Result<String, ControlError> {
         decode(&self.call::<()>(Method::GET, "/instance", None).await?)
     }
 
-    /// Replaces the remote routes, the peers and the region.
     pub async fn set_mesh(&self, mesh: &Mesh) -> Result<(), ControlError> {
         self.call(Method::PUT, "/mesh", Some(mesh)).await.map(drop)
     }
 
-    /// Makes one call and returns the body of a 2xx answer.
     async fn call<T: Serialize + ?Sized>(
         &self,
         method: Method,
@@ -132,8 +120,7 @@ fn decode<T: DeserializeOwned>(bytes: &Bytes) -> Result<T, ControlError> {
     serde_json::from_slice(bytes).map_err(ControlError::Decode)
 }
 
-/// Percent-encodes `segment` for one path segment, so the proxy can refuse a bad
-/// name by name rather than the request failing to build.
+/// So the proxy can refuse a bad name rather than the request failing to build.
 fn escape_segment(segment: &str) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = String::with_capacity(segment.len());

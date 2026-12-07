@@ -1,6 +1,3 @@
-//! A volume's data in and out of a container, as a tar archive: how a
-//! service with a volume takes its data to another node.
-
 use std::time::Duration;
 
 use bollard::models::{ContainerCreateBody, HostConfig, Mount, MountType, MountVolumeOptions};
@@ -14,7 +11,6 @@ use futures_util::{Stream, StreamExt as _};
 use super::{DockerError, Engine, api, short, status};
 
 impl Engine {
-    /// Where container `id` mounts volume `volume`; none when it doesn't.
     pub async fn mount_of(&self, id: &str, volume: &str) -> Result<Option<String>, DockerError> {
         let found = match self
             .docker
@@ -33,8 +29,7 @@ impl Engine {
             .and_then(|mount| mount.destination))
     }
 
-    /// The contents of directory `path` in container `id`, as a tar
-    /// archive whose entries are named `./…`, the directory itself first.
+    // Entries are named `./…`, the directory itself first.
     pub fn archive(
         &self,
         id: &str,
@@ -49,9 +44,7 @@ impl Engine {
             .map(move |chunk| chunk.map_err(|err| api(action.clone(), err)))
     }
 
-    /// Unpacks the tar archive `tar` into directory `path` of container
-    /// `id`, each entry with the owner it has in the archive. However long
-    /// it takes: Docker answers once all of it is unpacked.
+    // No timeout: Docker answers once all of it is unpacked.
     pub async fn unpack(
         &self,
         id: &str,
@@ -71,9 +64,6 @@ impl Engine {
             .map_err(|err| api(format!("unpack into {path} of {}", short(id)), err))
     }
 
-    /// Creates container `name` from `image`, never to be started, with
-    /// volume `volume` at `path`, as it is: a way into the volume to unpack
-    /// data. Gives its id.
     pub async fn create_holder(
         &self,
         name: &str,

@@ -15,11 +15,7 @@ const KEYS = ["ArrowLeft", "ArrowRight", "Home", "End", "Escape"];
 
 type Hover = { t: number; keys: boolean } | null;
 
-// The hovered time over the plot, with its cursor and readout: from the
-// pointer, or from the arrow keys once the plot has focus (Home and End jump
-// to the ends, Escape lets go), read out to screen readers too. Its own
-// component, so moving the pointer redraws only the cursor, and only when
-// the pointer reaches another time.
+// Its own component, so moving the pointer redraws only the cursor.
 export const HoverLayer = ({
   plot,
   height: H,
@@ -36,8 +32,7 @@ export const HoverLayer = ({
   const [hover, setHover] = useState<Hover>(null);
   const layer = useRef<HTMLDivElement>(null);
   const { x, times } = plot;
-  // The listeners read the plot drawn last, so they are added once rather
-  // than again with every new answer.
+  // The listeners read the latest plot through a ref, so they are added once.
   const latest = useRef({ x, times });
   useLayoutEffect(() => {
     latest.current = { x, times };
@@ -59,7 +54,6 @@ export const HoverLayer = ({
       }
       if (best == null) return;
       const t = best;
-      // The same time as now: no new state, so nothing redraws.
       setHover((h) => (h && !h.keys && h.t === t ? h : { t, keys: false }));
     };
     const leave = () => setHover((h) => (h?.keys ? h : null));
@@ -143,8 +137,6 @@ export const HoverLayer = ({
   );
 };
 
-// The hovered time's values, beside the cursor: to its right on the left
-// half of the plot, to its left on the right half.
 const Readout = ({
   at,
   time,

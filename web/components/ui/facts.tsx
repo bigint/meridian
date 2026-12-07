@@ -1,12 +1,9 @@
 import { cx } from "@/lib/cx";
 
-// Terms and their values: <dt> and <dd> pairs, the terms as wide as the
-// longest of them.
 export const Facts = ({
   className,
   ...props
 }: {
-  // Layout only: margin.
   className?: string;
 } & React.ComponentProps<"dl">) => {
   return (

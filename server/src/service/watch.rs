@@ -1,20 +1,7 @@
-//! Watch paths: which of a repository's files a push must change for a
-//! repository service to deploy, so a push to a monorepo deploys only the
-//! services it touches.
-//!
-//! The patterns are gitignore's, in part: `*` and `?` match within one
-//! path segment, `**` any number of segments; a pattern with no slash, or
-//! only a trailing one, matches at any depth, one with another slash from
-//! the repository's root; a pattern that matches a directory matches
-//! everything in it; and `!` before a pattern excludes what it matches.
-//! The last pattern a file matches decides. What gitignore has beyond that,
-//! `#` comments, `\` escapes and `[…]` character classes, is refused
-//! ([`unsupported`]) rather than read as something else.
+//! Gitignore patterns, in part: `#`, `\` escapes and `[…]` classes are refused rather than misread.
 
 use super::Settings;
 
-/// What gitignore syntax a watch path uses that watch paths don't have, if
-/// any.
 pub(super) fn unsupported(pattern: &str) -> Option<&'static str> {
     if pattern.starts_with('#') {
         Some("can't start with #: watch paths have no comments")
@@ -28,9 +15,7 @@ pub(super) fn unsupported(pattern: &str) -> Option<&'static str> {
 }
 
 impl Settings {
-    /// The patterns a push must change a file of to deploy: the watch
-    /// paths; else everything under the root directory, the build's
-    /// context and all a build sees; empty when every push deploys.
+    /// Else everything under the root directory, the build's context; empty when every push deploys.
     pub fn watch_patterns(&self) -> Vec<String> {
         if !self.watch_paths.is_empty() {
             return self.watch_paths.clone();
@@ -53,8 +38,6 @@ impl Settings {
     }
 }
 
-/// Whether a push that changed `files`, paths from the repository's root,
-/// changed one `patterns` watch.
 pub fn watches(patterns: &[String], files: &[String]) -> bool {
     let patterns: Vec<Pattern> = patterns.iter().map(|p| Pattern::new(p)).collect();
     files.iter().any(|file| {
@@ -67,7 +50,6 @@ pub fn watches(patterns: &[String], files: &[String]) -> bool {
     })
 }
 
-/// One pattern, split into segments.
 struct Pattern<'a> {
     negated: bool,
     segments: Vec<&'a str>,
@@ -95,14 +77,11 @@ impl<'a> Pattern<'a> {
         Self { negated, segments }
     }
 
-    /// Whether the pattern matches `path`, or a directory it is in.
     fn matches(&self, path: &[&str]) -> bool {
         !self.segments.is_empty() && (1..=path.len()).any(|end| glob(&self.segments, &path[..end]))
     }
 }
 
-/// Whether the pattern's segments match the path's, `**` matching any
-/// number of them.
 fn glob(pattern: &[&str], path: &[&str]) -> bool {
     match pattern.split_first() {
         None => path.is_empty(),
@@ -113,11 +92,10 @@ fn glob(pattern: &[&str], path: &[&str]) -> bool {
     }
 }
 
-/// Whether one segment's pattern, with `*` and `?`, matches `name`.
 fn segment(pattern: &str, name: &str) -> bool {
     let (p, n): (Vec<char>, Vec<char>) = (pattern.chars().collect(), name.chars().collect());
     let (mut pi, mut ni) = (0, 0);
-    // Where the last `*` was, and how much of the name it had taken.
+    // The last `*` and how much of the name it took, to backtrack to.
     let mut star: Option<(usize, usize)> = None;
     while ni < n.len() {
         match p.get(pi) {

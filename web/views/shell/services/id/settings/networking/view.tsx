@@ -3,8 +3,6 @@ import { Field } from "@/components/ui/field";
 import { useService, useServiceCrumbs } from "../../frame";
 import { Pair, SectionForm } from "../section-form";
 
-// A service's settings · Networking: the port its requests go to.
-// Saving stages it for the next deploy.
 export const ServiceNetworkingView = () => {
   const service = useService();
   useServiceCrumbs(

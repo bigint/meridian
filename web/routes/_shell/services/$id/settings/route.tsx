@@ -6,8 +6,6 @@ import {
 } from "@/components/settings/layout";
 import { useIdParam } from "@/lib/navigation";
 
-// A service's settings sections, each a page of its own, in Railway's
-// order; the first opens.
 const sections: SettingsSection[] = [
   ["source", "Source", "git_host"],
   ["build", "Build", "build"],
@@ -17,8 +15,6 @@ const sections: SettingsSection[] = [
   ["danger", "Danger zone", "trash"]
 ];
 
-// A service's settings: the section nav around every section. Saving a
-// staged section stages it, and the banner above deploys what is staged.
 const Layout = () => {
   return (
     <SettingsFrame

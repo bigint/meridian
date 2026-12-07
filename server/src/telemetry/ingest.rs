@@ -1,8 +1,4 @@
-//! `POST /agent/telemetry?table=<table>`: one table's batch of rows from an
-//! agent, gzipped NDJSON, stamped with the agent's server and inserted into
-//! ClickHouse. The batch id in `X-Meridian-Batch` makes a retry a no-op.
-//! Every refusal carries a code the agent acts on (`meridian-proto`'s
-//! `TelemetryCode`): retry later, drop the batch, or stop collecting.
+//! The batch id in `X-Meridian-Batch` makes a retry a no-op.
 
 use std::io::Read as _;
 use std::sync::Arc;
@@ -29,22 +25,16 @@ use crate::api::AppState;
 use crate::clickhouse::ClickHouseError;
 use crate::join::bearer;
 
-/// What the endpoint keeps between requests: the ids it has looked up.
 #[derive(Debug, Default)]
 pub struct Ingest {
     resolver: Resolver,
 }
 
-/// How long an agent waits before sending again while history is down, and
-/// while its server isn't known yet.
 const RETRY_DOWN: u64 = 10;
 const RETRY_UNKNOWN: u64 = 15;
 
-/// Why a request can't be taken, as the agent hears it.
 enum Refusal {
-    /// A status and no body: 401 for a bad token, 500 for a failure here.
     Empty(StatusCode),
-    /// A status, a code, and how long to wait when it is worth retrying.
     Code(StatusCode, TelemetryCode, Option<u64>),
 }
 
@@ -82,14 +72,12 @@ impl Refusal {
         )
     }
 
-    /// A failure here, logged: the agent retries.
     fn failed(what: &'static str, err: &(dyn std::error::Error + 'static)) -> Self {
         tracing::error!(error = report(err), "{what}");
         Self::Empty(StatusCode::INTERNAL_SERVER_ERROR)
     }
 }
 
-/// The handler.
 pub async fn receive(
     State(state): State<AppState>,
     Extension(ingest): Extension<Arc<Ingest>>,
@@ -104,7 +92,6 @@ pub async fn receive(
     }
 }
 
-/// Takes a batch and returns how many rows it skipped as invalid.
 async fn take(
     state: &AppState,
     ingest: &Ingest,
@@ -176,9 +163,6 @@ async fn take(
     Ok(converted.skipped)
 }
 
-/// The server a request's rows belong to: the token's own. While there is
-/// none the agent keeps the batch (503). A machine that is another
-/// server's, or a deleted server, is refused (403).
 async fn server_for(
     state: &AppState,
     token: &AgentToken,
@@ -207,25 +191,21 @@ async fn server_for(
     Ok(Ok(server.id))
 }
 
-/// How a failed insert is answered.
 fn insert_failed(table: Table, err: &ClickHouseError) -> Refusal {
     match err.root() {
         ClickHouseError::Unavailable => Refusal::unavailable(),
         _ if err.is_refused() => {
-            // ClickHouse took the request and refused its rows: retrying
-            // can't help, so the agent drops the batch.
+            // ClickHouse refused the rows: retrying can't help, so the agent drops the batch.
             tracing::warn!(table = %table, error = report(err), "telemetry rows refused");
             Refusal::bad_body()
         }
         _ => {
-            // ClickHouse didn't answer: the agent retries.
             tracing::warn!(table = %table, error = report(err), "telemetry insert failed");
             Refusal::unavailable()
         }
     }
 }
 
-/// The gzipped body, unpacked, at most [`MAX_TELEMETRY_BYTES`] either way.
 async fn read_body(body: Body) -> Result<Vec<u8>, Refusal> {
     let too_large = || Refusal::code(StatusCode::PAYLOAD_TOO_LARGE, TelemetryCode::TooLarge);
     let raw = match Limited::new(body, MAX_TELEMETRY_BYTES).collect().await {
@@ -258,15 +238,12 @@ fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> &'a str {
         .unwrap_or_default()
 }
 
-/// The first value of `name` in a query string.
 fn form_value(query: Option<&str>, name: &str) -> Option<String> {
     url::form_urlencoded::parse(query?.as_bytes())
         .find(|(key, _)| key == name)
         .map(|(_, value)| value.into_owned())
 }
 
-/// Whether `id` is a batch id: 1 to 64 letters, digits, dashes and
-/// underscores.
 fn batch_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_BATCH_ID_BYTES

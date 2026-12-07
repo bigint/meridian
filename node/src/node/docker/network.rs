@@ -1,5 +1,3 @@
-//! The bridge network units share.
-
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
 
@@ -9,16 +7,7 @@ use bollard::query_parameters::InspectNetworkOptions;
 use super::{DockerError, Engine, api, status};
 
 impl Engine {
-    /// Makes bridge network `name` unless it exists, with its bridge on the
-    /// host named `name` too, and returns its IPv4 gateway, the bridge's own
-    /// address on the host; none when Docker gives it none. With a subnet
-    /// the network is made on it, and one already on another subnet is an
-    /// error: Docker can't move a network. With none, a missing one is made
-    /// on Docker's own pool, which is only right on a server that isn't a
-    /// node: on a node, each pass makes the network on its subnet before
-    /// anything joins it. One made on a subnet has the tailnet's MTU,
-    /// [`TAILNET_MTU`], so a container's packet for another node fits
-    /// `tailscale0` whole.
+    // Docker can't move a network, so one on another subnet is an error.
     pub async fn ensure_network(
         &self,
         name: &str,
@@ -85,17 +74,11 @@ impl Engine {
     }
 }
 
-/// The network option that names its bridge on the host.
 const BRIDGE_NAME: &str = "com.docker.network.bridge.name";
-/// Docker's option for a bridge network's MTU.
 const MTU_OPTION: &str = "com.docker.network.driver.mtu";
-/// The MTU of `tailscale0`, which the units' network takes, as the
-/// installer makes it too: Tailscale doesn't clamp TCP's segment size for a
-/// subnet's traffic, and a larger packet would be cut in two or dropped on
-/// its way to another node.
+// Tailscale doesn't clamp MSS for subnet traffic, so larger packets get split or dropped.
 const TAILNET_MTU: &str = "1280";
 
-/// A network's address pools, as its IPAM says.
 fn configs(network: NetworkInspect) -> Vec<IpamConfig> {
     network
         .ipam
@@ -103,8 +86,6 @@ fn configs(network: NetworkInspect) -> Vec<IpamConfig> {
         .unwrap_or_default()
 }
 
-/// The first IPv4 gateway among a network's pools; for a pool that names
-/// none, the first address of its subnet, where Docker puts the bridge.
 fn gateway(configs: &[IpamConfig]) -> Option<Ipv4Addr> {
     configs.iter().find_map(|config| {
         config
@@ -115,23 +96,17 @@ fn gateway(configs: &[IpamConfig]) -> Option<Ipv4Addr> {
     })
 }
 
-/// The first host address of IPv4 subnet `a.b.c.d/len`: Docker's default
-/// gateway.
 fn first_host(subnet: &str) -> Option<Ipv4Addr> {
     let (network, _) = hosts(subnet)?;
     Some(Ipv4Addr::from_bits(network + 1))
 }
 
-/// The last host address of IPv4 subnet `a.b.c.d/len`, the one before its
-/// broadcast: the last Docker hands out on its own, since it gives each
-/// container the lowest free address.
+// Docker hands out the lowest free address, so this is the last it would pick.
 pub fn last_host(subnet: &str) -> Option<Ipv4Addr> {
     let (network, len) = hosts(subnet)?;
     Some(Ipv4Addr::from_bits(network | ((u32::MAX >> len) - 1)))
 }
 
-/// IPv4 subnet `a.b.c.d/len` as its network's bits and `len`, for one with
-/// host addresses beside its network and broadcast.
 fn hosts(subnet: &str) -> Option<(u32, u32)> {
     let (network, len) = subnet.split_once('/')?;
     let network: Ipv4Addr = network.parse().ok()?;
@@ -139,6 +114,5 @@ fn hosts(subnet: &str) -> Option<(u32, u32)> {
     if len >= 31 {
         return None;
     }
-    // The network's own bits, whatever host bits `subnet` names.
     Some((network.to_bits() & !(u32::MAX >> len), len))
 }

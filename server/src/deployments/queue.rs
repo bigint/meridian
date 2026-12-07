@@ -1,5 +1,3 @@
-//! Queueing a deployment of a service as it is set now.
-
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -12,23 +10,16 @@ use crate::service::{self, SourceKind};
 use crate::store::Store;
 use crate::vault::Vault;
 
-/// What to deploy.
 #[derive(Clone, Debug)]
 pub struct Request<'a> {
     pub service_id: Uuid,
     pub kind: Kind,
-    /// The commit, for a repository service.
     pub sha: Option<&'a str>,
-    /// The commit's message.
     pub message: Option<&'a str>,
-    /// For an image service, its image pinned to the digest its tag names,
-    /// as `registry::pin` read it just now, outside the transaction.
     pub image: Option<&'a str>,
-    /// Who asked; `None` is Meridian itself, for a push.
     pub actor: Option<Uuid>,
 }
 
-/// [`queue_tx`] in a write transaction of its own.
 pub async fn queue(
     store: &Store,
     vault: &Vault,
@@ -41,15 +32,6 @@ pub async fn queue(
     Ok(deployment)
 }
 
-/// Snapshots the service's settings and variables into a new deployment and
-/// cancels the service's other queued ones. A repository service's
-/// deployment is queued for a builder, and its commit, the branch's head as
-/// just read, becomes the service's last head; an image service's goes
-/// straight to deploying, with the request's pinned image, which becomes
-/// its last head, so every node runs the same image and a rollback runs it
-/// again, and it replaces the service's older deploying ones. A pinned
-/// image that isn't the settings' image pinned, since they changed after it
-/// was read, is [`DeployError::SourceChanged`]. Pass a write transaction.
 pub async fn queue_tx(
     conn: &mut PgConnection,
     vault: &Vault,
@@ -59,11 +41,7 @@ pub async fn queue_tx(
     enqueue(conn, vault, request, true, now).await
 }
 
-/// [`queue_tx`], which keeps the commit, or the pinned image, as the
-/// service's last head only when it is the `branch_head`. A build of a
-/// commit some deployment already has leaves the last head alone: it may be
-/// older than the branch's, and the poller would take the branch's as a new
-/// push.
+/// Builds of an older commit leave the last head alone, or the poller would take the branch head as a new push.
 pub(super) async fn enqueue(
     conn: &mut PgConnection,
     vault: &Vault,
@@ -107,8 +85,6 @@ pub(super) async fn enqueue(
     .await?;
     row::cancel_queued(&mut *conn, svc.id, Some(deployment.id), now).await?;
     if status == Status::Deploying {
-        // A newer image replaces older ones not yet running, as a build's
-        // does when it lands.
         row::cancel_older_deploying(&mut *conn, svc.id, deployment.id, now).await?;
     }
     if branch_head && let Some(head) = head {

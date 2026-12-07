@@ -1,7 +1,3 @@
-//! The host's own numbers: CPU, memory and load from the host's `/proc`,
-//! mounted into the agent at `/host/proc`, its network counters, and its
-//! disk by statfs.
-
 mod disk;
 mod proc;
 
@@ -16,16 +12,11 @@ use crate::agent::docker::round_to;
 use proc::{CpuTimes, Malformed};
 
 const HOST_PROC: &str = "/host/proc";
-/// A file bind-mounted from the host, which on an ordinary machine sits on
-/// the root filesystem.
+/// Bind-mounted from the host, so on an ordinary machine it sits on the root filesystem.
 const HOST_DISK_PATH: &str = "/host/etc/hostname";
-/// When that sits on a tmpfs (Docker-in-Docker): the agent's own root, an
-/// overlay whose statfs reports the filesystem under Docker's data root.
+/// For Docker-in-Docker: the agent's overlay root reports the filesystem under Docker's data root.
 const ROOT_DISK_PATH: &str = "/";
-/// The host's network counters. `/host/proc/net` links to `self/net`, the
-/// agent's own namespace, so the host's init process is read instead. There
-/// is no fallback: the agent's bridge reported as the host's traffic would
-/// be wrong without looking wrong.
+/// `/host/proc/net` is the agent's own namespace, so read init's; no fallback, as the bridge's would be silently wrong.
 const NET_DEV: &str = "1/net/dev";
 const MAX_PROC_FILE: u64 = 1 << 20;
 
@@ -43,8 +34,7 @@ pub enum HostError {
     Malformed(#[from] Malformed),
 }
 
-/// Reads the host's `/proc`. CPU is a rate, so it remembers the previous
-/// reading; each user (the live sampler, the collector) has its own.
+/// CPU is a rate, so it keeps the previous reading; each user has its own.
 #[derive(Debug)]
 pub struct HostMetrics {
     proc: PathBuf,
@@ -59,13 +49,10 @@ impl HostMetrics {
         }
     }
 
-    /// Takes the baseline the next sample's CPU rate is measured from.
     pub async fn reset(&mut self) {
         self.prev = self.read_stat().await.ok().map(|(times, _)| times);
     }
 
-    /// The host now; none when `/proc` isn't mounted or can't be read, and
-    /// for the one sample that has no baseline yet.
     pub async fn sample(&mut self) -> Option<HostStats> {
         let Ok((cur, cores)) = self.read_stat().await else {
             self.prev = None;
@@ -97,7 +84,6 @@ impl HostMetrics {
         })
     }
 
-    /// The bytes the host's interfaces have received and sent.
     pub async fn read_net(&self) -> Result<(u64, u64), HostError> {
         Ok(proc::parse_net_dev(&self.read(NET_DEV).await?)?)
     }
@@ -111,7 +97,6 @@ impl HostMetrics {
     }
 }
 
-/// The host's memory now; none when `/proc` isn't mounted or can't be read.
 pub async fn memory() -> Option<HostMemory> {
     let meminfo = read_limited(&Path::new(HOST_PROC).join("meminfo"))
         .await
@@ -123,8 +108,6 @@ pub async fn memory() -> Option<HostMemory> {
     })
 }
 
-/// The host's disk: the filesystem under the host's `/etc/hostname`, else
-/// the agent's own root.
 async fn disk_usage() -> Option<disk::Usage> {
     tokio::task::spawn_blocking(|| {
         [HOST_DISK_PATH, ROOT_DISK_PATH]

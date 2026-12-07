@@ -1,6 +1,3 @@
-//! Sending a request to GitHub's API as the App or one of its installations,
-//! and its failures as messages people can read.
-
 use std::time::Duration;
 
 use meridian_proto::runtime::{report, version};
@@ -14,35 +11,28 @@ use url::Url;
 use super::app::As;
 use super::{GitError, GitErrorKind, GitHub, same_origin, split_repo};
 
-/// How long a connection to GitHub may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-/// How long a whole API request may take, its answer's body included.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
-/// How long a tarball download waits for its answer's headers. The body has
-/// no timeout: a large repository takes as long as it takes.
+/// The body has no timeout: a large repository takes as long as it takes.
 const DOWNLOAD_HEADER_TIMEOUT: Duration = Duration::from_secs(30);
-/// The most redirects followed.
 const MAX_REDIRECTS: usize = 10;
 
 #[derive(Debug, thiserror::Error)]
 enum RedirectError {
     #[error("stopped after {MAX_REDIRECTS} redirects")]
     TooMany,
-    /// The credentials go with every request the API client sends, so a
-    /// redirect elsewhere would carry them there.
+    /// Credentials go with every API request, so a redirect elsewhere would carry them.
     #[error("refused a redirect to another host")]
     OtherHost,
 }
 
-/// The HTTP clients the GitHub client sends with.
 #[derive(Clone, Debug)]
 pub(super) struct Clients {
-    /// API calls: redirects only to where they came from.
+    /// Redirects only to the same origin.
     api: Client,
-    /// The tarball call, whose redirect is a pre-signed download URL fetched
-    /// without credentials.
+    /// Its redirect is a pre-signed download URL, fetched without credentials.
     api_no_redirect: Client,
-    /// Downloads, with no credentials and no overall timeout.
+    /// No credentials and no overall timeout.
     download: Client,
 }
 
@@ -80,14 +70,12 @@ fn same_origin_only(attempt: Attempt<'_>) -> reqwest::redirect::Action {
     }
 }
 
-/// An answer, its body read.
 struct Reply {
     status: StatusCode,
     headers: HeaderMap,
     body: Vec<u8>,
 }
 
-/// The `message` of a JSON error answer.
 fn message(body: &[u8]) -> String {
     #[derive(Deserialize)]
     struct Body {
@@ -97,7 +85,6 @@ fn message(body: &[u8]) -> String {
     serde_json::from_slice::<Body>(body).map_or_default(|b| b.message)
 }
 
-/// The URL of the `rel="next"` page in a `Link` header.
 pub(super) fn next_page(link: &str) -> Option<Url> {
     link.split(',').find_map(|part| {
         let (target, params) = part.split_once(';')?;
@@ -109,11 +96,8 @@ pub(super) fn next_page(link: &str) -> Option<Url> {
     })
 }
 
-/// The most of one answer Meridian reads: a page of repositories or
-/// branches is far smaller, and anything bigger isn't an answer it wants.
 const MAX_BODY: usize = 16 << 20;
 
-/// The answer's body, failing once it passes [`MAX_BODY`].
 async fn read_capped(url: &Url, mut response: reqwest::Response) -> Result<Vec<u8>, GitError> {
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| unanswered(url, e))? {
@@ -128,13 +112,10 @@ async fn read_capped(url: &Url, mut response: reqwest::Response) -> Result<Vec<u
     Ok(body)
 }
 
-/// `GET <url>: <what went wrong>` for a request that got no answer.
 fn unanswered(url: &Url, err: reqwest::Error) -> GitError {
     GitError::other(format!("GET {url}: {}", report(&err.without_url())))
 }
 
-/// `GET <url>: <status> - <GitHub's message>` for an answer that isn't a
-/// success. A 404 is [`GitErrorKind::NotFound`].
 fn refused(url: &Url, reply: &Reply) -> GitError {
     let mut text = format!("GET {url}: {}", reply.status.as_u16());
     let said = message(&reply.body);
@@ -152,7 +133,6 @@ fn refused(url: &Url, reply: &Reply) -> GitError {
 }
 
 impl GitHub {
-    /// A request to `url` with GitHub's headers, carrying `bearer`.
     fn request(
         client: &Client,
         method: Method,
@@ -169,7 +149,6 @@ impl GitHub {
         request
     }
 
-    /// GETs `url` as `who`.
     async fn send(&self, client: &Client, url: &Url, who: As<'_>) -> Result<Reply, GitError> {
         let bearer = self.bearer(who).await?;
         let response = Self::request(client, Method::GET, url, bearer)
@@ -186,9 +165,7 @@ impl GitHub {
         })
     }
 
-    /// Sends `method` to `url` as `who` with `body` as JSON: for changes.
-    /// Gives the answer's JSON, or `None` for an answer with no body, such as
-    /// a 204.
+    /// `None` for an answer with no body, such as a 204.
     pub(super) async fn change_json<T: DeserializeOwned>(
         &self,
         method: Method,
@@ -200,8 +177,7 @@ impl GitHub {
         self.change_json_with(method, url, bearer, body).await
     }
 
-    /// [`Self::change_json`] carrying `bearer`, for the call that gets an
-    /// installation's token, which can't ask for one.
+    /// For the call that gets an installation's token, which can't ask for one.
     pub(super) async fn change_json_with<T: DeserializeOwned>(
         &self,
         method: Method,
@@ -235,8 +211,6 @@ impl GitHub {
             .map_err(|err| GitError::other(format!("{method} {url}: {err}")))
     }
 
-    /// GETs `url` as `who` and reads its JSON, with the answer's `Link`
-    /// header.
     pub(super) async fn get_json<T: DeserializeOwned>(
         &self,
         url: Url,
@@ -256,11 +230,7 @@ impl GitHub {
         Ok((value, link))
     }
 
-    /// Streams the gzip tar of `repo` at `sha`. GitHub answers the API call
-    /// with a redirect to a pre-signed download URL, which is fetched without
-    /// credentials. Only the wait for the download's headers is bounded: the
-    /// caller bounds the body. No error quotes the download URL's query,
-    /// which is a short-lived credential.
+    /// No error quotes the download URL's query: it is a short-lived credential.
     pub async fn tarball(&self, repo: &str, sha: &str) -> Result<Response, GitError> {
         let (owner, name) = split_repo(repo)?;
         let url = Self::endpoint(&["repos", owner, name, "tarball", sha]);
@@ -315,8 +285,7 @@ impl GitHub {
     }
 }
 
-/// A 403 is [`GitErrorKind::NotFound`] too: GitHub answers 403 for a
-/// repository the App wasn't granted, and 404 for one it can't see.
+/// GitHub answers 403 for a repository the App wasn't granted.
 fn unreadable(mut err: GitError, status: StatusCode) -> GitError {
     if err.kind == GitErrorKind::Other
         && matches!(status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND)

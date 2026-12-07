@@ -1,15 +1,3 @@
-//! One container's lines grouped into the batches of the wire format.
-//!
-//! A batch holds at most [`MAX_LINES`] lines and [`MAX_BYTES`] of message,
-//! and goes out at most [`BATCH_EVERY`] after its first line. History (the
-//! backlog) and live lines never share a batch. A full batch goes out at
-//! most once per [`BATCH_EVERY`]: a caller that finds the batch held either
-//! waits before adding more (history, which is bounded) or drops the line
-//! with [`Batcher::skip`] (live lines, which aren't).
-//!
-//! A batcher never waits and never sends: each method hands back the batch
-//! it finished, and the caller sends it.
-
 use std::time::Duration;
 
 use meridian_proto::agent::line::{ELLIPSIS, LogBatch, LogLine, MAX_MESSAGE_BYTES};
@@ -17,7 +5,6 @@ use tokio::time::Instant;
 
 use crate::agent::docker::Line;
 
-/// A batch goes out at most this long after its first line.
 pub const BATCH_EVERY: Duration = Duration::from_millis(250);
 const MAX_LINES: usize = 500;
 const MAX_BYTES: usize = 256 << 10;
@@ -25,16 +12,11 @@ const MAX_BYTES: usize = 256 << 10;
 #[derive(Debug)]
 pub struct Batcher {
     container: String,
-    /// The batch being built is history.
     backlog: bool,
     lines: Vec<LogLine>,
-    /// Bytes of message in `lines`.
     size: usize,
-    /// Lines refused since the last batch.
     dropped: u64,
-    /// When the batch got its first line or drop.
     opened: Option<Instant>,
-    /// When the last batch went out.
     sent: Option<Instant>,
 }
 
@@ -51,7 +33,6 @@ impl Batcher {
         }
     }
 
-    /// Takes one line, `history` saying whether it is from the backlog.
     pub fn add(&mut self, line: Line, history: bool) -> Option<LogBatch> {
         let now = Instant::now();
         let mut done = None;
@@ -70,8 +51,6 @@ impl Batcher {
         done
     }
 
-    /// The batch, once it is [`BATCH_EVERY`] old, or full with the last
-    /// batch [`BATCH_EVERY`] ago.
     pub fn flush_due(&mut self) -> Option<LogBatch> {
         if self.lines.is_empty() && self.dropped == 0 {
             return None;
@@ -86,13 +65,11 @@ impl Batcher {
         None
     }
 
-    /// The next line might not fit.
     fn full(&self) -> bool {
         self.lines.len() >= MAX_LINES || self.size + MAX_MESSAGE_BYTES + ELLIPSIS.len() > MAX_BYTES
     }
 
-    /// The batch is full and may not go out yet: the caller waits (for
-    /// [`Batcher::wait`] at most) before adding another line.
+    /// Full and may not go out yet: the caller waits before adding another line.
     pub fn held(&self) -> bool {
         self.full() && self.since_sent(Instant::now()) < BATCH_EVERY
     }
@@ -106,18 +83,16 @@ impl Batcher {
             .map_or(Duration::MAX, |sent| now.duration_since(sent))
     }
 
-    /// Counts a line the caller dropped because the batch was held.
     pub fn skip(&mut self) {
         self.dropped += 1;
         self.opened.get_or_insert(Instant::now());
     }
 
-    /// What is left, with `ended` set: Docker closed the stream.
     pub fn finish(&mut self) -> Option<LogBatch> {
         self.flush(true)
     }
 
-    /// The batch. An empty one goes only if it carries drops or the end.
+    /// An empty batch goes only if it carries drops or the end.
     pub fn flush(&mut self, ended: bool) -> Option<LogBatch> {
         if !ended && self.lines.is_empty() && self.dropped == 0 {
             return None;

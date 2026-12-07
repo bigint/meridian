@@ -1,11 +1,3 @@
-//! What `meridian-node` remembers across passes and restarts, and the lock
-//! that keeps it to one `meridian-node` per state file.
-//!
-//! The state file is JSON, written atomically, so a crash leaves either the
-//! old file or the new one. It holds no secrets. Beside it, what the node
-//! needs to keep serving while Meridian can't be reached, [`Offline`], is
-//! kept the same way, in a file only its owner can read.
-
 use std::collections::BTreeMap;
 use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, Read as _, Seek as _, Write as _};
@@ -45,78 +37,46 @@ pub enum StateError {
     Join(#[from] tokio::task::JoinError),
 }
 
-/// The node's memory.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct State {
-    /// The server Meridian last sent a desired state for: a new one, when
-    /// this one was deleted and joined again, is told every unit and the
-    /// proxy's listener afresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<Uuid>,
-    /// The revision of the last desired state applied in full, sent back
-    /// as the ETag.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
-    /// The last outcome of each unit on this host, by key.
     #[serde(default)]
     pub units: BTreeMap<String, UnitRecord>,
-    /// Each unit's newest status Meridian hasn't taken yet, by key: sent
-    /// again until it is.
     #[serde(default)]
     pub unsent: BTreeMap<String, UnitReport>,
-    /// This node's proxy peer listener, sent with every report.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<String>,
-    /// Whether Meridian has [`State::proxy`].
     #[serde(default)]
     pub proxy_sent: bool,
-    /// The tunnel connectors a proxy upgrade stopped, by id, to start again
-    /// once a proxy answers: noted before they stop, so none stays out of
-    /// the tunnel when the upgrade fails or meridian-node stops halfway.
-    /// Meridian's word on the tunnel replaces them.
+    // Noted before they stop, so none stays out of the tunnel if the upgrade fails midway.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paused: Vec<String>,
-    /// The tunnel connectors stopped while this node held units and ran
-    /// none of them, by id, to start again once one runs: Cloudflare would
-    /// send such a node requests it has nothing to serve with.
+    // Cloudflare would send this node requests it can't serve.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<String>,
-    /// This node's tunnel connectors that run, as the last look found
-    /// them, so the next look reads the log only of one started since.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connectors: Vec<Running>,
-    /// The services moving off this node with their volumes, with the
-    /// deployment that moves each: their containers are kept stopped. One
-    /// no longer moving runs here again if it is still wanted here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub exporting: BTreeMap<Uuid, Uuid>,
-    /// The services moving here whose volume was made from the old node's
-    /// data, with the deployment that moves each, so it is made only once.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub restored: BTreeMap<Uuid, Uuid>,
 }
 
-/// What this server keeps serving while Meridian can't be reached, after a
-/// restart or a reboot too, from the last desired state it fetched: the
-/// node's subnet, the proxy's remote routes and peers, and the private names
-/// the private DNS answers. The units' containers keep running on their own,
-/// and those the host or Docker stopped are started again.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Offline {
     #[serde(default)]
     pub subnet: Option<String>,
     pub routes: BTreeMap<String, Vec<String>>,
     pub proxy_peers: Vec<IpAddr>,
-    /// The node's region, its hop in each request's `X-Meridian-Trace`.
     #[serde(default)]
     pub region: Option<String>,
     pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
-    /// The private name of each service this node runs a unit of, with its
-    /// project, by service.
     pub private: BTreeMap<Uuid, Private>,
 }
 
-/// A service's private name and the project it is answered in.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Private {
     pub project: Uuid,
@@ -124,7 +84,6 @@ pub struct Private {
 }
 
 impl Offline {
-    /// What the proxy is told of the mesh.
     pub fn mesh(&self) -> Mesh {
         Mesh {
             routes: self.routes.clone().into_iter().collect(),
@@ -158,27 +117,19 @@ impl From<&Desired> for Offline {
     }
 }
 
-/// How the last apply of one unit went.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UnitRecord {
     pub service: Uuid,
     pub deployment: Uuid,
-    /// `svc-<service>`: what is removed when the unit is.
     pub app: String,
     pub fingerprint: String,
     #[serde(flatten)]
     pub outcome: Outcome,
-    /// Why it failed, as it was reported; empty when it didn't.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// The address of the container that served it when it was last
-    /// reported; empty when none did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
-    /// The image the last apply ran, as it was pulled. Once a later
-    /// deployment's image takes its place it is removed, unless a container
-    /// still uses it, so a failed deployment's image doesn't stay for good.
-    /// Empty when unknown.
+    // Removed once a later image replaces it, so a failed deployment's image doesn't linger.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
 }
@@ -187,7 +138,6 @@ pub struct UnitRecord {
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum Outcome {
     Succeeded,
-    /// It is tried again a while after `at`.
     Failed {
         #[serde(with = "time::serde::rfc3339")]
         at: OffsetDateTime,
@@ -203,8 +153,6 @@ impl Outcome {
     }
 }
 
-/// Where a state file lives, and what was last written there, so an
-/// unchanged state is not written again.
 #[derive(Debug)]
 pub struct Store {
     path: PathBuf,
@@ -212,7 +160,6 @@ pub struct Store {
 }
 
 impl Store {
-    /// The state saved at `path`; the default when there is none.
     pub async fn load<T: Default + DeserializeOwned>(
         path: PathBuf,
     ) -> Result<(Self, T), StateError> {
@@ -232,10 +179,7 @@ impl Store {
         Ok((Self { path, saved }, state))
     }
 
-    /// Like [`Store::load`], for a file that is only a cache: one that
-    /// can't be read or no longer parses (say, after an upgrade changed
-    /// its shape) is logged and treated as absent, so it never stops
-    /// `meridian-node` from starting. The next save overwrites it.
+    // Only a cache: one that can't be read or parsed is treated as absent.
     pub async fn load_disposable<T: Default + DeserializeOwned>(path: PathBuf) -> (Self, T) {
         match Self::load(path.clone()).await {
             Ok(loaded) => loaded,
@@ -252,7 +196,6 @@ impl Store {
         }
     }
 
-    /// Writes `state` when it differs from what was last written.
     pub async fn save(&mut self, state: &impl Serialize) -> Result<(), StateError> {
         let data = serde_json::to_vec_pretty(state)?;
         if data == self.saved {
@@ -269,7 +212,6 @@ impl Store {
     }
 }
 
-/// `<state_path><suffix>`: a file kept beside the state file.
 pub fn beside(state_path: &Path, suffix: &str) -> PathBuf {
     let mut path = state_path.as_os_str().to_owned();
     path.push(suffix);
@@ -283,18 +225,13 @@ fn parent(path: &Path) -> &Path {
     }
 }
 
-/// An exclusive lock on `<state>.lock`, held as long as this value lives:
-/// two `meridian-node`s on one state file would deploy over each other. The
-/// kernel drops it when the process dies, so a crash leaves no stale lock.
-/// The file names its holder, for the error the next one gets.
+// The kernel drops the lock when the process dies, so a crash leaves no stale lock.
 #[derive(Debug)]
 pub struct Lock {
     _file: File,
 }
 
 impl Lock {
-    /// Takes the lock beside `state_path` for `holder`, or fails naming
-    /// whoever has it.
     pub async fn take(state_path: &Path, holder: String) -> Result<Self, StateError> {
         let path = beside(state_path, ".lock");
         tokio::task::spawn_blocking(move || Self::take_blocking(path, &holder)).await?
@@ -322,7 +259,7 @@ impl Lock {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => {
                 let mut holder = String::new();
-                // Only for the message: an unreadable holder is still held.
+                // Only for the message: an unreadable holder still holds the lock.
                 let _ = file.read_to_string(&mut holder);
                 return Err(StateError::Locked {
                     path,

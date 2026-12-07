@@ -17,9 +17,6 @@ type Issue = {
   command?: { code: string; label: string };
 };
 
-// How a server that is behind moves to a release: that release's
-// installer with the server's roles moves it, and it keeps its identity and
-// the images it was installed from.
 const upgradeOf = (
   s: Server,
   release: string
@@ -31,8 +28,6 @@ const upgradeOf = (
   }
 });
 
-// What is wrong with one server, if anything: its row shows a mark that
-// opens these. release is the one every server should run.
 export const issuesOf = (s: Server, release: string | null): Issue[] => [
   ...(s.stale
     ? [
@@ -82,7 +77,6 @@ export const issuesOf = (s: Server, release: string | null): Issue[] => [
     : [])
 ];
 
-// The dialog that lists what needs attention on one server.
 export const IssuesModal = ({
   server,
   release,
@@ -92,7 +86,7 @@ export const IssuesModal = ({
   release: string | null;
   onClose: () => void;
 }) => {
-  // The server last shown stays while the dialog plays its way out.
+  // The last server stays while the dialog plays its way out.
   const [shown, setShown] = useState(server);
   if (server && server !== shown) setShown(server);
   const issues = shown ? issuesOf(shown, release) : [];

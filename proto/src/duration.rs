@@ -1,9 +1,5 @@
-//! Durations written as `1m25s`, `30s` or `500ms`: how meridian-node's and
-//! the proxy's logs and errors show a duration.
-
 use std::time::Duration;
 
-/// `d` written as `1m25s`, `2m0s`, `1.5s` or `500ms`.
 pub fn format_duration(d: Duration) -> String {
     if d.is_zero() {
         return "0s".to_owned();

@@ -22,8 +22,6 @@ import { useFleetHour } from "./fleet-now";
 
 const NONE: ChartSeries[] = [];
 
-// The fleet's four charts: requests by status, CPU of the busiest servers,
-// memory against what the servers have, and response time.
 export const FleetCharts = ({
   range,
   series,
@@ -37,8 +35,6 @@ export const FleetCharts = ({
 }) => {
   const at = { range, from: series.from, to: series.to };
 
-  // The charts' inputs are kept between renders, so a chart redraws only
-  // when its data changes.
   const requests = lineOf(series, "requests");
   const statuses = useMemo(() => statusSeries(series), [series]);
 
@@ -56,7 +52,6 @@ export const FleetCharts = ({
     (): ChartSeries[] => (memory ? [{ ...memory, tone: "3" }] : NONE),
     [memory]
   );
-  // Used and total now, from the same read as the sidebar's.
   const now = fleetNow(useFleetHour())?.memory;
   const total = now?.total;
   const limit = useMemo(
@@ -69,8 +64,7 @@ export const FleetCharts = ({
         : undefined,
     [total]
   );
-  // The peak takes in now: the range's steps are averages, and now may be
-  // higher than any of them.
+  // Now may be above every step: steps are averages.
   const memPeak = values(memory?.points).length
     ? Math.max(...values(memory?.points), now?.used ?? 0)
     : null;

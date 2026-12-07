@@ -1,5 +1,3 @@
-//! The world map: servers placed on the globe by what Meridian already knows.
-
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -8,7 +6,6 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::common::{NamedRef, StringMap};
 
-// A point on the globe, in degrees.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub struct GeoPoint {
     pub lat: f64,
@@ -30,17 +27,16 @@ pub struct MapSite {
     pub servers: Vec<NamedRef>,
 }
 
-// A great-circle line from a site to the hub: its agents' reports.
+// A great-circle line from a site to the hub.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MapPath {
-    /// The site it leaves from: its key.
+    /// The site's key.
     pub site: Uuid,
     pub from: GeoPoint,
     pub to: GeoPoint,
     pub live: bool,
 }
 
-// Where Meridian itself is.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MapHub {
     pub lat: f64,
@@ -55,12 +51,12 @@ pub struct WorldMap {
     pub sites: Vec<MapSite>,
     pub flows: Vec<MapPath>,
     pub unlocated: Vec<String>,
-    /// Each server label's values, by label, for the label filters.
+    /// For the label filters.
     pub label_values: BTreeMap<String, Vec<String>>,
     pub filters: StringMap,
 }
 
-// `GET /api/map`. A blank or missing filter is no filter.
+// A blank or missing filter is no filter.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct GetMapParams {

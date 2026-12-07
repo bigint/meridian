@@ -14,8 +14,6 @@ import { deployLatest, redeploy } from "../changes";
 
 type Service = components["schemas"]["ServiceDetail"];
 
-// Where the running code comes from: "acme/storefront · main · a41f9c2", or
-// the image, its digest cut short with the whole reference as its tooltip.
 const Origin = ({
   service,
   active
@@ -35,7 +33,6 @@ const Origin = ({
   return image ? <PinnedImage image={image} /> : <NoValue />;
 };
 
-// A service's title line and its actions.
 export const ServiceHeader = ({
   service,
   deployments
@@ -45,7 +42,6 @@ export const ServiceHeader = ({
 }) => {
   const activeId = service.active?.id ?? null;
   const newest = deployments[0];
-  // The newest deployment while one runs or failed; else the active one.
   const status = newest ? shownStatus(newest, activeId) : null;
   const again = useAction({
     run: () => redeploy(service.id),
@@ -104,9 +100,7 @@ export const ServiceHeader = ({
         </>
       }
     >
-      {/* With changes staged, the pending banner's Deploy changes is the
-          one way to deploy: these would ship the saved variables but not
-          the staged settings. */}
+      {/* With changes staged, only Deploy changes ships the staged settings. */}
       {service.pending_changes === 0 && (
         <>
           {(repo || pullable) && (

@@ -1,6 +1,3 @@
-//! Top lists: a scope's busiest services, countries or statuses over a range,
-//! from the stored requests.
-
 use serde::Deserialize;
 
 use super::metrics::Family;
@@ -10,18 +7,14 @@ use crate::api::model::{HistoryRange, HistoryTop, HistoryTopRow, TopBy};
 use crate::clickhouse::{Client, Params, TABLE_HTTP, set};
 use crate::store::Store;
 
-/// The most rows a top list has.
 pub const MAX_TOP: i64 = 50;
 
-/// The groups ranked by requests.
 const TOP: &str =
     "SELECT $key AS key, count() AS requests, quantile(0.95)(duration_us) / 1000 AS p95
 FROM $table
 WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
 GROUP BY key ORDER BY requests DESC, key LIMIT {limit:UInt32}";
 
-/// Reads a scope's busiest groups by `by`, `limit` of them (10 when left
-/// out).
 pub async fn top(
     clickhouse: &Client,
     store: &Store,

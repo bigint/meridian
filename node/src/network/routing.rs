@@ -1,16 +1,4 @@
-//! The policy routing rules that keep this server's use of the tailnet to
-//! the tailnet itself and Meridian's container subnets. A node accepts the
-//! tailnet's subnet routes, to reach the other nodes' containers, and
-//! Tailscale can't accept some routes and not others: it puts every one in
-//! its own table, 52, which its rule at priority 5270 sends everything to.
-//! Another device's routes, such as an app connector's for whole services'
-//! addresses, would then take this server's traffic to them, Cloudflare's
-//! tunnel and the image registries among it, through that device. These
-//! rules, ahead of Tailscale's, look up table 52 only for the container
-//! subnets and the tailnet's own addresses, and the host's main table for
-//! the rest, which goes out the way it did before. What the main table has
-//! no route for falls through to Tailscale's rules. Added with the `ip`
-//! binary when missing.
+// Tailscale's table 52 holds every accepted route; these rules use it only for container subnets and the tailnet.
 
 use std::io;
 use std::process::{ExitStatus, Stdio};
@@ -21,14 +9,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::{CONTAINER_RANGE, TAILNET_RANGE};
 
-/// Tailscale's own table, where it keeps every route of the tailnet's.
 const TAILSCALE_TABLE: &str = "52";
-/// Tailscale's IPv6 range: every device's tailnet address.
 const TAILNET_RANGE_V6: &str = "fd7a:115c:a1e0::/48";
 
-/// One rule: its family, its priority, ahead of Tailscale's first (5210),
-/// and what it matches and looks up, as `ip rule add` takes them after
-/// `pref`.
+// Priorities sit ahead of Tailscale's first rule (5210).
 struct Rule {
     family: &'static str,
     pref: &'static str,
@@ -63,10 +47,8 @@ const RULES: [Rule; 5] = [
     },
 ];
 
-/// How long one `ip` call may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// An `ip` call failed.
 #[derive(Debug, thiserror::Error)]
 pub enum RoutingError {
     #[error("ip {args}")]
@@ -87,12 +69,7 @@ pub enum RoutingError {
     Cancelled { args: String },
 }
 
-/// Makes each rule stand at its priority, alone there: a priority that
-/// holds anything else is emptied first. Only IPv4's on a host with IPv6
-/// off.
 pub(super) async fn ensure_rules(shutdown: &CancellationToken) -> Result<(), RoutingError> {
-    // A host with IPv6 off takes no IPv6 rule, and has no IPv6 route of
-    // Tailscale's to keep off.
     let ipv6 = tokio::fs::try_exists("/proc/net/if_inet6")
         .await
         .unwrap_or(false);
@@ -112,8 +89,6 @@ pub(super) async fn ensure_rules(shutdown: &CancellationToken) -> Result<(), Rou
     Ok(())
 }
 
-/// Runs `ip <args>`, killed after [`CALL_TIMEOUT`] or if meridian-node is
-/// shutting down; what it printed.
 async fn ip(args: &[&str], shutdown: &CancellationToken) -> Result<String, RoutingError> {
     let joined = || args.join(" ");
     let output = Command::new("ip")

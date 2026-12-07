@@ -1,8 +1,3 @@
-//! The `meridian-node` and `meridian-builder` commands, and what they share:
-//! configuration errors exit 78 and other failures 1, each said in the log
-//! once it runs, else as `<binary>: <error>` on stderr. clap exits 2 on a
-//! wrong command line.
-
 pub mod builder;
 pub mod node;
 
@@ -12,12 +7,9 @@ use std::process::ExitCode;
 use meridian_proto::runtime::{EXIT_CONFIG, report, shutdown_signal};
 use tokio_util::sync::CancellationToken;
 
-/// How a command failed.
 pub enum Exit {
-    /// A setting in the environment is wrong, which starting again won't
-    /// fix: exits 78.
+    /// A wrong setting, which starting again won't fix: exits 78.
     Config(anyhow::Error),
-    /// Anything else: exits 1.
     Failure(anyhow::Error),
 }
 
@@ -29,8 +21,6 @@ pub fn failure(err: impl Into<anyhow::Error>) -> Exit {
     Exit::Failure(err.into())
 }
 
-/// The process's exit code for `result`, after its error, when it failed:
-/// in the log once one is set up, else on stderr as `<binary>: <error>`.
 pub fn exit_code(binary: &str, result: Result<(), Exit>) -> ExitCode {
     let (err, code) = match result {
         Ok(()) => return ExitCode::SUCCESS,
@@ -45,13 +35,10 @@ pub fn exit_code(binary: &str, result: Result<(), Exit>) -> ExitCode {
     code
 }
 
-/// `line` and a newline on stdout.
 pub fn print(line: &str) -> Result<(), Exit> {
     writeln!(io::stdout(), "{line}").map_err(failure)
 }
 
-/// Runs `command` on a multi-threaded runtime until it ends, cancelling its
-/// token on SIGINT or SIGTERM; a second signal exits at once.
 pub fn until_signal<F, Fut, E>(command: F) -> Result<(), Exit>
 where
     F: FnOnce(CancellationToken) -> Fut,

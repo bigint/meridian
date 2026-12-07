@@ -1,8 +1,5 @@
-//! Rows dropped in the last hour, counted per minute.
-
 use time::OffsetDateTime;
 
-/// The buckets: one per minute of the hour.
 const SLOTS: usize = 60;
 const MINUTES: i64 = 60;
 

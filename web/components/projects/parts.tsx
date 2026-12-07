@@ -5,7 +5,6 @@ import type { Tone } from "@/components/ui/tone";
 import { cx } from "@/lib/cx";
 import type { Look } from "@/lib/states";
 
-// The square tile a project, service or source wears for a picture.
 export const Tile = ({
   icon,
   size = "md",
@@ -28,7 +27,6 @@ export const Tile = ({
   );
 };
 
-// A project's health as a badge: an icon and a word as well as a tint.
 export const HealthBadge = ({ health }: { health: Look }) => {
   return (
     <Badge tone={health.tone}>
@@ -41,8 +39,6 @@ export const HealthBadge = ({ health }: { health: Look }) => {
   );
 };
 
-// A service's name with its state's dot; the dot says the state's word to
-// screen readers and as its tooltip.
 export const StateWord = ({
   tone,
   word,

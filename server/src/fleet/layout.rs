@@ -1,17 +1,11 @@
-//! What needs attention on a loaded board, and stray counts per server.
-
 use std::collections::HashMap;
 use uuid::Uuid;
 
 use super::board::{Board, Cell};
 use super::state::State;
 
-/// Past this many quiet servers, the attention list names them as one item.
 const QUIET_ITEMS: usize = 3;
 
-/// Something a person should look at. A quiet server is one item for all
-/// its cells, without an app; more than three are one item for all of them,
-/// without either.
 #[derive(Clone, Debug)]
 pub struct AttentionItem {
     pub state: State,
@@ -21,17 +15,12 @@ pub struct AttentionItem {
 }
 
 impl Board {
-    /// Every cell, by service name then server name.
     pub fn all_cells(&self) -> &[Cell] {
         &self.all
     }
 
-    /// What needs a person, in the order they should look at it: by state,
-    /// then app, then server.
     pub fn attention(&self) -> Vec<AttentionItem> {
         let mut items = Vec::new();
-        // Quiet servers in the order their first cell comes, with how many
-        // cells each has.
         let mut quiet: Vec<(Uuid, usize)> = Vec::new();
         for cell in &self.all {
             match cell.state {
@@ -77,7 +66,6 @@ impl Board {
         items
     }
 
-    /// How many stray cells each server has.
     pub fn stray_counts(&self) -> HashMap<Uuid, usize> {
         let mut out = HashMap::new();
         for cell in self.all.iter().filter(|c| c.state == State::Stray) {

@@ -1,14 +1,4 @@
-//! Deploy markers: when a service's deployments went live in a range. Only
-//! a service's or a deployment's charts have them: one spanning many services
-//! (the fleet, a server, a project) can see far more deploys than a chart can
-//! mark.
-//!
-//! Deployments don't keep when they went live once they are replaced: an
-//! active one's `finished_at` is that moment, and a removed one's is when it
-//! was replaced. So a removed deployment went live when the deployment
-//! before it was replaced: the first removal of an older deployment of the
-//! service after it started building. One that never went live has none, or
-//! shows with the deployment that replaced it.
+//! A removed deployment went live when the one before it was first replaced after it started building.
 
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -20,10 +10,8 @@ use crate::api::model::{DeployMarker, short_id};
 use crate::deployments::Status;
 use crate::store::Store;
 
-/// The most markers a range shows, the newest.
 const MAX_DEPLOYS: usize = 200;
 
-/// A deployment row as read, before it becomes a `Live`.
 #[derive(sqlx::FromRow)]
 struct Row {
     id: Uuid,
@@ -35,7 +23,6 @@ struct Row {
     service_name: String,
 }
 
-/// A deployment that was live after the range began.
 struct Live {
     id: Uuid,
     service_id: Uuid,
@@ -45,8 +32,7 @@ struct Live {
     service_name: String,
 }
 
-/// The deployments of `scope` that went live in `[from, to)`, oldest first:
-/// none for a scope of many services.
+/// None for a scope of many services: it can see more deploys than a chart can mark.
 pub(super) async fn deploys(
     store: &Store,
     scope: Scope,
@@ -57,7 +43,6 @@ pub(super) async fn deploys(
         Scope::Fleet | Scope::Server(_) | Scope::Project(_) => return Ok(Vec::new()),
         Scope::Service(id) => (id, None),
         Scope::Deployment(id) => {
-            // Its service's, to find when it went live.
             let of =
                 sqlx::query_scalar::<_, Uuid>("SELECT service_id FROM deployments WHERE id = $1")
                     .bind(id)
@@ -69,7 +54,6 @@ pub(super) async fn deploys(
             (of, Some(id))
         }
     };
-    // The newest 2,000.
     let rows: Vec<Live> = sqlx::query_as::<_, Row>(
         "SELECT deployments.id, deployments.service_id, deployments.status,
              deployments.created_at, deployments.started_at, deployments.finished_at,

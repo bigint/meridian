@@ -1,13 +1,8 @@
-//! The hashes that identify a unit and a desired state. Meridian computes
-//! both and a node compares them.
-
 use super::{Desired, Unit};
 use crate::sha256_hex;
 
 impl Unit {
-    /// The SHA-256, in hex, of this unit's JSON with its fingerprint and
-    /// [`Unit::volume_from`] empty. Map keys are sorted, so the order the
-    /// environment was built in cannot change it.
+    /// `volume_from` is left out; map keys are sorted so env order can't change it.
     pub fn compute_fingerprint(&self) -> String {
         let unit = Self {
             fingerprint: String::new(),
@@ -19,11 +14,7 @@ impl Unit {
 }
 
 impl Desired {
-    /// The SHA-256, in hex, that identifies this desired state, its own
-    /// revision aside. Units are taken in key order and removals sorted, so
-    /// the order they were listed in does not matter. Each entry is tagged
-    /// and NUL- and newline-separated, so no two different sets of entries
-    /// hash the same input. The tunnel's token goes in only as its own hash.
+    /// Sorted, tagged, NUL- and newline-separated entries, so no two inputs collide.
     pub fn compute_revision(&self) -> String {
         let mut units: Vec<&Unit> = self.units.iter().collect();
         units.sort_by(|a, b| a.key.cmp(&b.key));
@@ -91,13 +82,11 @@ impl Desired {
     }
 }
 
-/// `value`'s compact JSON, map keys sorted (units keep maps as `BTreeMap`s). They hold only strings, integers, and lists and maps of
-/// strings, which always encode.
+/// Map keys sorted; it only holds strings, ints, and lists or maps of them, which always encode.
 fn encode<T: serde::Serialize>(value: &T) -> Vec<u8> {
     serde_json::to_vec(value).unwrap_or_default()
 }
 
-/// One entry of a revision's input: its fields joined by NUL, then a newline.
 fn push_line(input: &mut Vec<u8>, fields: &[&str]) {
     for (i, field) in fields.iter().enumerate() {
         if i > 0 {

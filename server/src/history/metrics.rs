@@ -1,7 +1,3 @@
-//! The metrics a chart can draw, and how each is read from each table: what
-//! one entity's rows aggregate to, how the entities combine, and how request
-//! groups are ranked for the top ten.
-
 use crate::api::model::{HistoryUnit, HistoryWarning, SeriesBy};
 use crate::clickhouse::{
     TABLE_CONTAINER_METRICS, TABLE_CONTAINER_METRICS_1M, TABLE_HOST_METRICS, TABLE_HOST_METRICS_1M,
@@ -10,7 +6,6 @@ use crate::clickhouse::{
 
 use super::ranges::Scope;
 
-/// What a table's rows are about: a host, a container, or a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
     Host,
@@ -27,11 +22,7 @@ impl Family {
         }
     }
 
-    /// What one row is about. Host and container values are averaged over
-    /// each entity in a minute, the entities summed per minute, and the sums
-    /// averaged over the step: a fleet's CPU is its hosts' CPU added up, and
-    /// a replica that lived for part of a step counts only for the minutes
-    /// it lived.
+    /// Averaged per entity per minute, summed over entities, then averaged over the step.
     pub fn entity(self) -> &'static str {
         match self {
             Self::Host => "server_id",
@@ -41,7 +32,6 @@ impl Family {
     }
 }
 
-/// The expression a table's rows are grouped on for `by`, if it has one.
 pub fn group(table: &str, by: SeriesBy) -> Option<&'static str> {
     let expression = match by {
         SeriesBy::Service => "toString(service_id)",
@@ -64,7 +54,6 @@ pub fn group(table: &str, by: SeriesBy) -> Option<&'static str> {
     has.then_some(expression)
 }
 
-/// The name `by` has in parameters and labels.
 pub fn by_name(by: SeriesBy) -> &'static str {
     match by {
         SeriesBy::Service => "service",
@@ -74,10 +63,7 @@ pub fn by_name(by: SeriesBy) -> &'static str {
     }
 }
 
-/// How a metric is read from one table: `inner` aggregates one entity's
-/// rows in a minute (requests: in a step) into `x` (and `y`), `outer`
-/// combines the entities, and `rank` orders request groups for the top ten
-/// (host and container groups are ranked by their total, the sum of `x`).
+/// `inner` aggregates one entity's rows, `outer` combines entities, `rank` orders request groups.
 pub struct Agg {
     pub inner: String,
     pub outer: &'static str,
@@ -104,11 +90,10 @@ pub enum Metric {
     P95,
     P99,
     Egress,
-    /// The number of requests: the summary's tile, not a chart's metric.
+    /// The summary's tile, not a chart's metric.
     RequestsCount,
 }
 
-/// The metrics a chart may ask for by name.
 const CHARTED: [Metric; 18] = [
     Metric::Cpu,
     Metric::Memory,
@@ -131,7 +116,6 @@ const CHARTED: [Metric; 18] = [
 ];
 
 impl Metric {
-    /// A chart's metric by name.
     pub fn parse(name: &str) -> Option<Self> {
         CHARTED.into_iter().find(|m| m.name() == name)
     }
@@ -209,7 +193,6 @@ impl Metric {
         matches!(self, Self::Requests | Self::Errors4xx | Self::Errors5xx)
     }
 
-    /// Kept only per host.
     fn host_only(self) -> bool {
         matches!(
             self,
@@ -217,7 +200,6 @@ impl Metric {
         )
     }
 
-    /// The column a host or container average reads.
     fn column(self) -> Option<&'static str> {
         match self {
             Self::Cpu => Some("cpu_cores"),
@@ -231,7 +213,6 @@ impl Metric {
         }
     }
 
-    /// Whether the metric is read from requests.
     fn is_http(self) -> bool {
         matches!(
             self,
@@ -247,7 +228,6 @@ impl Metric {
         )
     }
 
-    /// Whether the host tables keep it.
     fn on_hosts(self) -> bool {
         matches!(
             self,
@@ -262,7 +242,6 @@ impl Metric {
         )
     }
 
-    /// How the metric is read from `table`.
     pub fn agg(self, table: &str) -> Option<Agg> {
         let rollup = matches!(
             table,
@@ -377,8 +356,6 @@ impl Metric {
         })
     }
 
-    /// The table the metric is read from for a scope and grouping, or the
-    /// warning why it can't be.
     pub fn table(
         self,
         scope: Scope,

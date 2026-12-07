@@ -3,7 +3,6 @@ import { EmptyState, PageHeader, PageTitle } from "@/components/page";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 
-// useRetry renders the failed page again and asks its routes once more.
 const useRetry = (reset: () => void) => {
   const router = useRouter();
   return () => {
@@ -12,8 +11,6 @@ const useRetry = (reset: () => void) => {
   };
 };
 
-// A whole page alone on the canvas, as the sign-in page is: what stands in
-// when there is no shell to keep.
 const Alone = ({ children }: { children: React.ReactNode }) => {
   return (
     <div className="grid min-h-svh place-items-center bg-surface px-4">
@@ -26,8 +23,6 @@ const Alone = ({ children }: { children: React.ReactNode }) => {
   );
 };
 
-// ErrorPage: the shell itself, or the app around it, threw. A page inside the
-// shell that throws keeps the shell (ShellError).
 export const ErrorPage = ({ reset }: ErrorComponentProps) => {
   useDocumentTitle(titleOf("Something went wrong"));
   const retry = useRetry(reset);
@@ -42,9 +37,6 @@ export const ErrorPage = ({ reset }: ErrorComponentProps) => {
   );
 };
 
-// ShellError: a page threw, as when the API answers with anything but 401 or
-// 404. The shell stays (the sidebar, the top bar, the live refresh), so only
-// the page area says so, and every other page is still a click away.
 export const ShellError = ({ error, reset }: ErrorComponentProps) => {
   useDocumentTitle(titleOf("Something went wrong"));
   const retry = useRetry(reset);
@@ -68,9 +60,6 @@ export const ShellError = ({ error, reset }: ErrorComponentProps) => {
   );
 };
 
-// ShellNotFound: a page or a record that doesn't exist (a mistyped or stale
-// address, or a read that answered 404), inside the shell, so the way on is
-// right there.
 export const ShellNotFound = () => {
   useDocumentTitle(titleOf("Not found"));
   return (

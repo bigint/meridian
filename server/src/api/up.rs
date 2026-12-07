@@ -1,6 +1,3 @@
-//! `GET /up`, the health check the installer, Docker and load balancers
-//! poll: 200 "ok" once the database answers, else 503 "starting".
-
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};

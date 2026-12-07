@@ -4,7 +4,6 @@ import { driftLook } from "@/lib/states";
 const item = "inline-flex flex-wrap items-center gap-2";
 const swatch = "h-2 w-6 overflow-visible";
 
-// What the lines and marks on the map mean.
 export const MapLegend = ({ hub }: { hub: boolean }) => {
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-normal text-ink-muted">

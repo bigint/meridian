@@ -1,8 +1,3 @@
-//! Deleting the volumes of deleted services. Removing a unit keeps its
-//! service's volume; only when Meridian lists the service as deleted does
-//! the volume go, with the data in it, and only once no container uses it.
-//! Best effort: what can't be done now is tried again next pass.
-
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -13,21 +8,13 @@ use meridian_proto::runtime::report;
 use super::docker::{DockerError, State};
 use super::reconcile::Node;
 
-/// What became of a deleted service's volume.
 enum Dropped {
-    /// There was none on this host.
     Absent,
-    /// It was deleted.
     Deleted,
-    /// It stays, for this reason, until a later pass.
     Kept(String),
 }
 
 impl Node {
-    /// Deletes the volume of each service `desired` lists as deleted that
-    /// this node runs no unit of, after removing that service's own stopped
-    /// containers. A volume another container uses, or a service with a
-    /// container still running, keeps it. Each outcome is logged once.
     pub(super) async fn drop_volumes(&mut self, desired: &Desired) {
         let listed: BTreeSet<Uuid> = desired.drop_volumes.iter().copied().collect();
         self.volumes_dropped
@@ -77,9 +64,6 @@ impl Node {
         }
     }
 
-    /// Deletes `volume`, deleted `service`'s, once its stopped containers
-    /// are removed; keeps it while one of them still runs or another
-    /// container uses it.
     async fn drop_volume(&self, service: Uuid, volume: &str) -> Result<Dropped, DockerError> {
         if !self.engine.volume_exists(volume).await? {
             return Ok(Dropped::Absent);

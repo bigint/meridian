@@ -13,8 +13,6 @@ const layouts = {
   columns: "grid grid-cols-1 @2xs:grid-cols-2 @md:grid-cols-3"
 };
 
-// Fields is a form's controls, one under another (or in a row, or in columns).
-// The inputs inside need no classes: the base layer styles them.
 export const Fields = ({
   layout = "stack",
   children
@@ -29,8 +27,6 @@ export const Fields = ({
       {children}
     </div>
   );
-  // Columns follow the width of their container, not the window: about 9rem
-  // a column, as the old auto-fit grid did.
   return layout === "columns" ? (
     <div className="@container">{group}</div>
   ) : (
@@ -38,10 +34,6 @@ export const Fields = ({
   );
 };
 
-// Filters is a form that sits in one dense line: a filter bar, whose action
-// it opens with the fields as the query, in the browser with no page load;
-// or a form that sets a single value, which handles its own submit. Its
-// inputs are smaller (the base layer reads data-dense).
 export const Filters = ({
   align = "end",
   action,
@@ -71,8 +63,6 @@ export const Filters = ({
   );
 };
 
-// QueryForm opens action with its text fields as the query, in form order,
-// as a GET form would, but in the browser with no page load.
 const QueryForm = ({
   action,
   className,
@@ -103,9 +93,6 @@ const QueryForm = ({
   );
 };
 
-// Hint is quiet help text under a control, or under a group of them. Field
-// gives it an id and ties it to its control, so a screen reader reads it
-// with the control.
 export const Hint = ({
   id,
   children
@@ -120,8 +107,6 @@ export const Hint = ({
   );
 };
 
-// Field is a label, a control, a hint and its errors. name is the key in
-// errors and, unless htmlFor says otherwise, the id of the control.
 export const Field = ({
   label: text,
   hint,
@@ -136,15 +121,12 @@ export const Field = ({
   name: string;
   htmlFor?: string;
   errors?: Errors;
-  // Layout only: margin, alignment.
   className?: string;
   children: React.ReactNode;
 }) => {
   const errorId = `${htmlFor ?? name}-error`;
   const hintId = `${htmlFor ?? name}-hint`;
   const failing = Boolean(errors?.[name]?.length);
-  // A single plain input, select or textarea gets its hint and its errors
-  // tied to it, so a screen reader reads them with the control.
   const plain =
     isValidElement<Record<string, unknown>>(children) &&
     typeof children.type === "string";
@@ -174,7 +156,6 @@ export const Field = ({
   );
 };
 
-// Check is a checkbox or radio with its text, which may run to several lines.
 export const Check = ({
   align = "start",
   children

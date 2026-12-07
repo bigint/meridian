@@ -1,16 +1,4 @@
-//! Cloudflare, kept in step with Meridian's record. One tunnel that every
-//! node's connector serves (its token sealed for
-//! `vault::Binding::TunnelToken`), and a proxied CNAME to it for each of
-//! every service's domains in a zone the token sees, made and removed only by Meridian (`dns_records`). A
-//! domain in no such zone is served all the same, with no record: someone
-//! else sends it to the tunnel, such as a Cloudflare for SaaS custom
-//! hostname whose fallback origin is on it. The proxy on the node a request
-//! lands on sends it on, over the tailnet, to the node its service runs on;
-//! Cloudflare terminates TLS at its edge.
-//!
-//! The API token is the global secret `cloudflare_api_token`, checked
-//! before it is kept: the zones it sees must all be in one account, where
-//! the tunnel is made ([`Reconciler::save_token`]).
+//! The API token's zones must all be in one account, where the tunnel is made.
 
 mod client;
 mod pass;
@@ -29,11 +17,8 @@ pub use self::reconciler::{Reconciler, spawn};
 use crate::store::Store;
 use crate::vault::{Binding, Secret, Vault, VaultError, secrets};
 
-/// Where the tunnel sends every request: the proxy's tunnel listener on the
-/// node's network, which trusts the connector's forwarded headers and routes
-/// by Host.
+/// The proxy's tunnel listener, which trusts the connector's forwarded headers and routes by Host.
 pub const ORIGIN: &str = "http://meridian-proxy:8080";
-/// How often the reconciler makes a pass unkicked.
 pub const EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
@@ -55,25 +40,21 @@ pub enum CloudflareError {
 }
 
 impl CloudflareError {
-    /// Whether this is Cloudflare saying the thing isn't there: a 404 in
-    /// Cloudflare's own envelope, not one from anything on the way.
+    /// A 404 in Cloudflare's own envelope, not one from anything on the way.
     pub fn is_not_found(&self) -> bool {
         matches!(self, Self::Api(answer) if answer.status == 404 && answer.code.is_some())
     }
 }
 
-/// An answer Cloudflare refused. Its messages are Cloudflare's own, and
-/// never carry the token.
+/// Its messages are Cloudflare's own and never carry the token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApiAnswer {
     pub status: u16,
-    /// Cloudflare's first error code, if any.
     pub code: Option<i64>,
     pub messages: Vec<String>,
 }
 
 impl ApiAnswer {
-    /// A refusal a person can act on, put as Cloudflare would put it.
     fn refused(message: String) -> Self {
         Self {
             status: 422,
@@ -95,7 +76,6 @@ impl fmt::Display for ApiAnswer {
 
 impl std::error::Error for ApiAnswer {}
 
-/// A DNS zone the token can see.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct Zone {
     #[serde(default, deserialize_with = "or_default")]
@@ -116,8 +96,7 @@ pub struct ZoneAccount {
     pub name: String,
 }
 
-/// Reads a JSON `null` as the type's default, as Cloudflare sends `null`
-/// for strings and lists it has nothing in.
+/// Cloudflare sends `null` for empty strings and lists.
 fn or_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
@@ -126,8 +105,7 @@ where
     Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
-/// The zone `domain` is a name in, the longest when several are: the zone
-/// itself, or a name under it.
+/// The longest when several zones match.
 pub fn zone_for<'z>(zones: &'z [Zone], domain: &str) -> Option<&'z Zone> {
     zones
         .iter()
@@ -138,23 +116,18 @@ pub fn zone_for<'z>(zones: &'z [Zone], domain: &str) -> Option<&'z Zone> {
         .max_by_key(|z| z.name.len())
 }
 
-/// The name a tunnel's CNAMEs point at.
 pub fn tunnel_target(tunnel_id: &str) -> String {
     format!("{tunnel_id}.cfargotunnel.com")
 }
 
-/// The API token kept in Settings: `None` when there is none.
 pub async fn token(store: &Store, vault: &Vault) -> Result<Option<String>, CloudflareError> {
     Ok(secrets::get(store.read(), vault, Secret::CloudflareApiToken).await?)
 }
 
-/// Whether an API token is kept, without opening it.
 pub async fn has_token(db: impl PgExecutor<'_>) -> Result<bool, CloudflareError> {
     Ok(secrets::exists(db, Secret::CloudflareApiToken).await?)
 }
 
-/// The token every node's connector runs the tunnel with: `None` while the
-/// tunnel isn't made.
 pub async fn tunnel_token(
     db: impl PgExecutor<'_>,
     vault: &Vault,
@@ -170,15 +143,10 @@ pub async fn tunnel_token(
         .transpose()?)
 }
 
-/// How the last pass went.
 #[derive(Clone, Debug, Default)]
 pub struct Status {
     pub problems: Vec<String>,
-    /// The problems that name one domain, by name: the record it wanted for
-    /// that domain and couldn't make.
     pub domains: BTreeMap<String, String>,
-    /// The domains in no zone the token sees: served all the same, with no
-    /// record of Meridian's. Someone else sends them to the tunnel, such as
-    /// a Cloudflare for SaaS custom hostname whose fallback origin is on it.
+    /// Served with no record of Meridian's: someone else, such as Cloudflare for SaaS, sends them to the tunnel.
     pub outside: BTreeSet<String>,
 }

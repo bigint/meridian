@@ -1,6 +1,4 @@
-//! Docker stats streams, one for each running Meridian container, open
-//! only while the live sampler has someone watching. History takes its own
-//! one-shot samples instead, so nothing streams while nobody watches.
+//! Stats streams stay open only while someone watches; history takes its own one-shot samples.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -17,16 +15,12 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use crate::agent::containers::classify;
 use crate::agent::docker::{Counters, Docker, DockerError, Listed};
 
-/// How often the streams are matched to Docker's running containers.
 const RECONCILE_EVERY: Duration = Duration::from_secs(5);
-/// A stream that hasn't produced a sample for this long isn't reported until
-/// it recovers, so a stalled container never shows frozen numbers.
+/// So a stalled container never shows frozen numbers.
 const STALE_AFTER: Duration = Duration::from_secs(5);
 
-/// The latest samples of each open stream, by full container id.
 pub type Streams = BTreeMap<String, watch::Receiver<Samples>>;
 
-/// The stats hub. Cheap to clone; every clone shares the streams.
 #[derive(Debug, Clone)]
 pub struct StatsHub {
     docker: Docker,
@@ -35,8 +29,7 @@ pub struct StatsHub {
 
 #[derive(Debug)]
 struct Shared {
-    /// Who uses the hub. A mutex, because a user leaves from `Drop`, which
-    /// can't await; it is never held across an await.
+    /// A mutex, as a user leaves from `Drop`, which can't await; never held across an await.
     users: Mutex<Users>,
     streams: watch::Sender<Arc<Streams>>,
 }
@@ -44,12 +37,9 @@ struct Shared {
 #[derive(Debug, Default)]
 struct Users {
     count: usize,
-    /// The streams' period of use; none while nobody uses the hub.
     window: Option<CancellationToken>,
 }
 
-/// One user's hold on the streams. Dropping it lets them close once nobody
-/// else holds them.
 #[derive(Debug)]
 pub struct HubLease {
     shared: Arc<Shared>,
@@ -67,7 +57,6 @@ impl StatsHub {
         }
     }
 
-    /// Opens the streams for one more user.
     pub fn acquire(&self) -> HubLease {
         let mut users = self.shared.lock();
         users.count += 1;
@@ -85,7 +74,6 @@ impl StatsHub {
         }
     }
 
-    /// The streams open now.
     pub fn streams(&self) -> Arc<Streams> {
         Arc::clone(&self.shared.streams.borrow())
     }
@@ -96,8 +84,7 @@ impl Shared {
         self.users.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Publishes `streams`, unless `window` has ended meanwhile: then the
-    /// hub is closed, or open again for a newer window.
+    /// Skipped if `window` has ended meanwhile: the hub is closed, or open for a newer window.
     fn publish(&self, window: &CancellationToken, streams: Streams) {
         let _users = self.lock();
         if !window.is_cancelled() {
@@ -120,7 +107,6 @@ impl Drop for HubLease {
     }
 }
 
-/// A container's latest two samples.
 #[derive(Debug, Default)]
 pub struct Samples {
     prev: Option<Counters>,
@@ -139,8 +125,6 @@ impl Samples {
             .is_some_and(|arrived| now.saturating_duration_since(arrived) <= STALE_AFTER)
     }
 
-    /// Container `id`'s entry in a stats frame, once there are two samples
-    /// to compare.
     pub fn frame(&self, id: &str, now: Instant) -> Option<ContainerStats> {
         match (self.prev, self.cur) {
             (Some(prev), Some(cur)) if self.fresh(now) => cur.since(&prev).map(|r| r.frame(id)),
@@ -149,15 +133,12 @@ impl Samples {
     }
 }
 
-/// One container's stream.
 struct Stream {
     _stop: DropGuard,
     task: JoinHandle<Result<(), DockerError>>,
     samples: watch::Receiver<Samples>,
 }
 
-/// Matches the streams to Docker every [`RECONCILE_EVERY`], from now until
-/// the window ends.
 async fn reconcile_loop(docker: Docker, shared: Arc<Shared>, window: CancellationToken) {
     let mut streams = HashMap::new();
     let mut ticker = tokio::time::interval(RECONCILE_EVERY);
@@ -176,8 +157,6 @@ async fn reconcile_loop(docker: Docker, shared: Arc<Shared>, window: Cancellatio
     }
 }
 
-/// Starts a stream for each running Meridian container that has none, and
-/// stops those of containers that are gone or whose stream ended.
 async fn reconcile(
     docker: &Docker,
     window: &CancellationToken,
@@ -234,8 +213,6 @@ async fn reconcile(
     }
 }
 
-/// The running Meridian containers, at most [`MAX_LIVE_CONTAINERS`] of them,
-/// lowest ids first.
 fn live_ids(listed: &[Listed]) -> HashSet<String> {
     let mut ids: Vec<&str> = listed
         .iter()

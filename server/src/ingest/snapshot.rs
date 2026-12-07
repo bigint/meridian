@@ -1,7 +1,4 @@
-//! A snapshot as Meridian keeps it. The body is `meridian-proto`'s
-//! [`Snapshot`](meridian_proto::agent::snapshot::Snapshot), from a machine
-//! Meridian doesn't control, so what is kept of it is cut to size and
-//! checked; a body that isn't one is refused.
+//! From a machine Meridian doesn't control, so what is kept is cut to size and checked.
 
 use meridian_proto::agent::snapshot::{self as wire, ContainerKind, MAX_CONTAINERS, MAX_INTERVAL};
 use serde_json::{Map, Value};
@@ -11,11 +8,9 @@ use uuid::Uuid;
 
 use crate::servers::Labels;
 
-/// What the agent is told when its body isn't JSON at all.
 const NOT_JSON: &str = "Body must be JSON";
 
 const MAX_LABELS: usize = 32;
-/// The most of an agent's collect report that is kept, in bytes.
 const MAX_COLLECT_BYTES: usize = 8 << 10;
 const STATES: [&str; 7] = [
     "created",
@@ -27,7 +22,7 @@ const STATES: [&str; 7] = [
     "dead",
 ];
 
-/// One container as kept: never its environment, command or mounts.
+/// Never its environment, command or mounts.
 #[derive(Clone, Debug)]
 pub struct Container {
     pub id: String,
@@ -36,35 +31,28 @@ pub struct Container {
     pub service: Option<String>,
     pub version: Option<String>,
     pub kind: ContainerKind,
-    /// One of Docker's states.
     pub state: Option<String>,
     pub health: Option<String>,
     pub started_at: Option<OffsetDateTime>,
-    /// The `meridian.deployment` label of an app container.
     pub deployment: Option<Uuid>,
 }
 
-/// What one agent saw on one server at one moment.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     pub machine_id: String,
     pub hostname: String,
     pub agent_version: String,
-    /// The agent's interval in seconds before jitter, when it is from 1 to
-    /// [`MAX_INTERVAL`].
+    /// Before jitter, when it is from 1 to [`MAX_INTERVAL`].
     pub interval: Option<i64>,
     pub truncated: bool,
     /// The first 32 labels, by key.
     pub labels: Vec<(String, String)>,
     pub containers: Vec<Container>,
-    /// Free memory in bytes, when the agent could read the host's.
     pub memory_free: Option<i64>,
-    /// The agent's report on what it ships, a JSON object.
     pub collect: Option<Map<String, Value>>,
     containers_sent: usize,
 }
 
-/// Why a body isn't a snapshot.
 #[derive(Debug, thiserror::Error)]
 pub enum Unreadable {
     #[error("snapshot body isn't JSON")]
@@ -74,7 +62,6 @@ pub enum Unreadable {
 }
 
 impl Unreadable {
-    /// What the agent is told.
     pub fn message(&self) -> String {
         match self {
             Self::NotJson => NOT_JSON.to_owned(),
@@ -84,7 +71,6 @@ impl Unreadable {
 }
 
 impl Snapshot {
-    /// Reads a body.
     pub fn parse(body: &[u8]) -> Result<Self, Unreadable> {
         let sent = serde_json::from_slice::<wire::Snapshot>(body).map_err(|err| {
             if err.is_data() {
@@ -96,8 +82,7 @@ impl Snapshot {
         Ok(Self::from(sent))
     }
 
-    /// Why the snapshot is refused, if it is. The token is checked
-    /// separately, against the store.
+    /// The token is checked separately, against the store.
     pub fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
         if self.machine_id.is_empty() {
@@ -114,7 +99,6 @@ impl Snapshot {
         problems
     }
 
-    /// A label's value, if the agent sent it.
     pub fn label(&self, key: &str) -> Option<&str> {
         self.labels
             .iter()
@@ -122,13 +106,10 @@ impl Snapshot {
             .map(|(_, v)| v.as_str())
     }
 
-    /// The labels as kept.
     pub fn label_map(&self) -> Labels {
         self.labels.iter().cloned().collect()
     }
 
-    /// The server's place from its `lat` and `lng` labels, when both are
-    /// numbers in range.
     pub fn location(&self) -> Option<(f64, f64)> {
         let number = |key| {
             self.label(key)?
@@ -180,9 +161,6 @@ impl From<wire::Snapshot> for Snapshot {
     }
 }
 
-/// A host name a snapshot may report, as a server's name: a DNS name or an
-/// IP, starting with a letter or digit, then letters, digits, `.`, `_`, `:`
-/// and `-`, 253 at most. No spaces, quotes, brackets or commas.
 fn is_host(host: &str) -> bool {
     let bytes = host.as_bytes();
     (1..=253).contains(&bytes.len())
@@ -209,14 +187,12 @@ fn container(sent: wire::Container) -> Container {
     }
 }
 
-/// The first `n` characters of `s`, when it has any.
 fn given(s: Option<&str>, n: usize) -> Option<String> {
     s.map(|s| first(s, n))
         .filter(|s| !s.trim().is_empty())
         .map(str::to_owned)
 }
 
-/// The first `n` characters (not bytes) of `s`.
 fn first(s: &str, n: usize) -> &str {
     s.char_indices().nth(n).map_or(s, |(at, _)| &s[..at])
 }

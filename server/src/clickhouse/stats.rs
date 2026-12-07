@@ -1,24 +1,18 @@
-//! What the history holds, for Settings, and emptying it.
-
 use std::collections::HashMap;
 
 use serde::Deserialize;
 
 use super::{ClickHouseError, Client, Params, TABLES, set};
 
-/// What one table holds now.
 #[derive(Clone, Debug)]
 pub struct TableStats {
     pub table: &'static str,
     pub rows: u64,
-    /// On disk.
     pub bytes: u64,
 }
 
 impl Client {
-    /// Each table's size, in the order of [`TABLES`], and the server's
-    /// version. It reads active parts, so rows ClickHouse has yet to merge
-    /// away may still count.
+    /// Reads active parts, so rows not yet merged away may still count.
     pub async fn stats(&self) -> Result<(Vec<TableStats>, String), ClickHouseError> {
         #[derive(Deserialize)]
         struct Part {
@@ -59,7 +53,6 @@ impl Client {
         Ok((out, version))
     }
 
-    /// Empties every table, keeping the schema.
     pub async fn truncate(&self) -> Result<(), ClickHouseError> {
         for table in TABLES {
             self.exec(&format!("TRUNCATE TABLE {table}"), &Params::new())

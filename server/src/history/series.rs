@@ -1,6 +1,3 @@
-//! Series: metrics of a scope in steps over a range, one line a metric, or
-//! a line a group (the busiest ten, then the rest as "other").
-
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
 
@@ -18,9 +15,6 @@ use crate::clickhouse::{
 };
 use crate::store::Store;
 
-/// One host or container metric in steps: each entity's aggregate in a
-/// minute (or the step, when shorter), the entities combined per minute,
-/// then the minutes averaged over the step.
 const MINUTE_SERIES: &str = "SELECT t, is_top, g, avg(v1) AS v FROM (
 SELECT t, is_top, g, m, $outer AS v1 FROM (
 SELECT {from:Int64} + intDiv(toInt64(toUnixTimestamp(ts)) - {from:Int64}, {step:Int64}) * {step:Int64} AS t,
@@ -32,8 +26,6 @@ GROUP BY t, m, is_top, g, e)
 GROUP BY t, is_top, g, m)
 GROUP BY t, is_top, g ORDER BY t";
 
-/// One request metric in steps, straight from the requests (or their
-/// minutes) in each step.
 const REQUEST_SERIES: &str = "SELECT t, is_top, g, $outer AS v FROM (
 SELECT {from:Int64} + intDiv(toInt64(toUnixTimestamp(ts)) - {from:Int64}, {step:Int64}) * {step:Int64} AS t,
   $is_top AS is_top, if(is_top = 1, $group, '') AS g, $entity AS e, $inner
@@ -42,8 +34,6 @@ WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
 GROUP BY t, is_top, g, e)
 GROUP BY t, is_top, g ORDER BY t";
 
-/// True for the ten host or container groups with the highest total over
-/// the range: the sum of each entity's minutes.
 const TOP_MINUTE_GROUPS: &str = "$group IN (SELECT tg FROM (
 SELECT $group AS tg, intDiv(toInt64(toUnixTimestamp(ts)), {sub:Int64}) AS m, $entity AS e, $inner
 FROM $table
@@ -51,35 +41,26 @@ WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
 GROUP BY tg, m, e)
 GROUP BY tg ORDER BY sum(x) DESC, tg LIMIT 10)";
 
-/// True for the ten request groups ranked first over the range.
 const TOP_REQUEST_GROUPS: &str = "$group IN (SELECT $group FROM $table
 WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
 GROUP BY $group ORDER BY $rank DESC, $group LIMIT 10)";
 
-/// Of the servers that sent rows in the last minutes, the oldest newest row:
-/// every reporting server has sent its rows up to then.
 const SETTLED: &str = "SELECT min(last) AS w FROM (
 SELECT server_id, max(toInt64(toUnixTimestamp(ts))) AS last FROM $table
 WHERE ts >= toDateTime({since:Int64}) AND $filter
 GROUP BY server_id)";
 
-/// How recently a server must have sent host or container rows to count as
-/// reporting: a few of the agents' 10 s ticks, so one late batch holds the
-/// newest step back rather than dropping the server from it.
+/// A few of the agents' 10 s ticks, so one late batch holds the newest step back rather than dropping a server.
 const REPORTING: i64 = 120;
 
-/// What a chart asks for.
 #[derive(Clone, Debug)]
 pub struct SeriesQuery {
     pub scope: Scope,
-    /// The metrics by name, as the comma list gave them.
     pub metrics: Vec<String>,
     pub range: HistoryRange,
     pub by: Option<SeriesBy>,
 }
 
-/// Reads `query`'s metrics, the deploys in the range, and what couldn't be
-/// done as asked.
 pub async fn series(
     clickhouse: &Client,
     store: &Store,
@@ -146,8 +127,6 @@ pub async fn series(
     })
 }
 
-/// One row of the series SQL: a step's start, whether its group is in the
-/// top ten, the group, and the value.
 #[derive(Deserialize)]
 pub(super) struct Cell {
     t: i64,
@@ -156,7 +135,6 @@ pub(super) struct Cell {
     pub v: Option<f64>,
 }
 
-/// One metric of a scope, read from one table, grouped or not.
 #[derive(Clone, Copy)]
 pub(super) struct Read {
     pub scope: Scope,
@@ -166,10 +144,6 @@ pub(super) struct Read {
 }
 
 impl Read {
-    /// The metric's lines over `window`: one without `by`, else one a group,
-    /// the busiest first and the rest as "other" last. Every step of the
-    /// range has a point. A rate's last step, still running at `now`, is
-    /// over the time it has run.
     pub async fn lines(
         self,
         clickhouse: &Client,
@@ -216,7 +190,6 @@ impl Read {
                 let group = if key.0 { key.1 } else { OTHER.to_owned() };
                 line.key = format!("{name}:{group}");
                 line.label = names.label(by_name(by), &group).await?;
-                // A blank group is null.
                 line.group = Some(group).filter(|g| !g.is_empty());
             }
             lines.push(line);
@@ -224,8 +197,6 @@ impl Read {
         Ok(lines)
     }
 
-    /// Runs the series SQL over `window`. Host and container rows stop
-    /// where [`Read::settled`] says.
     pub async fn cells(self, clickhouse: &Client, window: Window) -> Result<Vec<Cell>, ReadError> {
         let Some(agg) = self.metric.agg(self.table) else {
             return Ok(Vec::new());
@@ -284,12 +255,7 @@ impl Read {
         Ok(clickhouse.query(&sql, &params).await?)
     }
 
-    /// Where a host or container series stops: the end of the newest
-    /// sub-step every reporting server has sent rows in. Values are summed
-    /// over servers, so a sub-step still waiting for some would read low
-    /// (and a fleet's memory total count only the servers in it); it and
-    /// every step after are left out, missing, rather than drawn as a dip.
-    /// `None` when no server reported lately.
+    /// Values sum over servers, so a step still waiting for some is left out rather than drawn as a dip.
     async fn settled(
         self,
         clickhouse: &Client,
@@ -318,9 +284,6 @@ impl Read {
     }
 }
 
-/// The seconds host and container values are combined over before they are
-/// averaged over a step: a minute, or the step when shorter. The `_1m`
-/// tables hold minutes already.
 fn sub_step(table: &str, step: i64) -> i64 {
     if matches!(table, TABLE_HOST_METRICS_1M | TABLE_CONTAINER_METRICS_1M) {
         60
@@ -329,8 +292,6 @@ fn sub_step(table: &str, step: i64) -> i64 {
     }
 }
 
-/// A per-minute rate of the step starting at `t`, over the time the step
-/// has run when it is still running at `now` (at least a second).
 #[allow(
     clippy::cast_precision_loss,
     reason = "seconds within a step are far below 2^52"
@@ -344,8 +305,6 @@ fn partial(v: f64, t: i64, now: i64, step: i64) -> f64 {
     }
 }
 
-/// A point for every step of `window`, zero or missing where nothing was
-/// read.
 fn fill(
     values: Option<&BTreeMap<i64, Option<f64>>>,
     window: Window,

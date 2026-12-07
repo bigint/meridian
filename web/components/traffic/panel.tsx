@@ -2,7 +2,6 @@ import { Section, SectionHeader, SectionTitle } from "@/components/page";
 import { type Window, WindowNote } from "@/components/service/window";
 import { parameterize } from "@/lib/text";
 
-// A titled block of the page with a quiet note at the far end.
 export const Panel = ({
   title,
   note,
@@ -11,7 +10,6 @@ export const Panel = ({
 }: {
   title: string;
   note: string;
-  // What the answer covers; its warnings are said under the title.
   window: Pick<Window, "notes">;
   children: React.ReactNode;
 }) => {

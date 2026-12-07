@@ -1,5 +1,3 @@
-//! Health checks: a new target must answer before traffic switches to it.
-
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -14,26 +12,18 @@ use tokio::time::Instant;
 use meridian_proto::duration::format_duration;
 use meridian_proto::runtime::report;
 
-/// No single attempt waits longer than this, so a backend that accepts and
-/// never answers can't stall the loop.
+/// So a backend that accepts and never answers can't stall the loop.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// What a health check asks of a target.
 #[derive(Debug, Clone)]
 pub enum Probe {
-    /// That it takes a TCP connection at this `host:port`: an app that
-    /// names no health path is healthy once it listens, whatever it answers.
+    /// An app with no health path is healthy once it listens, whatever it answers.
     Connect(String),
-    /// That a GET of `uri`, sent as a request for `host`, the service's own
-    /// name, answers 2xx or 3xx. An app that checks the Host it is asked
-    /// for, as Django does, refuses a request for the target's address.
+    /// Sent as a request for the service's host: apps like Django refuse one for the target's address.
     Get { uri: Uri, host: String },
 }
 
-/// The client health checks use. It never follows redirects: a 3xx counts as
-/// healthy, wherever it points. It keeps no idle connections: checks are a
-/// second apart, and a pooled one would stay open, unreaped, for as long as
-/// its container runs.
+/// No redirects (any 3xx is healthy) and no idle pool, which would never be reaped.
 #[derive(Debug, Clone)]
 pub struct HealthClient(Client<HttpConnector, Empty<Bytes>>);
 
@@ -48,8 +38,6 @@ impl HealthClient {
         )
     }
 
-    /// One try of `probe`, bounded by `limit`: `Ok` when it passes, else
-    /// what went wrong.
     async fn attempt(&self, probe: &Probe, limit: Duration) -> Result<(), String> {
         let limit = limit.min(REQUEST_TIMEOUT);
         match probe {
@@ -88,7 +76,6 @@ impl Default for HealthClient {
     }
 }
 
-/// A target that never answered healthy in time, with the last failure.
 #[derive(Debug, thiserror::Error)]
 #[error("unhealthy after {}: {last}", format_duration(*.timeout))]
 pub struct HealthError {
@@ -96,7 +83,6 @@ pub struct HealthError {
     pub last: String,
 }
 
-/// Tries `probe` every `interval` until it passes, or `timeout` passes.
 /// Each attempt gets `min(interval * 5, remaining)`.
 pub async fn wait_healthy(
     client: &HealthClient,

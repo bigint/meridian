@@ -21,17 +21,12 @@ const messageTone: Record<Level, string> = {
   error: "text-bad"
 };
 
-// A line's time in UTC, with its day when the span runs past one:
-// "Dec 3 14:12:04.412".
 const when = (ms: number, long: boolean): string => {
   return long ? `${shortDate(ms)} ${clockMs(ms)}` : clockMs(ms);
 };
 
-const ROW = 37; // px a row takes before it is measured
+const ROW = 37;
 
-// The runtime lines as a table, newest first, only the rows in view of
-// scroller drawn. Its columns are fixed, so they hold their width whichever
-// rows are drawn. empty is what it says with none.
 export const RuntimeTable = ({
   lines,
   long,
@@ -40,7 +35,6 @@ export const RuntimeTable = ({
   empty
 }: {
   lines: readonly Line[];
-  // The span runs past a day: times carry their day.
   long: boolean;
   service: { id: string; name: string };
   scroller: React.RefObject<HTMLElement | null>;
@@ -101,7 +95,6 @@ export const RuntimeTable = ({
   );
 };
 
-// One line. Memoized: a new batch draws only the rows it brings.
 const RuntimeRow = memo(
   ({
     index,
@@ -111,7 +104,6 @@ const RuntimeRow = memo(
     serviceId,
     serviceName
   }: {
-    // Its place in the lines, for the table to measure it by.
     index: number;
     measure: (el: HTMLElement | null) => void;
     line: Line;

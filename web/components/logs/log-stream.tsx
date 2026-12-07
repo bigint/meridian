@@ -27,8 +27,6 @@ import { Toolbar } from "./toolbar";
 
 type LogView = components["schemas"]["LogView"];
 
-// Where the stored rows stand: none asked for, on their way, read, or not
-// to be had (stored history not answering, another failure).
 type HistoryMode = "none" | "loading" | "stored" | "unavailable" | "error";
 
 type Counts = {
@@ -36,16 +34,12 @@ type Counts = {
   total: number;
 };
 
-const PAGE = 500; // stored rows a page
-const SPAN = 30 * 86_400; // seconds of stored rows asked for; the server shortens it to what it keeps
-const NEAR_BOTTOM = 4; // px from the end that still counts as the end
-const ROW = 20; // px a line takes before it is measured
-const NEAR_TOP = 48; // px from the start that loads older rows
+const PAGE = 500;
+const SPAN = 30 * 86_400; // the server shortens it to what it keeps
+const NEAR_BOTTOM = 4;
+const ROW = 20;
+const NEAR_TOP = 48;
 
-// A logs view: the newest stored rows of history's query, older ones as the
-// reader scrolls up, then the lines /live streams. With history null it is
-// live only. chart sits under the toolbar while history can be read; foot
-// says what the lines are.
 export const LogStream = (props: {
   view: LogView;
   name: string;
@@ -143,9 +137,6 @@ const Stream = ({
   });
   const { rows, more, olderState, loadOlder } = tail;
 
-  // What is drawn, worked out again only when the rows or the filter
-  // change: the rows the filter lets through, the counts by level, and the
-  // first live row after the stored ones.
   const drawn = useMemo(() => {
     const counts = { all: 0, error: 0, warn: 0 };
     let stored = 0;
@@ -174,8 +165,6 @@ const Stream = ({
   const origins = [...make.origins.values()];
   const multi = origins.length > 1;
 
-  // Only the lines in view are drawn. Rows going in or out keep the line
-  // at the top where it was; following, the view stays at the end.
   const scroller = useRef<HTMLDivElement>(null);
   const list = useVirtualRows({
     rows: shown,
@@ -185,8 +174,7 @@ const Stream = ({
     newest: "end",
     follow
   });
-  // Wrapping, or the origin column coming or going, changes every line's
-  // height, also of lines measured out of view.
+  // Wrapping or the origin column changes every line's height, even out of view.
   useRemeasure(list, wrap, multi);
 
   const scrolled = () => {
@@ -344,8 +332,6 @@ const Stream = ({
   );
 };
 
-// One row as the stream draws it, with the divider above the first live
-// line. Memoized: a draw renders only the rows that changed.
 const StreamRow = memo(
   ({
     index,
@@ -357,11 +343,9 @@ const StreamRow = memo(
     open,
     onToggle
   }: {
-    // Its place in the lines shown, for the list to measure it by.
     index: number;
     measure: (el: HTMLElement | null) => void;
     row: Row;
-    // The first live row after the stored ones.
     first: boolean;
     query: string;
     multi: boolean;

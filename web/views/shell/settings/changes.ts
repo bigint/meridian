@@ -1,13 +1,11 @@
 import { field, Invalid } from "@/lib/api/action";
 import { api, data, done } from "@/lib/api/client";
 
-// coordinate reads a number field: null when blank, NaN when not a number.
 const coordinate = (value: string): number | null => {
   const text = value.trim();
   return text === "" ? null : Number(text);
 };
 
-// saveLocation saves where Meridian runs.
 export const saveLocation = async (form: FormData): Promise<void> => {
   const latitude = coordinate(field(form, "latitude"));
   const longitude = coordinate(field(form, "longitude"));
@@ -30,10 +28,7 @@ export const saveLocation = async (form: FormData): Promise<void> => {
   );
 };
 
-// saveUser saves the signed-in person's name, email address and password
-// (blank keeps the current one). A new email address or password needs the
-// current password. The passwords go to the API and nowhere else: the caller
-// reads them from their inputs, never from mutation variables.
+// Passwords come from the inputs, never mutation variables (React Query keeps those).
 export const saveUser = (user: {
   name: string;
   email_address: string;
@@ -43,9 +38,7 @@ export const saveUser = (user: {
   return done(api.PUT("/api/settings/user", { body: user }));
 };
 
-// saveCloudflareToken checks the token with Cloudflare and keeps it. The
-// value goes to the API and nowhere else, and the API never sends it back:
-// the caller reads it from its input, never from mutation variables.
+// The token comes from its input, never mutation variables; the API never sends it back.
 export const saveCloudflareToken = async (value: string): Promise<void> => {
   if (value.trim() === "") throw new Invalid({ value: ["can't be blank"] });
   await done(
@@ -53,14 +46,11 @@ export const saveCloudflareToken = async (value: string): Promise<void> => {
   );
 };
 
-// deleteCloudflareToken forgets the token, and returns what Cloudflare
-// refused to delete.
 export const deleteCloudflareToken = async (): Promise<string[]> => {
   const { left } = await data(api.DELETE("/api/cloudflare/token"));
   return left;
 };
 
-// saveGitHubApp keeps the App made on GitHub: its id and private key.
 export const saveGitHubApp = (form: FormData): Promise<void> => {
   return done(
     api.PUT("/api/github/app", {
@@ -72,7 +62,6 @@ export const saveGitHubApp = (form: FormData): Promise<void> => {
   );
 };
 
-// deleteGitHubApp forgets the App; it stays on GitHub until deleted there.
 export const deleteGitHubApp = (): Promise<void> => {
   return done(api.DELETE("/api/github/app"));
 };

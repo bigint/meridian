@@ -1,14 +1,4 @@
-//! The server's background work, in named groups that stop in order.
-//!
-//! Each module's `spawn` takes a group with [`Tasks::group`] and spawns
-//! into it; each task gets the group's [`CancellationToken`] and returns
-//! when it is cancelled. At shutdown, after HTTP has drained, the groups stop
-//! in the reverse of the order they were made, so work that feeds another
-//! (the ingest queue feeding the live hub, say) stops before what it feeds.
-//!
-//! A task that panics would leave its subsystem dead while the process looks
-//! healthy, so a panic cancels [`Tasks::failed`]: the server then stops with
-//! an error, and its supervisor starts it again.
+//! A panic cancels [`Tasks::failed`] and stops the server, so a dead subsystem can't look healthy.
 
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
@@ -18,15 +8,12 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-/// Background tasks by group.
 #[derive(Debug, Default)]
 pub struct Tasks {
     groups: Vec<Group>,
-    /// Cancelled when any task panics.
     failed: CancellationToken,
 }
 
-/// Tasks that stop together.
 #[derive(Debug)]
 pub struct Group {
     name: &'static str,
@@ -40,8 +27,7 @@ impl Tasks {
         Self::default()
     }
 
-    /// The group named `name`, made now if it is new. Groups made later stop
-    /// earlier.
+    // Groups made later stop earlier.
     pub fn group(&mut self, name: &'static str) -> &Group {
         let index = self
             .groups
@@ -59,23 +45,17 @@ impl Tasks {
         &self.groups[index]
     }
 
-    /// The token a panic in any task cancels: the server stops on it.
     pub fn failed(&self) -> CancellationToken {
         self.failed.clone()
     }
 
-    /// Cancels the group named `name` without waiting for it, such as the
-    /// scheduler before HTTP drains, so no scheduled job starts while
-    /// requests finish.
     pub fn cancel(&self, name: &str) {
         if let Some(group) = self.groups.iter().find(|g| g.name == name) {
             group.cancel.cancel();
         }
     }
 
-    /// Stops every group, newest first. They share one `deadline`, so the
-    /// whole shutdown fits the supervisor's stop timeout: a group still
-    /// running past it is left behind.
+    // One shared deadline, so the whole shutdown fits the supervisor's stop timeout.
     pub async fn shutdown(self, deadline: Instant) {
         for group in self.groups.into_iter().rev() {
             group.cancel.cancel();
@@ -94,13 +74,10 @@ impl Tasks {
 }
 
 impl Group {
-    /// The token the group's tasks stop on.
     pub fn token(&self) -> CancellationToken {
         self.cancel.clone()
     }
 
-    /// Runs `task` in the group. It should return soon after the group's
-    /// token is cancelled. A panic in it stops the server.
     pub fn spawn<F>(&self, task: F)
     where
         F: Future<Output = ()> + Send + 'static,

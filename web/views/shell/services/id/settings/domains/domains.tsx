@@ -71,11 +71,6 @@ const DomainRow = ({
   );
 };
 
-// Domains: where the service is served. One in a zone the Cloudflare token
-// sees gets Meridian's DNS record; any other is served with none, for the
-// owner to send to the tunnel. The first added is its public one. They take effect without a deploy,
-// once Cloudflare is connected: before then they are saved and nothing
-// resolves, which the card says.
 export const Domains = ({ service }: { service: Service }) => {
   const cloudflare = useQuery(queries.cloudflare());
   // Unknown until the read answers: then the card claims neither.
@@ -93,12 +88,8 @@ export const Domains = ({ service }: { service: Service }) => {
     })
   });
   const state = problemsOf(add.error);
-  // A sentence the API answered with is the field's error too, so it is
-  // tied to the input and announced.
   const errors =
     state.errors ?? (state.error ? { name: [state.error] } : undefined);
-  // Whether Cloudflare is connected decides the warning at the top, so the
-  // card waits for it rather than pushing the form down when it lands.
   if (!settled([cloudflare])) return <Spinner />;
   return (
     <Card
@@ -172,7 +163,6 @@ export const Domains = ({ service }: { service: Service }) => {
             required
           />
         </Field>
-        {/* Level with the input, under the label's line. */}
         <Button type="submit" className="mt-5" disabled={add.isPending}>
           Add domain
         </Button>

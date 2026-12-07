@@ -6,29 +6,16 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { openLive } from "@/lib/live";
 
-// Where a /live stream stands: waiting for the server's confirm, streaming,
-// dropped and retrying, or turned down with no fresh grant to be had.
 type LiveStatus = "connecting" | "connected" | "disconnected" | "rejected";
 
-// A grant lasts 12 hours. A stream turned down with a grant whose view was
-// read longer ago than this asks for the view again; one turned down sooner
-// than that was refused for another reason, and asking again would only
-// be refused again.
+// A grant lasts 12 h; a refusal sooner than this was for another reason, so asking again won't help.
 const RENEW_AFTER = 60_000;
 
-// The grant a log view (see queries) hands out.
 const grantOf = (data: unknown): unknown => {
   return (data as { grant?: unknown } | undefined)?.grant;
 };
 
-// Opens a /live stream while the component is mounted, hands each message
-// to received and each change of status to changed. The stream reopens only
-// when params change, not when the handlers do, so they may be inline
-// functions. With params null, no stream is opened.
-// A stream turned down whose grant has had time to lapse reads its view
-// again: a session still signed in gets a fresh grant, and the page's
-// stream starts over with it; one that ended gets 401, which goes to
-// sign-in. Only when no fresh grant comes is the stream "rejected".
+// Handlers may be inline: the stream reopens only when params change.
 export const useLive = (
   params: Record<string, string | number> | null,
   received: (data: unknown, type: string) => void,
@@ -47,7 +34,6 @@ export const useLive = (
       ).toString()
     : "";
 
-  // Another stream starts over at "connecting", not where the last one was.
   const [streaming, setStreaming] = useState(key);
   if (streaming !== key) {
     setStreaming(key);
@@ -63,8 +49,6 @@ export const useLive = (
     };
     const opened = Object.fromEntries(new URLSearchParams(key));
     const grant = opened.grant;
-    // The log views on screen that handed out this stream's grant long
-    // enough ago for it to have lapsed: read again, each gets a new one.
     const renew = async (): Promise<boolean> => {
       const lapsed = (query: Query) =>
         query.meta?.stream === true &&
@@ -85,8 +69,6 @@ export const useLive = (
       received: (data, type) => handlers.current.received(data, type),
       connected: () => update("connected"),
       disconnected: () => update("disconnected"),
-      // While the view is read again the stream stays "disconnected"; a
-      // new grant opens a new stream in its place.
       rejected: () => {
         void renew().then((renewed) => {
           if (!closed && !renewed) update("rejected");
@@ -102,17 +84,9 @@ export const useLive = (
   return status;
 };
 
-// A set of ids as one string, the same whatever their order.
 const idsKey = (ids: readonly string[]) => [...ids].sort().join(",");
 
-// useFollowContainers keeps a log view on the containers that run now. A
-// view's grant streams the containers it named when it was read, so once a
-// deploy (or a node) swaps them, the view is read again and its stream
-// starts over with the new grant. current is the ids the view would name if
-// it were read now (serviceLogContainers or projectLogContainers, which the
-// page's live refresh keeps fresh): only when they differ from the view's is
-// it read again, so the toolbar and the lines on screen stay put through
-// every other change.
+// A grant streams the containers it named, so the view is read again when they change.
 export const useFollowContainers = (
   queryKey: QueryKey,
   view: { sources: readonly { id: string }[] } | undefined,
@@ -121,9 +95,7 @@ export const useFollowContainers = (
   const client = useQueryClient();
   const want = current && idsKey(current);
   const have = view && idsKey(view.sources.map((s) => s.id));
-  // The last (current, view) pair it read the view again for: while that
-  // read is on its way, and if it comes back no different, it isn't asked
-  // for again.
+  // Not asked again for the same pair while in flight or when it comes back unchanged.
   const asked = useRef<string | null>(null);
   useEffect(() => {
     if (want === undefined || have === undefined || want === have) return;

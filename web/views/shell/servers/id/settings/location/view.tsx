@@ -2,7 +2,6 @@ import { SettingsTab } from "@/components/settings/layout";
 import { useServer, useServerCrumbs } from "../../frame";
 import { LocationCard } from "./location-form";
 
-// A server's settings · Location: where the map draws it.
 export const ServerLocationView = () => {
   const server = useServer();
   useServerCrumbs(

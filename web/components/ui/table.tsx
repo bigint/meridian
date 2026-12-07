@@ -1,11 +1,6 @@
 import { cx } from "@/lib/cx";
 
-// A table scrolls sideways inside its own box, so a wide one never makes the
-// page scroll. relative keeps screen-reader-only text inside the box.
-// flush drops the box's own border and corners, for a table that runs edge to
-// edge inside a card, the card's border framing it. At the card's top or
-// bottom edge it takes the card's inner corners, so the header's fill and a
-// hovered row stay inside them.
+// relative keeps screen-reader-only text inside the scroll box.
 export const TableWrap = ({
   flush = false,
   children
@@ -27,14 +22,10 @@ export const TableWrap = ({
   );
 };
 
-// A data table: ruled rows, a quiet header, a row that lights up under the
-// pointer. Put it in a TableWrap. Right-align a number column with text-end.
-// A cell marked data-tight (a fixed-width number) has tighter side padding.
 export const Table = ({
   className,
   ...props
 }: {
-  // Layout only: margin.
   className?: string;
 } & React.ComponentProps<"table">) => {
   return (
@@ -48,7 +39,6 @@ export const Table = ({
   );
 };
 
-// What a table shows in place of rows: one cell across all columns.
 export const EmptyRow = ({
   columns,
   children

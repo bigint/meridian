@@ -1,18 +1,11 @@
-//! How frames reach the live line: while the line is ready they queue for
-//! it, briefly; otherwise they are dropped. Frames are never kept for a
-//! later session.
-
 use std::time::Duration;
 
 use meridian_proto::agent::line::AgentFrame;
 use tokio::sync::{mpsc, watch};
 
-/// How long a sender waits for room behind a slow write before the frame
-/// is dropped, as a write on the wire may take this long before the line
-/// gives up on it.
+/// As long as a write on the wire may take before the line gives up on it.
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The sending side of the line. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct Outbox {
     ready: watch::Receiver<bool>,
@@ -24,8 +17,6 @@ impl Outbox {
         Self { ready, frames }
     }
 
-    /// Puts `frame` on the line; false when it was dropped because the line
-    /// isn't ready.
     pub async fn send(&self, frame: &AgentFrame) -> bool {
         if !*self.ready.borrow() {
             return false;

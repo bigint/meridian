@@ -1,19 +1,15 @@
 import { useEffect, useRef } from "react";
 import { usePathname } from "@/lib/navigation";
 
-const DELAY = 400; // ms of hovering before a tooltip shows
-const WARM = 300; // ms after one hides in which the next shows at once
-const GAP = 6; // px between the tooltip and what it describes
-const GUTTER = 8; // px kept clear of the viewport's edges
+const DELAY = 400;
+const WARM = 300;
+const GAP = 6;
+const GUTTER = 8;
 
 type Trigger = HTMLElement | SVGElement;
 type Point = { x: number; y: number };
 
-// One tooltip for the whole page: any element with data-tooltip="text" gets it
-// on hover and on keyboard focus. It is a popover, so it sits in the top layer
-// and no scrolling container clips it. CSS can switch an element's tooltip off
-// with --tooltip: off, where its text is already on screen, and put it beside
-// the element with --tooltip-side: right.
+// A popover, so it sits in the top layer and no scroller clips it.
 export const Tooltips = () => {
   const tip = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
@@ -43,8 +39,6 @@ export const Tooltips = () => {
       return found;
     };
 
-    // Screen readers hear the tooltip as a description, unless the element's
-    // name already says it.
     const describe = (on: Trigger, add: boolean) => {
       const tooltip = on.dataset.tooltip ?? "";
       if (add && on.getAttribute("aria-label")?.includes(tooltip)) return;
@@ -56,8 +50,6 @@ export const Tooltips = () => {
       else on.removeAttribute("aria-describedby");
     };
 
-    // Above what it describes, or below when there is no room (or to its
-    // right, if CSS asks); never past an edge.
     const place = () => {
       if (!trigger) return;
       const anchor = point
@@ -102,8 +94,6 @@ export const Tooltips = () => {
       if (el.matches(":popover-open")) el.hidePopover();
     };
 
-    // Follows what the tooltip describes: its new text and place, or away
-    // when it's gone.
     const refresh = () => {
       if (!trigger) return;
       if (!trigger.isConnected || !trigger.dataset.tooltip) return hide();
@@ -165,7 +155,6 @@ export const Tooltips = () => {
       if (event.key === "Escape") hide();
     };
 
-    // One still waiting measures where it is when it shows.
     const scroll = () => {
       if (trigger) hide();
     };

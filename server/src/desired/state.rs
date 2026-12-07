@@ -1,11 +1,3 @@
-//! What a server should run: on a node, its container subnet, the shared
-//! tunnel, the
-//! routes to services other nodes serve, the other nodes' proxy addresses,
-//! its region and where private names have copies on other nodes; a unit for each
-//! service that targets it (see `placement`); the units it should
-//! remove; the volumes of deleted services it should delete; and the
-//! services moving off it with their volumes.
-
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use uuid::Uuid;
@@ -28,13 +20,7 @@ use crate::service::{self, CredentialsError, Names, Service, SourceKind};
 use crate::store::{self, Store};
 use crate::vault::Vault;
 
-/// `server`'s desired state, its revision filled in. `None` when the
-/// server is deleted: it is told nothing. `started` is when this process
-/// started (see [`super::heard_since`]).
-///
-/// A unit that can't be built (variables the vault can't open, settings
-/// that don't fit) is left out and kept off the removals, so the node keeps
-/// running what it has while the rest of its state still reaches it.
+/// A unit that can't be built is left out and kept off the removals, so the node keeps running what it has.
 pub async fn desired_for(
     store: &Store,
     vault: &Vault,
@@ -51,8 +37,7 @@ pub async fn desired_for(
         ..Desired::default()
     };
     let targets = Targets::load(&mut conn).await?;
-    // Only a node serves: a builder runs no connector, so
-    // Cloudflare never sends a request its way.
+    // Only a node serves: a builder runs no connector.
     if server.is_live_node() {
         desired.tunnel = cloudflare::tunnel_token(&mut *conn, vault)
             .await?
@@ -73,8 +58,7 @@ pub async fn desired_for(
     }
     let mut placed = HashSet::new();
     for svc in service::with_ids(&mut *conn, &targets.on(server.id)).await? {
-        // A service moving here with its volume runs here only once the old
-        // node sent its data, which its volume is made from first.
+        // A service moving here with its volume runs only once the old node sent its data.
         let volume_from = targets.moving(svc.id).map(|m| m.deployment);
         if let Some(from) = volume_from
             && !volumes::ready(from).await
@@ -100,8 +84,7 @@ pub async fn desired_for(
             }
         }
     }
-    // A service held on the node keeps the unit it runs, as it runs it,
-    // until the deployment that moves it elsewhere goes live.
+    // A held service keeps its unit as it runs it until the deployment that moves it goes live.
     for service in targets.held_on(server.id) {
         placed.insert(key(service));
     }
@@ -120,7 +103,6 @@ pub async fn desired_for(
     Ok(Some(desired))
 }
 
-/// A unit a node reported, and where it stands.
 #[derive(sqlx::FromRow)]
 struct UnitReported {
     unit_key: String,
@@ -128,8 +110,6 @@ struct UnitReported {
     status: UnitStatus,
 }
 
-/// `server`'s region, its proxy's hop in each request's trace: its
-/// `region` label, else its name.
 fn region(server: &Server) -> String {
     server
         .labels
@@ -140,12 +120,7 @@ fn region(server: &Server) -> String {
         .to_owned()
 }
 
-/// The addresses the other live nodes' proxies forward from, sorted: each
-/// node's proxy's own, which containers keep across the tailnet, since
-/// subnet routes don't masquerade. A control node's tailnet address too:
-/// its proxy is also on Meridian's own network, and traffic it sends from
-/// there leaves masqueraded as that address. No other node's tailnet
-/// address, which anything on it outside `meridian` leaves with.
+/// Each node proxy's own address, since subnet routes don't masquerade; plus a control node's tailnet address, which its traffic leaves as.
 async fn proxy_peers(conn: &mut PgConnection, server_id: Uuid) -> Result<Vec<IpAddr>, sqlx::Error> {
     let mut peers = BTreeSet::new();
     for node in servers::live_nodes(&mut *conn).await? {
@@ -171,8 +146,6 @@ async fn proxy_peers(conn: &mut PgConnection, server_id: Uuid) -> Result<Vec<IpA
     Ok(peers.into_iter().collect())
 }
 
-/// A unit report with a container serving it, as [`elsewhere`] reads it,
-/// with its server.
 #[derive(sqlx::FromRow)]
 struct Reported {
     unit_key: String,
@@ -184,33 +157,12 @@ struct Reported {
     node_seen_at: Option<OffsetDateTime>,
 }
 
-/// Where the services other nodes serve are: [`Desired::routes`] and
-/// [`Desired::internal`].
 struct Elsewhere {
     routes: BTreeMap<String, Vec<String>>,
     internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
 }
 
-/// Where each service served on another live node is: that node's proxy,
-/// for each of the service's domains, and its container's address, for the
-/// service's private name (only an address inside the container range).
-///
-/// A node serves a service while it reports a container serving its unit
-/// (`unit_reports.address`), which meridian-node keeps current: none until
-/// a first deploy there succeeded, when its proxy routes the service; the
-/// old container while a later deployment applies or fails, since the node
-/// holds it until the new one is healthy; and none once that container
-/// died. A node a service without a volume no longer targets (a project
-/// leaving the node) serves it the same way until it removes the unit, so
-/// traffic keeps flowing while it moves. A service whose current deployment
-/// has a volume is served by the node it is pinned to alone, and, while
-/// that deployment moves it, by the node its active deployment is held on:
-/// a copy left on a node it moved from has other data, and is never named.
-/// A node serves nothing once both its snapshot agent and its meridian-node
-/// went quiet, counted from no earlier than when this process `started`
-/// (see [`super::heard_since`]), so traffic stops going to one that died,
-/// but not to one only Meridian's own outage, or a snapshot agent backing
-/// off, kept quiet.
+/// A volume service is served only by its pinned node: a copy left on a node it moved from has other data.
 async fn elsewhere(
     conn: &mut PgConnection,
     targets: &Targets,
@@ -305,9 +257,6 @@ async fn elsewhere(
     Ok(out)
 }
 
-/// A service's unit from its current deployment, its volume made from
-/// `volume_from`'s data when that deployment moves it here; `None` while it
-/// has no image to run.
 async fn unit(
     conn: &mut PgConnection,
     vault: &Vault,
@@ -327,9 +276,7 @@ async fn unit(
     };
     let domains = service::domains(&mut *conn, svc.id).await?;
     let settings = &d.settings;
-    // An image someone else built may be private; one built here never is.
-    // The service's credentials go with it only when they are for its
-    // registry: a node never hands them to another.
+    // Credentials go only with an image from their own registry; a node never hands them to another.
     let registry_auth = if settings.source.kind == SourceKind::Image {
         service::credentials(&mut *conn, vault, svc.id, &image)
             .await

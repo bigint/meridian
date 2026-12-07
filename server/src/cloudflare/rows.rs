@@ -1,45 +1,28 @@
-//! What Meridian keeps about Cloudflare: the account the token works in
-//! (`cloudflare`), the tunnel (`tunnel`), the connectors the nodes report
-//! running (`tunnel_connectors`) and when each node last reported them
-//! (`tunnel_reports`), and the DNS records it made (`dns_records`), with
-//! the domains those records are for.
-
 use meridian_proto::node::Connector;
 use sqlx::{PgConnection, PgExecutor};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-/// The tunnel as Meridian last knew it.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct TunnelRow {
-    /// The account it was made in.
     pub account_id: String,
-    /// The name Meridian gave it, chosen before Cloudflare made it.
+    /// Chosen before Cloudflare makes it, so a crashed pass finds it by name.
     pub name: String,
-    /// Cloudflare's id; `None` until Cloudflare made it.
     pub tunnel_id: Option<String>,
-    /// Cloudflare's word for it at the last check.
     pub status: Option<String>,
     pub connections: i64,
-    /// Why the last check or make failed.
     pub error: Option<String>,
     pub checked_at: Option<OffsetDateTime>,
-    /// When its token was last set (see [`set_tunnel_made`]).
     pub updated_at: OffsetDateTime,
 }
 
-/// A tunnel connector a node reported running.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct ReportedConnector {
-    /// The node that runs it.
     pub server_id: Uuid,
-    /// Whether that node is live: not removed, and still a node.
     pub live: bool,
-    /// The SHA-256 of the token it runs.
     pub token_hash: String,
 }
 
-/// A DNS record Meridian made.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct DnsRow {
     pub id: Uuid,
@@ -50,14 +33,12 @@ pub struct DnsRow {
     pub service_id: Option<Uuid>,
 }
 
-/// A service's domain.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct DomainRow {
     pub service_id: Uuid,
     pub name: String,
 }
 
-/// A domain with the service and project it serves.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct OwnedDomain {
     pub name: String,
@@ -67,14 +48,12 @@ pub struct OwnedDomain {
     pub project_name: String,
 }
 
-/// The account the token works in, once one is kept.
 pub async fn account(db: impl PgExecutor<'_>) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar::<_, String>("SELECT account_id FROM cloudflare WHERE id = 1")
         .fetch_optional(db)
         .await
 }
 
-/// Keeps `account_id` as the account the token works in.
 pub async fn put_account(
     db: impl PgExecutor<'_>,
     account_id: &str,
@@ -98,7 +77,6 @@ pub async fn delete_account(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> 
         .map(drop)
 }
 
-/// The tunnel, if Meridian has named one.
 pub async fn tunnel(db: impl PgExecutor<'_>) -> Result<Option<TunnelRow>, sqlx::Error> {
     sqlx::query_as::<_, TunnelRow>(
         "SELECT account_id, name, tunnel_id, status, connections, error, checked_at,
@@ -109,7 +87,6 @@ pub async fn tunnel(db: impl PgExecutor<'_>) -> Result<Option<TunnelRow>, sqlx::
     .await
 }
 
-/// Names a tunnel in `account_id` before Cloudflare makes it.
 pub async fn create_tunnel(
     db: impl PgExecutor<'_>,
     account_id: &str,
@@ -129,10 +106,7 @@ pub async fn create_tunnel(
     .await
 }
 
-/// Keeps the id Cloudflare gave the tunnel and its sealed connector token,
-/// clearing its error; both `None` forget a tunnel Cloudflare deleted. Only this moves
-/// the row's `updated_at`, so that is when its token was last set (see
-/// [`rotation_due`]).
+/// Only this moves `updated_at`, so that is when the token was last set.
 pub async fn set_tunnel_made(
     db: impl PgExecutor<'_>,
     tunnel_id: Option<&str>,
@@ -150,10 +124,7 @@ pub async fn set_tunnel_made(
     .map(drop)
 }
 
-/// Whether a node was removed, or one of its agent tokens revoked, since the
-/// tunnel's token was last set: the node had the token, and with it could
-/// serve the tunnel's traffic, so the token must change. (A re-join revokes
-/// the old install's tokens too, so it changes the token as well.)
+/// A removed node had the token and could serve the tunnel's traffic, so the token must change.
 pub async fn rotation_due(db: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (
@@ -170,8 +141,6 @@ pub async fn rotation_due(db: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> 
     .await
 }
 
-/// Every connector a node reported running, live or removed, by
-/// Cloudflare's client id for it.
 pub async fn connectors(
     db: impl PgExecutor<'_>,
 ) -> Result<Vec<(String, ReportedConnector)>, sqlx::Error> {
@@ -196,9 +165,6 @@ pub async fn connectors(
         .collect())
 }
 
-/// When each live node last reported its connectors, on Meridian's clock:
-/// `None` for one that never did. A node is live when it isn't removed and
-/// is still a node.
 pub async fn connector_reports(
     db: impl PgExecutor<'_>,
 ) -> Result<Vec<(String, Option<OffsetDateTime>)>, sqlx::Error> {
@@ -212,9 +178,7 @@ pub async fn connector_reports(
     .await
 }
 
-/// Keeps `connectors` as every connector node `server_id` runs, in place of
-/// those it reported before, and `now` as when it reported them. A
-/// connector another node reported is the reporting node's from now on.
+/// A connector another node reported becomes the reporting node's.
 pub async fn put_connectors(
     conn: &mut PgConnection,
     server_id: Uuid,
@@ -252,7 +216,6 @@ pub async fn put_connectors(
     .map(drop)
 }
 
-/// Keeps what the last check found.
 pub async fn set_tunnel_status(
     db: impl PgExecutor<'_>,
     status: Option<&str>,
@@ -280,7 +243,6 @@ pub async fn delete_tunnel(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
         .map(drop)
 }
 
-/// Every record Meridian made, by name.
 pub async fn dns_records(db: impl PgExecutor<'_>) -> Result<Vec<DnsRow>, sqlx::Error> {
     sqlx::query_as::<_, DnsRow>(
         "SELECT id, zone_id, name, record_id, content, service_id FROM dns_records ORDER BY name",
@@ -289,7 +251,6 @@ pub async fn dns_records(db: impl PgExecutor<'_>) -> Result<Vec<DnsRow>, sqlx::E
     .await
 }
 
-/// A record Meridian made or changed.
 pub struct NewRecord<'a> {
     pub zone_id: &'a str,
     pub name: &'a str,
@@ -298,9 +259,7 @@ pub struct NewRecord<'a> {
     pub service_id: Uuid,
 }
 
-/// Keeps a record Meridian made. A service deleted since the pass read it
-/// is kept as none, so the next pass deletes the record rather than losing
-/// it.
+/// A service deleted since the pass read it is kept as none, so the next pass deletes the record.
 pub async fn put_dns_record(
     db: impl PgExecutor<'_>,
     record: NewRecord<'_>,
@@ -339,7 +298,6 @@ pub async fn delete_dns_records(db: impl PgExecutor<'_>) -> Result<(), sqlx::Err
         .map(drop)
 }
 
-/// Every service's domains, each service's in the order they were added.
 pub async fn domains(db: impl PgExecutor<'_>) -> Result<Vec<DomainRow>, sqlx::Error> {
     sqlx::query_as::<_, DomainRow>(
         "SELECT service_id, name FROM service_domains ORDER BY service_id, id",
@@ -348,8 +306,6 @@ pub async fn domains(db: impl PgExecutor<'_>) -> Result<Vec<DomainRow>, sqlx::Er
     .await
 }
 
-/// Every service's domains with the service and project they serve, by
-/// name.
 pub async fn owned_domains(db: impl PgExecutor<'_>) -> Result<Vec<OwnedDomain>, sqlx::Error> {
     sqlx::query_as::<_, OwnedDomain>(
         "SELECT service_domains.name, services.id AS service_id, services.name AS service_name,

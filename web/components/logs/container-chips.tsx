@@ -1,9 +1,6 @@
 import { chipClass } from "@/components/ui/chip";
 import type { Origin } from "./model";
 
-// A toggle for each container the lines come from (and each server whose
-// stored lines no container streams now), with a note on what is shown at
-// the far end. Turned off, its lines are hidden.
 export const ContainerChips = ({
   origins,
   hidden,
@@ -11,7 +8,6 @@ export const ContainerChips = ({
   note
 }: {
   origins: readonly Origin[];
-  // The keys of the origins turned off.
   hidden: ReadonlySet<string>;
   onToggle: (key: string) => void;
   note: string;

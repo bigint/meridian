@@ -1,16 +1,4 @@
-//! The middleware around every request, outermost first: the request log
-//! (and its `X-Request-Id`), `X-Content-Type-Options: nosniff`, the host
-//! check against `MERIDIAN_URL`, HSTS when it is HTTPS, and the Origin
-//! check on changes to `/api`. The session gate (`api::gate`) runs inside
-//! all of these, and the JSON extractor caps `/api` bodies at 1 MiB.
-//! Meridian speaks plain HTTP: Tailscale Funnel, in front, serves HTTPS.
-//!
-//! The health check (`GET` or `HEAD /up`) passes the host check, gets no
-//! HSTS and writes no log line: load balancers send it with any `Host`, over
-//! plain HTTP, every few seconds. The agents' endpoints pass the host check:
-//! they authenticate with a token and send no cookie, which is what the
-//! check guards against DNS rebinding, so they may reach Meridian under any
-//! name, such as an internal one over a VPN.
+//! `/up` and agent endpoints skip the host check: they send no cookie, so DNS rebinding can't hurt them.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -24,14 +12,11 @@ use axum::response::{IntoResponse, Response};
 use crate::api::AppState;
 use crate::api::error::{ApiError, REQUEST_ID};
 
-/// What Meridian sends in `Strict-Transport-Security` over HTTPS.
 const HSTS: HeaderValue = HeaderValue::from_static("max-age=63072000; includeSubDomains");
 const NOSNIFF: HeaderValue = HeaderValue::from_static("nosniff");
 const X_CONTENT_TYPE_OPTIONS: HeaderName = HeaderName::from_static("x-content-type-options");
-/// The longest caller-supplied request id kept.
 const MAX_REQUEST_ID: usize = 255;
 
-/// The router wrapped in the middleware.
 pub fn layer(router: Router, state: &AppState) -> Router {
     let site = Arc::new(Site::new(&state.config.url, state.config.https));
     // Each layer wraps everything added before it: the last runs first.
@@ -43,12 +28,9 @@ pub fn layer(router: Router, state: &AppState) -> Router {
         .layer(from_fn(log_requests))
 }
 
-/// Where Meridian is reached, from `MERIDIAN_URL`.
 #[derive(Debug)]
 struct Site {
-    /// The host name alone, without brackets for IPv6.
     host: String,
-    /// `scheme://authority`, as browsers send it in `Origin`.
     origin: String,
     https: bool,
 }
@@ -67,10 +49,7 @@ impl Site {
     }
 }
 
-/// Gives the request an id, kept from the caller's `X-Request-Id` when it is
-/// well-formed, returned in `X-Request-Id` and passed on in the request's,
-/// and writes one line per request: id, method, path, status and duration.
-/// Never a query string, header, cookie or body.
+// Never logs a query string, header, cookie or body.
 async fn log_requests(mut request: Request, next: Next) -> Response {
     let start = Instant::now();
     let id = request
@@ -104,7 +83,6 @@ fn well_formed_id(id: &[u8]) -> bool {
         && id.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'-')
 }
 
-/// 16 random bytes in hex.
 fn new_request_id() -> HeaderValue {
     let mut bytes = [0u8; 16];
     rand::fill(&mut bytes);
@@ -112,7 +90,6 @@ fn new_request_id() -> HeaderValue {
     HeaderValue::from_str(&hex::encode(bytes)).unwrap_or(HeaderValue::from_static("-"))
 }
 
-/// Tells browsers to trust every response's `Content-Type`.
 async fn no_sniff(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     response
@@ -121,8 +98,6 @@ async fn no_sniff(request: Request, next: Next) -> Response {
     response
 }
 
-/// Refuses requests for any host but `MERIDIAN_URL`'s, except the health
-/// check and the agents' endpoints.
 async fn check_host(State(site): State<Arc<Site>>, request: Request, next: Next) -> Response {
     let allowed = is_health_check(request.method(), request.uri())
         || is_agent(request.method(), request.uri().path())
@@ -133,8 +108,6 @@ async fn check_host(State(site): State<Arc<Site>>, request: Request, next: Next)
     next.run(request).await
 }
 
-/// When `MERIDIAN_URL` is HTTPS, tells browsers to keep to it. Browsers
-/// heed HSTS only over HTTPS, which is all whatever is in front serves.
 async fn hsts(State(site): State<Arc<Site>>, request: Request, next: Next) -> Response {
     let health = is_health_check(request.method(), request.uri());
     let mut response = next.run(request).await;
@@ -146,8 +119,6 @@ async fn hsts(State(site): State<Arc<Site>>, request: Request, next: Next) -> Re
     response
 }
 
-/// Refuses changes to `/api` from any origin but `MERIDIAN_URL`'s. Every
-/// change comes from a browser on this origin.
 async fn require_origin(State(site): State<Arc<Site>>, request: Request, next: Next) -> Response {
     let safe = matches!(
         *request.method(),
@@ -165,15 +136,10 @@ async fn require_origin(State(site): State<Arc<Site>>, request: Request, next: N
     next.run(request).await
 }
 
-/// The health check: a `GET` or `HEAD` of `/up`. Any other method on `/up`
-/// is an ordinary request, bound for the web server.
 fn is_health_check(method: &Method, uri: &Uri) -> bool {
     uri.path() == "/up" && matches!(*method, Method::GET | Method::HEAD)
 }
 
-/// Whether the request is for an agent's endpoint: a snapshot, telemetry,
-/// a node's report or desired state, a server joining, the live line, or a
-/// builder's build jobs.
 fn is_agent(method: &Method, path: &str) -> bool {
     if path.starts_with("/agent/builds/") {
         return matches!(*method, Method::POST | Method::GET);
@@ -188,8 +154,6 @@ fn is_agent(method: &Method, path: &str) -> bool {
     }
 }
 
-/// The host the request is for: an absolute URI's authority, else the
-/// `Host` header.
 fn request_host(request: &Request) -> &str {
     request
         .uri()
@@ -203,7 +167,6 @@ fn header_str<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a str> 
     headers.get(name).and_then(|v| v.to_str().ok())
 }
 
-/// A `Host` value without its port, and an IPv6 address without brackets.
 fn host_name(host: &str) -> &str {
     if let Some(rest) = host.strip_prefix('[') {
         return rest.split_once(']').map_or(rest, |(addr, _)| addr);

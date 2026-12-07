@@ -51,8 +51,6 @@ const keep: Record<Filter, (d: Deployment) => boolean> = {
   rollback: (d) => d.kind === "rollback"
 };
 
-// The Deployments tab: the active deployment, deploy trends, and the last
-// 50 deployments, newest first, with Cancel, Retry and Roll back.
 export const Deployments = ({
   service,
   deployments
@@ -81,14 +79,11 @@ export const Deployments = ({
     deployments.find((d) => d.id === activeId) ?? service.active ?? null;
   const previous = rollbackTarget(deployments, activeId);
   const rows = deployments.filter(keep[filter]);
-  // A replaced deployment's own time isn't known: it took until it went
-  // live.
+  // A replaced deployment's own time isn't known: it ran until it went live.
   const length = (d: Deployment) => took(d) ?? toLive(d, deployments);
   const longest = Math.max(60, ...deployments.map((d) => length(d) ?? 0));
   const trends = useDeployTrendsReads(deployments, active, previous);
 
-  // The tab shows once the trends' figures have answered, so the card that
-  // holds them doesn't grow and push the list down when they land.
   if (!settled([...trends])) return <Spinner />;
 
   return (

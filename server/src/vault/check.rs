@@ -1,12 +1,8 @@
-//! Proves, as Meridian starts, that `MERIDIAN_SECRETS_KEY` is the key the
-//! records were sealed with. A restore that kept the database but lost the
-//! key file, and an installer that then made a new key, would otherwise
-//! start fine and fail on every secret, one page at a time.
+//! Fails at start when `MERIDIAN_SECRETS_KEY` isn't the records' key, rather than on every secret later.
 
 use super::{Binding, Vault};
 use crate::store::Store;
 
-/// What the account's check value holds, sealed.
 const CHECK: &[u8] = b"meridian secrets key";
 
 #[derive(Debug, thiserror::Error)]
@@ -20,8 +16,6 @@ pub enum KeyCheckError {
     Store(#[from] sqlx::Error),
 }
 
-/// Opens the account's check value with `vault`. On the first start there is
-/// none yet, and it is sealed now.
 pub async fn check_key(store: &Store, vault: &Vault) -> Result<(), KeyCheckError> {
     let check = sqlx::query_scalar::<_, Option<Vec<u8>>>(
         "SELECT secrets_key_check FROM account WHERE id = 1",

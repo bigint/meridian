@@ -13,20 +13,15 @@ import { usePopover } from "@/lib/use-popover";
 import { Icon } from "./icon";
 import { type Count, isCurrent, PLACES, type Place } from "./places";
 
-// A link or the toggle. Collapsed to the rail (lg:collapsed:), each is a
-// square icon; its name stays for screen readers and shows as a tooltip (the
-// shell exception in app.css switches the tooltips on).
+// The shell exception in app.css switches the tooltips on.
 const item =
   "items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-ink-muted icons:size-4.5 hover:bg-raised hover:text-ink lg:collapsed:size-10 lg:collapsed:justify-center lg:collapsed:p-0";
 const label = "min-w-0 flex-1 truncate lg:collapsed:sr-only";
 
-// The shell outlives every page, and not every page refreshes live (see
-// AutoRefresh), so the sidebar keeps its own slow pace.
+// The shell outlives pages and not all refresh live, so the sidebar polls slowly.
 const REFRESH = { refetchInterval: 30_000 };
 
-// The figures beside the places, each from its own read; each keeps only
-// its number, so a refetch with the same count doesn't redraw the sidebar.
-// Until a read has answered, its figure is left out.
+// Each keeps only its number so a refetch with the same count doesn't redraw.
 const useCounts = (): Partial<
   Record<Count, { text: string; warn?: boolean }>
 > => {
@@ -45,8 +40,6 @@ const useCounts = (): Partial<
     ...REFRESH,
     select: (data) => data.servers.filter((s) => s.reporting && s.stale).length
   }).data;
-  // Of the newest deployments: how many are on their way, and how many
-  // services' newest one failed (a later deploy that works clears it).
   const running = useQuery({
     ...queries.recentDeployments({ limit: 100 }),
     ...REFRESH,
@@ -125,7 +118,6 @@ const PlaceLink = ({
   );
 };
 
-// "18.4 / 48 GB": the used figure drops its unit when the total's is the same.
 const usedOf = (used: number, total: number): string => {
   const a = formatValue(used, "bytes");
   const b = formatValue(total, "bytes");
@@ -153,9 +145,6 @@ const FootMeter = ({
   );
 };
 
-// The fleet at a glance: whether every server reports and how many do, from
-// the servers list, then its CPU and memory from history. Collapsed to the
-// rail, only the dot stays.
 const FleetFoot = () => {
   const { data } = useQuery({ ...queries.servers(), ...REFRESH });
   const hour = useFleetHourRead();
@@ -193,8 +182,7 @@ const FleetFoot = () => {
       {total > 0 && (
         <p className="text-xs text-ink-muted lg:collapsed:sr-only">{detail}</p>
       )}
-      {/* While the hour is on its way and a server reports, the meters'
-          room is kept, so the footer doesn't grow under the eye. */}
+      {/* Keep the meters' room while the hour loads so the footer doesn't grow. */}
       {hour.isPending && reporting > 0 && (
         <div className="invisible flex flex-col gap-1.5 lg:collapsed:hidden">
           <FootMeter label="CPU" value="" share={0} />
@@ -223,18 +211,13 @@ const FleetFoot = () => {
   );
 };
 
-// saveCollapsed shows the sidebar collapsed or expanded, and remembers it.
 const saveCollapsed = (from: HTMLElement | null, collapsed: boolean) => {
   from?.closest("[data-shell]")?.toggleAttribute("data-collapsed", collapsed);
   // biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API isn't in every browser Meridian supports
   document.cookie = `sidebar=${collapsed ? "collapsed" : "expanded"}; path=/; max-age=31536000; SameSite=Lax`;
 };
 
-// The navigation. A drawer on phones (a popover that slides in and out, see
-// lib/use-popover.ts); from 64rem up a sidebar that
-// the toggle collapses to a rail of icons. The drawer's backdrop and the rail's
-// width are the shell exception in app.css. The choice is a cookie, read before
-// the first render, so a reload shows the same width with no flicker.
+// The width is a cookie read before the first render, so a reload doesn't flicker.
 export const Sidebar = ({ collapsed: initial }: { collapsed: boolean }) => {
   const pathname = usePathname();
   const counts = useCounts();

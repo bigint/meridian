@@ -1,16 +1,3 @@
-//! Deployments: a service's settings and variables as they were when someone
-//! pushed, deployed or rolled back, on their way to running.
-//!
-//! A repository service's deployment is queued for a builder, which moves it
-//! to building and, with an image, to deploying; an image service's goes
-//! straight to deploying. Its nodes' reports then make it active, or failed
-//! (`desired`).
-//! Each deployment seals the service's variables as they were, so a rollback
-//! runs exactly what ran before.
-//!
-//! The endpoints are in `api::projects`, `api::services` and `api::domains`.
-//! Where a deployment runs is `placement`.
-
 mod apply;
 mod cancel;
 mod queue;
@@ -44,15 +31,13 @@ pub use self::variables::{pending_variables, set_variables, variables};
 pub enum Kind {
     /// A new commit on the branch.
     Push,
-    /// Someone made the service, applied changes, deployed the branch's
-    /// newest commit, or resumed auto-deploy.
+    /// Made, applied, deployed the newest commit, or resumed auto-deploy.
     Manual,
     Rollback,
-    /// Someone deployed the service again as it is set, or retried a build.
+    /// Deployed again as set, or a retried build.
     Redeploy,
 }
 
-/// Where a deployment stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type, serde::Serialize, utoipa::ToSchema)]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
@@ -61,20 +46,17 @@ pub enum Status {
     /// Waiting for a builder.
     Queued,
     Building,
-    /// It has an image, and its nodes are starting it.
+    /// Has an image; its nodes are starting it.
     Deploying,
-    /// It runs.
     Active,
     Failed,
-    /// Someone cancelled it, or a newer deployment went out before it went
-    /// live: it never ran.
+    /// Cancelled, or a newer one went out first: it never ran.
     Cancelled,
-    /// It went live, and a newer deployment replaced it.
+    /// Went live, then a newer deployment replaced it.
     Removed,
 }
 
 impl Status {
-    /// Every status, in the order a deployment moves through them.
     pub const ALL: [Self; 7] = [
         Self::Queued,
         Self::Building,
@@ -85,7 +67,6 @@ impl Status {
         Self::Removed,
     ];
 
-    /// The status `word` names, as [`Status::as_str`] spells it.
     pub fn parse(word: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|status| status.as_str() == word)
     }
@@ -113,29 +94,18 @@ impl fmt::Display for Status {
 pub enum DeployError {
     #[error("deployments: no such deployment or service")]
     NotFound,
-    /// A rollback to a deployment that never went live, so no image of it
-    /// ever ran, or whose image its builder's registry has since given up.
     #[error("deployments: no image to roll back to")]
     NoImage,
-    /// An apply with nothing staged.
     #[error("deployments: nothing to apply")]
     NothingToApply,
-    /// A cancel once a deployment is past building.
     #[error("deployments: not cancellable")]
     NotCancellable,
-    /// A retry of a deployment that didn't fail and wasn't cancelled, has
-    /// no commit of the service's repository and branch to build, or has a
-    /// newer deployment on its way or live.
     #[error("deployments: not retryable")]
     NotRetryable,
-    /// A build of a branch's newest commit for a service that runs an image.
     #[error("deployments: not built from a repository")]
     NotRepository,
-    /// A pull of an image's newest digest for a service built from a
-    /// repository.
     #[error("deployments: runs no image")]
     NotImage,
-    /// The repository or branch changed after its head was read.
     #[error("deployments: the source changed")]
     SourceChanged,
     #[error("deployments")]
@@ -144,7 +114,6 @@ pub enum DeployError {
     Variables(#[from] VariablesError),
 }
 
-/// Whether a commit message asks not to deploy.
 pub fn skip_ci(message: &str) -> bool {
     let m = message.to_lowercase();
     ["[skip ci]", "[ci skip]", "[skip deploy]"]
@@ -152,14 +121,10 @@ pub fn skip_ci(message: &str) -> bool {
         .any(|tag| m.contains(tag))
 }
 
-/// A commit message's first line, trimmed: what a deployment keeps, unless
-/// it is blank.
 fn first_line(message: &str) -> Option<&str> {
     Some(message.lines().next()?.trim()).filter(|line| !line.is_empty())
 }
 
-/// The first `max` bytes of `text`, cut between characters: how much of an
-/// error a deployment or a unit report keeps.
 pub fn truncate(text: &str, max: usize) -> &str {
     if text.len() <= max {
         return text;

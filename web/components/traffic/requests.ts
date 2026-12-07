@@ -3,22 +3,16 @@ import type { QueryResult } from "@/lib/api/queries";
 import { stamp } from "@/lib/logs/time";
 import { asId, UUID_SOURCE } from "@/lib/uuid";
 
-// How requests read on the Traffic page, live from the proxy's lines and stored
-// from ClickHouse's http rows, in one list: newest first, each request once.
-
-// One request, as the node that served it logged it. A request for a
-// service on another node is also logged by the node that forwarded it
-// ("remote"); like ClickHouse, the list leaves that line out.
+// A forwarding node also logs it ("remote"); like ClickHouse, that line is left out.
 export type Request = {
-  key: string; // the same request, live or stored, has the same key
-  at: number; // ms
+  key: string;
+  at: number;
   server: string;
   method: string;
   host: string;
   path: string;
   status: number;
-  took: number; // ms
-  // The proxy's name live ("svc-<id>"), the service's name stored.
+  took: number;
   service: string;
   serviceId: string | null;
   ray: string;
@@ -39,22 +33,18 @@ export const statusTone = (status: number): Tone => {
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
 
-// The proxy names a service "svc-<id>", once with "-<name>" after: its id.
+// The proxy names a service "svc-<id>", maybe with "-<name>" after.
 const SERVICE = new RegExp(`^svc-(${UUID_SOURCE})(?:-|$)`, "i");
 const serviceId = (name: string): string | null =>
   asId(SERVICE.exec(name)?.[1]) ?? null;
 
-// keyOf is what makes two rows one request: Cloudflare's ray, else the node,
-// the millisecond and the request and answer.
+// Cloudflare's ray, else node, ms, request and answer, so live and stored rows match.
 const keyOf = (r: Omit<Request, "key">): string => {
   if (r.ray) return `ray:${r.ray}`;
   return `${r.server}|${Math.floor(r.at)}|${r.method}|${r.host}|${r.path}|${r.status}`;
 };
 const keyed = (r: Omit<Request, "key">): Request => ({ ...r, key: keyOf(r) });
 
-// A proxy access-log line as a request; null for anything else, and for
-// the line of a node that only forwarded it. server is the node whose
-// proxy logged it.
 export const parseRequest = (
   line: { t: string; m: string },
   server: string
@@ -82,7 +72,6 @@ export const parseRequest = (
   });
 };
 
-// A stored http row as a request.
 export const storedRequest = (row: QueryResult["rows"][number]): Request => {
   const sid = asId(str(row.service_id)) ?? null;
   return keyed({

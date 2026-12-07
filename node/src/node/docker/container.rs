@@ -1,6 +1,3 @@
-//! Containers: what the node reads of them, and making, starting,
-//! stopping and removing them.
-
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
@@ -19,7 +16,6 @@ use futures_util::StreamExt as _;
 
 use super::{CALL_TIMEOUT, DockerError, Engine, api, short, status};
 
-/// Where a container is in its life, as Docker says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     Created,
@@ -60,7 +56,6 @@ impl State {
     }
 }
 
-/// A container's health check result; none without a health check.
 #[derive(Debug, Clone, Copy)]
 pub enum Health {
     Starting,
@@ -78,7 +73,6 @@ impl Health {
     }
 }
 
-/// A container as a listing shows it.
 #[derive(Debug, Clone)]
 pub struct Summary {
     pub id: String,
@@ -86,39 +80,26 @@ pub struct Summary {
     pub image_id: String,
     pub state: State,
     pub labels: HashMap<String, String>,
-    /// When it was created, in Unix seconds.
     pub created: i64,
-    /// Its address on each network it is on, by network name.
     pub addresses: HashMap<String, String>,
 }
 
-/// A container as inspecting it shows it.
 #[derive(Debug)]
 pub struct Details {
     pub id: String,
     pub image_id: String,
     pub state: State,
     pub health: Option<Health>,
-    /// How many times Docker restarted it since it was started.
     pub restarts: i64,
-    /// When it last started, Docker's own restarts included, as Docker
-    /// puts it (RFC 3339); empty when Docker doesn't say.
     pub started_at: String,
-    /// When it last stopped, as Docker puts it (RFC 3339); empty, or
-    /// Docker's zero time, when it never did.
     pub finished_at: String,
     pub labels: HashMap<String, String>,
-    /// Its restart policy.
     pub restart: Restart,
-    /// Its network mode: a network's name, `host`, or `container:<id>` for
-    /// one that joins another container's network.
     pub network_mode: String,
-    /// Its address on each network it is on, by network name.
     pub addresses: HashMap<String, String>,
 }
 
 impl Details {
-    /// When it last started, as a time; none when Docker doesn't say.
     pub fn started(&self) -> Option<time::OffsetDateTime> {
         time::OffsetDateTime::parse(
             &self.started_at,
@@ -128,18 +109,16 @@ impl Details {
     }
 }
 
-/// When Docker restarts a container.
 #[derive(Debug, Clone, Copy)]
 pub enum Restart {
     No,
     Always,
     UnlessStopped,
-    /// At most this many times; 0 for no limit.
+    // 0 for no limit.
     OnFailure(u32),
 }
 
 impl Restart {
-    /// The policy as Docker's API takes it.
     fn policy(self) -> RestartPolicy {
         let (name, max) = match self {
             Self::No => (RestartPolicyNameEnum::NO, None),
@@ -154,7 +133,6 @@ impl Restart {
         }
     }
 
-    /// The policy Docker's API says a container has; none set is `No`.
     fn parse(policy: &RestartPolicy) -> Self {
         match policy.name {
             Some(RestartPolicyNameEnum::ALWAYS) => Self::Always,
@@ -170,59 +148,34 @@ impl Restart {
     }
 }
 
-/// A container to create.
 #[derive(Debug)]
 pub struct Spec {
     pub image: String,
-    /// In place of the image's command; empty keeps it.
     pub cmd: Vec<String>,
-    /// `KEY=value` entries.
     pub env: Vec<String>,
     pub labels: HashMap<String, String>,
-    /// `volume:/path` mounts, as `docker run -v` takes them.
     pub binds: Vec<String>,
-    /// It publishes no port on the host: what reaches it comes over
-    /// `network`, the tunnel connector and other nodes over the tailnet
-    /// included. `host`, or `container:<id>` to join another container's
-    /// network, which takes no address or alias of its own.
     pub network: String,
-    /// Its IPv4 address on `network`, the same each time it is made; none
-    /// lets Docker pick the first free one. Only a network made on a
-    /// subnet of our own takes one.
+    // Only a network made on a subnet of our own takes one.
     pub address: Option<Ipv4Addr>,
-    /// More names Docker's DNS gives its address for on `network`, beside
-    /// its own; several containers may share one.
     pub aliases: Vec<String>,
-    /// The DNS servers Docker's own resolver in the container asks for
-    /// every name it doesn't know itself; empty keeps the host's.
     pub dns: Vec<IpAddr>,
     pub restart: Restart,
-    /// Capabilities taken from Docker's default set.
     pub cap_drop: Vec<String>,
-    /// How long a plain `docker stop`, or Docker shutting down, gives it
-    /// before killing it; none keeps Docker's 10 seconds.
     pub stop_timeout: Option<Duration>,
     pub limits: Limits,
-    /// Whether the image's own health check runs.
     pub healthcheck: bool,
 }
 
-/// How much of its host a container may use; each one that is none has no
-/// limit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Limits {
-    /// Memory, in bytes. Swap is held to it too, so a container at its
-    /// limit is killed rather than swapping the host to a crawl.
+    // Swap is held to it too, so a container at its limit is killed rather than swapping.
     pub memory: Option<i64>,
-    /// CPU, in billionths of a core.
     pub nano_cpus: Option<i64>,
-    /// How many processes and threads it may have at once, so a fork bomb
-    /// can't take the host's.
     pub pids: Option<i64>,
 }
 
 impl Engine {
-    /// The container named or numbered `name`; none when there is none.
     pub async fn inspect(&self, name: &str) -> Result<Option<Details>, DockerError> {
         let found = self
             .docker
@@ -270,8 +223,6 @@ impl Engine {
         }))
     }
 
-    /// Every container, stopped ones included, that carries all of
-    /// `labels`.
     pub async fn list(&self, labels: &[(&str, &str)]) -> Result<Vec<Summary>, DockerError> {
         self.list_filtered(
             labels
@@ -282,14 +233,10 @@ impl Engine {
         .await
     }
 
-    /// Every container, stopped ones included, that carries label `key`,
-    /// whatever its value.
     pub async fn list_labelled(&self, key: &str) -> Result<Vec<Summary>, DockerError> {
         self.list_filtered(vec![key.to_owned()]).await
     }
 
-    /// Every container, stopped ones included, that matches all of Docker's
-    /// `label` filters.
     async fn list_filtered(&self, labels: Vec<String>) -> Result<Vec<Summary>, DockerError> {
         let filters = HashMap::from([("label".to_owned(), labels)]);
         let options = ListContainersOptions {
@@ -325,9 +272,7 @@ impl Engine {
             .collect())
     }
 
-    /// Creates container `name` and returns its id. Every container's logs
-    /// are rotated at 10 MB, three files kept: Docker's default keeps them
-    /// forever.
+    // Logs rotate at 10 MB, three files: Docker's default keeps them forever.
     pub async fn create(&self, name: &str, spec: Spec) -> Result<String, DockerError> {
         // Only a network of its own gives it an endpoint.
         let endpoint =
@@ -391,7 +336,6 @@ impl Engine {
         }
     }
 
-    /// Starts a container; one already running is fine.
     pub async fn start(&self, id: &str) -> Result<(), DockerError> {
         self.docker
             .start_container(id, None)
@@ -400,15 +344,12 @@ impl Engine {
             .map_err(|err| api(format!("start {}", short(id)), err))
     }
 
-    /// Stops a container, killing it after `timeout`; one already stopped
-    /// is fine.
     pub async fn stop(&self, id: &str, timeout: Duration) -> Result<(), DockerError> {
         let options = StopContainerOptions {
             t: Some(i32::try_from(timeout.as_secs()).unwrap_or(i32::MAX)),
             ..Default::default()
         };
-        // Docker answers once the container has exited, which may take the
-        // whole stop timeout: the call gets that on top of its own.
+        // Docker answers once the container exits, which may take the whole stop timeout.
         let after = timeout + CALL_TIMEOUT;
         let stop = self.docker.stop_container(id, Some(options));
         match tokio::time::timeout(after, stop).await {
@@ -421,16 +362,11 @@ impl Engine {
         }
     }
 
-    /// Turns a container's restart policy off, for one that stays on the
-    /// host stopped: Docker restarts an `on-failure` container that exited
-    /// non-zero when the daemon starts again, which would bring an old
-    /// version back beside the new one after a reboot.
+    // Docker restarts an exited `on-failure` container on daemon start, bringing an old version back.
     pub async fn no_restart(&self, id: &str) -> Result<(), DockerError> {
         self.set_restart(id, Restart::No).await
     }
 
-    /// Gives a container the restart policy `restart`, such as the one it
-    /// had before [`Engine::no_restart`].
     pub async fn set_restart(&self, id: &str, restart: Restart) -> Result<(), DockerError> {
         let update = ContainerUpdateBody {
             restart_policy: Some(restart.policy()),
@@ -442,15 +378,11 @@ impl Engine {
             .map_err(|err| api(format!("update {}", short(id)), err))
     }
 
-    /// Stops a container that stays on the host, its restart policy off
-    /// first (see [`Engine::no_restart`]).
     pub async fn retire(&self, id: &str, timeout: Duration) -> Result<(), DockerError> {
         self.no_restart(id).await?;
         self.stop(id, timeout).await
     }
 
-    /// Removes a container by force, keeping its volumes; a missing one is
-    /// fine.
     pub async fn remove(&self, id: &str) -> Result<(), DockerError> {
         let options = RemoveContainerOptions {
             force: true,
@@ -463,11 +395,6 @@ impl Engine {
         }
     }
 
-    /// What follows `needle` on the last line a container wrote, to stdout
-    /// or stderr, that holds it: of its last `tail` lines (every one when
-    /// none), those from second `since` (Unix time; 0 for all) on. `None`
-    /// when no line holds it. Lines are searched as they come, so a long
-    /// log is never held whole.
     pub async fn last_logged(
         &self,
         id: &str,
@@ -488,8 +415,7 @@ impl Engine {
                 found = Some(rest.trim_end().to_owned());
             }
         };
-        // A line may span Docker's frames: each stream keeps the start of
-        // its last line until the rest comes.
+        // A line may span Docker's frames: each stream keeps its partial last line.
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let mut chunks = self.docker.logs(id, Some(options));
         while let Some(chunk) = chunks.next().await {
@@ -523,7 +449,6 @@ impl Engine {
     }
 }
 
-/// An endpoint's IPAM settings that give it `address`.
 pub(super) fn ipam(address: Ipv4Addr) -> EndpointIpamConfig {
     EndpointIpamConfig {
         ipv4_address: Some(address.to_string()),
@@ -531,8 +456,6 @@ pub(super) fn ipam(address: Ipv4Addr) -> EndpointIpamConfig {
     }
 }
 
-/// A container's address on each network it is on, by network name, from
-/// what Docker says of its endpoints.
 fn addresses(networks: Option<HashMap<String, EndpointSettings>>) -> HashMap<String, String> {
     networks
         .unwrap_or_default()

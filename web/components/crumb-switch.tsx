@@ -10,7 +10,6 @@ import { deploymentLook } from "@/lib/states";
 import { usePopover } from "@/lib/use-popover";
 import type { CrumbSwitch as Switch } from "./crumbs";
 
-// The room kept between the menu and the window's edge, and below the crumb.
 const GUTTER = 8;
 const GAP = 6;
 
@@ -20,8 +19,6 @@ type Choice = {
   meta: React.ReactNode;
 };
 
-// samePlace is where the person goes when they pick another one: the same
-// page of it when they are on one of its pages, else its own page.
 const samePlace = (
   pathname: string,
   base: string,
@@ -34,7 +31,6 @@ const samePlace = (
   return `${base}/${to}`;
 };
 
-// The projects to switch to, each with how many services it has.
 const useProjectChoices = (open: boolean) => {
   const read = useQuery({ ...queries.projects(), enabled: open });
   const choices: Choice[] | undefined = read.data?.projects.map((p) => ({
@@ -45,7 +41,6 @@ const useProjectChoices = (open: boolean) => {
   return { read, choices };
 };
 
-// The project's services to switch to, each with its latest deploy's status.
 const useServiceChoices = (open: boolean, project: string) => {
   const read = useQuery({ ...queries.project(project), enabled: open });
   const choices: Choice[] | undefined = read.data?.services.map((s) => {
@@ -65,10 +60,6 @@ const useServiceChoices = (open: boolean, project: string) => {
   return { read, choices };
 };
 
-// CrumbSwitch is the button beside a project's or a service's crumb that
-// lists the others of its kind, to go to the same page of another one
-// without going back up. It opens under the crumb (the element of anchor),
-// with a box to filter by name, and ends with a link to make a new one.
 export const CrumbSwitch = ({
   of,
   anchor
@@ -91,14 +82,11 @@ export const CrumbSwitch = ({
   const noun = of.kind === "project" ? "project" : "service";
   const base = of.kind === "project" ? "/projects" : "/services";
 
-  // A new page closes it.
   const { close } = menu;
   useEffect(() => {
     if (pathname) close();
   }, [pathname, close]);
 
-  // Open, it starts on the filter box. Closed, the filter clears, and focus
-  // left in the menu (or dropped with it) goes back to the button.
   const wasOpen = useRef(false);
   const { ref: box } = menu;
   useEffect(() => {
@@ -115,7 +103,6 @@ export const CrumbSwitch = ({
       opener.current?.focus({ preventScroll: true });
   }, [menu.open, box]);
 
-  // Under the crumb, its start edge on the crumb's, never past the window.
   const place = () => {
     const el = menu.ref.current;
     const at = (anchor.current ?? opener.current)?.getBoundingClientRect();

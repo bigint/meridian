@@ -17,7 +17,6 @@ const listAlign = {
 const tagClass =
   "inline-flex items-center rounded-sm bg-info-soft px-1.25 text-2xs font-medium whitespace-nowrap text-info";
 
-// One deploy's tag: a link to the deployment when there is one.
 const TagLabel = ({ mark }: { mark: Mark }) => {
   return mark.href ? (
     <Link href={mark.href} className={tagClass}>
@@ -28,10 +27,6 @@ const TagLabel = ({ mark }: { mark: Mark }) => {
   );
 };
 
-// A deploy's tag above the plot (or a row lower, inside it, when it would
-// crowd the one before), centred on its line, or kept inside the plot's
-// edges. Deploys too close to tag apart share one, "2 deploys", that lists
-// each on hover or focus.
 export const DeployTag = ({ tag }: { tag: Tag }) => {
   const ref = useVars<HTMLDivElement>({ "--at": percent(tag.at) });
   const [one] = tag.marks;

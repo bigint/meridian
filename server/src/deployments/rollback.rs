@@ -1,5 +1,3 @@
-//! Rolling a service back to an earlier deployment.
-
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -12,13 +10,6 @@ use crate::service;
 use crate::store::Store;
 use crate::vault::Vault;
 
-/// Deploys an earlier deployment's image, settings and variables again.
-/// They become the service's own, its draft is dropped, its queued,
-/// building and deploying deployments are cancelled, and a repository
-/// service's auto-deploy is paused so the next push doesn't undo it. Only a deployment that went
-/// live, active or since replaced, is one to roll back to: one that failed,
-/// was cancelled or is still on its way never ran. Nor is one whose image
-/// its builder's registry gave up.
 pub async fn rollback(
     store: &Store,
     vault: &Vault,
@@ -30,8 +21,7 @@ pub async fn rollback(
     let old = row::get(&mut *tx, deployment_id)
         .await?
         .ok_or(DeployError::NotFound)?;
-    // Read under the write lock, as images are given up, so none goes
-    // between this and the rollback.
+    // Read under the write lock, as images are given up, so none goes in between.
     let went_live = matches!(old.status, Status::Active | Status::Removed);
     if !went_live || old.image.is_none() || old.image_removed_at.is_some() {
         return Err(DeployError::NoImage);
@@ -48,11 +38,7 @@ pub async fn rollback(
     if svc.settings.source.kind == service::SourceKind::Repo {
         service::pause_auto_deploy(&mut *tx, svc.id, now).await?;
     }
-    // A build or a deploy in progress is code being rolled back from: a
-    // build stops, its builder hearing so at its next log write, and a
-    // deploy stops too, so should the rollback fail, the active deployment
-    // keeps serving rather than that code going out. None of them went
-    // live, so none is one to roll back to.
+    // Stop builds and deploys too, so a failed rollback leaves the active one serving.
     sqlx::query(
         "UPDATE deployments SET status = 'cancelled', finished_at = $1
          WHERE service_id = $2 AND status IN ('queued', 'building', 'deploying')",

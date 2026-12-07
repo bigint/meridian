@@ -1,6 +1,3 @@
-//! Services: making, reading and deleting them, their draft and how it
-//! applies, variables, nodes, registry, deployments and build logs.
-
 pub mod convert;
 mod deploy;
 mod draft;
@@ -52,12 +49,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(history::get_build_log))
 }
 
-/// What a project's or service's name must be.
 pub(super) const MSG_BAD_NAME: &str =
     "use lower case letters, digits and dashes, starting with a letter, at most 31";
 
-/// A deployment that couldn't be made, as the API answers it: 404 for no
-/// such `kind`, 409 for the ones a person can act on, else 500.
 fn deploy_error(err: DeployError, kind: &str) -> ApiError {
     let conflict = |message| ApiError::message(StatusCode::CONFLICT, message);
     match err {
@@ -83,17 +77,14 @@ fn deploy_error(err: DeployError, kind: &str) -> ApiError {
     }
 }
 
-/// A unique index refusing a duplicate name.
 pub(super) fn is_unique(err: &sqlx::Error) -> bool {
     matches!(err, sqlx::Error::Database(db) if db.is_unique_violation())
 }
 
-/// A foreign key refusing a row whose parent is gone.
 fn is_foreign_key(err: &sqlx::Error) -> bool {
     matches!(err, sqlx::Error::Database(db) if db.is_foreign_key_violation())
 }
 
-/// The newest commit of a repository service's branch, and its message.
 async fn head(state: &AppState, source: &Source) -> Result<Head, GitError> {
     let Some((repo, branch)) = source.branch() else {
         return Err(GitError::no_branch());
@@ -105,15 +96,12 @@ async fn head(state: &AppState, source: &Source) -> Result<Head, GitError> {
     })
 }
 
-/// What a deployment runs: a branch head to build, or an image pinned to
-/// the digest its tag names.
 enum Target {
     Commit(Head),
     Image(String),
 }
 
 impl Target {
-    /// A request to deploy this, made by `actor`.
     fn request(&self, service_id: Uuid, kind: Kind, actor: Uuid) -> Request<'_> {
         let (sha, message, image) = match self {
             Self::Commit(head) => (Some(head.sha.as_str()), head.message.as_deref(), None),
@@ -129,7 +117,6 @@ impl Target {
         }
     }
 
-    /// Whether `d` runs this already.
     fn runs(&self, d: &deployments::Deployment) -> bool {
         match self {
             Self::Commit(head) => d.commit_sha.as_deref() == Some(head.sha.as_str()),
@@ -138,9 +125,6 @@ impl Target {
     }
 }
 
-/// A registry that couldn't say which image a tag names, as the API
-/// answers it: 409 for an image that isn't there or credentials it
-/// refused, which a person can fix, else 503.
 fn registry_failure(err: RegistryError) -> ApiError {
     match err.kind {
         RegistryErrorKind::NotFound | RegistryErrorKind::Denied => {
@@ -150,7 +134,6 @@ fn registry_failure(err: RegistryError) -> ApiError {
     }
 }
 
-/// `image` pinned to the digest its tag names now, signed in with `auth`.
 async fn pin_with(
     state: &AppState,
     image: &str,
@@ -164,10 +147,7 @@ async fn pin_with(
         })
 }
 
-/// For an image `source` of service `id`: its image pinned to the digest
-/// its tag names now, signed in with the service's registry credentials
-/// when they are for its registry (see `deployments::Request::image`).
-/// Empty for a repository source.
+/// Credentials go only when they are for the image's registry; empty for a repository source.
 async fn pin(state: &AppState, id: Uuid, source: &Source) -> Result<Option<String>, ApiError> {
     let Some(image) = source.image() else {
         return Ok(None);
@@ -178,11 +158,7 @@ async fn pin(state: &AppState, id: Uuid, source: &Source) -> Result<Option<Strin
     pin_with(state, image, auth.as_ref()).await.map(Some)
 }
 
-/// After a deployment was made: for one that is deploying, a service that
-/// has nowhere to run (its first deploy) is placed on a node (see
-/// `placement::place`), then pages refresh. The
-/// deployment is made whatever placing does: with no node, or a failure, it
-/// waits, and the sweep or the next deployment places it.
+/// The deployment stands whatever placing does: with no node it waits for the sweep or next deployment.
 async fn deployed(state: &AppState, d: &deployments::Deployment) {
     if d.status == Status::Deploying
         && let Err(err) = placement::place(&state.store, d.service_id).await

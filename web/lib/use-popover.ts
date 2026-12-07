@@ -1,13 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type PoseName, play, settle } from "@/lib/motion";
 
-// usePopover runs a popover="manual" element (a menu, the phone drawer) that
-// comes and goes in a pose (lib/motion.ts). It closes on Escape, on a press
-// outside it, or on close(), playing its way out first: a manual popover,
-// since the browser's own light dismiss hides at once, with no time for
-// that. Hiding hands focus back to what had it, as any popover does. A press
-// on trigger, what opens it, isn't outside: the trigger's own toggle
-// decides.
+// Manual popover: the browser's light dismiss hides at once, with no time to play out.
 export const usePopover = <T extends HTMLElement>(
   pose: PoseName,
   trigger?: React.RefObject<HTMLElement | null>
@@ -21,7 +15,6 @@ export const usePopover = <T extends HTMLElement>(
       return;
     el.dataset.closing = "";
     await play(el, pose, false);
-    // Opened again while it was on its way out: it stays.
     if (el.dataset.closing === undefined) return;
     delete el.dataset.closing;
     el.hidePopover();
@@ -45,8 +38,6 @@ export const usePopover = <T extends HTMLElement>(
     else show();
   }, [close, show]);
 
-  // However it opens (show(), or a popovertarget button), it plays its way
-  // in; once hidden, its look goes back to its classes.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -66,9 +57,7 @@ export const usePopover = <T extends HTMLElement>(
     };
   }, [pose]);
 
-  // Light dismiss, while it is open. A press on its ::backdrop lands on the
-  // popover itself, so that one counts as outside when it falls outside the
-  // box.
+  // A press on ::backdrop lands on the popover itself, so check the box.
   useEffect(() => {
     const el = ref.current;
     if (!open || !el) return;

@@ -36,9 +36,7 @@ import { WindowNote, windowOf } from "./window";
 
 const DAY = 86_400_000;
 
-// The deploys of the last 30 days, a bar a day: those that went live
-// (still active or since replaced) and those that failed. Read from the
-// deployment list, so it counts at most the newest 50.
+// Read from the deployment list, so it counts at most the newest 50.
 const DeploysChart = ({ deployments }: { deployments: Deployment[] }) => {
   const { series, total, ok, failed, cancelled, from, to } = useMemo(() => {
     const now = Date.now();
@@ -105,8 +103,6 @@ const DeploysChart = ({ deployments }: { deployments: Deployment[] }) => {
   );
 };
 
-// How long each deploy of the last 30 days took, from being asked for to
-// being live, and how much of that it waited in the queue.
 const DurationChart = ({
   deployments,
   active
@@ -127,7 +123,7 @@ const DurationChart = ({
       at,
       (seconds(d.created_at, at) ?? 0) * 1000
     ]);
-    // A deploy with no start recorded has no queue time: a gap, not a 0.
+    // No recorded start means no queue time: a gap, not a 0.
     const queued = live.map(({ d, at }) => {
       const s = seconds(d.created_at, d.started_at);
       return [at, s == null ? null : s * 1000];
@@ -170,7 +166,6 @@ const DurationChart = ({
   );
 };
 
-// The shortest range that reaches back to a time.
 const rangeSince = (time: string): Range => {
   const age = Date.now() - Date.parse(time);
   return RANGES.find((r) => RANGE_MS[r] >= age) ?? "30d";
@@ -183,19 +178,14 @@ type Figure = {
   before: number | null;
   spark: HistoryTile["spark"];
   tone: "bad" | "1" | "2" | "3";
-  // Which way a change is good: down for errors and latency, else none.
   better: Better;
-  // A change as a share of before (traffic), not in the figure's unit.
   relative?: boolean;
 };
 
-// The minutes a deployment's rows cover within a range: from when it went
-// live (or the range's start) to when it was replaced (or now).
 const minutesLive = (
   since: string,
   until: string | null,
-  // The answer's start, Unix seconds: the range's, or later when the
-  // table keeps less.
+  // Later than the range's start when the table keeps less.
   from: number
 ): number => {
   const now = Date.now();
@@ -204,17 +194,13 @@ const minutesLive = (
   return Math.max((end - start) / 60_000, 1);
 };
 
-// When the deployment before the active one went live, or was asked for
-// when that isn't known.
 const previousLiveOf = (
   previous: Deployment | null,
   deployments: Deployment[]
 ): string | null =>
   previous ? (liveAt(previous, deployments) ?? previous.created_at) : null;
 
-// What Since this deploy reads: the active deployment's figures since it
-// went live and the previous one's over its run. The tab waits for both, so
-// the card doesn't grow and push the list down when they land.
+// The tab waits for both so the card doesn't push the list down.
 const useSinceDeployReads = (
   active: Deployment | null,
   previous: Deployment | null,
@@ -242,7 +228,6 @@ const useSinceDeployReads = (
   return [now, then] as const;
 };
 
-// The reads the Deployments tab waits on before it shows.
 export const useDeployTrendsReads = (
   deployments: Deployment[],
   active: Deployment | null,
@@ -255,10 +240,7 @@ export const useDeployTrendsReads = (
   );
 };
 
-// Since this deploy: the active deployment's error rate, latency, traffic
-// and memory so far, beside the deployment before it over its own run.
-// Requests are its average a minute over that time: its requests divided
-// by the minutes it has been live.
+// Requests are a per-minute average over the time it has been live.
 const SinceDeploy = ({
   active,
   previous,
@@ -266,7 +248,6 @@ const SinceDeploy = ({
 }: {
   active: Deployment;
   previous: Deployment | null;
-  // When previous went live, or was asked for when that isn't known.
   previousLive: string | null;
 }) => {
   const activeLive = active.finished_at ?? active.created_at;
@@ -411,8 +392,6 @@ const SinceDeploy = ({
   );
 };
 
-// The Deployments tab's trends: deploys a day, how long they take, and how
-// the active deployment compares with the one before.
 export const DeployTrends = ({
   deployments,
   active,

@@ -23,13 +23,10 @@ type Figures = {
   cpu: number | null;
 };
 
-// How many of the latest completed steps a figure averages: the last 5
-// minutes at the hour range's 30 s step.
+// The last 5 minutes at the hour range's 30 s step.
 const WINDOW = 10;
 
-// The mean of each server's metric over the last WINDOW completed steps, the
-// step still running left out and blanks skipped, so a row never mixes
-// windows. Keyed "metric:server id".
+// The running step is left out and blanks skipped, so a row never mixes windows.
 const recent = (
   series: {
     metric: string;
@@ -56,8 +53,7 @@ const recent = (
   return out;
 };
 
-// A place's figures from its servers' means: requests add up, the slowest
-// p95 stands for the place (percentiles don't add) and CPU is the mean.
+// The slowest p95 stands for the place: percentiles don't add.
 const figures = (ids: string[], last: Map<string, number>): Figures => {
   const pick = (metric: string) =>
     ids.flatMap((id) => {
@@ -74,7 +70,6 @@ const figures = (ids: string[], last: Map<string, number>): Figures => {
   };
 };
 
-// Every place: which servers are there and whether their agents are heard.
 export const Places = ({ map }: { map: WorldMap }) => {
   const all = useQuery(queries.servers());
   const where = new Map((all.data?.servers ?? []).map((s) => [s.id, s]));

@@ -3,9 +3,6 @@ import { cx } from "@/lib/cx";
 import { dotClass } from "./status";
 import type { Tone } from "./tone";
 
-// chipClass is a chip's look: a small rounded pill for a filter, a tag or a
-// toggle. A chip you can press lights up on hover, and takes the accent
-// while it is on (aria-pressed, or aria-current for a link).
 export const chipClass = (interactive = false): string => {
   return cx(
     "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-line bg-canvas px-2.5 text-control whitespace-nowrap text-ink-muted icons:size-3.5",
@@ -14,9 +11,6 @@ export const chipClass = (interactive = false): string => {
   );
 };
 
-// Chip is one pill: a tag that only says something, a filter link (href,
-// current when it is the filter on), or a toggle button (pressed and
-// onClick). tone puts a state's dot before the text; count a figure after.
 export const Chip = ({
   tone,
   count,

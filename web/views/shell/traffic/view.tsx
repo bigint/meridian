@@ -21,11 +21,8 @@ import { queries } from "@/lib/api/queries";
 import { useSearchParams } from "@/lib/navigation";
 import { pluralize } from "@/lib/text";
 
-// The page's two tabs: the stored history, and the requests live.
 export type TrafficTab = "overview" | "live";
 
-// The tabs keep the address's range, so switching shows the same slice of
-// traffic.
 const TrafficTabs = ({ tab }: { tab: TrafficTab }) => {
   const search = useSearchParams().toString();
   const q = search ? `?${search}` : "";
@@ -44,9 +41,6 @@ const TrafficTabs = ({ tab }: { tab: TrafficTab }) => {
   );
 };
 
-// Every service's requests at once: Overview is the stored history (charts
-// and tops), Live the one list of requests, live from the proxy at the top
-// and stored below.
 export const TrafficView = ({ tab }: { tab: TrafficTab }) => {
   useCrumbs(
     tab === "live"
@@ -68,13 +62,10 @@ export const TrafficView = ({ tab }: { tab: TrafficTab }) => {
   const services = (byService.data?.series ?? []).filter(
     (l) => l.group && l.group !== "other"
   );
-  // Service names by id, for the requests list.
   const names = new Map(
     services.map((l) => [l.group as string, l.label] as const)
   );
 
-  // The header names the proxies the live read found and the requests list
-  // the services the history did, so the page waits for both.
   if (!settled([byService, live])) {
     return (
       <div data-wide="">
@@ -113,7 +104,6 @@ export const TrafficView = ({ tab }: { tab: TrafficTab }) => {
   );
 };
 
-// Overview: the tiles, charts and tops of the range, from ClickHouse.
 const Overview = ({
   range,
   setRange,
@@ -151,7 +141,6 @@ const Overview = ({
   );
 
   const total = tileOf(summary.data, "requests")?.value;
-  // What the stored data can't cover of the range asked, said once.
   const notes = [
     ...new Set(
       [summary, status, latency, egress, byService].flatMap(
@@ -162,7 +151,6 @@ const Overview = ({
   const unavailable = historyCode(summary.error) !== null;
 
   if (unavailable) return <HistoryState query={summary}>{null}</HistoryState>;
-  // The tiles, charts and tops show together, once all have answered.
   if (
     !settled([summary, status, latency, egress, services, countries, statuses])
   )

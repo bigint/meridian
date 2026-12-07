@@ -1,6 +1,3 @@
-//! A service as the database keeps it, with its project's name, which every
-//! page and event that names a service shows beside it.
-
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgExecutor};
 use time::{Duration, OffsetDateTime};
@@ -8,31 +5,23 @@ use uuid::Uuid;
 
 use super::Settings;
 
-/// A row of `services`, with its project's name.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Service {
     pub id: Uuid,
     pub project_id: Uuid,
     pub project_name: String,
     pub name: String,
-    /// What runs.
     pub settings: Json<Settings>,
-    /// What the UI changed and hasn't applied yet.
     pub draft: Option<Json<Settings>>,
-    /// The nodes the UI set it to run on and hasn't applied yet, by server
-    /// id, in id order; `None` is no change.
+    /// `None` is no change.
     pub draft_nodes: Option<Vec<Uuid>>,
-    /// The branch head Meridian last saw, for a repository service; for an
-    /// image service, its image pinned to the digest Meridian last saw its
-    /// tag name.
+    /// For an image service, its image pinned to the digest last seen.
     pub last_head: Option<String>,
     /// Set while a rollback holds pushes back.
     pub auto_deploy_paused_at: Option<OffsetDateTime>,
-    /// When the variables last changed, to tell whether a deploy is due.
     pub variables_changed_at: Option<OffsetDateTime>,
 }
 
-/// The service with this id.
 pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Service>, sqlx::Error> {
     sqlx::query_as::<_, Service>(
         "SELECT services.id, project_id, projects.name AS project_name, services.name,
@@ -45,8 +34,6 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Service>, s
     .await
 }
 
-/// The services with auto-deploy on, paused or not, in id order: the ones
-/// whose branch heads, or images' tags, are polled.
 pub async fn auto_deploying(db: impl PgExecutor<'_>) -> Result<Vec<Service>, sqlx::Error> {
     sqlx::query_as::<_, Service>(
         r#"SELECT services.id, project_id, projects.name AS project_name, services.name,
@@ -59,7 +46,6 @@ pub async fn auto_deploying(db: impl PgExecutor<'_>) -> Result<Vec<Service>, sql
     .await
 }
 
-/// The services with these ids, in id order.
 pub async fn with_ids(db: impl PgExecutor<'_>, ids: &[Uuid]) -> Result<Vec<Service>, sqlx::Error> {
     sqlx::query_as::<_, Service>(
         "SELECT services.id, project_id, projects.name AS project_name, services.name,
@@ -72,8 +58,7 @@ pub async fn with_ids(db: impl PgExecutor<'_>, ids: &[Uuid]) -> Result<Vec<Servi
     .await
 }
 
-/// The service's domains in the order they were added: the first is its
-/// public one.
+/// The first is its public one.
 pub async fn domains(
     db: impl PgExecutor<'_>,
     service_id: Uuid,
@@ -86,7 +71,6 @@ pub async fn domains(
     .await
 }
 
-/// Records the branch head, or the pinned image, Meridian last saw.
 pub async fn set_head(
     db: impl PgExecutor<'_>,
     id: Uuid,
@@ -102,7 +86,6 @@ pub async fn set_head(
         .map(drop)
 }
 
-/// Makes `settings` what runs, dropping any draft.
 pub async fn set_settings(
     db: impl PgExecutor<'_>,
     id: Uuid,
@@ -119,7 +102,6 @@ pub async fn set_settings(
         .map(drop)
 }
 
-/// Pauses auto-deploy, so pushes only record the head.
 pub async fn pause_auto_deploy(
     db: impl PgExecutor<'_>,
     id: Uuid,
@@ -134,16 +116,10 @@ pub async fn pause_auto_deploy(
         .map(drop)
 }
 
-/// How long every node is told to delete a deleted service's volume: long
-/// enough for a node that was down when it was deleted to hear of it.
+/// Long enough for a node that was down at the delete to hear of it.
 const DROP_VOLUMES_FOR: Duration = Duration::days(30);
 
-/// Remembers which of the services `ids`, about to be deleted, have or had
-/// a volume (a deployment that has one: being pinned to a node says nothing,
-/// a service may run on one node without one), so every node deletes their
-/// volumes; and forgets the ones deleted longer ago than
-/// [`DROP_VOLUMES_FOR`]. Call it in the transaction that deletes them,
-/// before it does.
+/// Call it in the transaction that deletes them, before it does.
 pub async fn remember_deleted(
     conn: &mut PgConnection,
     ids: &[Uuid],
@@ -168,8 +144,6 @@ pub async fn remember_deleted(
     .map(drop)
 }
 
-/// The services deleted in the last [`DROP_VOLUMES_FOR`] that had a volume,
-/// in id order: every node deletes their volumes.
 pub async fn deleted_with_volume(
     db: impl PgExecutor<'_>,
     now: OffsetDateTime,

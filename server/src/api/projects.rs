@@ -1,6 +1,3 @@
-//! Projects: the list, making one, one with its services, which of its
-//! services reach which, renaming one, and deleting one.
-
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -165,8 +162,6 @@ async fn get_project(
         .fetch_optional(&mut *conn)
         .await?
         .ok_or_else(|| ApiError::not_found("project"))?;
-    // Each service's newest deployment and first domain, read only for this
-    // project's services.
     let rows = sqlx::query_as::<
         _,
         (
@@ -208,10 +203,6 @@ async fn get_project(
 }
 
 /// Which of a project's services reach which
-///
-/// A link is a service's variable whose value names another service of the
-/// project at its private name, `<service>.meridian.internal`. Only the
-/// variables' names are answered, never their values.
 #[utoipa::path(
     get,
     path = "/api/projects/{id}/links",
@@ -271,8 +262,7 @@ async fn get_project_links(
     Ok(Json(ProjectLinks { links }))
 }
 
-/// Whether `value` names `host` whole: not as the end of a longer name, as
-/// `my-api.meridian.internal` ends with `api.meridian.internal`.
+/// Whole: `my-api.meridian.internal` doesn't name `api.meridian.internal`.
 fn names_host(value: &str, host: &str) -> bool {
     value.match_indices(host).any(|(at, _)| {
         let before = value[..at].chars().next_back();
@@ -283,8 +273,6 @@ fn names_host(value: &str, host: &str) -> bool {
 }
 
 /// Rename a project
-///
-/// Its services keep running: nothing in them has the name.
 #[utoipa::path(
     patch,
     path = "/api/projects/{id}",
@@ -317,12 +305,10 @@ async fn update_project(
     };
     rename(&mut tx, id, name, now).await?;
     tx.commit().await?;
-    // Open pages show the new name.
     state.changed();
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Renames project `id` to `name`.
 async fn rename(
     tx: &mut store::Tx,
     id: Uuid,
@@ -360,9 +346,7 @@ async fn delete_project(
 ) -> Result<StatusCode, ApiError> {
     let now = store::now();
     let mut tx = state.store.write().await?;
-    // The services, their variables and deployments go with the project;
-    // nodes drop the units at their next poll, since nothing places them,
-    // and the services' volumes.
+    // Nodes drop the units and volumes at their next poll, since nothing places them.
     let services = sqlx::query_scalar::<_, Uuid>("SELECT id FROM services WHERE project_id = $1")
         .bind(id)
         .fetch_all(&mut *tx)

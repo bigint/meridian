@@ -1,6 +1,3 @@
-//! A service's stored variables, opened and replaced, and whether they
-//! changed since its newest deployment.
-
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -12,7 +9,6 @@ use super::row::newest_snapshot;
 use crate::service::{self, Service};
 use crate::vault::Vault;
 
-/// A service's variables, opened.
 pub async fn variables(
     conn: &mut PgConnection,
     vault: &Vault,
@@ -32,8 +28,6 @@ pub async fn variables(
     Ok(vars)
 }
 
-/// Replaces a service's variables, without marking them changed. Pass a
-/// write transaction.
 pub async fn set_variables(
     conn: &mut PgConnection,
     vault: &Vault,
@@ -66,7 +60,6 @@ pub async fn set_variables(
     Ok(())
 }
 
-/// Seals the service's variables, as they are now, for a deployment.
 pub(super) async fn snapshot(
     conn: &mut PgConnection,
     vault: &Vault,
@@ -78,10 +71,7 @@ pub(super) async fn snapshot(
     )?)
 }
 
-/// Whether the service's variables changed since its newest deployment.
-/// Times are whole seconds, so variables set in the second a deployment was
-/// made are compared with what it sealed: by time alone, a quick edit right
-/// after a deploy would be lost, or one just before it shown twice.
+/// Times are whole seconds, so same-second edits compare with what the deployment sealed.
 pub async fn pending_variables(
     conn: &mut PgConnection,
     vault: &Vault,
@@ -99,7 +89,6 @@ pub async fn pending_variables(
     Ok(!sealed_as_now(conn, vault, svc.id, sealed.as_deref()).await?)
 }
 
-/// Whether the service's variables are now what a deployment sealed.
 pub(super) async fn sealed_as_now(
     conn: &mut PgConnection,
     vault: &Vault,

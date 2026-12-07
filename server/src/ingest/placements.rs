@@ -1,6 +1,3 @@
-//! What a server runs, as its snapshot says: one placement row per
-//! container, written only where something a page shows changed.
-
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -11,8 +8,7 @@ use sqlx::PgConnection;
 use super::snapshot::{Container, Snapshot};
 use crate::desired;
 
-/// The columns pages show, compared to decide which rows a snapshot
-/// changes.
+/// The columns pages show, compared to decide which rows a snapshot changes.
 #[derive(Debug, PartialEq, Eq)]
 struct Shown {
     name: String,
@@ -27,7 +23,6 @@ struct Shown {
     started_at: Option<i64>,
 }
 
-/// A placement row as stored.
 #[derive(sqlx::FromRow)]
 struct Stored {
     container_id: String,
@@ -44,9 +39,7 @@ struct Stored {
     deployment_id: Option<Uuid>,
 }
 
-/// Records the snapshot's containers on `server`, and removes the ones it
-/// no longer has unless the snapshot was cut short. Says whether any row
-/// changed.
+/// Removes the ones it no longer has, unless the snapshot was cut short.
 pub async fn record(
     db: &mut PgConnection,
     snapshot: &Snapshot,
@@ -131,7 +124,7 @@ async fn upsert(
     service_id: Option<Uuid>,
 ) -> Result<(), sqlx::Error> {
     let kind = container.kind.as_str();
-    // Whole seconds, as the comparison in record reads them.
+    // Whole seconds, as the comparison in `record` reads them.
     let started_at = container
         .started_at
         .map(|t| t.replace_nanosecond(0).unwrap_or(t));
@@ -162,12 +155,7 @@ async fn upsert(
     Ok(())
 }
 
-/// For each app container of one of Meridian's services (meridian-node names it
-/// `svc-<id>`) whose service still exists and runs on `server`, or did (see
-/// [`desired::ran_on`]), that service's id, by the container's service label.
-/// The label is the node's word only: a container claiming a service placed
-/// elsewhere is kept with no service, so it never shows, or streams logs,
-/// under that service.
+/// The label is the node's word only: a container claiming a service placed elsewhere gets no service.
 async fn service_ids(
     db: &mut PgConnection,
     snapshot: &Snapshot,

@@ -1,13 +1,6 @@
-//! Request keys that must be sent, even as null.
-
 use serde::{Deserialize, Deserializer};
 
-/// A request key that tells a missing key from an explicit null. serde reads
-/// a missing `Option` as `None`, the same as null, but the settings forms
-/// answer a missing key with "is required" (422) while null clears a value.
-///
-/// Use it with `#[serde(default)]`, so a missing key is `Missing`, and give
-/// the schema the wire type: `#[schema(value_type = Option<f64>, required)]`.
+/// serde reads a missing `Option` as null, but forms answer a missing key with 422 while null clears.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum Field<T> {
     #[default]
@@ -17,12 +10,10 @@ pub enum Field<T> {
 }
 
 impl<T> Field<T> {
-    /// Whether the body carried the key, null included.
     pub const fn is_sent(&self) -> bool {
         !matches!(self, Self::Missing)
     }
 
-    /// The value, when the key carried one.
     pub const fn value(&self) -> Option<&T> {
         match self {
             Self::Value(value) => Some(value),
@@ -30,7 +21,6 @@ impl<T> Field<T> {
         }
     }
 
-    /// The value, when the key carried one.
     pub fn into_value(self) -> Option<T> {
         match self {
             Self::Value(value) => Some(value),

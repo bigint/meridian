@@ -12,15 +12,12 @@ import { formatNumber } from "@/lib/text";
 import { useServer, useServerCrumbs } from "./frame";
 import { sourceTrouble } from "./log-shipping";
 
-// A server's overview: its host's history. The machine has a tab of its
-// own.
 export const ServerView = () => {
   const server = useServer();
   useServerCrumbs();
   const [range, setRange] = useRange();
   const reads = useHostReads(server.id, range);
 
-  // Logs not stored: the logs source needs a look.
   const logsSource = server.log_shipping;
   const logsStale = sourceTrouble(logsSource);
 

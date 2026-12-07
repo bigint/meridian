@@ -1,13 +1,9 @@
-//! What every area shares: references by id and name, the string map, and
-//! the `{id}` path.
-
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-// Something the page links to: a server, a project, a service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema, sqlx::FromRow)]
 pub struct NamedRef {
     pub id: Uuid,
@@ -19,8 +15,7 @@ pub struct NamedRef {
 #[serde(transparent)]
 pub struct StringMap(pub BTreeMap<String, String>);
 
-// The `{id}` of every path that names one row: a server, project, service,
-// deployment or agent token. The contract shares it as the `ID` parameter.
+// The contract shares it as the `ID` parameter.
 #[derive(Debug, Clone, Copy, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
 pub struct IdParams {

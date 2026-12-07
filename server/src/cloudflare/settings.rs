@@ -1,6 +1,3 @@
-//! How Meridian reaches Cloudflare: the API token, and the account the
-//! token's zones are in, where the tunnel is made.
-
 use std::collections::BTreeMap;
 
 use time::OffsetDateTime;
@@ -9,13 +6,11 @@ use super::{ApiAnswer, Client, CloudflareError, rows, token};
 use crate::store::Store;
 use crate::vault::{Secret, Vault, secrets};
 
-/// The token and its account.
 pub(super) struct Settings {
     pub token: String,
     pub account_id: String,
 }
 
-/// The settings, or `None` while no token is kept.
 pub(super) async fn load(
     store: &Store,
     vault: &Vault,
@@ -27,9 +22,7 @@ pub(super) async fn load(
     Ok(account.map(|account_id| Settings { token, account_id }))
 }
 
-/// Checks `client`'s token by listing the zones it can see, then seals it
-/// with the account they are in. A tunnel serves only its own account's
-/// zones, so the zones must all be in one. Returns the account's name.
+/// A tunnel serves only its own account's zones, so the zones must all be in one.
 pub(super) async fn check_and_keep(
     store: &Store,
     vault: &Vault,

@@ -1,5 +1,4 @@
-//! Settings: where the hub is (Hub location), and the signed-in user's
-//! account (Account). The `account` table holds the hub's location.
+//! The `account` table holds the hub's location.
 
 use axum::Json;
 use axum::extract::State;
@@ -15,7 +14,6 @@ use crate::auth::UserUpdate;
 use crate::form::FieldErrors;
 use crate::store;
 
-/// The hub's location is the one row of `account`.
 const ACCOUNT_ID: i64 = 1;
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -149,8 +147,7 @@ async fn update_user_settings(
         )
         .await
         .map_err(auth_failure)?;
-    // A new password signed every other session out: their streams close
-    // too.
+    // A new password signed every other session out: their streams close too.
     if new_password {
         state.live.end_other_sessions(session.id);
     }

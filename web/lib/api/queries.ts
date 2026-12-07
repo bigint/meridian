@@ -16,7 +16,6 @@ type HistorySummaryQuery = QueryOf<"/api/history/summary">;
 type HistoryTopQuery = QueryOf<"/api/history/top">;
 type RecentDeploymentsQuery = QueryOf<"/api/deployments">;
 type QueryRequest = components["schemas"]["QueryRequest"];
-// What rows to read, apart from the range and the page.
 export type QueryFilters = Omit<
   QueryRequest,
   "from" | "to" | "before" | "after" | "limit" | "histogram"
@@ -25,8 +24,7 @@ export type QueryResult = components["schemas"]["QueryResult"];
 type LogView = components["schemas"]["LogView"];
 type WorldMap = components["schemas"]["WorldMap"];
 
-// A place whose servers have no city or region label comes without a name:
-// it is called after the city nearest it.
+// A place with no city or region label is named after the nearest city.
 const namePlaces = (map: WorldMap): WorldMap => ({
   ...map,
   sites: map.sites.map((site) =>
@@ -42,12 +40,7 @@ const namePlaces = (map: WorldMap): WorldMap => ({
 
 const path = (id: string) => ({ params: { path: { id } } });
 
-// A log view hands out a grant for its /live stream. Fetching it again would
-// start the viewer over with an empty book, so it is read once each time the
-// page opens, and the page's live refresh leaves it alone. It is read again
-// only when the containers it streams are no longer the current ones
-// (useFollowContainers, against serviceLogContainers or projectLogContainers),
-// and when its grant lapsed (useLive).
+// Refetching restarts the viewer with an empty book, so it is read once per page open and live refresh skips it.
 const stream = {
   staleTime: Infinity,
   gcTime: 0,
@@ -56,14 +49,7 @@ const stream = {
   meta: { stream: true }
 } as const;
 
-// A history read is never retried, so the 503 E_HISTORY_UNAVAILABLE answer
-// shows at once. Its code is in the
-// ApiError's body, which historyCode (components/charts/history-state.tsx)
-// reads. Each one costs ClickHouse queries, so the page's live refresh
-// leaves it alone (meta.history, see AutoRefresh): the charts, tiles and
-// tops ask again once a minute while shown, and a query's rows only when
-// asked. An answer counts as new for 30 s, so coming back to the tab
-// doesn't ask for every chart again between two of those.
+// Never retried, so a 503 shows at once; live refresh skips it since each costs ClickHouse queries.
 const history = {
   retry: false,
   staleTime: 30_000,
@@ -71,17 +57,14 @@ const history = {
 } as const;
 const polled = { ...history, refetchInterval: 60_000 } as const;
 
-// Every read the pages make, each under its cache key. A key starts with
-// what it is about, so a change can drop or refresh everything under it. A
-// filtered list keeps showing the last answer while a new filter loads.
+// Keys start with their subject so a change can drop everything under it.
 export const queries = {
   session: () =>
     queryOptions({
       queryKey: ["session"],
       queryFn: () => data(api.GET("/api/session"))
     }),
-  // The top bar's search. A miss isn't worth asking again: the next key
-  // asks anew.
+  // A miss isn't retried: the next key asks anew.
   jump: (q: string) =>
     queryOptions({
       queryKey: ["jump", q],
@@ -118,7 +101,6 @@ export const queries = {
       queryKey: ["projects", id],
       queryFn: () => data(api.GET("/api/projects/{id}", path(id)))
     }),
-  // Which of a project's services reach which, by their variables.
   projectLinks: (id: string) =>
     queryOptions({
       queryKey: ["projects", id, "links"],
@@ -135,9 +117,7 @@ export const queries = {
       queryFn: () =>
         data(api.GET("/api/services/{id}/deployments", path(serviceId)))
     }),
-  // Each read decrypts every value, so the page's live refresh leaves this
-  // one alone (as it does a history read): it is read when the page opens,
-  // when the tab comes back into focus, and after a save.
+  // Each read decrypts every value, so live refresh skips it.
   variables: (serviceId: string) =>
     queryOptions({
       queryKey: ["services", serviceId, "variables"],
@@ -151,8 +131,7 @@ export const queries = {
       queryFn: () => data(api.GET("/api/services/{id}/logs", path(serviceId))),
       ...stream
     }),
-  // The containers the service's log view would name now: no grant, so the
-  // page's live refresh keeps it current.
+  // No grant, so live refresh keeps it current.
   serviceLogContainers: (serviceId: string) =>
     queryOptions({
       queryKey: ["services", serviceId, "log-containers"],
@@ -173,8 +152,6 @@ export const queries = {
       queryFn: () => data(api.GET("/api/projects/{id}/logs", path(id))),
       ...stream
     }),
-  // The containers the project's log view would name now, as
-  // serviceLogContainers.
   projectLogContainers: (id: string) =>
     queryOptions({
       queryKey: ["projects", id, "log-containers"],
@@ -183,8 +160,7 @@ export const queries = {
           (r) => r.ids
         )
     }),
-  // No read says which proxies run, so the fleet's view is read again every
-  // 5 s while it has none to stream, until one reports.
+  // No read says which proxies run, so poll every 5 s until one reports.
   traffic: () =>
     queryOptions({
       queryKey: ["traffic"],
@@ -224,24 +200,21 @@ export const queries = {
       queryKey: ["cloudflare"],
       queryFn: () => data(api.GET("/api/cloudflare"))
     }),
-  // The accounts the GitHub App is installed on, asked of GitHub. Its
-  // refusal is shown, not retried.
+  // Its refusal is shown, not retried.
   githubInstallations: () =>
     queryOptions({
       queryKey: ["github", "installations"],
       queryFn: () => data(api.GET("/api/github/installations")),
       retry: false
     }),
-  // The repositories the GitHub App can read. GitHub's refusal is shown, not
-  // retried.
+  // GitHub's refusal is shown, not retried.
   githubRepos: () =>
     queryOptions({
       queryKey: ["github", "repos"],
       queryFn: () => data(api.GET("/api/github/repos")),
       retry: false
     }),
-  // A repository's branches, for the branch picker. The default branch is
-  // offered either way, so a failure only shortens the list.
+  // The default branch is offered anyway, so a failure only shortens the list.
   branches: (repo: string) =>
     queryOptions({
       queryKey: ["github", "branches", repo],
@@ -257,8 +230,6 @@ export const queries = {
       enabled: /^[^/]+\/[^/]+$/.test(repo),
       retry: false
     }),
-  // History. The range is part of every key, so each range keeps its own
-  // answer and a new range keeps showing the last one while it loads.
   historySeries: (query: HistorySeriesQuery) =>
     queryOptions({
       queryKey: ["history", "series", query],
@@ -282,9 +253,7 @@ export const queries = {
       queryFn: () => data(api.GET("/api/history/top", { params: { query } })),
       ...polled
     }),
-  // Settings → Database: the health of Postgres and ClickHouse, retention
-  // and ClickHouse's tables. The table stats cost ClickHouse queries, so the
-  // live refresh leaves it alone and it asks again every 15 s instead.
+  // The table stats cost ClickHouse queries, so it polls every 15 s instead of live refresh.
   database: () =>
     queryOptions({
       queryKey: ["database"],
@@ -298,10 +267,7 @@ export const queries = {
       placeholderData: keepPreviousData,
       queryFn: () => data(api.GET("/api/deployments", { params: { query } }))
     }),
-  // A filtered page of rows and its histogram, in a project or, with a
-  // null projectId, across the fleet. Like the history reads it is never
-  // retried; a 422's {code, message, pos} (E_PARSE, E_UNKNOWN_SOURCE, ...)
-  // stays in the ApiError's body, as does 503 E_HISTORY_UNAVAILABLE.
+  // Never retried; 422 and 503 bodies stay in the ApiError.
   runQuery: (projectId: string | null, body: QueryRequest) =>
     queryOptions({
       queryKey: ["history", "query", projectId, body],

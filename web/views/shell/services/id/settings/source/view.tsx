@@ -8,9 +8,6 @@ import { useService, useServiceCrumbs } from "../../frame";
 import { Branch, Pair, SectionForm } from "../section-form";
 import { Registry } from "./registry";
 
-// A service's settings · Source: where its code or image comes from.
-// Saving stages it for the next deploy. An image service's private
-// registry credentials apply at once, in a card of their own.
 export const ServiceSourceView = () => {
   const service = useService();
   useServiceCrumbs(
@@ -19,17 +16,13 @@ export const ServiceSourceView = () => {
   );
   const s = service.draft ?? service.settings;
   const repo = s.source.kind === "repo";
-  // A rollback pauses auto-deploy apart from this setting: the box stays
-  // ticked, but pushes wait until it is turned back on, which takes effect
-  // at once rather than with the next deploy.
+  // A rollback pauses auto-deploy apart from this box: it stays ticked, but pushes wait.
   const paused = service.auto_deploy_paused && s.auto_deploy;
   const resume = useAction({
     run: () => resumeAutoDeploy(service.id),
     done: () => ({ notice: "Auto-deploy is on. The next push deploys." }),
     alert: true
   });
-  // Only a repository's pushes deploy on their own: an image service
-  // takes a new image when you pull it.
   const autoDeploy = (
     <>
       <Check>

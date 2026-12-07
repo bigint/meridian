@@ -1,24 +1,18 @@
-//! What a history read is about and over when: the scope, the named ranges
-//! and their steps, and the window a range covers ending now.
-
 use super::ParamError;
 use super::metrics::Family;
 use crate::api::model::{HistoryRange, HistoryScope};
 use crate::clickhouse::{Params, set};
 use uuid::Uuid;
 
-/// The longest range read from the raw tables; longer ones read the `_1m`
-/// rollups.
+/// Longer ranges read the `_1m` rollups.
 const ROLLUP_PAST: i64 = 6 * 3600;
 
-/// A range ending now, in Unix seconds: `from` and `to` on step boundaries,
-/// `to` past now so the current step is in it.
+/// `to` is past now, so the current step is in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Window {
     pub from: i64,
     pub to: i64,
     pub step: i64,
-    /// Whether it reads the `_1m` tables.
     pub rollup: bool,
 }
 
@@ -42,7 +36,6 @@ impl Window {
     }
 }
 
-/// What a read is about: the fleet, or one row by id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     Fleet,
@@ -53,7 +46,6 @@ pub enum Scope {
 }
 
 impl Scope {
-    /// The scope a page asked for. Every scope but the fleet needs an id.
     pub fn new(scope: HistoryScope, id: Option<Uuid>) -> Result<Self, ParamError> {
         let named = |scope: fn(Uuid) -> Self, name: &str| match id {
             Some(id) if !id.is_nil() => Ok(scope(id)),
@@ -78,14 +70,10 @@ impl Scope {
         }
     }
 
-    /// Whether host rows answer it: the fleet and a server.
     pub fn per_host(self) -> bool {
         matches!(self, Self::Fleet | Self::Server(_))
     }
 
-    /// The `WHERE` term that keeps the scope's rows of a table of `family`,
-    /// with `{id:UUID}` the scope's id; `None` where the table has no such
-    /// column.
     pub fn filter(self, family: Family) -> Option<&'static str> {
         match (self, family) {
             (Self::Fleet, _) => Some("1"),
@@ -97,7 +85,6 @@ impl Scope {
         }
     }
 
-    /// Sets `{id}` for a scope that names a row.
     pub fn bind(self, params: &mut Params) {
         match self {
             Self::Fleet => {}

@@ -5,26 +5,21 @@ import type { Batch } from "./book";
 
 type LogView = components["schemas"]["LogView"];
 
-// Where a read of older rows stands.
 export type OlderState = "idle" | "loading" | "failed";
 
-export const MAX_ROWS = 5000; // rows held; past it the oldest go
-const DRAW_EVERY = 200; // ms live rows gather before they are drawn
+export const MAX_ROWS = 5000;
+const DRAW_EVERY = 200;
 
 type Page<T> = { rows: T[]; before?: string | null };
 
 type Held<T> = {
   reset: string;
-  rows: T[]; // oldest first
-  before: string | null; // cursor for the next older page
-  cut: boolean; // the oldest rows were let go: no more older pages
+  rows: T[];
+  before: string | null;
+  cut: boolean;
 };
 
-// useTail is a log as one list, oldest first: the newest stored page
-// (first), older pages on loadOlder, and the rows of a live stream (view)
-// as they come. A row whose key is held already is left out, so a live
-// line and its stored copy show once. At most MAX_ROWS are held: past that
-// the oldest go. Paused, live rows wait for resume. A new reset starts over.
+// A row whose key is held is skipped, so a live line and its stored copy show once.
 export const useTail = <T>({
   reset,
   first,
@@ -68,8 +63,6 @@ export const useTail = <T>({
     return { ...h, rows: rows.slice(-MAX_ROWS), cut: true };
   };
 
-  // The latest render's values, for the stream's handler and reads that
-  // finish later.
   const now = useRef({ reset, held, paused, add, older });
   useEffect(() => {
     now.current = { reset, held, paused, add, older };
@@ -101,7 +94,6 @@ export const useTail = <T>({
     }
   };
 
-  // Live rows gather in buffer and go in together, DRAW_EVERY ms apart.
   const buffer = useRef<{
     rows: T[];
     timer: ReturnType<typeof setTimeout> | null;
@@ -144,13 +136,11 @@ export const useTail = <T>({
 
   return {
     rows: held.rows,
-    // Older stored rows can be read.
     more: held.before != null && !held.cut,
     cut: held.cut,
     olderState,
     loadOlder,
     status,
-    // When the stream was last heard from (ms): a batch, or connecting.
     heard,
     paused,
     pause,

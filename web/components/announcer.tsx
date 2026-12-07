@@ -1,8 +1,6 @@
 import { announcerIds } from "@/lib/announce";
 
-// The page's two live regions, empty until announce() (lib/announce.ts)
-// writes into them. They are there from the first paint, so screen readers
-// are already listening when something is said.
+// Present from first paint, so screen readers are already listening.
 export const Announcer = () => {
   return (
     <>

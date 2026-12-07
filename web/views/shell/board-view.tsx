@@ -21,8 +21,6 @@ import { cx } from "@/lib/cx";
 const FLEET_METRICS =
   "requests,errors_4xx,errors_5xx,p50,p95,p99,cpu_percent,memory,memory_percent";
 
-// The overview: the fleet's figures and charts over a range, what needs
-// attention and what is deploying.
 export const BoardView = () => {
   useCrumbs([{ label: "Overview" }]);
   const [range, setRange] = useRange("24h");
@@ -37,8 +35,7 @@ export const BoardView = () => {
     queries.recentDeployments({ status: "queued,building,deploying" })
   );
   const summary = useQuery(queries.historySummary({ scope: "fleet", range }));
-  // While history is unavailable (ClickHouse isn't answering), the other
-  // history reads wait for it to answer rather than each asking and failing.
+  // While ClickHouse is down, the other history reads wait rather than each fail.
   const on = { enabled: historyCode(summary.error) === null };
   const series = useQuery({
     ...queries.historySeries({ scope: "fleet", metrics: FLEET_METRICS, range }),
@@ -55,7 +52,6 @@ export const BoardView = () => {
   });
   const hour = useFleetHourRead();
 
-  // The page shows once everything that shapes it has answered.
   const board = read.data;
   const whole = settled([
     projects,
@@ -77,8 +73,7 @@ export const BoardView = () => {
     );
   }
 
-  // Getting started, in the order the README gives first run. Shown once
-  // GitHub and Cloudflare are known, so a finished list doesn't flash.
+  // Shown once GitHub and Cloudflare are known, so a finished list doesn't flash.
   const steps = [
     {
       title: "Connect GitHub",
@@ -188,7 +183,6 @@ export const BoardView = () => {
         </Section>
       )}
 
-      {/* No stats until a server is added: there is nothing to measure. */}
       {!fleet?.length ? null : unavailable ? (
         <HistoryState query={summary}>{null}</HistoryState>
       ) : (

@@ -1,7 +1,3 @@
-//! The nodes a service runs on: one by default, which Meridian picks on its
-//! first deploy, or more to run it in several places. A change is staged,
-//! and deploys with the service's other staged changes.
-
 use axum::extract::State;
 use axum::http::StatusCode;
 use sqlx::PgConnection;
@@ -12,12 +8,9 @@ use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::form::FieldErrors;
 use crate::{servers, service, store};
 
-/// Why a service with a volume can't run on more than one node.
 pub(super) const MSG_VOLUME_ONE_NODE: &str =
     "A service with a volume runs on one node: its data lives there.";
 
-/// The nodes `service` is set to run on, by server id, in id order; none
-/// before its first deploy places it.
 pub(super) async fn named(
     conn: &mut PgConnection,
     service: Uuid,
@@ -31,13 +24,6 @@ pub(super) async fn named(
 }
 
 /// Stage the nodes a service runs on; nothing moves until they are applied
-///
-/// It runs a copy on each of them. Applying deploys it: copies start on the
-/// new nodes, and the ones left out keep serving until the new ones are
-/// healthy. A service with a volume runs on one node; moving it stops it on
-/// the old one and copies its data to the new one, and a move that fails
-/// starts it on the old one again. Nodes the same as it is set to are no
-/// change.
 #[utoipa::path(
     put,
     path = "/api/services/{id}/nodes",
@@ -81,7 +67,6 @@ pub(super) async fn put_service_nodes(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Stages `nodes` for `service`; `None` drops what was staged.
 pub(super) async fn set_draft_nodes(
     conn: &mut PgConnection,
     service: Uuid,

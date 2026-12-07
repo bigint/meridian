@@ -21,8 +21,6 @@ type HubLocation = {
   longitude: number | null;
 };
 
-// OtherProblems shows what a form's fields don't: the API's sentence, and any
-// error under a name the form has no field for.
 const OtherProblems = ({
   state,
   fields
@@ -47,7 +45,6 @@ const OtherProblems = ({
   );
 };
 
-// GeneralCard is where Meridian runs: the place the map draws as the hub.
 export const GeneralCard = ({ location }: { location: HubLocation }) => {
   const save = useAction({
     run: saveLocation,
@@ -149,16 +146,12 @@ export const GeneralCard = ({ location }: { location: HubLocation }) => {
   );
 };
 
-// AccountCard is the signed-in person's name, email address and password.
 export const AccountCard = ({
   user
 }: {
   user: { name: string | null; email_address: string; display_name: string };
 }) => {
-  // Saving refreshes every read, the top bar's name with them.
-  // The passwords never ride in the mutation's variables (React Query keeps
-  // those): run reads them from their inputs and empties the inputs once the
-  // answer is in, success or not.
+  // Passwords never ride in mutation variables (React Query keeps those): run reads and clears the inputs.
   const password = useRef<HTMLInputElement>(null);
   const current = useRef<HTMLInputElement>(null);
   const save = useAction({
@@ -191,8 +184,7 @@ export const AccountCard = ({
           the only account on this Meridian
         </span>
       </CardHeader>
-      {/* POST, so a submit before the page is ready never puts the
-          password in the address. */}
+      {/* POST, so an early submit never puts the password in the URL. */}
       <form
         method="post"
         onSubmit={onSubmit((fields) =>

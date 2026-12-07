@@ -9,13 +9,10 @@ import { useProject, useProjectCrumbs } from "./frame";
 import { type ServiceRow, ServicesFlow } from "./services-flow";
 import { placedCells, placesOf } from "./where";
 
-// The page's padding below the canvas, in px: main's py-5.
+// main's py-5, in px.
 const BOTTOM = 20;
-// The shortest the canvas gets, on a short window.
 const MIN_HEIGHT = 320;
 
-// The height that takes an element to the bottom of the window, measured
-// again on each render and when the window resizes.
 const useFillHeight = <T extends HTMLElement>() => {
   const ref = useRef<T>(null);
   const [height, setHeight] = useState<number>();
@@ -33,9 +30,6 @@ const useFillHeight = <T extends HTMLElement>() => {
   return [ref, height] as const;
 };
 
-// A project's Services tab: its services as a drawing of how they reach
-// each other, on a canvas that fills the page and scrolls inside. Clicking
-// a service opens it.
 export const ProjectServices = () => {
   const project = useProject();
   useProjectCrumbs();
@@ -64,8 +58,6 @@ export const ProjectServices = () => {
     );
   }
 
-  // The drawing shows once its placements, places, links and deploys have
-  // answered, so nothing grows as its own lands.
   if (!settled([board, map, links, ...deploys])) return <Spinner />;
 
   const cells = board.data?.cells ?? [];

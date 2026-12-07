@@ -2,8 +2,6 @@ import { PinnedImage } from "@/components/deployment/image";
 import type { Deployment } from "@/components/service/deployment";
 import { NoValue } from "@/components/ui/text";
 
-// What a deployment ran: its commit, or for an image service its image. One
-// line, cut to the column; the whole text is its tooltip.
 export const What = ({ deployment }: { deployment: Deployment }) => {
   if (deployment.commit_sha) {
     const message = deployment.commit_message?.split("\n")[0] ?? "";

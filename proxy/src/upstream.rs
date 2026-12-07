@@ -1,8 +1,3 @@
-//! What bounds a request to a backend: a cap on the connections open to
-//! backends, and a deadline on a request body that stops arriving; and a
-//! request body that can be taken back while its backend hasn't asked for
-//! it.
-
 use std::error::Error as StdError;
 use std::fmt;
 use std::future::Future;
@@ -23,9 +18,7 @@ use tower::Service;
 
 type BoxError = Box<dyn StdError + Send + Sync>;
 
-/// A connector whose connections each hold a permit from a shared
-/// [`Semaphore`] for as long as they stay open, pooled or upgraded. With
-/// none free, a connect waits up to `wait` for one, then fails.
+/// Each open connection, pooled or upgraded, holds a permit; with none free a connect waits `wait`.
 #[derive(Debug, Clone)]
 pub struct Capped<C> {
     inner: C,
@@ -77,13 +70,11 @@ where
     }
 }
 
-/// A connect that found every capped backend connection in use for as long
-/// as it could wait: it says nothing of the backend it was for.
+/// Says nothing of the backend it was for.
 #[derive(Debug, thiserror::Error)]
 #[error("too many backend connections open")]
 pub struct Saturated;
 
-/// A backend connection and its permit, given back when it closes.
 #[derive(Debug)]
 pub struct Held<IO> {
     io: IO,
@@ -136,8 +127,6 @@ impl<IO: Connection> Connection for Held<IO> {
     }
 }
 
-/// When a request last moved towards its backend, and whether its client
-/// stalled: shared by its body and the wait for its response.
 #[derive(Debug, Clone)]
 pub struct Progress(Arc<Mutex<Moved>>);
 
@@ -155,13 +144,10 @@ impl Progress {
         })))
     }
 
-    /// When the backend last took part of the request: its start, or the
-    /// last of its body.
     pub fn at(&self) -> Instant {
         self.get().at
     }
 
-    /// Whether the client stopped sending the body partway.
     pub fn stalled(&self) -> bool {
         self.get().stalled
     }
@@ -175,9 +161,7 @@ impl Progress {
     }
 }
 
-/// A request body that fails once its client has had nothing to send for
-/// `timeout` while the backend waited for more. Time the backend spends
-/// not reading doesn't count: the clock runs only while it asks.
+/// Time the backend spends not reading doesn't count: the clock runs only while it asks.
 pub struct StallBody<B> {
     body: B,
     timeout: Duration,
@@ -238,17 +222,12 @@ where
     }
 }
 
-/// A request body that stays the proxy's until its backend first asks for
-/// any of it. A request whose connect failed never did, so its body, however
-/// long and whether or not its length is known, can be taken back with
-/// [`Kept::take`] and sent to another address.
+/// Until the backend first asks, the body can be taken back and sent to another address.
 pub struct Lent<B> {
     kept: Kept<B>,
-    /// The body, once the backend has asked for it.
     body: Option<B>,
 }
 
-/// The way back to a [`Lent`] body.
 pub struct Kept<B>(Arc<Mutex<Option<B>>>);
 
 impl<B> Lent<B> {
@@ -259,12 +238,10 @@ impl<B> Lent<B> {
         }
     }
 
-    /// The way to take the body back while the backend hasn't asked for it.
     pub fn kept(&self) -> Kept<B> {
         Kept(Arc::clone(&self.kept.0))
     }
 
-    /// `look` at the body, wherever it is; `None` once taken back.
     fn look<T>(&self, look: impl FnOnce(&B) -> T) -> Option<T> {
         match &self.body {
             Some(body) => Some(look(body)),
@@ -280,7 +257,6 @@ impl<B> Lent<B> {
 }
 
 impl<B> Kept<B> {
-    /// The body, unless its backend has asked for some of it.
     pub fn take(&self) -> Option<B> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
@@ -319,12 +295,10 @@ where
     }
 }
 
-/// A [`Lent`] body asked for after it was taken back.
 #[derive(Debug, thiserror::Error)]
 #[error("the request body went to another address")]
 struct TakenBack;
 
-/// A request body that stopped arriving.
 #[derive(Debug)]
 struct Stalled(Duration);
 

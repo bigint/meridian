@@ -1,13 +1,4 @@
-//! Pushes a build's image from the OCI layout BuildKit exported into the
-//! build's directory to the builder's registry. BuildKit itself can't: its
-//! network, where the build's own code runs, is kept off the builder and the
-//! tailnet.
-//!
-//! Only `index.json` and blobs named `blobs/sha256/<64 hex>` are read, each
-//! a regular file; the registry checks every blob and manifest against its
-//! digest. The push holds the registry's lock, shared, so its garbage
-//! collector, which takes it alone, never deletes a blob this push found
-//! already there or is uploading.
+//! BuildKit can't push itself: its network, where build code runs, is kept off the builder and the tailnet.
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -23,23 +14,18 @@ use tokio_util::sync::CancellationToken;
 use super::log::BuildLog;
 use super::registry::{ImageRef, Registry, RegistryError, sha256_hex};
 
-/// The most of `index.json` or a manifest read.
 const MAX_MANIFEST_BYTES: u64 = 4 << 20;
-/// How often a push waiting for the registry's lock tries again.
 const LOCK_RETRY: Duration = Duration::from_secs(1);
 
-/// An image index's media types, OCI's and Docker's.
 const INDEX_TYPES: [&str; 2] = [
     "application/vnd.oci.image.index.v1+json",
     "application/vnd.docker.distribution.manifest.list.v2+json",
 ];
-/// An image manifest's media types, OCI's and Docker's.
 const MANIFEST_TYPES: [&str; 2] = [
     "application/vnd.oci.image.manifest.v1+json",
     "application/vnd.docker.distribution.manifest.v2+json",
 ];
 
-/// The image couldn't be pushed.
 #[derive(Debug, thiserror::Error)]
 pub enum PushError {
     #[error(transparent)]
@@ -68,7 +54,6 @@ pub enum PushError {
     Cancelled,
 }
 
-/// What a descriptor in an index or a manifest says about a blob.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Descriptor {
@@ -78,7 +63,6 @@ struct Descriptor {
     size: u64,
 }
 
-/// An index or a manifest, as far as a push needs it.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Document {
@@ -91,11 +75,6 @@ struct Document {
     layers: Vec<Descriptor>,
 }
 
-/// Pushes the image in the OCI layout `layout` as `image`, `host:port/
-/// repository:tag`, to `registry` (`host:port`), the builder's own on its
-/// loopback, which nodes reach as `image`'s host through Tailscale Serve.
-/// Holds the registry's lock at `lock`, and returns the image's digest: the
-/// top manifest's, or its index's.
 pub(super) async fn push(
     layout: &Path,
     image: &str,
@@ -156,7 +135,6 @@ pub(super) async fn push(
     Ok(top.digest.clone())
 }
 
-/// One push: the blobs it already put, or found there.
 struct Push<'a> {
     registry: &'a Registry,
     layout: &'a Path,
@@ -166,8 +144,6 @@ struct Push<'a> {
 }
 
 impl Push<'_> {
-    /// An image manifest's config and layers, then the manifest itself
-    /// under `reference`.
     async fn image(
         &mut self,
         manifest: &Descriptor,
@@ -185,7 +161,6 @@ impl Push<'_> {
         self.manifest(manifest, reference, body).await
     }
 
-    /// Uploads a blob unless the registry has it, or this push put it.
     async fn blob(&mut self, blob: &Descriptor) -> Result<(), PushError> {
         if self.done.contains(&blob.digest) {
             return Ok(());
@@ -212,7 +187,6 @@ impl Push<'_> {
         Ok(())
     }
 
-    /// Puts a manifest's exact bytes under `reference`.
     async fn manifest(
         &mut self,
         manifest: &Descriptor,
@@ -231,8 +205,6 @@ impl Push<'_> {
         Ok(())
     }
 
-    /// The manifest or index `descriptor` names: its bytes, which must be
-    /// as long as it says, and what they hold.
     async fn read_manifest(
         &self,
         descriptor: &Descriptor,
@@ -263,8 +235,6 @@ impl Push<'_> {
     }
 }
 
-/// The file of blob `descriptor` in `layout`: a regular file, as long as
-/// the descriptor says.
 async fn blob_path(layout: &Path, descriptor: &Descriptor) -> Result<PathBuf, PushError> {
     let hex = sha256_hex(&descriptor.digest)?;
     let path = layout.join("blobs").join("sha256").join(hex);
@@ -280,7 +250,6 @@ async fn blob_path(layout: &Path, descriptor: &Descriptor) -> Result<PathBuf, Pu
     Ok(path)
 }
 
-/// `index.json`, a regular file of at most [`MAX_MANIFEST_BYTES`].
 async fn read_json(path: &Path) -> Result<Document, PushError> {
     let meta = tokio::fs::symlink_metadata(path)
         .await
@@ -307,8 +276,7 @@ fn read_error(path: &Path, source: io::Error) -> PushError {
     }
 }
 
-/// Takes the registry's lock at `path`, shared, waiting while the garbage
-/// collector holds it. It is let go when dropped.
+/// Shared, so the garbage collector, which takes it alone, never deletes a blob mid-push.
 async fn hold_lock(
     path: &Path,
     log: &BuildLog,
@@ -338,13 +306,11 @@ async fn hold_lock(
     }
 }
 
-/// A digest's first 12 hex digits, as Docker shows a layer.
 fn short(digest: &str) -> &str {
     let hex = digest.strip_prefix("sha256:").unwrap_or(digest);
     hex.get(..12).unwrap_or(hex)
 }
 
-/// A size in bytes, as people read it.
 fn size(bytes: u64) -> String {
     const MB: u64 = 1 << 20;
     if bytes < MB {

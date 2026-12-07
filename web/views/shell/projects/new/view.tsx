@@ -46,7 +46,6 @@ const Steps = ({ source }: { source: keyof typeof step2 | undefined }) => {
   );
 };
 
-// New project, in two steps: what to deploy, then its details.
 export const NewProjectView = () => {
   useCrumbs([
     { label: "Projects", href: "/projects" },

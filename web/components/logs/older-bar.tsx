@@ -3,9 +3,6 @@ import { Button } from "@/components/ui/button";
 import { cx } from "@/lib/cx";
 import type { OlderState } from "@/lib/logs/tail";
 
-// The bar above a log's oldest line: Load older while there are older lines
-// to read, and a note on what is held. A failed read says so, and the
-// button tries again. children sit after the note (a link to the explorer).
 export const OlderBar = ({
   state,
   more,
@@ -14,7 +11,6 @@ export const OlderBar = ({
   children
 }: {
   state: OlderState;
-  // Whether there are older lines to read.
   more: boolean;
   onLoad: () => void;
   note: React.ReactNode;

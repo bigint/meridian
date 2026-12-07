@@ -1,6 +1,3 @@
-//! A repository service's branch moving to a new commit. The head is
-//! recorded, and deploys when it should.
-
 use crate::api::AppState;
 use crate::deployments::{self, DeployError, Kind, Request};
 use crate::service::{self, Service};
@@ -14,24 +11,13 @@ pub(super) enum HeadError {
     Deploy(#[from] DeployError),
 }
 
-/// The commit a service's branch was seen to move to.
 pub(super) struct Seen<'a> {
-    /// The commit, which becomes the service's last head.
     pub(super) sha: &'a str,
     pub(super) message: Option<&'a str>,
-    /// Whether it deploys with auto-deploy on: not a commit that asks to
-    /// skip, or that changes no file the service watches.
     pub(super) wanted: bool,
 }
 
-/// One service's answer to a new head. The head is always recorded; it
-/// deploys only with auto-deploy on and not paused, when it is wanted. The
-/// service is read again in the write transaction: GitHub took a while to
-/// answer, and meanwhile a rollback may have paused auto-deploy, or the
-/// source moved to another branch, whose head this isn't. When the last
-/// head moved meanwhile, someone else saw a head after this did, maybe a
-/// newer one: theirs stands, rather than this one recording an older head
-/// over it.
+// Read again in the write transaction: GitHub was slow, and a pause or newer head may have landed.
 pub(super) async fn consider(
     state: &AppState,
     seen_by: &Service,

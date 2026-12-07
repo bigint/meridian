@@ -11,13 +11,12 @@ import { pluralize } from "@/lib/text";
 import { useCopy } from "@/lib/use-copy";
 import { useLive } from "@/lib/use-live";
 
-const MAX_LIVE = 1 << 20; // characters a build's live log keeps, as Meridian keeps 1 MB
-const NEAR_END = 24; // px from the end that still counts as the end
-const ROW = 20; // px a line takes before it is measured
+const MAX_LIVE = 1 << 20; // the 1 MB Meridian keeps
+const NEAR_END = 24; // px
+const ROW = 20; // px before a line is measured
 const lineCount = (text: string) =>
   text ? text.split("\n").filter(Boolean).length : 0;
 
-// A build's log: what Meridian kept, its last 1 MB, live while it builds.
 export const BuildLog = ({
   d,
   log,
@@ -26,13 +25,10 @@ export const BuildLog = ({
 }: {
   d: Deployment;
   log: string;
-  // Meridian kept only the log's last 1 MB.
   truncated: boolean;
   building: boolean;
 }) => {
-  // The text the live view shows, as it last said; Meridian's own log
-  // otherwise. Copy and the count read the same text as the view, so they
-  // never lag behind it.
+  // Copy and the count read the same text as the view, so they never lag behind it.
   const [live, setLive] = useState<string | null>(null);
   const shown = building && live !== null ? live : log;
   const report = useCallback((text: string) => setLive(text), []);
@@ -78,7 +74,6 @@ export const BuildLog = ({
   );
 };
 
-// The end of text past MAX_LIVE characters let go, at a line's start.
 const keepEnd = (text: string): { text: string; trimmed: boolean } => {
   if (text.length <= MAX_LIVE) return { text, trimmed: false };
   const keep = text.slice(-MAX_LIVE);
@@ -86,8 +81,7 @@ const keepEnd = (text: string): { text: string; trimmed: boolean } => {
   return { text: line >= 0 ? keep.slice(line + 1) : keep, trimmed: true };
 };
 
-// How much of a chunk's start text already ends with: what was received
-// while the stored log was read again, and is in it already.
+// Overlap with what came while the stored log was read again.
 const overlap = (text: string, chunks: readonly string[]): number => {
   for (let n = chunks.length; n > 0; n--)
     if (text.endsWith(chunks.slice(0, n).join(""))) return n;
@@ -103,19 +97,13 @@ const LiveLog = ({
   log: string;
   onText: (text: string) => void;
 }) => {
-  // The text as it was when the stream opened; a refresh of the page
-  // mustn't add it twice.
+  // The text when the stream opened; a page refresh mustn't add it twice.
   const [start] = useState(log);
-  // The whole text so far, its start let go past MAX_LIVE characters (at
-  // a line's start), and whether that happened.
   const [built, setBuilt] = useState({ text: start, trimmed: false });
-  // A build stream sends no backlog: what was logged while it was down (or
-  // before it opened) is read from Meridian's copy on each connect. Chunks
-  // that come meanwhile wait here, so the read doesn't drop or repeat them.
+  // Build streams send no backlog: chunks wait here while Meridian's copy is read on each connect.
   const client = useQueryClient();
   const reading = useRef<string[] | null>(null);
-  // A reconnect while a read is out: that read may predate the drop, so
-  // another follows it.
+  // A reconnect while a read is out: that read may predate the drop, so another follows.
   const again = useRef(false);
   const readKept = () => {
     const chunks: string[] = [];
@@ -191,11 +179,6 @@ const LiveLog = ({
   );
 };
 
-// The whole log as text, a line at a time, only the lines in view drawn: a
-// log region screen readers don't read out line by line (it would never
-// stop while a build runs), that takes focus so the keyboard can scroll it.
-// Following, it opens at its end and stays there as text comes, unless the
-// reader scrolled up to read.
 const Log = ({ text, follow = false }: { text: string; follow?: boolean }) => {
   const scroller = useRef<HTMLDivElement>(null);
   const lines = useMemo(() => {

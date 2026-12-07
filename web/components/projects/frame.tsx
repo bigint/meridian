@@ -20,15 +20,12 @@ type Project = components["schemas"]["ProjectDetail"];
 
 const ProjectContext = createContext<Project | null>(null);
 
-// useProject is the project the frame around the page has read.
 export const useProject = (): Project => {
   const project = use(ProjectContext);
   if (!project) throw new Error("useProject is only for pages in ProjectFrame");
   return project;
 };
 
-// useProjectCrumbs names the page: Projects, this project, then the page's
-// own, and the tab after them.
 export const useProjectCrumbs = (
   ...more: { label: string; href?: string }[]
 ) => {
@@ -45,17 +42,12 @@ export const useProjectCrumbs = (
   ]);
 };
 
-// ProjectFrame is what every page of one project shares: its name and
-// health, where its services run, and the tabs. The pages under it come
-// once the project is read.
 export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
   const id = useIdParam();
   const read = useQuery(queries.project(id));
   const board = useQuery(queries.board({ project: id }));
   const map = useQuery(queries.map({}));
   const project = read.data;
-  // The header counts the servers its services run on, from the board, and
-  // their places, from the map.
   if (!project || !settled([board, map])) {
     return (
       <div data-wide="">
@@ -66,7 +58,6 @@ export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
 
   const services = project.services;
   const health = healthOf(services);
-  // The servers that run one of its services, as the board places them.
   const serviceIds = new Set(services.map((s) => s.id));
   const serverIds = [
     ...new Set(
@@ -78,8 +69,6 @@ export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
   const domains = new Set(
     services.flatMap((s) => (s.domain ? [s.domain] : []))
   );
-  // The project pages' tabs, by the path under /projects/[id]: Services is
-  // the project page itself.
   const tabs: PathTab[] = [
     { path: "", label: "Services", count: services.length },
     { path: "metrics", label: "Metrics" },

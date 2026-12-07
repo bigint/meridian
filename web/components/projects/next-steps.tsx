@@ -48,7 +48,6 @@ const steps = {
 
 const colors = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-ok"];
 
-// "What happens next": the path from the button to a running service.
 export const NextSteps = ({
   source
 }: {

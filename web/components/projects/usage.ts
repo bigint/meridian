@@ -1,7 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { queries } from "@/lib/api/queries";
 
-// Which projects build from each repository, from every project's services.
 export const useRepoUsage = (): Map<string, string[]> => {
   const projects = useQuery(queries.projects());
   const list = projects.data?.projects ?? [];
@@ -20,8 +19,6 @@ export const useRepoUsage = (): Map<string, string[]> => {
   return used;
 };
 
-// The middle time a finished deploy took across the newest deployments, for
-// the kind of deploy asked about (a repo builds, an image doesn't).
 export const useTypicalDeploy = (
   kind: "repo" | "image"
 ): {

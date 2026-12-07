@@ -5,7 +5,6 @@ import { SettingsTab } from "@/components/settings/layout";
 import { queries } from "@/lib/api/queries";
 import { GeneralCard } from "../forms";
 
-// Settings · Location: where Meridian runs, the place the map draws as the hub.
 export const HubView = () => {
   useCrumbs([
     { label: "Settings", href: "/settings" },

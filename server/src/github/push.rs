@@ -1,8 +1,3 @@
-//! A push GitHub sent: every repository service with auto-deploy on that
-//! builds the pushed branch records the new head, and deploys it unless the
-//! commit says `[skip ci]`, it changes no file the service's watch paths
-//! name, or auto-deploy is paused.
-
 use meridian_proto::runtime::report;
 
 use super::heads::{self, HeadError, Seen};
@@ -11,16 +6,12 @@ use crate::deployments;
 use crate::githost::GitError;
 use crate::service::{self, Service};
 
-/// A push, as the webhook's delivery tells it.
 #[derive(Clone, Debug)]
 pub struct Push {
-    /// `owner/name`.
     pub repo: String,
     pub branch: String,
-    /// The branch's head before the push and after it.
     pub before: String,
     pub after: String,
-    /// The new head's message.
     pub message: Option<String>,
 }
 
@@ -32,8 +23,6 @@ enum PushError {
     Head(#[from] HeadError),
 }
 
-/// Answers `push` for every service it moves. A service that can't is
-/// logged and skipped; the rest go on.
 pub async fn on_push(state: &AppState, push: &Push) {
     let services = match service::auto_deploying(state.store.read()).await {
         Ok(services) => services,
@@ -53,10 +42,7 @@ pub async fn on_push(state: &AppState, push: &Push) {
     }
 }
 
-/// One service's answer to a push. When the push starts from the head the
-/// service last saw, its new head is the push's. Otherwise a push came in
-/// between, or came again, or this one is older than one already answered:
-/// the branch's head now, asked of GitHub, is the one that counts.
+// A push not from the last head seen may be out of order, so GitHub is asked for the branch's head.
 async fn answer(state: &AppState, svc: &Service, push: &Push) -> Result<(), PushError> {
     let (sha, message) = if svc.last_head.as_deref() == Some(push.before.as_str()) {
         (push.after.clone(), push.message.clone().unwrap_or_default())
@@ -77,10 +63,7 @@ async fn answer(state: &AppState, svc: &Service, push: &Push) -> Result<(), Push
     Ok(heads::consider(state, svc, &seen).await?)
 }
 
-/// Whether the push from the service's last head to `sha` changed a file
-/// its watch paths name. True when it has none, when there is no last
-/// head to compare with, when it wouldn't deploy anyway, and when GitHub
-/// can't say: a push that may matter deploys.
+// When GitHub can't say, a push that may matter deploys.
 async fn watched(state: &AppState, svc: &Service, sha: &str) -> bool {
     let patterns = svc.settings.watch_patterns();
     let Some(last) = svc.last_head.as_deref() else {

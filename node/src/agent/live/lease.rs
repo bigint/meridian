@@ -1,11 +1,9 @@
-//! Whether anyone is watching. Meridian extends a lease with relative
-//! seconds, so the two hosts' clocks never meet.
+//! Meridian extends a lease with relative seconds, so the two hosts' clocks never meet.
 
 use std::time::Duration;
 
 use tokio::time::Instant;
 
-/// How far one message can extend a lease.
 const MAX_LEASE: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Default)]
@@ -14,7 +12,6 @@ pub struct Lease {
 }
 
 impl Lease {
-    /// `until = max(until, now + min(seconds, 120 s))`.
     pub fn watch(&mut self, seconds: u32) {
         let until = Instant::now() + Duration::from_secs(seconds.into()).min(MAX_LEASE);
         if self.until.is_none_or(|current| until > current) {

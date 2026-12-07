@@ -5,8 +5,6 @@ import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { renameProject } from "../../../../changes";
 import { ProjectNameField } from "../../../../project-form";
 
-// NameCard renames a project. Its services keep running: nothing in them
-// has the name.
 export const NameCard = ({ id, name }: { id: string; name: string }) => {
   const save = useAction({
     run: (form: FormData) => renameProject(id, form),

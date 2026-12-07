@@ -22,14 +22,11 @@ import {
 type Field = {
   name: string;
   shown: string;
-  // The filters its button sets, for a field the explorer filters on.
   filter?: Partial<Filters>;
   note?: string;
   tone?: string;
 };
 
-// A row's fields, in the order the detail lists them. Only fields the
-// explorer filters on carry a filter; the rest are shown.
 const fieldsOf = (row: Row, source: Source): Field[] => {
   const ts = text(row, "ts");
   const valid = !Number.isNaN(Date.parse(ts));
@@ -125,8 +122,6 @@ const fieldsOf = (row: Row, source: Source): Field[] => {
   return out;
 };
 
-// What Copy JSON copies: the row as the API answered it, without the ids
-// that only join it to other tables.
 const jsonOf = (row: Row): string => {
   const { id: _id, service_id: _s, server_id: _v, ...rest } = row;
   return JSON.stringify(rest, null, 2);
@@ -134,10 +129,6 @@ const jsonOf = (row: Row): string => {
 
 export const DETAIL_ID = "row-detail";
 
-// The picked row: every field, with a button to filter by the ones the
-// explorer filters on, an http row's route, and Copy JSON. Nothing until a
-// line is clicked; Close or Escape shuts it. Enter on a row moves focus here
-// (DETAIL_ID).
 export const RowDetail = ({
   row,
   ...rest
@@ -147,7 +138,7 @@ export const RowDetail = ({
   onFilter: (patch: Partial<Filters>) => void;
   onClose: () => void;
 }) => {
-  // Keyed by the row, so a copy of one row's JSON doesn't read as another's.
+  // Keyed by row, so one row's copied state doesn't carry to another.
   return row ? <Detail key={String(row.id)} row={row} {...rest} /> : null;
 };
 

@@ -1,6 +1,3 @@
-//! The explorer: a source and filters, answered as a page of rows and a
-//! histogram.
-
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -46,13 +43,13 @@ pub struct QueryRequest {
     /// A cursor from an earlier page: the rows older than it
     #[serde(default)]
     pub before: String,
-    /// A cursor from an earlier page: the rows newer than it, the oldest first in the page
+    /// A cursor from an earlier page: newer rows, oldest first
     #[serde(default)]
     pub after: String,
     /// Rows a page; 100 when left out
     #[schema(nullable = false, minimum = 1, maximum = 1000)]
     pub limit: Option<i64>,
-    /// Whether to count the histogram; true when left out. False skips that read, and the answer's histogram has its step and no buckets.
+    /// Count the histogram; true when left out. False returns only its step.
     #[schema(nullable = false)]
     pub histogram: Option<bool>,
 }
@@ -97,7 +94,7 @@ pub enum QueryStatus {
 pub struct QueryResult {
     #[schema(inline)]
     pub source: QuerySource,
-    /// Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now, or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica, stream, message and attributes; http rows add status, method, host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto, rx_bytes, tx_bytes, cf_ray and trace (X-Meridian-Trace: the Cloudflare location, each node's region, then the ray, `cf-lhr::edge-blr-01::<ray>`).
+    /// Newest first: id (its cursor), ts, service, service_id and deployment, plus the source's own columns.
     pub rows: Vec<BTreeMap<String, serde_json::Value>>,
     /// The cursor for older rows; absent when this page reaches the start of the range
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -119,7 +116,7 @@ pub struct QueryResult {
     pub warnings: Vec<HistoryWarning>,
 }
 
-/// Every row the filters keep in the range, about 60 steps, by level (logs) or status class (http).
+/// Rows by level or status class over about 60 steps.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct QueryHistogram {
     /// Seconds

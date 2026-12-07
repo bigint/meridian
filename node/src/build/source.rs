@@ -1,11 +1,4 @@
-//! A build's source: the commit's tarball as GitHub serves it, streamed
-//! through Meridian and unpacked as it arrives. Nothing in it may land
-//! outside the checkout: an entry that would, by `..`, an absolute path, a
-//! link pointing out or a path through a symlink, stops the build. Every
-//! write also goes through a capability handle on the checkout, so a case
-//! the checks miss still can't leave it. Reads are the other half: Railpack
-//! follows links when it reads the checkout, so once it is unpacked every
-//! symlink is resolved for real and one that lands outside stops the build.
+//! Nothing in the archive may land outside the checkout; writes also go through a capability handle as a backstop.
 
 use std::collections::HashSet;
 use std::io::{self, Read};
@@ -23,11 +16,9 @@ use tokio_util::sync::CancellationToken;
 use super::api::{Api, ApiError};
 use super::path::inside;
 
-/// The most a repository may unpack to, so a hostile archive can't fill the
-/// builder's disk.
+/// So a hostile archive can't fill the builder's disk.
 const MAX_UNPACKED: u64 = 4 << 30;
 
-/// The source didn't arrive or didn't unpack.
 #[derive(Debug, thiserror::Error)]
 pub enum SourceError {
     #[error(transparent)]
@@ -46,7 +37,6 @@ pub enum SourceError {
     Cancelled,
 }
 
-/// Fetches build `id`'s source and unpacks it into `dir`, which it makes.
 pub(super) async fn fetch(
     api: &Api,
     id: Uuid,
@@ -73,8 +63,7 @@ pub(super) async fn fetch(
     unpacked
 }
 
-/// Unpacks a gzipped tarball of a repository into `dir`, dropping the first
-/// element of every path (GitHub's `<owner>-<repo>-<sha>/`).
+/// Drops the first element of every path, GitHub's `<owner>-<repo>-<sha>/`.
 fn unpack(reader: impl Read, dir: &Path) -> Result<(), SourceError> {
     let write = |path: &Path| {
         let path = path.to_owned();
@@ -131,26 +120,21 @@ fn unpack(reader: impl Read, dir: &Path) -> Result<(), SourceError> {
                 let Some(target) = strip(&target, &symlinks)? else {
                     return Err(SourceError::Leaves(raw));
                 };
-                // A hard link to a symlink copies the link text to a new
-                // folder, where it may point somewhere else entirely.
+                // A hard link to a symlink copies its text elsewhere, where it may point anywhere.
                 if symlinks.contains(&target) {
                     return Err(SourceError::Leaves(raw));
                 }
                 root.hard_link(&target, &root, &name)
                     .map_err(write(&name))?;
             }
-            // Devices, FIFOs and GitHub's pax comment headers have no place
-            // in a build context.
+            // Devices, FIFOs and pax comment headers have no place in a build context.
             _ => {}
         }
     }
     resolve_links(dir, &symlinks)
 }
 
-/// Resolves every symlink the archive made and stops the build if one lands
-/// outside `dir`. The checks while unpacking read each link's text alone; a
-/// chain of links, each harmless on its own, can still climb out. A link to
-/// nothing is left alone: there is nothing outside for it to reach.
+/// A chain of links, each harmless alone, can still climb out, so each is resolved for real.
 fn resolve_links(dir: &Path, symlinks: &HashSet<PathBuf>) -> Result<(), SourceError> {
     let root = std::fs::canonicalize(dir).map_err(|err| SourceError::Write(dir.to_owned(), err))?;
     for link in symlinks {
@@ -172,8 +156,6 @@ fn link_name<R: Read>(entry: &tar::Entry<'_, R>) -> Result<PathBuf, SourceError>
         .ok_or_else(|| SourceError::Read(io::Error::other("a link without a target")))
 }
 
-/// `name` without its first element, checked to stay inside the repository
-/// without passing through a symlink; `None` for the top directory itself.
 fn strip(name: &Path, symlinks: &HashSet<PathBuf>) -> Result<Option<PathBuf>, SourceError> {
     let leaves = || SourceError::Leaves(name.to_owned());
     let mut components = name.components();

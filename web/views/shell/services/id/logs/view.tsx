@@ -14,17 +14,12 @@ import { useFollowContainers } from "@/lib/use-live";
 import { shortId } from "@/lib/uuid";
 import { useDeployments, useService, useServiceCrumbs } from "../frame";
 
-// The Logs tab: the service's newest stored lines, then its containers'
-// lines live.
 export const ServiceLogsView = () => {
   const detail = useService();
   const list = useDeployments();
   useServiceCrumbs({ label: "Logs" });
   const logs = useQuery(queries.serviceLogs(detail.id));
-  // A deploy starts new containers and retires the old ones, and a server
-  // reports each change in its next snapshot: once the containers the view
-  // would name differ from the ones it streams, it is read again, so the
-  // stream follows the containers that run now.
+  // Read again once the containers differ from the ones streamed, so the stream follows deploys.
   const containers = useQuery(queries.serviceLogContainers(detail.id));
   useFollowContainers(
     queries.serviceLogs(detail.id).queryKey,
@@ -32,7 +27,6 @@ export const ServiceLogsView = () => {
     containers.data
   );
   const newest = list[0];
-  // Deploys that went live, for the volume chart's markers.
   const deploys = useMemo(
     () =>
       list
@@ -47,8 +41,6 @@ export const ServiceLogsView = () => {
   const projectId = detail.project.id;
   const filters: Filters = { source: "logs", service: detail.id };
   const volume = useLogVolumeRead(projectId, filters);
-  // The volume chart sits above the lines, so the tab waits for it too and
-  // shows whole.
   if (!logs.data || !settled([volume])) return <Pending queries={[logs]} />;
   const view = logs.data;
   const explorer = explorerHref(projectId, filters, "30d");

@@ -1,5 +1,3 @@
-//! Projects: the list, one project and its services.
-
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -16,7 +14,7 @@ pub struct Project {
     pub services_count: i64,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
-    /// The project's newest deployment, of any service and status. Absent when it has none, and on the made project's answer.
+    /// Of any service and status; absent when none, and on the made project's answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub last_deploy: Option<LastDeploy>,
@@ -44,10 +42,9 @@ pub struct ProjectInput {
     pub name: String,
 }
 
-// What a project's settings change: each part left out stays as it is.
+// Each part left out stays as it is.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct ProjectUpdate {
-    /// Its new name; its services restart with it.
     #[serde(default)]
     #[schema(nullable = false)]
     pub name: Option<String>,
@@ -69,7 +66,7 @@ pub struct ServiceLink {
     pub from: Uuid,
     /// The service they name.
     pub to: Uuid,
-    /// The names of the variables that name it, by name. Never their values.
+    /// The variables that name it. Never their values.
     pub variables: Vec<String>,
 }
 

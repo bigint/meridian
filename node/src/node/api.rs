@@ -1,6 +1,3 @@
-//! The node's endpoints on Meridian: the desired state it polls, the
-//! reports it sends back, and a moving volume's data.
-
 use meridian_proto::node::{
     DESIRED_PATH, Desired, MAX_DESIRED_BYTES, REPORTS_PATH, Report, VOLUMES_PATH, etag,
 };
@@ -26,27 +23,23 @@ pub enum DesiredError {
 pub enum ReportError {
     #[error(transparent)]
     Meridian(#[from] MeridianError),
-    /// Meridian refused the report as invalid: sending it again can never
-    /// work.
+    // Invalid: sending it again never works.
     #[error("POST {REPORTS_PATH}: status {status}: {message}")]
     Rejected { status: u16, message: String },
 }
 
-/// [`Meridian`] with the node's endpoints.
 #[derive(Debug)]
 pub struct NodeApi {
     meridian: Meridian,
-    /// For a volume's data, which takes as long as it takes.
+    // No request timeout: a volume's data takes as long as it takes.
     transfer: Meridian,
 }
 
 impl NodeApi {
-    /// `meridian` bounds each request's time; `transfer` doesn't.
     pub fn new(meridian: Meridian, transfer: Meridian) -> Self {
         Self { meridian, transfer }
     }
 
-    /// Sends the archive of the volume `deployment` moves to another node.
     pub async fn send_volume(&self, deployment: Uuid, archive: Body) -> Result<(), MeridianError> {
         let path = format!("{VOLUMES_PATH}/{deployment}");
         let request = self
@@ -58,8 +51,6 @@ impl NodeApi {
         success(response, Method::PUT, &path).map(drop)
     }
 
-    /// Tells Meridian the volume `deployment` moves couldn't be sent, and
-    /// why: the move fails.
     pub async fn volume_failed(&self, deployment: Uuid, error: &str) -> Result<(), MeridianError> {
         let path = format!("{VOLUMES_PATH}/{deployment}/failed");
         let request = self
@@ -70,7 +61,6 @@ impl NodeApi {
         success(response, Method::POST, &path).map(drop)
     }
 
-    /// The archive of the volume `deployment` moves here, as it arrives.
     pub async fn fetch_volume(&self, deployment: Uuid) -> Result<Response, MeridianError> {
         let path = format!("{VOLUMES_PATH}/{deployment}");
         let request = self.transfer.request(Method::GET, &path)?;
@@ -78,7 +68,6 @@ impl NodeApi {
         success(response, Method::GET, &path)
     }
 
-    /// The desired state, unless it is still the one at `revision` (a 304).
     pub async fn desired(&self, revision: Option<&str>) -> Result<Option<Desired>, DesiredError> {
         let mut request = self.meridian.request(Method::GET, DESIRED_PATH)?;
         if let Some(revision) = revision {
@@ -99,7 +88,6 @@ impl NodeApi {
             .map_err(DesiredError::Decode)
     }
 
-    /// Sends `report`.
     pub async fn report(&self, report: &Report) -> Result<(), ReportError> {
         let request = self
             .meridian
@@ -107,8 +95,6 @@ impl NodeApi {
             .json(report);
         let response = send(request, Method::POST, REPORTS_PATH).await?;
         if response.status() == StatusCode::BAD_REQUEST {
-            // The refusal's reason, when it can be read: the status alone
-            // still says enough.
             return Err(ReportError::Rejected {
                 status: StatusCode::BAD_REQUEST.as_u16(),
                 message: refusal_reason(&read_answer(response).await),

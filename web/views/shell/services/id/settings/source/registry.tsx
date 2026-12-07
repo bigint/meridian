@@ -10,11 +10,6 @@ import { Pair } from "../section-form";
 
 type Service = components["schemas"]["ServiceDetail"];
 
-// Registry: what an image service's private registry takes to pull its
-// image. Unlike the staged settings it applies at once, as access to the
-// image, not part of what runs. The credentials are kept for the registry
-// of the image above, and sign in only to an image on it. The password is
-// never shown again.
 export const Registry = ({ service }: { service: Service }) => {
   const save = useAction({
     run: (form: FormData) => saveRegistry(service.id, form),

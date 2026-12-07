@@ -6,17 +6,13 @@ type StackPart = { label: string; value: number; tone: ChartTone };
 
 const share = (part: number, total: number) => (total > 0 ? part / total : 0);
 
-// A bar split into parts by value: status codes, kinds, where containers
-// run. Pair it with a Legend or a facts list keyed with Key.
 export const StackBar = ({
   parts,
   label,
   className
 }: {
   parts: readonly StackPart[];
-  // What it shows, for screen readers; "2xx 96.1%, 3xx 2.6%" when not given.
   label?: string;
-  // Layout only: margin.
   className?: string;
 }) => {
   const total = parts.reduce((sum, p) => sum + Math.max(p.value, 0), 0);
@@ -53,8 +49,6 @@ const Part = ({ share, tone }: { share: number; tone: ChartTone }) => {
   );
 };
 
-// A series' colour key: a short rounded bar, for legends and facts lists,
-// or a dashed one for a dashed line (p99).
 export const Key = ({
   tone,
   dash = false
@@ -75,8 +69,6 @@ export const Key = ({
   );
 };
 
-// Keys and their labels in a row, as under a stacked bar or by a chart's
-// title.
 export const Legend = ({
   items
 }: {

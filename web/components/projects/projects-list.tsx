@@ -11,8 +11,6 @@ import { healthOfRead, tally } from "./data";
 import { ProjectCard } from "./project-card";
 import type { ProjectRow } from "./project-row";
 
-// Projects: every project with its services, health and newest deploy, or
-// the way to start the first one.
 export const ProjectsList = () => {
   useCrumbs([{ label: "Projects", href: "/projects" }]);
   const read = useQuery(queries.projects());
@@ -38,8 +36,6 @@ export const ProjectsList = () => {
     };
   });
 
-  // Each card's services, health and servers come from the project and the
-  // board, so the list waits for them and shows whole.
   if (!projects || !settled([...details, board]))
     return <Pending queries={[read]} />;
   if (projects.length === 0) return <NoProjects />;

@@ -16,19 +16,16 @@ import { placeFor } from "./places";
 import { Search } from "./search";
 import { ThemeSwitch } from "./theme-switch";
 
-// signOut ends the session and starts over at the sign-in page. It goes
-// there even when the API can't be reached.
+// Goes to sign-in even when the API can't be reached.
 const signOut = async () => {
   try {
     await done(api.DELETE("/api/session"));
   } catch {
-    // The session itself stays valid on the API's side until it idles out.
+    // The session stays valid on the API's side until it idles out.
   }
   startOver("/sign-in");
 };
 
-// One crumb: a link to its page, or the page itself when it is the last,
-// then, for a project or a service, the button that switches to another.
 const CrumbItem = ({ crumb, last }: { crumb: Crumb; last: boolean }) => {
   const anchor = useRef<HTMLSpanElement>(null);
   return (
@@ -68,8 +65,6 @@ const CrumbItem = ({ crumb, last }: { crumb: Crumb; last: boolean }) => {
   );
 };
 
-// Where the page is: the crumbs it set, else the place the path belongs to.
-// The last one is the page itself.
 const Crumbs = () => {
   const pathname = usePathname();
   const set = useCurrentCrumbs();
@@ -99,8 +94,7 @@ const Crumbs = () => {
   );
 };
 
-// ⌘K (Ctrl+K elsewhere) jumps to the search box. Some keydowns (autofill,
-// an input method) carry no key at all.
+// Some keydowns (autofill, an input method) carry no key.
 const useSearchShortcut = () => {
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
@@ -123,7 +117,6 @@ const useSearchShortcut = () => {
   }, []);
 };
 
-// The search shortcut's hint: ⌘K on a Mac, Ctrl K elsewhere.
 const ShortcutHint = () => {
   const apple = useMac();
   return (
@@ -136,13 +129,7 @@ const ShortcutHint = () => {
   );
 };
 
-// The person on the right, and on phones the button that opens the
-// navigation drawer, with search on the left. The search keeps its own width
-// and gives way first when the breadcrumbs need room, so a page's crumbs
-// arriving never move it. The account button stays lit
-// while its menu is open; the menu drops in and out (lib/use-popover.ts), and
-// its narrow-screen cap is the shell exception in app.css. It is the page's
-// banner landmark.
+// The search gives way first to the crumbs, so crumbs arriving never move it.
 export const Topbar = () => {
   const { data: session } = useQuery(queries.session());
   useSearchShortcut();

@@ -1,18 +1,3 @@
-//! Telling Meridian how each unit went, and which tunnel connectors this
-//! node runs, so Meridian tells them apart from any other node's.
-//! Statuses wait in the state file until Meridian takes them, so none is
-//! lost to a restart or an outage, and only a unit's newest status is
-//! kept: Meridian keeps only that. Reporting never holds back applying.
-//!
-//! Every report carries the connectors as they run when it is sent, looked
-//! at just before, and between deploys a node reports them at least every
-//! [`CONNECTORS_EVERY`] even when nothing else is to be sent: Meridian
-//! hangs up a connector no node reports only once every live node has
-//! reported since it found it, so one this node started (or Docker
-//! restarted) waits for this node's next report, however long that takes.
-//! Every report also carries what Tailscale last said of this server, asked
-//! at most every [`TAILSCALE_EVERY`]: its tailnet address.
-
 use std::collections::VecDeque;
 use std::time::Duration;
 use uuid::Uuid;
@@ -26,19 +11,13 @@ use super::state::StateError;
 use super::tunnel;
 use crate::network::tailscale;
 
-/// The most units in one post: each error is at most 4 KiB, so a post
-/// stays well under what Meridian reads.
+// Each error is at most 4 KiB, so a post stays well under what Meridian reads.
 const MAX_REPORT_UNITS: usize = 40;
-/// How often the connectors are reported when they didn't change, so
-/// Meridian knows this node has none it doesn't report.
+// Sent even unchanged, so Meridian knows this node has no connector it doesn't report.
 const CONNECTORS_EVERY: Duration = Duration::from_secs(60);
-/// How often Tailscale is asked how this server stands.
 const TAILSCALE_EVERY: Duration = Duration::from_secs(30);
 
 impl Node {
-    /// Records a unit's status to send, with the address of the container
-    /// that serves it, replacing any older one of it. The caller saves the
-    /// state.
     pub(super) fn record(
         &mut self,
         key: &str,
@@ -59,11 +38,6 @@ impl Node {
         );
     }
 
-    /// Looks at which tunnel connectors run now, for a report to carry:
-    /// each start of one, Docker's own restarts included, is a new
-    /// connector to Cloudflare. `None` when they can't be looked at, which
-    /// is only logged: the report then carries none, and Meridian keeps
-    /// what it had.
     async fn note_connectors(&mut self) -> Option<Vec<Connector>> {
         match tunnel::running(&self.engine, &self.state.connectors).await {
             Ok(running) => {
@@ -83,9 +57,6 @@ impl Node {
         }
     }
 
-    /// Asks Tailscale how this server stands, unless it was asked within
-    /// [`TAILSCALE_EVERY`]. Not knowing is no error: a report then says
-    /// nothing of it, and Meridian keeps what it had.
     async fn note_tailscale(&mut self) {
         if self
             .tailscale_at
@@ -97,12 +68,7 @@ impl Node {
         self.tailscale = tailscale::status().await;
     }
 
-    /// Sends every unsent status, in posts of at most
-    /// [`MAX_REPORT_UNITS`], and forgets each one Meridian took. A failed
-    /// post leaves the rest for the next pass. A post Meridian refuses as invalid is sent again a unit
-    /// at a time, and a unit refused on its own is dropped, so one bad
-    /// status never holds back the others. Fails only when the state can't
-    /// be saved.
+    // A refused post is resent one unit at a time, so one bad status never holds back the rest.
     pub(super) async fn flush(&mut self) -> Result<(), StateError> {
         self.note_tailscale().await;
         let tailnet_ip = self
@@ -129,13 +95,12 @@ impl Node {
             .map(<[String]>::to_vec)
             .collect();
         if batches.is_empty() {
-            // The proxy's listener and the connectors alone.
+            // An empty post still carries the proxy's listener and the connectors.
             batches.push_back(Vec::new());
         }
         let mut first = true;
         while let Some(batch) = batches.pop_front() {
-            // Looked at again before each later post, so the connectors a
-            // post carries are never older than the post.
+            // Looked at again before each later post, so its connectors are never stale.
             if !std::mem::take(&mut first) {
                 connectors = self.note_connectors().await;
             }
@@ -155,11 +120,11 @@ impl Node {
                 .await;
             let took = matches!(posted, Some(Ok(())));
             match posted {
-                // Stopping: what is unsent stays for the next run.
+                // Stopping: the rest stays for the next run.
                 None => break,
                 Some(Ok(())) => {}
                 Some(Err(ReportError::Rejected { .. })) if batch.len() > 1 => {
-                    // Find the bad one: the others go through on their own.
+                    // Find the bad one; the others go through on their own.
                     for key in batch.into_iter().rev() {
                         batches.push_front(vec![key]);
                     }
@@ -195,8 +160,6 @@ impl Node {
     }
 }
 
-/// `<key> <status>` of each unit in `report`, for the log; a report of no
-/// unit carries only the proxy's listener and the tunnel connectors.
 fn statuses(report: &Report) -> String {
     if report.units.is_empty() {
         return "of the proxy and tunnel connectors".to_owned();

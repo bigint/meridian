@@ -9,20 +9,16 @@ export type Draft =
       name: string;
       image: string;
       port: string;
-      // The private registry's username; blank for a public image.
       username: string;
     };
 
-// "What will be created": the service as the form stands, beside the form.
 export const ServiceSummary = ({
   draft,
   position,
   sharing
 }: {
   draft: Draft;
-  // Its place among the project's services: 5 for "5th service".
   position: number;
-  // The project's other services built from the same repository.
   sharing: string[];
 }) => {
   const ordinal = `${position}${["th", "st", "nd", "rd"][position % 100 > 10 && position % 100 < 14 ? 0 : position % 10 < 4 ? position % 10 : 0]}`;

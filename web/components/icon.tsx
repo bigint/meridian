@@ -62,7 +62,6 @@ import {
   X
 } from "lucide-react";
 
-// Icons are Lucide's. Pages name them by meaning; this maps meaning to Lucide.
 const ICONS = {
   board: LayoutGrid,
   map: MapIcon,
@@ -106,21 +105,17 @@ const ICONS = {
   integration: Ship,
   logs: ScrollText,
   traffic: ArrowLeftRight,
-  // Drift states, and a deploy going out.
   in_sync: Check,
   missing: X,
   stray: QuestionMark,
   stale: RadioOff,
   unknown: Minus,
   deploying: ArrowUpRight,
-  // Deployment states beyond the drift ones (lib/states.ts).
   queued: Clock3,
   cancelled: CircleSlash,
-  // Where a new service comes from.
   repo: GitBranch,
   image: Container,
   empty: FolderPlus,
-  // The explorer's.
   play: Play,
   pause: Pause,
   link: Link2,
@@ -129,7 +124,6 @@ const ICONS = {
   database: Database,
   chart: ChartColumn,
   table: TableProperties,
-  // Settings states.
   trash: Trash2,
   check: Check,
   off: CircleMinus
@@ -137,21 +131,15 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS | "logo";
 
-// isIconName says whether a string from elsewhere (an API state, say) names
-// an icon, so it can be used as one without a cast.
 const isIconName = (name: string): name is IconName => {
   return name === "logo" || Object.hasOwn(ICONS, name);
 };
 
-// iconOf is the icon a string names, or "unknown" when it names none: a
-// state the API added before the app knew it still draws.
+// Unknown names draw "unknown", so new API states still render.
 export const iconOf = (name: string | null | undefined): IconName => {
   return name && isIconName(name) ? name : "unknown";
 };
 
-// Lucide's own defaults: 24px viewBox, currentColor, round caps and joins.
-// 16px unless the surrounding CSS sizes it or a size is given. A name it
-// doesn't know draws nothing rather than throwing.
 export const Icon = ({
   name,
   className,
@@ -175,7 +163,6 @@ export const Icon = ({
   );
 };
 
-// Meridian's own mark: a globe with one meridian drawn on it.
 const Logo = ({ className, size }: { className?: string; size: number }) => {
   return (
     <svg

@@ -1,17 +1,9 @@
-// The Variables tab's rows and the .env text they read from and write to.
-
-// tall marks a row whose value has had a line break: it keeps its
-// textarea while edited, even when the breaks are taken out.
+// tall: a value that has had a line break keeps its textarea while edited.
 export type Row = { key: number; name: string; value: string; tall?: boolean };
 
-// What a hidden value shows as in the raw .env.
 export const MASK = "••••••••";
 
-// A value as it is written in the .env text. A plain value is written as
-// it is. One with a line break, a quote at the start, spaces at either end
-// or a " #" that would read as a comment is put in double quotes, with \\,
-// \" and line breaks escaped, so the text reads back to the same value and
-// keeps one variable a line.
+// Quote values that wouldn't read back as they are (line breaks, edge spaces, a leading quote, " #").
 const envValue = (value: string): string => {
   if (
     !/[\n\r]/.test(value) &&
@@ -29,7 +21,6 @@ const envValue = (value: string): string => {
   return `"${escaped}"`;
 };
 
-// The rows as a .env file: one NAME=value a line.
 export const toEnv = (rows: Row[]): string => {
   return rows
     .filter((r) => r.name.trim() !== "")
@@ -37,16 +28,12 @@ export const toEnv = (rows: Row[]): string => {
     .join("\n");
 };
 
-// What a double-quoted value means: \n, \r and \t are line breaks and a
-// tab, \\ and \" a backslash and a quote; any other backslash stays.
 const unquoted = (text: string): string => {
   return text.replace(/\\([nrt"\\])/g, (_, c: string) =>
     c === "n" ? "\n" : c === "r" ? "\r" : c === "t" ? "\t" : c
   );
 };
 
-// Where the quote that opens text closes: the index of the closing quote
-// in text (which starts just after the opening one), or -1.
 const closing = (text: string, quote: string): number => {
   for (let i = 0; i < text.length; i++) {
     if (quote === '"' && text[i] === "\\") i++;
@@ -57,19 +44,11 @@ const closing = (text: string, quote: string): number => {
 
 export type Parsed = {
   rows: Row[];
-  // Lines with no =, by number.
   bare: number[];
-  // Other problems, in words.
   problems: string[];
 };
 
-// A .env file as rows: one NAME=value a line. Blank lines and lines
-// starting with # are ignored, and so is a # after a space in a value that
-// isn't quoted, as most .env readers do. A value in double quotes reads \n,
-// \" and \\ escapes; one in single quotes is taken as it is. Either may run
-// over several lines until its closing quote, so a pasted key reads as one
-// value. Windows line ends read as plain ones. A line with no = is not a
-// variable: it is refused rather than set an empty one.
+// As most .env readers do; a line with no = is refused rather than set empty.
 export const fromEnv = (text: string): Parsed => {
   const lines = text.split(/\r?\n/);
   const out: Parsed = { rows: [], bare: [], problems: [] };
@@ -123,8 +102,7 @@ export const fromEnv = (text: string): Parsed => {
   return out;
 };
 
-// What is wrong with the raw text, said in words. Lines with no = are
-// named by number only: a stray line may be a value pasted on its own.
+// Lines with no = are named by number only: a stray line may be a pasted value.
 export const problemsIn = ({ bare, problems }: Parsed): string[] => {
   const said = [...problems];
   if (bare.length > 0) {
@@ -139,7 +117,6 @@ export const problemsIn = ({ bare, problems }: Parsed): string[] => {
   return said;
 };
 
-// What a save sends: the rows as name and value fields.
 export const formOf = (rows: Row[]): FormData => {
   const form = new FormData();
   for (const r of rows) {
@@ -149,8 +126,6 @@ export const formOf = (rows: Row[]): FormData => {
   return form;
 };
 
-// rowsOf is the editor's rows for saved variables, by name, or one empty
-// row to start from when there are none.
 export const rowsOf = (vars: Record<string, string>): Row[] => {
   const list = Object.entries(vars)
     .sort(([a], [b]) => a.localeCompare(b))
@@ -158,8 +133,6 @@ export const rowsOf = (vars: Record<string, string>): Row[] => {
   return list.length > 0 ? list : [{ key: 0, name: "", value: "" }];
 };
 
-// varsOf is what saving the rows would store: a named row's value under
-// its trimmed name (saveVariables in ../changes reads them the same way).
 export const varsOf = (rows: Row[]): Record<string, string> => {
   const vars: Record<string, string> = {};
   for (const r of rows) {
@@ -168,8 +141,6 @@ export const varsOf = (rows: Row[]): Record<string, string> => {
   return vars;
 };
 
-// sameVars says whether two sets of variables hold the same names and
-// values.
 export const sameVars = (
   a: Record<string, string>,
   b: Record<string, string>

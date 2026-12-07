@@ -1,7 +1,4 @@
-//! Which project a service belongs to, which service and project a
-//! deployment does, and whether a service runs on a server, from the store,
-//! each answer remembered for a minute: every telemetry row and build log
-//! line names one, and they rarely change.
+//! Answers are cached a minute: every telemetry row names one, and they rarely change.
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -12,30 +9,22 @@ use uuid::Uuid;
 use crate::desired;
 use crate::store::Store;
 
-/// How long an answer is remembered.
 const TTL: Duration = Duration::from_mins(1);
 
-/// A remembered answer: nil ids for one that doesn't exist.
 #[derive(Clone, Copy, Debug)]
 struct Entry<V> {
     value: V,
     until: Instant,
 }
 
-/// The resolver. Shared by the requests of the telemetry endpoint, so its
-/// caches sit behind a lock held only to look up or remember.
 #[derive(Debug, Default)]
 pub struct Resolver {
-    /// Each service's project.
     services: Mutex<HashMap<Uuid, Entry<Uuid>>>,
-    /// Each deployment's project and service.
     deployments: Mutex<HashMap<Uuid, Entry<(Uuid, Uuid)>>>,
-    /// By server and service: whether it runs there.
     runs: Mutex<HashMap<(Uuid, Uuid), Entry<bool>>>,
 }
 
 impl Resolver {
-    /// The project a service belongs to; nil when there is no such service.
     pub async fn project(&self, store: &Store, service: Uuid) -> Result<Uuid, sqlx::Error> {
         if service.is_nil() {
             return Ok(Uuid::nil());
@@ -53,8 +42,6 @@ impl Resolver {
         Ok(project)
     }
 
-    /// The project and service a deployment belongs to; nil ids when there
-    /// is no such deployment.
     pub async fn deployment(&self, store: &Store, id: Uuid) -> Result<(Uuid, Uuid), sqlx::Error> {
         if id.is_nil() {
             return Ok((Uuid::nil(), Uuid::nil()));
@@ -75,8 +62,6 @@ impl Resolver {
         Ok(found)
     }
 
-    /// Whether `service` runs, or ran, on `server`: see
-    /// [`desired::ran_on`].
     pub async fn runs_on(
         &self,
         store: &Store,

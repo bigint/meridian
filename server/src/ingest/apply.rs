@@ -1,13 +1,4 @@
-//! Which server a snapshot speaks for, and recording it there.
-//!
-//! A snapshot speaks for its token's server: every token is made for one
-//! when it joins, and a token whose server is gone is refused. A machine
-//! rebuilt under a new machine id joins as a new server; once the old one
-//! has been silent long enough, what was its moves to the new one and the
-//! old one is removed (see [`take_over`]). A token bound to one server
-//! can't report for another, and no other token can report for a server
-//! with a token of its own (see [`speaks_for`]). A removed server stays
-//! removed: its snapshots are refused until it joins again.
+//! A token bound to one server can't report for another; a removed server stays removed until it joins again.
 
 use sqlx::PgConnection;
 use sqlx::types::Json;
@@ -31,7 +22,6 @@ const REMOVED: &str = "This server was removed from Meridian";
 
 #[derive(Debug, thiserror::Error)]
 pub enum IngestError {
-    /// The snapshot is turned away; the agent already had its 202.
     #[error("{0}")]
     Rejected(String),
     #[error("apply snapshot: no such token")]
@@ -44,8 +34,7 @@ pub enum IngestError {
     Join(#[from] JoinError),
 }
 
-/// The token problems a snapshot is refused with in the request, so the
-/// agent hears them.
+/// Refused in the request, so the agent hears them.
 pub async fn check(
     store: &Store,
     snapshot: &Snapshot,
@@ -56,8 +45,7 @@ pub async fn check(
     }
     let mut db = store.read().acquire().await?;
     let now = crate::store::now();
-    // The token as it stands now: a snapshot applied since may have bound
-    // it.
+    // As it stands now: a snapshot applied since may have bound it.
     let token = agents::get(&mut *db, token.id)
         .await?
         .unwrap_or_else(|| token.clone());
@@ -79,17 +67,13 @@ pub async fn check(
     Ok(Vec::new())
 }
 
-/// Finds or claims the snapshot's server and records what it runs, in one
-/// write transaction. Says whether pages would now draw anything
-/// differently.
 pub async fn apply(
     store: &Store,
     snapshot: &Snapshot,
     token_id: Uuid,
 ) -> Result<bool, IngestError> {
     let mut tx = store.write().await?;
-    // Taken once the write lock is held, so `last_seen_at` never lags a
-    // commit that waited for it.
+    // Taken once the write lock is held, so `last_seen_at` never lags a commit that waited for it.
     let now = crate::store::now();
     let token = agents::get(&mut *tx, token_id)
         .await?
@@ -151,8 +135,6 @@ pub async fn apply(
     Ok(placements_changed || server_changed || was_quiet || took_over)
 }
 
-/// The server this snapshot speaks for, and whether it took the place of
-/// a rebuilt server.
 async fn claim(
     db: &mut PgConnection,
     snapshot: &Snapshot,
@@ -174,12 +156,7 @@ async fn claim(
         return Err(IngestError::Rejected(REMOVED.to_owned()));
     }
 
-    // A rebuild joins with a new machine id, so it gets a row and a node
-    // index of its own. Once the old machine has been silent long enough,
-    // the old server is replaced by this one: the services pinned to it, and
-    // the projects that name it, move here, and it is removed, whether or
-    // not anything moved. Only a live node takes it over: it alone
-    // can run them.
+    // A rebuild joins with a new machine id; once the old one is silent long enough, a live node takes it over.
     let mut took_over = false;
     if server.machine_id.as_deref() == Some(machine)
         && server.is_live_node()
@@ -193,15 +170,7 @@ async fn claim(
     Ok((server, took_over))
 }
 
-/// Moves what was `old`'s, a rebuilt server, to `new`, its rebuild: every
-/// service and deployment that names it among its nodes names `new`
-/// instead, and desired
-/// state then deploys them there, the ones with a volume included. Then it
-/// removes `old` as the
-/// Servers page does, so it gives up its node index, and
-/// its agent tokens stop working. Its machine has been silent long enough
-/// to reclaim, so it holds no agent line to hang up; one left goes at its
-/// next recheck.
+/// Removes `old` as the Servers page does, so its node index and agent tokens go.
 async fn take_over(
     db: &mut PgConnection,
     old: &Server,
@@ -217,7 +186,6 @@ async fn take_over(
     .bind(old.id)
     .execute(&mut *db)
     .await?;
-    // So do the deployments that run on it.
     sqlx::query(
         "UPDATE deployments SET nodes = array_replace(nodes, $2, $1)
          WHERE status IN ('deploying', 'active') AND $2 = ANY(nodes)",
@@ -230,11 +198,7 @@ async fn take_over(
     Ok(())
 }
 
-/// A node known by exactly this host (hostname first, then name), on
-/// another machine, whose agent has gone silent long enough to reclaim and
-/// that this token may speak for: a rebuilt machine takes it over, whether
-/// or not services are pinned to it or projects name it. Only a node: a
-/// builder or control server that shares a hostname is never taken.
+/// Only a node: a builder or control server sharing a hostname is never taken.
 async fn reclaimable_named(
     db: &mut PgConnection,
     snapshot: &Snapshot,
@@ -265,9 +229,7 @@ async fn reclaimable_named(
     Ok(None)
 }
 
-/// Whether the token is bound to another machine that may still be alive.
-/// Once its server is reclaimable, the token's new machine (a rebuild,
-/// booted with the same secret) takes the server back.
+/// Once its server is reclaimable, the token's new machine (a rebuild with the same secret) takes it back.
 async fn bound_elsewhere(
     db: &mut PgConnection,
     token: &AgentToken,
@@ -287,12 +249,7 @@ async fn bound_elsewhere(
         && !reclaimable(&bound, now))
 }
 
-/// Whether `token` may report for `server`: the token bound to it may, and
-/// any token may while no other live token is the server's. Past that, a
-/// server's own token may take a server that has been silent long enough
-/// to reclaim, when the token was made since it fell silent: a rebuilt
-/// machine's new join. A token older than that silence belongs to another
-/// live machine, so it never takes a server that has a token of its own.
+/// A token older than the server's silence belongs to another live machine, so it never takes one with a token of its own.
 async fn speaks_for(
     db: &mut PgConnection,
     server: &Server,
@@ -318,8 +275,7 @@ async fn speaks_for(
             .is_some_and(|seen| token.created_at > seen))
 }
 
-/// Deletes the rows this machine made under its id that have no services,
-/// since machine ids are unique and it now reports as `server`.
+/// Machine ids are unique, and it now reports as `server`.
 async fn release_machine_id(
     db: &mut PgConnection,
     machine: &str,

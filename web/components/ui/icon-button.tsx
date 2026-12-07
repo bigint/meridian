@@ -1,9 +1,7 @@
 import { Icon, type IconName } from "@/components/icon";
 import { cx } from "@/lib/cx";
 
-// IconButton is a button that is only an icon: always size-8 (24px is the
-// least a finger or a shaky hand can hit), size-7 in a dense table at most.
-// label is required: it is the button's name and its tooltip.
+// size-8 always (24px is the least a finger can hit); size-7 in a dense table at most.
 export const IconButton = ({
   icon,
   label,
@@ -14,7 +12,6 @@ export const IconButton = ({
   icon: IconName;
   label: string;
   dense?: boolean;
-  // Layout only: margin, position.
   className?: string;
 } & Omit<React.ComponentProps<"button">, "children" | "aria-label">) => {
   return (

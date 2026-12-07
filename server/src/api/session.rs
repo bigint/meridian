@@ -1,6 +1,4 @@
-//! Signing in and out, and first run. All five routes are public: the gate
-//! lets them through signed out, so they take `Option<SignedIn>` where they
-//! look at the session at all.
+//! All five routes are public, so they take `Option<SignedIn>` where they look at the session.
 
 use axum::Json;
 use axum::extract::State;
@@ -20,7 +18,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(get_first_run, create_first_user))
 }
 
-/// The user as the API shows them.
 pub fn user_json(user: &auth::User) -> User {
     User {
         id: user.id,
@@ -30,7 +27,6 @@ pub fn user_json(user: &auth::User) -> User {
     }
 }
 
-/// A form's problems as 422, anything else as 500.
 pub fn auth_failure(err: AuthError) -> ApiError {
     match err {
         AuthError::Invalid(errors) => ApiError::invalid(errors),
@@ -174,7 +170,6 @@ async fn create_first_user(
     signed_in(&state, user.id, StatusCode::CREATED).await
 }
 
-/// Starts a session for the user and answers `status` with its cookie.
 async fn signed_in(
     state: &AppState,
     user_id: Uuid,

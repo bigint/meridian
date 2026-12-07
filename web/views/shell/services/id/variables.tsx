@@ -27,8 +27,6 @@ import { VariablesTable } from "./variables-table";
 type Service = components["schemas"]["ServiceDetail"];
 type Mode = "table" | "raw";
 
-// The Variables tab: an editable table (or the raw .env), values hidden
-// until shown. Saving stages them; they deploy with the next Deploy.
 export const Variables = ({
   service,
   vars,
@@ -36,8 +34,7 @@ export const Variables = ({
 }: {
   service: Service;
   vars: Record<string, string>;
-  // When vars were read (the query's dataUpdatedAt): a newer read either
-  // re-seeds an untouched editor or, over edits, says they changed.
+  // A newer read re-seeds an untouched editor, or over edits says they changed.
   readAt: number;
 }) => {
   const save = useAction({
@@ -51,28 +48,20 @@ export const Variables = ({
   const [shown, setShown] = useState<Set<number>>(() => new Set());
   const [mode, setMode] = useState<Mode>("table");
   const [raw, setRaw] = useState("");
-  // The rows as they were when the raw editor opened, or as the last save
-  // from it sent them: Cancel goes back to them.
   const [before, setBefore] = useState<Row[] | null>(null);
   const [query, setQuery] = useState("");
-  // What is wrong with the raw text, said in words.
   const [rawErrors, setRawErrors] = useState<string[]>([]);
   const [rows, setRows] = useState<Row[]>(() => rowsOf(vars));
-  // The saved variables the edits started from, and the read they came in.
   const [base, setBase] = useState(vars);
   const [seenAt, setSeenAt] = useState(readAt);
-  // Whether the saved variables changed under edits made here.
   const [elsewhere, setElsewhere] = useState(false);
   if (readAt !== seenAt) {
     setSeenAt(readAt);
     const mine = varsOf(rows);
     if (sameVars(mine, vars)) {
-      // What is here is what was saved (this page's own save): nothing
-      // to take in.
       setBase(vars);
       setElsewhere(false);
     } else if (mode === "table" && sameVars(mine, base)) {
-      // Untouched: show what is saved now.
       setRows(rowsOf(vars));
       setShown(new Set());
       setBase(vars);
@@ -94,15 +83,11 @@ export const Variables = ({
       )
     );
   const changed = service.variables_changed;
-  // A name's errors come under vars.<name>. The table shows them on the
-  // name's row; the raw editor has no rows, so they are listed above it.
+  // The raw editor has no rows, so name errors are listed above it.
   const listed = Object.entries(state.errors ?? {}).filter(
     ([key]) => mode === "raw" || !key.startsWith("vars.")
   );
 
-  // takeRaw reads the raw text back into rows. Keys are renumbered, so the
-  // rows shown one by one are forgotten. It refuses text with a line that
-  // is not NAME=value, and says which.
   const takeRaw = (): Row[] | null => {
     const parsed = fromEnv(raw);
     const wrong = problemsIn(parsed);
@@ -125,19 +110,14 @@ export const Variables = ({
     } else if (showAll && takeRaw() == null) return;
     setMode(next);
   };
-  // Whether the raw editor holds anything Cancel would throw away.
   const dirty =
     mode === "raw" &&
     before != null &&
     (showAll ? raw : toEnv(rows)) !== toEnv(before);
-  // What leaving now would lose: the variables the edits add, change or
-  // remove against the saved ones (read from the raw text while that is
-  // what is edited), or raw text that doesn't read as variables yet.
   const mine = varsOf(mode === "raw" && showAll ? fromEnv(raw).rows : rows);
   const unsaved = [
     ...new Set([...Object.keys(mine), ...Object.keys(base)])
   ].filter((name) => mine[name] !== base[name]).length;
-  // Cancel leaves the raw editor for the table as it was before it opened.
   const cancelRaw = () => {
     if (before) setRows(before);
     setShown(new Set());
@@ -147,12 +127,9 @@ export const Variables = ({
   };
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    // The raw text is only editable with the values shown; hidden, it is a
-    // view of the rows.
     const list = mode === "raw" && showAll ? takeRaw() : rows;
     if (list == null) return;
-    // Once saved, the raw editor's starting point is what was saved, so
-    // Cancel no longer puts back the values from before the save.
+    // After a save, Cancel no longer puts back the values from before it.
     save.mutate(formOf(list), {
       onSuccess: () => setBefore((was) => (was == null ? was : list))
     });
@@ -202,7 +179,6 @@ export const Variables = ({
             pressed={showAll}
             onClick={() => {
               if (mode === "raw") {
-                // Hiding again keeps what was typed.
                 if (showAll) {
                   if (takeRaw() == null) return;
                 } else setRaw(toEnv(rows));

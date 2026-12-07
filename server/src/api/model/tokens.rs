@@ -1,5 +1,3 @@
-//! The one-time tokens that join a server.
-
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -11,7 +9,7 @@ pub enum JoinRole {
     Node,
 }
 
-/// A server added from Meridian is a builder, a node or both. The control server runs Meridian itself and is set up with install.sh --role control.
+/// A builder, a node or both; the control server is set up with install.sh --role control.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct JoinTokenInput {
     #[schema(inline)]

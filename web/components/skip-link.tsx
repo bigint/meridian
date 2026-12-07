@@ -1,6 +1,3 @@
-// SkipLink is the first stop on every page for the keyboard: it jumps past
-// the top bar and the sidebar to the page itself (main#main). It shows only
-// while it has focus.
 export const SkipLink = () => {
   return (
     <a

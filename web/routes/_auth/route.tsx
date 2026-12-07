@@ -1,6 +1,5 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 
-// Signing in and first run: one card in the middle of the page.
 const AuthLayout = () => {
   return (
     <div className="grid min-h-svh place-items-center bg-surface px-4">

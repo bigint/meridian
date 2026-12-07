@@ -1,8 +1,3 @@
-//! One claimed build, from its source to the finish Meridian records: the
-//! checkout and the steps run in a directory of their own, removed after,
-//! while the log streams. A build fails in Meridian, not here: what goes
-//! wrong ends up in its log and its result.
-
 use std::io;
 use std::time::Duration;
 use uuid::Uuid;
@@ -21,14 +16,10 @@ use super::push::{self, PushError};
 use super::source::{self, SourceError};
 use crate::meridian::cut;
 
-/// The longest a build may take, from fetching its source to pushing its
-/// image: one that hangs mustn't hold the builder forever.
 const BUILD_TIMEOUT: Duration = Duration::from_mins(60);
-/// How long the finish is tried for once meridian-builder is stopping:
-/// within the 30 seconds the installer gives it to stop.
+/// Within the 30 s the installer gives meridian-builder to stop.
 const FINISH_WHILE_STOPPING: Duration = Duration::from_secs(20);
 
-/// Why a build failed, as its log and its result say.
 #[derive(Debug, thiserror::Error)]
 pub enum JobError {
     #[error("making the build's directory")]
@@ -47,8 +38,6 @@ pub enum JobError {
     TimedOut,
 }
 
-/// Builds `job` and tells Meridian how it went. Returns an error only when
-/// the finish didn't reach Meridian.
 pub(super) async fn run(
     api: &Api,
     config: &Config,
@@ -62,8 +51,7 @@ pub(super) async fn run(
         job.commit,
         job.image
     );
-    // Cancelled when meridian-builder stops, or when Meridian answers a log
-    // post with 409 or 404 because the build was cancelled or replaced.
+    // Cancelled on stop, or when a log post gets 409 or 404.
     let cancel = shutdown.child_token();
     let cancelled_by_meridian = || cancel.is_cancelled() && !shutdown.is_cancelled();
     let (log, shipper) = log::start(api.clone(), id, cancel.clone());
@@ -98,7 +86,6 @@ pub(super) async fn run(
         }
         BuildResult::Failed { error } => tracing::warn!("build {id}: failed: {error}"),
     }
-    // While stopping, the finish still gets every try it has time for.
     let (within, stop) = if shutdown.is_cancelled() {
         (FINISH_WHILE_STOPPING, CancellationToken::new())
     } else {
@@ -110,9 +97,6 @@ pub(super) async fn run(
     Ok(())
 }
 
-/// `build`, unless it takes longer than [`BUILD_TIMEOUT`]: then the
-/// build's token, the one `build` was given, is cancelled, which stops
-/// its step and removes its directory, and the build has timed out.
 async fn within_timeout(
     build: impl Future<Output = Result<String, JobError>>,
     token: &CancellationToken,
@@ -128,8 +112,6 @@ async fn within_timeout(
     }
 }
 
-/// Checks out the job's source, runs its steps, pushes the image they
-/// exported and returns its digest.
 async fn build_image(
     api: &Api,
     config: &Config,
@@ -165,7 +147,6 @@ async fn build_image(
     built
 }
 
-/// A new directory for build `id` in the system's temporary directory.
 async fn work_dir(id: Uuid) -> Result<TempDir, JobError> {
     tokio::task::spawn_blocking(move || {
         tempfile::Builder::new()
@@ -177,7 +158,6 @@ async fn work_dir(id: Uuid) -> Result<TempDir, JobError> {
     .map_err(JobError::WorkDir)
 }
 
-/// Removes a build's directory, checkout and all.
 async fn remove(work: TempDir) {
     let path = work.path().to_owned();
     match tokio::task::spawn_blocking(move || work.close()).await {

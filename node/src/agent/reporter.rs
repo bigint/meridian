@@ -1,6 +1,3 @@
-//! The snapshot loop: one snapshot at once, then one per jittered interval,
-//! backing off while Meridian can't be reached.
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -21,7 +18,6 @@ use crate::meridian::{self, Meridian, MeridianError, read_answer, refusal_reason
 use crate::node::user_agent;
 use crate::version;
 
-/// One snapshot, taken and posted, may take this long.
 const TICK_TIMEOUT: Duration = Duration::from_secs(30);
 const POST_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -65,8 +61,6 @@ impl Reporter {
         })
     }
 
-    /// Sends a snapshot now, then once per jittered interval, backing off
-    /// exponentially while sends fail, until `shutdown`.
     pub async fn run(self, shutdown: CancellationToken) {
         let mut failures = 0u32;
         loop {
@@ -110,7 +104,6 @@ impl Reporter {
         snapshot(&self.docker, &self.config, health).await
     }
 
-    /// Posts one snapshot; any 2xx means Meridian took it.
     async fn post(&self, body: Vec<u8>) -> Result<(), TickError> {
         let response = self
             .meridian
@@ -138,9 +131,7 @@ impl Reporter {
     }
 }
 
-/// The jittered interval, doubled per failure; after a 429 never sooner
-/// than Meridian's `Retry-After`, jittered up to 20% later so a fleet told
-/// the same wait doesn't come back at once.
+/// After a 429, waits `Retry-After` plus up to 20%, so a fleet told the same wait doesn't return at once.
 fn delay_after(err: Option<&TickError>, failures: u32) -> Duration {
     let delay = next_delay(DEFAULT_INTERVAL, failures, unit());
     match err {
@@ -151,8 +142,6 @@ fn delay_after(err: Option<&TickError>, failures: u32) -> Duration {
     }
 }
 
-/// One snapshot of `docker`'s containers, with each history source's
-/// `health`.
 async fn snapshot(
     docker: &Docker,
     config: &Config,

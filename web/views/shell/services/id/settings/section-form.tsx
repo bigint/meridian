@@ -22,7 +22,6 @@ import { type Section, saveDraft } from "../../changes";
 type Service = components["schemas"]["ServiceDetail"];
 type Settings = components["schemas"]["ServiceSettings"];
 
-// The staged names (lib/staged.ts) each section edits.
 const sectionNames: Record<Section, string[]> = {
   source: [
     "source",
@@ -46,9 +45,7 @@ const sectionNames: Record<Section, string[]> = {
   ]
 };
 
-// The fields each section shows its errors under. The API checks the
-// whole of the settings, so an error can name a field of another section:
-// those are listed above the form, by these names.
+// The API checks all settings, so errors for other sections' fields are listed above the form.
 const sectionFields: Record<Section, string[]> = {
   source: ["branch", "root_dir", "watch_paths", "image"],
   build: ["dockerfile_path"],
@@ -63,8 +60,6 @@ const sectionFields: Record<Section, string[]> = {
   ]
 };
 
-// What each section shows of the stored settings (the draft's, else the
-// running ones): when it changes, its fields start over from it.
 const sectionValues: Record<Section, (s: Settings) => unknown[]> = {
   source: (s) => [
     s.source.kind,
@@ -86,7 +81,6 @@ const sectionValues: Record<Section, (s: Settings) => unknown[]> = {
   ]
 };
 
-// Whether a form's fields show anything but what they started with.
 const edited = (form: HTMLFormElement): boolean => {
   return [...form.elements].some((el) =>
     el instanceof HTMLInputElement
@@ -100,15 +94,12 @@ const edited = (form: HTMLFormElement): boolean => {
   );
 };
 
-// Two fields side by side where they fit, as the boards lay them out.
 export const Pair = ({ children }: { children: React.ReactNode }) => {
   return (
     <div className="grid max-w-160 grid-cols-auto-sm gap-4">{children}</div>
   );
 };
 
-// One section of a service's settings, its own form: saving it stages only
-// its fields.
 export const SectionForm = ({
   service,
   section,
@@ -127,16 +118,12 @@ export const SectionForm = ({
     done: () => ({ notice: "Staged. Deploy the changes to apply them." })
   });
   const state = problemsOf(save.error);
-  // The fields are seeded from what is stored and keep what is typed over
-  // it, so they start over when what is stored changes (a Discard, a save
-  // here or in another tab) and after each save here (what was stored is
-  // what was sent, trimmed). Edits survive refreshes that change nothing.
+  // Fields restart when what is stored changes (a Discard, a save here or elsewhere); edits survive no-op refreshes.
   const [saves, setSaves] = useState(0);
   const fresh = JSON.stringify([
     sectionValues[section](service.draft ?? service.settings),
     saves
   ]);
-  // Whether the fields hold edits not yet saved.
   const [dirty, setDirty] = useState(false);
   const [dirtyFor, setDirtyFor] = useState(fresh);
   if (dirtyFor !== fresh) {
@@ -218,8 +205,6 @@ export const SectionForm = ({
   );
 };
 
-// The branch: picked from the repository's branches when GitHub lists them,
-// typed otherwise.
 export const Branch = ({
   repo,
   value,

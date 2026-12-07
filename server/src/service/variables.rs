@@ -1,7 +1,3 @@
-//! A service's variables: each sealed for its service and name while it is
-//! stored, and all of them sealed as one for a deployment, so a deployment
-//! runs with the values it was made with.
-
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -24,23 +20,16 @@ pub enum VariablesError {
     },
 }
 
-/// What Meridian tells a service about itself.
 #[derive(Clone, Debug, Default)]
 pub struct Names {
     pub service: String,
-    /// The public domain it answers on; empty when it has none.
     pub public_domain: String,
-    /// Its private name, `<service>.meridian.internal`, which every
-    /// container in its project resolves to a copy of it.
     pub private_domain: String,
-    /// The node the container runs on.
     pub node: String,
-    /// The commit its deployment built; empty for an image service.
     pub commit: String,
 }
 
-/// The environment a service's container gets: the user's variables, with
-/// Meridian's own names on top of any the user set.
+/// Meridian's own names win over any the user set.
 pub fn env(
     settings: &Settings,
     vars: &BTreeMap<String, String>,
@@ -66,8 +55,7 @@ pub fn env(
     env
 }
 
-/// Seals a deployment's variables as one JSON object, bound to the service:
-/// they open for no other.
+/// Bound to the service: they open for no other.
 pub fn seal_deployment_variables(
     vault: &Vault,
     service: Uuid,
@@ -80,7 +68,6 @@ pub fn seal_deployment_variables(
         .map_err(|source| VariablesError::Vault { service, source })
 }
 
-/// Opens variables [`seal_deployment_variables`] sealed for the same service.
 pub fn open_deployment_variables(
     vault: &Vault,
     service: Uuid,
@@ -92,7 +79,6 @@ pub fn open_deployment_variables(
     serde_json::from_slice(&plain).map_err(|source| VariablesError::Json { service, source })
 }
 
-/// Seals one variable as it is stored, bound to the service and the name.
 pub fn seal_variable(
     vault: &Vault,
     service: Uuid,
@@ -104,7 +90,6 @@ pub fn seal_variable(
         .map_err(|source| VariablesError::Vault { service, source })
 }
 
-/// Opens a variable [`seal_variable`] sealed.
 pub fn open_variable(
     vault: &Vault,
     service: Uuid,

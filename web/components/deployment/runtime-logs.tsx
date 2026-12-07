@@ -23,7 +23,6 @@ import { SPANS, type Span, useRuntimeLines } from "./use-runtime-lines";
 
 type LogView = components["schemas"]["LogView"];
 
-// The chart kit's range for a span: the nearest one, for its time labels.
 const chartRange: Record<Span, Range> = {
   "15m": "1h",
   "1h": "1h",
@@ -40,9 +39,6 @@ const keyTone: Record<string, string> = {
   error: "bg-bad"
 };
 
-// A deployment's runtime logs, newest first: its stored lines over a span
-// (logs{deployment=<id>}), and while it runs, its containers' lines live on
-// top.
 export const RuntimeLogs = ({
   d,
   service,
@@ -51,7 +47,6 @@ export const RuntimeLogs = ({
 }: {
   d: Deployment;
   service: { id: string; name: string; project: { id: string } };
-  // The service's live view, when this deployment is the one running.
   live: LogView | null;
   days: number | undefined;
 }) => {
@@ -72,10 +67,7 @@ export const RuntimeLogs = ({
   );
   const long = (SPANS.find(([s]) => s === span)?.[2] ?? 0) >= 86_400;
 
-  // Until the first stored page has answered, the card holds a spinner, and
-  // then shows its chart, its table and its foot together, so the chart
-  // landing above the table doesn't push it down. After that a new range
-  // reads in place.
+  // Spinner until the first page answers, so the chart doesn't push the table down.
   const [ready, setReady] = useState(false);
   if (!ready && settled([first])) setReady(true);
 
@@ -99,8 +91,7 @@ export const RuntimeLogs = ({
             </>
           }
         >
-          {/* Kept in place, unseen, until the first page answers, so the
-              header doesn't grow when they show. */}
+          {/* Kept in place, unseen, so the header doesn't grow when they show. */}
           <span
             className={cx(
               "inline-flex items-center gap-1.5",

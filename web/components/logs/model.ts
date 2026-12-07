@@ -1,5 +1,3 @@
-// The rows a logs view holds, stored or live, and the filter over them.
-// lib/logs/tail.ts keeps them; log-stream.tsx draws them.
 import type { components } from "@/lib/api/schema";
 import { PLAIN, parseAnsi, type Segment } from "@/lib/logs/ansi";
 import type { Batch, Notice } from "@/lib/logs/book";
@@ -15,8 +13,6 @@ import { isLevel, type Level, levelOf } from "./levels";
 
 type LogSource = components["schemas"]["LogSource"];
 
-// Where a row comes from: a container the live view streams, or a server
-// only stored rows name (a container that is gone).
 export type Origin = {
   key: string;
   label: string;
@@ -26,27 +22,22 @@ export type Origin = {
 };
 
 export type Row = {
-  // Server, container and the line's identity: a live line and its stored
-  // copy share it. A notice's is its own.
+  // A live line and its stored copy share it.
   id: string;
-  // A stored row's id: the cursor for the rows older than it.
   cursor?: string;
-  key: number; // ms since the epoch, with the digits below a ms as a fraction
-  ts: string; // the timestamp as it came
+  key: number; // ms since the epoch, sub-ms digits as a fraction
+  ts: string;
   origin: Origin;
   stream?: "out" | "err";
   level: Level;
   stored: boolean;
   segments: readonly Segment[];
-  // A JSON line: its fields, to open under it.
   fields?: [string, string][];
   hidden?: string;
   notice?: Notice;
   lower: string;
 };
 
-// fieldsOf is a JSON line's fields, nested keys joined with "." the way
-// stored attributes are.
 const fieldsOf = (object: JSONObject): [string, string][] => {
   const out: [string, string][] = [];
   const walk = (prefix: string, object: Record<string, unknown>) => {
@@ -65,9 +56,6 @@ const fieldsOf = (object: JSONObject): [string, string][] => {
   return out;
 };
 
-// rowsOf turns stored rows and live batches into rows. Its origins are one
-// per live container, and one per server whose stored rows no live
-// container names; they grow as such servers turn up.
 export const rowsOf = (
   sources: readonly LogSource[],
   targets: Record<string, string>
@@ -119,13 +107,11 @@ export const rowsOf = (
     ts: string;
     key: number;
     stream: "out" | "err";
-    // A stored row's own level; else it is read from the line.
     level?: Level;
     stored: boolean;
     message: string;
   }): Row => {
     const { message, level, ...rest } = fields;
-    // Parsed once: the level, the look and the fields all read it.
     const object = jsonObjectOf(message);
     const structured = object && parseStructured(object, targets);
     return record({
@@ -137,7 +123,7 @@ export const rowsOf = (
     });
   };
 
-  // A refusal's id is the same each time the agent says it, so it shows once.
+  // A refusal's id is the same each time, so it shows once.
   const notice = (
     origin: Origin,
     notice: Notice,
@@ -155,7 +141,6 @@ export const rowsOf = (
       segments: [{ text, classes: PLAIN }]
     });
 
-  // A stored logs row, as runQuery answers it; null when it has no time.
   const stored = (raw: Record<string, unknown>): Row | null => {
     const ts = typeof raw.ts === "string" ? raw.ts : "";
     const at = stamp(ts);
@@ -176,8 +161,6 @@ export const rowsOf = (
     });
   };
 
-  // A live batch's rows: its lines, and a notice for a refusal, lines the
-  // agent skipped, or the container stopping.
   const live = (batch: Batch): Row[] => {
     const origin = byId.get(batch.source);
     const source = sources.find((s) => s.id === batch.source);
@@ -223,10 +206,10 @@ export const rowsOf = (
 };
 
 export type Filter = {
-  query: string; // lower-cased
+  query: string;
   level: "all" | "error" | "warn";
   stream: "both" | "out" | "err";
-  hidden: ReadonlySet<string>; // origin keys switched off
+  hidden: ReadonlySet<string>;
 };
 
 export const matches = (row: Row, filter: Filter): boolean => {

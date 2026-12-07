@@ -1,7 +1,3 @@
-//! One container's tail: the check that it may be read, the follow from the
-//! first lease until it lapses or the container stops, and history fetched
-//! beside it.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -18,27 +14,21 @@ use super::outbox::Outbox;
 use crate::agent::containers::{classify, short};
 use crate::agent::docker::{Docker, DockerError, Inspected, Line, LogError, LogReader, LogsFrom};
 
-/// A stream Docker closed while the container still runs (a socket proxy
-/// cuts streams idle for 10 minutes) is reopened after this pause.
+/// A socket proxy cuts streams idle for 10 minutes; reopen after this pause.
 const REOPEN_AFTER: Duration = Duration::from_secs(1);
-/// How far the reader may run ahead of the batches: as far as one slow
-/// write can back Docker's stream up.
+/// As far as one slow write can back Docker's stream up.
 const LINES_AHEAD: usize = 64;
-/// The one-shot read of history beside a follow.
 const BACKLOG_TIMEOUT: Duration = Duration::from_secs(15);
 
 const REFUSED_NOT_FOUND: &str = "container not found";
 const REFUSED_NOT_OURS: &str = "not a Meridian container";
 const REFUSED_DOCKER: &str = "cannot read the container's logs";
 
-/// What a tail's tasks share.
 #[derive(Debug, Clone)]
 pub struct TailContext {
     pub docker: Docker,
     pub outbox: Outbox,
-    /// The full container id.
     pub id: String,
-    /// Cancelled when the lease lapses or the agent stops.
     pub stop: CancellationToken,
 }
 
@@ -57,7 +47,6 @@ impl TailContext {
     }
 }
 
-/// Tells Meridian why the agent won't tail `container`.
 pub async fn refuse(outbox: &Outbox, container: &str, why: &str) {
     let reply = LogReply {
         container: container.to_owned(),
@@ -68,11 +57,6 @@ pub async fn refuse(outbox: &Outbox, container: &str, why: &str) {
         .await;
 }
 
-/// Checks the container, then follows it until it ends. Meridian is told
-/// why a container is refused, and `ended` once Docker closes the stream
-/// and the container no longer runs. A stream closed under a running
-/// container is reopened after the last line it carried. A tail that was
-/// stopped says nothing.
 pub async fn follow(cx: TailContext, backlog: u32, admitted: watch::Sender<bool>) {
     let admission = tokio::select! {
         () = cx.stop.cancelled() => return,
@@ -87,13 +71,11 @@ pub async fn follow(cx: TailContext, backlog: u32, admitted: watch::Sender<bool>
     };
     admitted.send_replace(true);
     if inspected.status != "running" && backlog == 0 {
-        // Nothing to replay and nothing new to come. A later lease follows
-        // it once it runs again.
+        // Nothing to replay and nothing new to come; a later lease follows it once it runs again.
         return;
     }
 
-    // History is everything logged up to now: Docker stamps lines with this
-    // host's clock.
+    // Docker stamps lines with this host's clock.
     let since = OffsetDateTime::now_utc();
     tracing::debug!(
         container = short(&cx.id),
@@ -160,9 +142,7 @@ async fn finish(cx: &TailContext, batcher: &mut Batcher) {
     }
 }
 
-/// The check Meridian's say-so never replaces: the container exists and is
-/// Meridian's, an app or the proxy, so never the agent's own. The error is
-/// what to refuse with.
+/// Meridian's say-so never replaces this check: never the agent's own container.
 async fn admit(cx: &TailContext) -> Result<Inspected, &'static str> {
     let inspected = match cx.docker.inspect(&cx.id).await {
         Ok(inspected) => inspected,
@@ -186,7 +166,6 @@ async fn admit(cx: &TailContext) -> Result<Inspected, &'static str> {
     Ok(inspected)
 }
 
-/// Asks Docker again whether the container runs, after its stream closed.
 async fn still_running(cx: &TailContext) -> bool {
     tokio::select! {
         () = cx.stop.cancelled() => false,
@@ -196,25 +175,16 @@ async fn still_running(cx: &TailContext) -> bool {
     }
 }
 
-/// How one stream's pump ended.
 enum Pumped {
-    /// The tail was stopped.
     Stopped,
-    /// Docker refused the stream.
     Unopened(DockerError),
-    /// Docker closed the stream, cleanly or not, after `last`.
     Ended {
         last: Option<OffsetDateTime>,
         broke: Option<DockerError>,
     },
 }
 
-/// Reads the stream in one task and batches it in this one, so a slow write
-/// to Meridian never stops the reader. When the reader is [`LINES_AHEAD`]
-/// lines ahead it waits, and Docker's side of the stream with it. Live lines
-/// beyond one full batch per [`BATCH_EVERY`] are dropped and counted, never
-/// waited for, so the reader keeps up with Docker; history is bounded, so it
-/// waits its turn instead. What is left in `batcher` is the caller's.
+/// Reads in one task and batches in this one, so a slow write to Meridian never stops the reader.
 async fn pump(
     cx: &TailContext,
     mut reader: LogReader,
@@ -241,8 +211,7 @@ async fn pump(
             }
         }
     });
-    // Every early return below is the tail being stopped, which stops the
-    // reader too.
+    // Every early return below is the tail being stopped, which stops the reader too.
     let mut last: Option<OffsetDateTime> = None;
     let mut ticker = tokio::time::interval(BATCH_EVERY / 5);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -256,9 +225,7 @@ async fn pump(
                 }
                 let history = has_backlog && line.at.is_some_and(|at| at <= since);
                 if batcher.held() {
-                    // A live line is dropped and counted: waiting for it would
-                    // leave the reader further behind Docker every second the
-                    // container logs this fast.
+                    // Drop a live line: waiting would leave the reader further behind Docker.
                     if !history {
                         batcher.skip();
                         continue;
@@ -292,8 +259,6 @@ async fn pump(
     }
 }
 
-/// Waits until the held batch may go out, then sends it; false if the tail
-/// was stopped first.
 async fn wait_turn(cx: &TailContext, batcher: &mut Batcher) -> bool {
     while batcher.held() {
         if !cx.sleep(batcher.wait()).await {
@@ -306,8 +271,6 @@ async fn wait_turn(cx: &TailContext, batcher: &mut Batcher) -> bool {
     true
 }
 
-/// Sends the last `n` lines of an already followed container as backlog
-/// batches, from a separate read that doesn't follow.
 pub async fn fetch_backlog(
     cx: TailContext,
     n: u32,

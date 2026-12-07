@@ -2,10 +2,7 @@ import { useRouter } from "@tanstack/react-router";
 
 type LinkProps = Omit<React.ComponentProps<"a">, "href"> & { href: string };
 
-// Link is a link to a page of the app, a path with its query. A plain click
-// moves there without a page load; a click with a modifier key, or on a link
-// to another site, a new tab or a download, is the browser's, as is a click
-// something else already handled (UnsavedGuard asking first).
+// Modifier clicks, other sites, new tabs, downloads and handled clicks stay the browser's.
 export const Link = ({ href, onClick, ...props }: LinkProps) => {
   const router = useRouter();
   return (

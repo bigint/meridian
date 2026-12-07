@@ -1,16 +1,10 @@
-//! A container's stats samples, reduced to the counters a frame or a row
-//! reports, and the rates between two of them.
-
 use bollard::models::ContainerStatsResponse;
 use meridian_proto::agent::line::ContainerStats;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-/// One sample: gauges as they are, and cumulative totals that become rates
-/// once two samples are compared.
 #[derive(Debug, Clone, Copy)]
 pub struct Counters {
-    /// When Docker took the sample.
     pub at: OffsetDateTime,
     pub cpu_ns: u64,
     pub mem_used: u64,
@@ -22,8 +16,7 @@ pub struct Counters {
 }
 
 impl Counters {
-    /// The counters of one sample; none for one without a time, which a
-    /// stopped container sends last.
+    /// None for a sample without a time, which a stopped container sends last.
     pub fn of(sample: ContainerStatsResponse) -> Option<Self> {
         let at = sample
             .read
@@ -36,8 +29,7 @@ impl Counters {
             .unwrap_or_default();
         let memory = sample.memory_stats.unwrap_or_default();
         let mut mem_used = memory.usage.unwrap_or_default();
-        // What the docker CLI does: page cache the kernel can drop is not
-        // in use. cgroup v1 calls it total_inactive_file, v2 inactive_file.
+        // As the docker CLI does: droppable page cache isn't in use (v1 total_inactive_file, v2 inactive_file).
         let stats = memory.stats.unwrap_or_default();
         let inactive = stats
             .get("total_inactive_file")
@@ -87,8 +79,6 @@ impl Counters {
         })
     }
 
-    /// The rates from `prev` to `self`; none when the samples are out of
-    /// order, as there is no interval.
     #[expect(
         clippy::cast_precision_loss,
         reason = "counter deltas are far below 2^52"
@@ -112,11 +102,8 @@ impl Counters {
     }
 }
 
-/// A container between two samples: gauges as the later one has them, and
-/// rates in bytes a second.
 #[derive(Debug, Clone, Copy)]
 pub struct Rates {
-    /// CPU in use, in cores.
     pub cpu_cores: f64,
     pub memory_used: u64,
     pub memory_limit: u64,
@@ -127,8 +114,7 @@ pub struct Rates {
 }
 
 impl Rates {
-    /// Container `id`'s entry in a stats frame. The disk rates stay out:
-    /// only the history rows carry them.
+    /// The disk rates stay out: only the history rows carry them.
     pub fn frame(self, id: &str) -> ContainerStats {
         ContainerStats {
             id: id.to_owned(),
@@ -141,7 +127,6 @@ impl Rates {
     }
 }
 
-/// `v` rounded to `places` decimals.
 pub fn round_to(v: f64, places: i32) -> f64 {
     let scale = 10f64.powi(places);
     (v * scale).round() / scale

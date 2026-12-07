@@ -1,10 +1,7 @@
 import { useMatches } from "@tanstack/react-router";
 import { useLayoutEffect } from "react";
 
-// RouteTitle names the tab after the page's route (its staticData.title),
-// the most specific route that has one. A layout effect: those all run before
-// any plain effect, so a view's useDocumentTitle still has the last word once
-// it has read its record, and puts this title back when it goes.
+// A layout effect, so a view's useDocumentTitle (a plain effect) has the last word.
 export const RouteTitle = () => {
   const title = useMatches({
     select: (matches) =>

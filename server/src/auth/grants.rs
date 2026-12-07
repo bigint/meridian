@@ -1,11 +1,4 @@
-//! Live grants: what a page may stream over `/live`. A grant names its reader
-//! and exactly the subjects the page shows, such as `["logs", "4", "9"]`, so
-//! it can't be passed to another user or widened, and it lapses after a
-//! while, so one page load isn't a way to read for good.
-//!
-//! A grant is `base64url(JSON {"u": user, "s": subject, "e": expires})`, a
-//! dot, and `base64url(HMAC-SHA256(key, first part))`, the key derived from
-//! `MERIDIAN_SECRET_KEY`.
+//! A grant names its reader and exact subjects, so it can't be passed on or widened, and it lapses.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -16,7 +9,6 @@ use subtle::ConstantTimeEq as _;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-/// How long a grant reads.
 pub const GRANT_LASTS: Duration = Duration::hours(12);
 
 type HmacSha256 = Hmac<Sha256>;
@@ -31,7 +23,6 @@ struct Body {
     expires: i64,
 }
 
-/// Signs and checks grants. Cloning it is cheap.
 #[derive(Clone)]
 pub struct Grants {
     key: [u8; 32],
@@ -44,15 +35,12 @@ impl std::fmt::Debug for Grants {
 }
 
 impl Grants {
-    /// Grants keyed from the install's secret: HMAC-SHA256(secret, "meridian
-    /// live grants").
     pub fn new(secret: &str) -> Self {
         Self {
             key: mac(secret.as_bytes(), b"meridian live grants"),
         }
     }
 
-    /// A grant for `user` to read `subject` until [`GRANT_LASTS`] from `now`.
     pub fn grant(&self, user: Uuid, subject: &[&str], now: OffsetDateTime) -> String {
         let body = Body {
             user,
@@ -66,11 +54,9 @@ impl Grants {
         format!("{payload}.{signature}")
     }
 
-    /// The subject `grant` signs for `user`, if it is genuine and current.
     pub fn verify(&self, grant: &str, user: Uuid, now: OffsetDateTime) -> Option<Vec<String>> {
         let (payload, signature) = grant.split_once('.')?;
-        // Compare the text, not decoded bytes: a decoder forgives other
-        // spellings of the same bytes.
+        // Compare the text: a decoder forgives other spellings of the same bytes.
         let want = self.sign(payload);
         if !bool::from(signature.as_bytes().ct_eq(want.as_bytes())) {
             return None;
@@ -86,8 +72,7 @@ impl Grants {
 }
 
 fn mac(key: &[u8], message: &[u8]) -> [u8; 32] {
-    // HMAC takes a key of any length, so new_from_slice can't fail; the
-    // zero key it would fall back to is never used.
+    // HMAC takes a key of any length, so this can't fail.
     let Ok(mut m) = HmacSha256::new_from_slice(key) else {
         return [0u8; 32];
     };

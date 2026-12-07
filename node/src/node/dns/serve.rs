@@ -1,7 +1,3 @@
-//! The resolver's listeners: one UDP socket and one TCP listener on the
-//! gateway, each answering only this node's containers, with a bound on
-//! how much they take on at once.
-
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,19 +10,12 @@ use super::answer::{self, Reply, Transport};
 use super::forward::{self, MAX_MESSAGE};
 use super::{Subnet, Table};
 
-/// The most UDP queries waiting on the host's resolvers at once; more are
-/// answered with a failure, and their clients ask again.
 const MAX_FORWARDS: usize = 128;
-/// The most TCP clients at once; more are turned away.
 const MAX_CONNECTIONS: usize = 64;
-/// How long a TCP client may take to send its next query, or to take an
-/// answer, before it is dropped.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long a listener waits after an error before taking the next client,
-/// so one that keeps failing doesn't spin.
+// So a listener that keeps failing doesn't spin.
 const ERROR_PAUSE: Duration = Duration::from_millis(50);
 
-/// Answers UDP queries on `socket` from `clients` until `stop`.
 pub(super) async fn udp(
     socket: Arc<UdpSocket>,
     clients: Subnet,
@@ -87,14 +76,12 @@ pub(super) async fn udp(
     }
 }
 
-/// Sends `answer` to `peer`; a failure is only logged.
 async fn send(socket: &UdpSocket, answer: &[u8], peer: SocketAddr) {
     if let Err(err) = socket.send_to(answer, peer).await {
         tracing::debug!("private DNS: answer {peer}: {err}");
     }
 }
 
-/// Answers TCP clients on `listener` from `clients` until `stop`.
 pub(super) async fn tcp(
     listener: TcpListener,
     clients: Subnet,
@@ -131,8 +118,6 @@ pub(super) async fn tcp(
     }
 }
 
-/// Answers one TCP client's queries, one after another, until it closes,
-/// sends something that isn't a query, or goes idle.
 async fn connection(mut stream: TcpStream, client: IpAddr, table: watch::Receiver<Arc<Table>>) {
     loop {
         let Ok(Ok(query)) =
@@ -160,7 +145,6 @@ async fn connection(mut stream: TcpStream, client: IpAddr, table: watch::Receive
     }
 }
 
-/// Waits [`ERROR_PAUSE`], or until `stop`.
 async fn pause(stop: &CancellationToken) {
     stop.run_until_cancelled(tokio::time::sleep(ERROR_PAUSE))
         .await;

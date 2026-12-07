@@ -1,7 +1,4 @@
-//! The reconciler: makes Cloudflare match Meridian's record every
-//! [`EVERY`], and soon after a kick, but never two passes within
-//! [`MIN_GAP`]. A pass, a token being kept and a disconnect take turns, so
-//! none of them sees the tunnel half made by another.
+//! A pass, a token being kept and a disconnect take turns, so none sees the tunnel half made.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,11 +16,8 @@ use crate::store::{self, Store};
 use crate::tasks::Tasks;
 use crate::vault::{Secret, Vault, secrets};
 
-/// The least time between two passes, however often kicked.
 pub const MIN_GAP: Duration = Duration::from_secs(5);
 
-/// The reconciler. Cloning it is cheap: clones share the kick, the turn and
-/// the last status.
 #[derive(Clone, Debug)]
 pub struct Reconciler {
     inner: Arc<Inner>,
@@ -35,26 +29,18 @@ struct Inner {
     vault: Vault,
     http: reqwest::Client,
     kick: Notify,
-    /// Held through a pass, a token being kept, or a disconnect. Async, as
-    /// each holds it across Cloudflare's answers. It holds what passes
-    /// carry from one to the next: when each connector no node reports was
-    /// first found so.
+    /// Async: held across Cloudflare's answers. Holds when each unreported connector was first found.
     turn: tokio::sync::Mutex<Unreported>,
-    /// Only ever held to copy in or out.
     last: Mutex<Status>,
 }
 
-/// What a pass did.
 #[derive(Debug)]
 pub struct Passed {
-    /// Whether anything a page shows changed.
     pub moved: bool,
-    /// Set when Meridian's own record couldn't be read or written.
     pub error: Option<CloudflareError>,
 }
 
 impl Reconciler {
-    /// The reconciler for Cloudflare's API.
     pub fn new(store: Store, vault: Vault, http: reqwest::Client) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -68,13 +54,10 @@ impl Reconciler {
         }
     }
 
-    /// Asks for a pass soon: a service was placed, moved or removed, or a
-    /// domain changed. Kicks while one is pending are one kick.
     pub fn kick(&self) {
         self.inner.kick.notify_one();
     }
 
-    /// How the last pass went.
     pub fn last(&self) -> Status {
         self.inner
             .last
@@ -88,14 +71,10 @@ impl Reconciler {
         }
     }
 
-    /// Cloudflare's API with `token`.
     pub fn client(&self, token: &str) -> Client {
         Client::new(token.to_owned(), self.inner.http.clone())
     }
 
-    /// Makes passes until `cancel`: one now, then every [`EVERY`] and when
-    /// kicked, at least [`MIN_GAP`] apart. Tells `live` when one moved
-    /// anything a page shows.
     pub async fn run(&self, live: Hub, cancel: CancellationToken) {
         let mut every = tokio::time::interval_at(Instant::now() + EVERY, EVERY);
         every.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -122,8 +101,6 @@ impl Reconciler {
         }
     }
 
-    /// Brings Cloudflare in line once. With no token kept it does nothing
-    /// and clears the last status.
     pub async fn pass(&self) -> Passed {
         let mut turn = self.inner.turn.lock().await;
         let store = &self.inner.store;
@@ -158,8 +135,6 @@ impl Reconciler {
         }
     }
 
-    /// Checks and keeps the API token, then asks for a pass. Gives the name
-    /// of the account the tunnel is made in.
     pub async fn save_token(&self, token: &str) -> Result<String, CloudflareError> {
         let account = {
             let _turn = self.inner.turn.lock().await;
@@ -171,10 +146,7 @@ impl Reconciler {
         Ok(account)
     }
 
-    /// Deletes every record Meridian made and the tunnel at Cloudflare,
-    /// then forgets the token; services keep their domains. Gives what
-    /// Cloudflare refused to delete, or what couldn't be deleted without the
-    /// token, to be deleted by hand.
+    /// Services keep their domains; returns what must be deleted by hand.
     pub async fn disconnect(&self) -> Result<Vec<String>, CloudflareError> {
         let _turn = self.inner.turn.lock().await;
         let store = &self.inner.store;
@@ -215,7 +187,6 @@ impl Reconciler {
     }
 }
 
-/// Runs the reconciler in the "cloudflare" group.
 pub fn spawn(state: &AppState, tasks: &mut Tasks) {
     let group = tasks.group("cloudflare");
     let reconciler = state.cloudflare.clone();

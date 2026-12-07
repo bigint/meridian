@@ -1,29 +1,4 @@
-//! `meridian-proxy run`: the proxy's listeners and its control socket.
-//!
-//! | Listener | Trusted | Remote routes | Services |
-//! |---|---|---|---|
-//! | `:8080`, for this node's Cloudflare Tunnel connector | the connector only | yes | every one |
-//! | `:8081`, for other nodes' proxies | other nodes' proxies only | no | every one |
-//!
-//! The proxy speaks plain HTTP only: HTTPS is the job of Cloudflare, in
-//! front. meridian-node publishes none of its ports, so the services reach
-//! visitors through Cloudflare alone.
-//!
-//! The mesh listener serves only this node's own services, so a request
-//! forwarded through a remote route never goes round. Its peers are the
-//! addresses meridian-node last set, saved in `mesh.json`; a proxy that
-//! has none yet trusts no peer there.
-//!
-//! Both listeners take `SO_REUSEPORT`: during an upgrade the new proxy
-//! starts beside the old one in the network both join, takes its share of
-//! new connections at once, and the old one stops once the new one
-//! answers on the control socket, which the new one binds last, in place
-//! of the old one's.
-//!
-//! Client connections are capped as [`Budget`] has it: three quarters for
-//! the tunnel, which carries every visitor that reaches this node, and a
-//! quarter for the mesh, so a flood through Cloudflare can't shut out other
-//! nodes' traffic, nor theirs this node's own.
+//! `SO_REUSEPORT` lets a new proxy start beside the old one; it binds the control socket last to take over.
 
 use std::convert::Infallible;
 use std::fs::Permissions;
@@ -61,24 +36,17 @@ use meridian_proto::node::PROXY_PEER_PORT;
 use meridian_proto::proxy::{INSTANCE_ENV, SHUTDOWN_GRACE, SOCKET};
 use meridian_proto::runtime::{report, version};
 
-/// The listener for this node's Cloudflare Tunnel connector.
 const TUNNEL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 8080);
-/// The listener other nodes forward their remote routes to.
+/// Serves only this node's own services, so a forwarded request never goes round.
 const MESH: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), PROXY_PEER_PORT);
-/// How long a client has to send a request's headers, the first or the
-/// next on a keep-alive connection; an idle one is closed after it.
+/// Also closes an idle keep-alive connection.
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
-/// TCP keep-alive on client connections: probes after this long silent,
-/// then every [`KEEPALIVE_INTERVAL`], so a client that vanished without a
-/// word gives back an idle WebSocket's two connections in minutes. A
-/// WebSocket that is merely quiet stays open as long as both ends do.
+/// So a vanished client gives back an idle WebSocket's two connections in minutes.
 const KEEPALIVE_TIME: Duration = Duration::from_secs(60);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
-/// The pause after an accept that failed for want of file descriptors, so
-/// the loop doesn't spin until some close.
+/// After an accept fails for want of fds, so the loop doesn't spin.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
-/// How many connections wait to be accepted on a listener, as tokio's own
-/// `bind` has it.
+/// As tokio's own `bind` has it.
 const BACKLOG: i32 = 1024;
 
 #[derive(Debug, thiserror::Error)]
@@ -89,17 +57,11 @@ pub enum ServeError {
     Bind { addr: SocketAddr, source: io::Error },
     #[error("control socket {}", path.display())]
     Socket { path: PathBuf, source: io::Error },
-    /// The control socket's server ended on its own: meridian-node could
-    /// no longer deploy through this proxy.
     #[error("the control socket stopped serving")]
     ControlStopped,
 }
 
-/// Serves until `shutdown` is cancelled, then gives connections up to
-/// [`SHUTDOWN_GRACE`] and removes the control socket, unless a proxy that
-/// took over bound it again. Should the control socket's server stop
-/// first, it shuts down the same way and fails, so its supervisor starts it
-/// again.
+/// If the control server stops first, it shuts down the same way and fails, so its supervisor restarts it.
 pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), ServeError> {
     // Restored without health checks: the containers may still be starting.
     let table = Arc::new(Table::new());
@@ -165,8 +127,7 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
         "meridian-proxy started",
     );
 
-    // The listeners stop on `shutdown`, or when the control server stops
-    // by itself; their connections then finish what they have in flight.
+    // Stop on shutdown or when the control server stops; connections finish what's in flight.
     let control_ended = {
         let serving = listening.serve((tunnel, tunnel_proxy), (mesh, mesh_proxy));
         tokio::pin!(serving);
@@ -189,9 +150,6 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
     Ok(())
 }
 
-/// Gives open connections, already told to stop, up to [`SHUTDOWN_GRACE`]
-/// to finish, and waits for the control socket's server, unless it already
-/// `ended`.
 async fn close(
     conns: TaskTracker,
     ended: Option<Result<io::Result<()>, JoinError>>,
@@ -225,8 +183,6 @@ fn server_builder() -> http1::Builder {
     builder
 }
 
-/// Listens on `addr` with `SO_REUSEPORT`, beside a proxy that already
-/// does.
 fn bind(addr: SocketAddr) -> Result<TcpListener, ServeError> {
     let listen = || -> io::Result<TcpListener> {
         let socket = Socket::new(Domain::for_address(addr), Type::STREAM, None)?;
@@ -240,19 +196,13 @@ fn bind(addr: SocketAddr) -> Result<TcpListener, ServeError> {
     listen().map_err(|source| ServeError::Bind { addr, source })
 }
 
-/// A socket file's device, inode and change time, which tell a proxy's
-/// own socket from one bound in its place, should that get the freed
-/// inode's number.
+/// Tells our socket from one bound in its place, should that reuse the inode number.
 type SocketId = (u64, u64, i64, i64);
 
 fn socket_id(meta: &std::fs::Metadata) -> SocketId {
     (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec())
 }
 
-/// Listens on the control socket: its directory created with mode 0755,
-/// any socket there removed, the old proxy's too, and the socket itself
-/// chmodded to 0600. Also returns what tells this socket file from another
-/// at the path.
 async fn bind_socket(path: &Path) -> Result<(UnixListener, SocketId), ServeError> {
     let failed = |source| ServeError::Socket {
         path: path.to_owned(),
@@ -278,8 +228,7 @@ async fn bind_socket(path: &Path) -> Result<(UnixListener, SocketId), ServeError
     Ok((listener, socket_id(&meta)))
 }
 
-/// Removes the control socket at `path` if it is still this proxy's,
-/// `ours`: a proxy that took over has bound its own there.
+/// A proxy that took over has bound its own there.
 async fn remove_socket(path: &Path, ours: SocketId) {
     let still_ours = tokio::fs::metadata(path)
         .await
@@ -295,9 +244,7 @@ async fn remove_socket(path: &Path, ours: SocketId) {
     }
 }
 
-/// What every listener shares: how to serve a connection, the connections
-/// open, the signal to stop, and the connection slots: three quarters for
-/// the tunnel, a quarter for the mesh.
+/// Three quarters of slots for the tunnel, a quarter for the mesh, so a flood can't shut out the other.
 struct Listening {
     builder: http1::Builder,
     conns: TaskTracker,
@@ -317,7 +264,6 @@ impl Listening {
         }
     }
 
-    /// Serves every listener, each with its proxy, until told to stop.
     async fn serve(
         &self,
         (tunnel, tunnel_proxy): (TcpListener, Arc<Proxy>),
@@ -329,10 +275,7 @@ impl Listening {
         );
     }
 
-    /// Accepts connections on `listener` until told to stop, serving each
-    /// with `proxy` on its own task. Each holds
-    /// one of `slots` while open; with none free, new clients wait in the
-    /// listen backlog.
+    /// With no slot free, new clients wait in the listen backlog.
     async fn accept(&self, listener: TcpListener, proxy: Arc<Proxy>, slots: Arc<Semaphore>) {
         loop {
             let slot = tokio::select! {
@@ -358,8 +301,7 @@ impl Listening {
                     }
                 },
             };
-            // Best effort: Nagle only adds latency to a proxy, and a peer
-            // that vanished is noticed without keep-alive only on a write.
+            // Nagle only adds latency here, and without keep-alive a vanished peer shows only on a write.
             let _ = stream.set_nodelay(true);
             let keepalive = TcpKeepalive::new()
                 .with_time(KEEPALIVE_TIME)
@@ -382,8 +324,6 @@ impl Listening {
     }
 }
 
-/// Serves one client connection with `proxy` until it closes, shutting it
-/// down gracefully on `stop`.
 async fn serve<IO>(
     io: IO,
     builder: &http1::Builder,

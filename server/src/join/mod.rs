@@ -1,11 +1,3 @@
-//! Bringing a server into Meridian. A one-use join token (made by
-//! `meridian join-token` or the Servers page) is traded at
-//! `POST /agent/join` for the server's row, its node index when it is a node
-//! (the lowest free one), and an agent token of its own. Servers reach each
-//! other at their tailnet names; each node's containers have a `/22` of
-//! `10.0.0.0/8`, [`subnet`], which the node advertises to the tailnet as a
-//! subnet route.
-
 mod admit;
 mod handler;
 
@@ -27,15 +19,10 @@ use crate::api::AppState;
 use crate::servers::{self, Role, Server};
 use crate::store::Store;
 
-/// How long a join token works.
 pub const TOKEN_TTL: Duration = Duration::from_hours(1);
-/// How many container subnets 10.0.0.0/8 holds past its first: 1 to 16383,
-/// each a `/22` of 1022 containers.
+// The `/22`s of 10.0.0.0/8 past the first.
 pub const MAX_NODES: i64 = 16383;
-/// Starts every join token, after which come 40 base58 characters.
 pub const TOKEN_PREFIX: &str = "meridian_join_";
-/// The error, and the build log's last line, of a build whose builder was
-/// deleted.
 pub const REMOVED_BUILDER: &str = "The builder was removed.";
 
 #[derive(Debug, thiserror::Error)]
@@ -64,7 +51,6 @@ pub enum JoinError {
     AgentToken(#[from] agents::AgentTokenError),
 }
 
-/// What is wrong with a list of roles.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RoleError {
     #[error("pick at least one role")]
@@ -77,14 +63,11 @@ pub enum RoleError {
     NotHere(String),
 }
 
-/// Node index `k`'s container subnet: the `k`th `/22` of `10.0.0.0/8`, so
-/// node 1 has `10.0.4.0/22` and node 64 `10.1.0.0/22`.
+// Node 1 gets `10.0.4.0/22`, node 64 `10.1.0.0/22`.
 pub fn subnet(k: i64) -> String {
     format!("10.{}.{}.0/22", k >> 6, (k & 63) << 2)
 }
 
-/// The roles `words` name: at least one, each of control, builder or node,
-/// none twice.
 pub fn valid_roles<S: AsRef<str>>(words: &[S]) -> Result<Vec<Role>, RoleError> {
     if words.is_empty() {
         return Err(RoleError::None);
@@ -101,9 +84,7 @@ pub fn valid_roles<S: AsRef<str>>(words: &[S]) -> Result<Vec<Role>, RoleError> {
     Ok(roles)
 }
 
-/// [`valid_roles`] for a server added from Meridian's pages: a builder, a
-/// node or both. The control server runs Meridian itself, so it is set up on
-/// its host with `install.sh --role control`, never added here.
+// The control server runs Meridian itself, so it is never added from the pages.
 pub fn valid_added_roles<S: AsRef<str>>(words: &[S]) -> Result<Vec<Role>, RoleError> {
     if let Some(word) = words
         .iter()
@@ -115,9 +96,6 @@ pub fn valid_added_roles<S: AsRef<str>>(words: &[S]) -> Result<Vec<Role>, RoleEr
     valid_roles(words)
 }
 
-/// Makes a one-use join token for a server with `roles` (from
-/// [`valid_roles`]) and returns it. Only its digest is stored. Pass the
-/// write transaction.
 pub async fn create_token(
     conn: &mut PgConnection,
     roles: &[Role],
@@ -125,8 +103,7 @@ pub async fn create_token(
 ) -> Result<String, JoinError> {
     let words: Vec<&str> = roles.iter().map(|r| r.as_str()).collect();
     let roles = valid_roles(&words)?;
-    // Expired tokens, used or not, are of no more use: each new one clears
-    // them out, so the table holds at most an hour's worth.
+    // Each new token clears expired ones, so the table holds at most an hour's worth.
     sqlx::query("DELETE FROM join_tokens WHERE expires_at <= $1")
         .bind(now)
         .execute(&mut *conn)
@@ -147,13 +124,7 @@ pub async fn create_token(
     Ok(token)
 }
 
-/// Takes a server out: it gives up its node index (which is remembered, for
-/// its machine joining again), its agent tokens stop working, the builds it
-/// claimed fail (its services' running deployments keep serving), and no
-/// service names it among its nodes any more (a service that named only it
-/// may then use every node). Returns the ids of the agent tokens
-/// it revoked, whose open lines the caller hangs up once it commits. Pass
-/// a write transaction.
+// The caller hangs up the returned tokens' open lines once it commits.
 pub async fn delete(
     conn: &mut PgConnection,
     id: Uuid,
@@ -207,9 +178,6 @@ pub async fn delete(
     Ok(revoked)
 }
 
-/// The live server whose agent token `headers` carry as a bearer token;
-/// `None` for no token, an unknown or revoked one, one bound to no server,
-/// or a deleted server.
 pub async fn server_for(headers: &HeaderMap, store: &Store) -> Result<Option<Server>, JoinError> {
     let Some(token) = bearer(headers) else {
         return Ok(None);
@@ -225,15 +193,12 @@ pub async fn server_for(headers: &HeaderMap, store: &Store) -> Result<Option<Ser
         .filter(|s| s.deleted_at.is_none()))
 }
 
-/// The bearer token `headers` carry: `Authorization: Bearer <token>`, the
-/// scheme in any case, the token trimmed. `None` without one.
 pub fn bearer(headers: &HeaderMap) -> Option<&str> {
     let value = headers.get(AUTHORIZATION)?.to_str().ok()?;
     let (scheme, token) = value.split_once(' ')?;
     scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
 }
 
-/// `POST /agent/join`.
 pub fn routes() -> Router<AppState> {
     Router::new().route("/agent/join", post(handler::serve))
 }

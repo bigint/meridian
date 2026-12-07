@@ -4,10 +4,6 @@ import { queries } from "@/lib/api/queries";
 import type { Filters } from "./filters";
 import type { Row } from "./model";
 
-// A run: the filters and the range it reads, in Unix seconds.
-// relative is the preset's length when the range ends now; a custom range
-// stays put. at is when it was asked for (in milliseconds): asking again is
-// a new run, even over the same range.
 export type Run = {
   filters: Filters;
   from: number;
@@ -21,23 +17,17 @@ const PAGE = 100;
 type Older = {
   key: string;
   rows: Row[];
-  // The cursor for the next older page; null once the range's start is
-  // reached, undefined while only the first page is in.
   cursor: string | null | undefined;
   oldest?: number;
   state: "idle" | "loading" | "failed";
 };
 
-// useResults reads a run's first page, then older pages as the table
-// scrolls. A new run starts over.
 export const useResults = (projectId: string, run: Run | null) => {
   const body = run
     ? { ...run.filters, from: run.from, to: run.to, limit: PAGE }
     : { source: "logs" as const, from: 0, to: 0, limit: PAGE };
   const asked = JSON.stringify(body);
-  // The run's key takes in when it was asked for, so the same filters over
-  // the same range, run again, starts over. The request itself is the same,
-  // so the cache has its key already and is told to read again.
+  // The key includes when it was asked, so rerunning the same filters starts over.
   const key = `${asked}\n${run?.at ?? 0}`;
   const first = useQuery({
     ...queries.runQuery(projectId, body),
@@ -60,8 +50,6 @@ export const useResults = (projectId: string, run: Run | null) => {
   });
   const [held, setOlder] = useState<Older>(fresh);
   const older = held.key === key ? held : fresh();
-  // While the answer is being read again, the one on screen is the last
-  // run's: nothing is added to it.
   const current =
     first.isPlaceholderData || first.isFetching ? undefined : first.data;
   const cursor = older.cursor === undefined ? current?.before : older.cursor;
@@ -127,7 +115,6 @@ export const useResults = (projectId: string, run: Run | null) => {
     rows,
     answer: first.data,
     more: !!cursor,
-    // The oldest time the range reaches, once its start is.
     oldest: current && !cursor ? (older.oldest ?? current.oldest) : undefined,
     olderState: older.state,
     loadOlder

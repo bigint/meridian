@@ -1,7 +1,4 @@
-//! The history's schema and how long it keeps data. Migrations are applied
-//! in order, each statement by itself, and recorded in `meridian_schema`
-//! once their last statement has run; a migration that stopped halfway runs
-//! again whole, which its `IF NOT EXISTS` statements allow.
+//! A migration that stopped halfway runs again whole, which `IF NOT EXISTS` allows.
 
 use std::collections::HashSet;
 
@@ -13,14 +10,12 @@ use super::{
     TABLE_HTTP, TABLE_LOGS, TABLES, scrub, set,
 };
 
-/// One file of the schema.
 struct Migration {
     version: u32,
     name: &'static str,
     sql: &'static str,
 }
 
-/// The schema, oldest first.
 const MIGRATIONS: [Migration; 3] = [
     Migration {
         version: 1,
@@ -39,13 +34,8 @@ const MIGRATIONS: [Migration; 3] = [
     },
 ];
 
-/// The longest raw host and container metrics are kept: the `_1m` tables
-/// keep them longer.
 const RAW_METRICS_DAYS: i64 = 7;
 
-/// How many days `table` keeps, as retention sets it: events their days,
-/// raw metrics the lesser of a week and the metrics days, the `_1m` tables
-/// the metrics days.
 pub fn kept_days(table: &str, retention: Retention) -> i64 {
     match table {
         TABLE_LOGS | TABLE_HTTP => retention.event_days,
@@ -57,8 +47,6 @@ pub fn kept_days(table: &str, retention: Retention) -> i64 {
 }
 
 impl Client {
-    /// Applies the migrations `conn`'s database hasn't had, and says
-    /// whether there were any.
     pub(super) async fn migrate(&self, conn: &Conn) -> Result<bool, ClickHouseError> {
         #[derive(Deserialize)]
         struct Applied {
@@ -102,14 +90,7 @@ impl Client {
         Ok(migrated)
     }
 
-    /// Sets each table's TTL to its [`kept_days`], then drops the days that
-    /// are already past it. The TTL alone frees nothing now: ClickHouse
-    /// drops what expired only as it merges, without rewriting parts, and a
-    /// past day's partition is merged already, its parts keeping the TTL
-    /// they were written with. So after a shorter retention the old days
-    /// would stay on disk, and readable, until the old TTL ran out. Dropping
-    /// them only reclaims that space sooner, so a day that can't be dropped
-    /// is logged and left to its old TTL.
+    /// The TTL frees past days only on merge, so they are dropped to reclaim space now.
     pub(super) async fn retain(
         &self,
         conn: &Conn,
@@ -134,15 +115,7 @@ impl Client {
         Ok(())
     }
 
-    /// Drops `table`'s days whose every row is older than `days` before
-    /// now, as the TTL counts. Tables are partitioned by day, so each is
-    /// one cheap `DROP PARTITION`, however many rows it holds. A part's
-    /// `max_time` is its newest `ts`, an instant, so no time zone shifts
-    /// which days go. A part ClickHouse knows no times for has a zero
-    /// `max_time`, which would read as long expired, so a day with one is
-    /// never dropped: it is left to its TTL. What fails is logged:
-    /// ClickHouse may refuse a day over its `max_partition_size_to_drop`, or
-    /// a login without the grant.
+    /// A part with a zero `max_time` has no known times, so its day is never dropped.
     async fn drop_expired(&self, conn: &Conn, table: &'static str, days: i64) {
         #[derive(Deserialize)]
         struct Day {

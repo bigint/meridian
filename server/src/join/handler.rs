@@ -1,10 +1,3 @@
-//! `POST /agent/join`, which `install.sh` calls with the join token from the
-//! line Meridian showed. Answers as JSON: 200 with the server's place, 400
-//! for a body that can't be read or a tailnet name or Tailscale node ID
-//! that doesn't parse, 410 for a used or expired token, and 409 for a
-//! machine already joined from another Tailscale node or still reporting,
-//! or no node index left.
-
 use axum::body::{Body, to_bytes};
 use axum::extract::State;
 use axum::http::{StatusCode, header};
@@ -16,10 +9,8 @@ use serde::Serialize;
 use super::{JoinError, join};
 use crate::api::AppState;
 
-/// The most of a join body that is read.
 const MAX_BODY: usize = 16 << 10;
 
-/// `POST /agent/join`.
 pub async fn serve(State(state): State<AppState>, body: Body) -> Response {
     let Some(request) = read(body).await else {
         return answer(
@@ -51,7 +42,6 @@ pub async fn serve(State(state): State<AppState>, body: Body) -> Response {
     }
 }
 
-/// The body as a join request, when it is one that names a token.
 async fn read(body: Body) -> Option<JoinRequest> {
     let bytes = to_bytes(body, MAX_BODY).await.ok()?;
     serde_json::from_slice::<JoinRequest>(&bytes)
@@ -73,7 +63,6 @@ fn refuse(status: StatusCode, err: &JoinError) -> Response {
     )
 }
 
-/// `value` as JSON: how the agents' endpoints answer.
 pub fn answer<T: Serialize>(status: StatusCode, value: &T) -> Response {
     match serde_json::to_vec(value) {
         Ok(body) => (status, [(header::CONTENT_TYPE, "application/json")], body).into_response(),

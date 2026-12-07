@@ -1,5 +1,3 @@
-//! A service's deployments, and one deployment's build log.
-
 use axum::Json;
 use axum::extract::State;
 use time::OffsetDateTime;
@@ -12,11 +10,8 @@ use crate::auth::display_name;
 use crate::deployments::{self, Kind, Status};
 use crate::service;
 
-/// How many deployments a service's list shows.
 const LIST_LIMIT: i64 = 50;
 
-/// A deployment as the list reads it, with its actor's name and email
-/// address.
 #[derive(sqlx::FromRow)]
 struct Row {
     id: Uuid,

@@ -1,7 +1,4 @@
-//! A service's public domains. Any domain can be added: one in a zone the
-//! Cloudflare token sees gets Meridian's CNAME to the tunnel; any other is
-//! served with no record, for someone else to send to the tunnel (a
-//! Cloudflare for SaaS custom hostname).
+//! A domain outside the token's zones is served with no record, for someone else to send to the tunnel.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -13,7 +10,6 @@ use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::form::FieldErrors;
 use crate::{service, store};
 
-/// The longest name DNS allows, and the longest label in one.
 const MAX_NAME: usize = 253;
 const MAX_LABEL: usize = 63;
 
@@ -23,8 +19,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(remove_service_domain))
 }
 
-/// `raw` as a domain is kept: lower case, without a scheme, a trailing slash
-/// or a trailing dot. `None` when it isn't a domain name.
 fn normal_domain(raw: &str) -> Option<String> {
     let lower = raw.trim().to_lowercase();
     let bare = lower.strip_prefix("https://").unwrap_or(&lower);
@@ -70,8 +64,7 @@ async fn add_service_domain(
     }
     let name = normal_domain(&input.name)
         .ok_or_else(|| refused("isn't a domain name, such as shop.example.com"))?;
-    // A service served on Meridian's own name would sit on its origin, beside
-    // the session cookie.
+    // A service on Meridian's own name would sit on its origin, beside the session cookie.
     if state
         .config
         .url
@@ -95,8 +88,7 @@ async fn add_service_domain(
 
     let now = store::now();
     let mut tx = state.store.write().await?;
-    // The checks above ran outside this transaction: another add of the
-    // name, or the service's deletion, may have landed since.
+    // The checks above ran outside this transaction, so another add or a delete may have landed since.
     let inserted = sqlx::query(
         "INSERT INTO service_domains (service_id, name, created_at) VALUES ($1, $2, $3)",
     )

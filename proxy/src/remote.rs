@@ -1,9 +1,3 @@
-//! Remote routes: where the hosts served on other nodes go.
-//!
-//! Every node runs a connector of one shared Cloudflare Tunnel, so a request
-//! can reach any node. One whose service runs elsewhere is sent on to that
-//! node's proxy, at its mesh listener. The routes are replaced as a whole.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -24,8 +18,6 @@ impl Remote {
         Self::default()
     }
 
-    /// Replaces every route. Hosts are normalized; a host with no address is
-    /// dropped.
     pub fn set(&self, routes: Routes) {
         let routes: Routes = routes
             .into_iter()
@@ -36,13 +28,11 @@ impl Remote {
         self.routes.store(Arc::new(routes));
     }
 
-    /// Every route.
     pub fn routes(&self) -> Routes {
         Routes::clone(&self.routes.load())
     }
 
-    /// The address for `host`, taking each in turn, and the one after it to
-    /// fail over to when there is another.
+    /// Takes each address in turn, with the next one to fail over to.
     pub fn pick(&self, host: &str) -> Option<(String, Option<String>)> {
         let routes = self.routes.load();
         let addrs = routes.get(&normalize_host(host))?;

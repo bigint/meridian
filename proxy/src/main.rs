@@ -1,5 +1,3 @@
-//! The proxy, Meridian's reverse proxy.
-
 mod access_log;
 mod cli;
 mod control;
@@ -29,7 +27,6 @@ use crate::cli::{Cli, Command};
 use crate::stdout::Stdout;
 use meridian_proto::runtime::{LogFormat, init_tracing_to, report, shutdown_signal, version};
 
-/// How long the last log lines get to reach stdout on the way out.
 const STDOUT_FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[global_allocator]
@@ -51,8 +48,6 @@ fn main() -> ExitCode {
     }
 }
 
-/// `meridian-proxy run`: logs on stdout beside the access log, and shuts
-/// down gracefully on SIGINT or SIGTERM.
 fn serve() -> ExitCode {
     let stdout = match Stdout::start() {
         Ok(stdout) => stdout,
@@ -97,13 +92,11 @@ fn serve() -> ExitCode {
     code
 }
 
-/// `meridian-proxy hold`: waits for SIGINT or SIGTERM.
 async fn hold() -> anyhow::Result<()> {
     shutdown_signal().context("listen for signals")?.await;
     Ok(())
 }
 
-/// Runs a client command on a single-threaded runtime.
 fn block_on(command: impl Future<Output = anyhow::Result<()>>) -> anyhow::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

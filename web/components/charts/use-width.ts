@@ -1,8 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { W } from "./draw";
 
-// useWidth is an element's width in px, kept up to date as it resizes: 600
-// (the viewBox's) until it has been measured.
 export const useWidth = <T extends HTMLElement>() => {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(W);

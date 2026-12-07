@@ -2,16 +2,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { openLive } from "@/lib/live";
 
-// The least time between two refreshes, and the fallback that catches what
-// no event announces, such as an agent going silent.
+// Also the fallback for changes no event announces, like an agent going silent.
 const GAP = 3_000;
 const FALLBACK = 30_000;
 
-// Asks the API again for what the page shows when the hub says something
-// changed (a snapshot, a sync, a deploy's run). Only the reads on screen go
-// out, and never a log view's or a history read's (see queries). What is
-// typed in forms stays.
-// A hidden tab waits until it is shown again.
 export const AutoRefresh = () => {
   const client = useQueryClient();
   useEffect(() => {

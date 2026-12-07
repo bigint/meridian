@@ -22,10 +22,6 @@ const LABEL_KEYS = [
   ["role", "Role", "All roles"]
 ] as const;
 
-// One filter of the map's bar: a select whose first option, for no filter,
-// names what it filters, and whose chosen option says what it is ("Region:
-// sgp"), so it needs no label beside it. It shows only when there is a
-// choice to make, or a filter to undo, and stands out while set.
 const Pick = ({
   name,
   noun,
@@ -63,8 +59,7 @@ const Pick = ({
   );
 };
 
-// The map: where every server is, and whether its agent is heard. Servers
-// only: services are never read here, however many there are.
+// Servers only: services are never read here.
 export const MapView = () => {
   useCrumbs([{ label: "Map", href: "/map" }]);
   const search = useSearchParams();

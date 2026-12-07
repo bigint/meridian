@@ -11,7 +11,6 @@ const OPTIONS: { name: string; value: Theme; icon: IconName }[] = [
   { name: "Dark", value: "dark", icon: "dark" }
 ];
 
-// saveTheme applies the choice to the page and remembers it in a cookie.
 const saveTheme = (value: Theme) => {
   const root = document.documentElement;
   if (value === null) {
@@ -25,16 +24,12 @@ const saveTheme = (value: Theme) => {
   }
 };
 
-// chosen is the theme on <html data-theme>, which public/theme.js sets from
-// the cookie before the page paints, or null for the system's.
+// public/theme.js sets it from the cookie before the page paints.
 const chosen = (): Theme => {
   const value = document.documentElement.dataset.theme;
   return value === "light" || value === "dark" ? value : null;
 };
 
-// System, light or dark. The page's color-scheme decides every colour (see
-// app.css); a cookie remembers the choice so the next load paints it with no
-// flash. System clears both and follows the operating system again.
 export const ThemeSwitch = () => {
   const [theme, setTheme] = useState(chosen);
 

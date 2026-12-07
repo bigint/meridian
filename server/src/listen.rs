@@ -1,7 +1,4 @@
-//! Serves the router on a listener with the limits `axum::serve` can't set:
-//! a client gets 10 seconds to send a request's headers, and at shutdown the
-//! requests still running are cut off once the drain's time is up, before
-//! the store closes under them.
+//! Sets what `axum::serve` can't: a header read timeout and a hard cut-off after the drain.
 
 use std::time::Duration;
 
@@ -16,15 +13,11 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tower::ServiceExt as _;
 
-/// How long a client has to send a request's headers, the first or the
-/// next on a keep-alive connection; an idle one is closed after it.
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
-/// The pause after a failed accept, most likely out of file descriptors.
+// Most likely out of file descriptors.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
-/// Serves `app` on `listener` until `stop`, then lets the requests in
-/// flight finish for up to `grace` and cuts off the rest. Upgraded
-/// connections (`WebSocket`s) are their handlers' to close, not the drain's.
+// Upgraded connections (WebSockets) are their handlers' to close, not the drain's.
 pub async fn serve(listener: TcpListener, app: Router, stop: CancellationToken, grace: Duration) {
     // HTTP/1 only: Tailscale Funnel, Vite's dev proxy and the probes speak it.
     let mut builder = http1::Builder::new();

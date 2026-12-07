@@ -1,7 +1,3 @@
-//! The summary: a scope's headline tiles over a range, each with the same
-//! figure over the range before and a sparkline. The tiles are read at once,
-//! each its three reads in turn.
-
 use futures_util::future::try_join_all;
 
 use super::metrics::Metric;
@@ -12,11 +8,8 @@ use crate::api::model::{HistoryRange, HistorySummary, HistoryTile, HistoryWarnin
 use crate::clickhouse::{Client, Retention};
 use crate::store::Store;
 
-/// How many points a tile's sparkline has.
 const SPARK_POINTS: i64 = 30;
 
-/// The tiles, in order, and the metric each reads. Requests and egress are
-/// totals; the error rate, p95, CPU and memory are over the whole range.
 const TILES: [(TileKey, Metric); 6] = [
     (TileKey::Requests, Metric::RequestsCount),
     (TileKey::ErrorRate, Metric::ErrorRate),
@@ -26,7 +19,6 @@ const TILES: [(TileKey, Metric); 6] = [
     (TileKey::Egress, Metric::Egress),
 ];
 
-/// Reads a scope's tiles over `range`, the tiles at once.
 pub async fn summary(
     clickhouse: &Client,
     store: &Store,
@@ -65,9 +57,6 @@ pub async fn summary(
     })
 }
 
-/// One tile: its figure over the range, as far as its table keeps it, the
-/// figure over the range before, and its sparkline over the same part of the
-/// range as the figure. Gives what was shortened, too.
 async fn tile(
     clickhouse: &Client,
     store: &Store,
@@ -81,8 +70,7 @@ async fn tile(
     let spark = span / SPARK_POINTS;
     let (start, shortened) = shorten_secs(&[read.table], window.from, now, spark, retention);
     let value = single(clickhouse, read, start, window.to, true).await?;
-    // The range before only when the table still keeps all of it: a part
-    // of it would make a false change.
+    // Only when the table keeps all of it: a part would show a false change.
     let kept = now - kept_days(read.table, retention) * 86_400;
     let previous = if window.from - span >= kept {
         single(clickhouse, read, window.from - span, window.from, false).await?
@@ -112,11 +100,7 @@ async fn tile(
     Ok((tile, shortened))
 }
 
-/// A metric over `[from, to)` as one figure: one step the whole range, so
-/// host and container values are averaged over the minutes and a replica
-/// replaced in the range counts once. With no rows at all a counter is 0
-/// when `zero` says so, else `None`: the range before, with nothing kept,
-/// has no figure to compare with.
+/// With no rows, a counter is 0 only when `zero` says so: a range before with nothing kept has no figure.
 async fn single(
     clickhouse: &Client,
     read: Read,

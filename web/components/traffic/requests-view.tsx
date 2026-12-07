@@ -19,34 +19,25 @@ import { useRequests } from "./use-requests";
 
 type LogView = components["schemas"]["LogView"];
 
-// A 422's own sentence, when the stored requests can't be read.
 const problemOf = (error: unknown): string | null => {
   return isStatus(error, 422) && error instanceof ApiError
     ? error.message
     : null;
 };
 
-// Requests: one list, newest first. Each request the proxy serves streams in
-// at the top as it happens; the requests ClickHouse keeps page in below,
-// back to the oldest it keeps. A request shows once, whichever way it came,
-// and a forwarded one shows as the node that served it.
 export const RequestsView = ({
   view,
   error,
   onRetry,
   names
 }: {
-  // The live stream's grant and sources; undefined while it loads.
   view: LogView | undefined;
-  // Why reading the stream's grant failed, and asking again.
   error?: unknown;
   onRetry?: () => void;
-  // Service names by id, to say "web" for the proxy's "svc-<id>".
   names: ReadonlyMap<string, string>;
 }) => {
   const { rows, first, refused, tail } = useRequests({ view });
   const live = tail.status;
-  // When Pause was pressed, for the pill.
   const [paused, setPaused] = useState<number | null>(null);
   const pause = () => {
     setPaused(Date.now());
@@ -58,10 +49,9 @@ export const RequestsView = ({
   };
   const [only, setOnly] = useState<Class>("all");
   const [query, setQuery] = useState("");
-  // Typing stays quick: the table catches up with the filter after it.
+  // Typing stays quick: the table catches up after.
   const needle = useDeferredValue(query).trim().toLowerCase();
 
-  // How many of each class.
   const counts = useMemo(() => {
     const counts = new Map<Class, number>();
     for (const r of rows) {
@@ -115,7 +105,6 @@ export const RequestsView = ({
   const nameOf = useCallback(
     (r: Request) => {
       const name = r.serviceId != null ? names.get(r.serviceId) : undefined;
-      // A service this page has no name for is shown by its id, short.
       if (name != null) return name;
       return r.serviceId != null
         ? `service #${shortId(r.serviceId)}`
@@ -124,7 +113,6 @@ export const RequestsView = ({
     [names]
   );
 
-  // Each server's country by its name, for the flag beside Served by.
   const servers = useQuery(queries.servers());
   const countries = useMemo(
     () =>

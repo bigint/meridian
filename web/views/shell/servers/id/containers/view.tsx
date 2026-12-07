@@ -14,8 +14,6 @@ import { sentenceCase } from "@/lib/text";
 import { shortId } from "@/lib/uuid";
 import { useServer, useServerCrumbs } from "../frame";
 
-// A server's containers, live: the host's figures now, then every
-// container Meridian deployed, with its own and its CPU over the range.
 export const ServerContainersView = () => {
   const server = useServer();
   useServerCrumbs({ label: "Containers" });
@@ -30,7 +28,6 @@ export const ServerContainersView = () => {
     })
   );
 
-  // The CPU line of a container, by the first 12 characters of its ID.
   const trendOf = (containerId: string) =>
     replicas.data?.series.find(
       (l) => l.group?.split("/")[1] === containerId.slice(0, 12)
@@ -93,8 +90,6 @@ export const ServerContainersView = () => {
                           </>
                         )}
                       </div>
-                      {/* The long container name Meridian gives it, cut short with the
-                          full name in its tooltip. */}
                       <div className="text-xs text-ink-faint">
                         <Truncate text={p.name} mono className="max-w-56" />
                       </div>

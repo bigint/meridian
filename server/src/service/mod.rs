@@ -1,7 +1,3 @@
-//! What a service is: its settings, checked, and its variables, sealed. The
-//! settings are stored as JSON in `services.settings` (and `draft`), and each
-//! deployment keeps a copy in `deployments.settings`.
-
 mod credentials;
 mod row;
 mod variables;
@@ -26,33 +22,20 @@ pub use self::variables::{
 };
 pub use self::watch::watches;
 
-/// The default port a service listens on.
 pub const DEFAULT_PORT: i64 = 8080;
 
-/// The longest Dockerfile path, branch name or watch path kept, in bytes.
 const MAX_PATH: usize = 255;
-/// The most watch paths a service keeps.
 const MAX_WATCH_PATHS: usize = 100;
 
-/// How long a new container has to pass its health check, in seconds, unless
-/// the service says otherwise: enough for most apps to start. One that runs
-/// long migrations, or warms up a JVM, before it listens sets more. Kept
-/// short because a node applies its units one at a time: a new container
-/// that runs but never answers, such as one listening on the wrong port,
-/// holds up every other service's deploys on the node for this long. One
-/// that exits or restarts fails at once.
+/// Kept short: a node applies units one at a time, so a container that never answers holds up the node.
 const DEFAULT_HEALTH_TIMEOUT: i64 = 60;
-/// The longest health check timeout a service may set, in seconds.
 const MAX_HEALTH_TIMEOUT: i64 = node::MAX_HEALTH_TIMEOUT.as_secs().cast_signed();
-/// The memory limits a service may set, in MiB: from Docker's least to 1 TiB.
+/// In MiB: Docker's least to 1 TiB.
 const MEMORY_MIB: std::ops::RangeInclusive<i64> = 6..=1 << 20;
-/// The CPU limits a service may set, in thousandths of a core: from
-/// Docker's least, a hundredth, to 1000 cores.
+/// In thousandths of a core: Docker's least, a hundredth, to 1000 cores.
 const CPU_MILLICORES: std::ops::RangeInclusive<i64> = 10..=1_000_000;
 
 /// A service's settings, as the UI edits them and a deployment keeps them.
-/// Unset commands, health path and volume path, and no watch paths, are
-/// left out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = ServiceSettings)]
 pub struct Settings {
@@ -64,39 +47,28 @@ pub struct Settings {
     #[schema(nullable = false)]
     pub start_command: Option<String>,
     pub port: i64,
-    /// The path a new container must answer 2xx or 3xx at, asked for the
-    /// service's public domain, before it takes traffic; none waits only
-    /// for its port to take connections.
+    /// Path a new container must answer 2xx or 3xx at before it takes traffic; none waits for its port.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub health_path: Option<String>,
-    /// How long a new container has to pass its health check, in seconds:
-    /// 1 to 600.
+    /// Seconds a new container has to pass its health check: 1 to 600.
     pub health_timeout: i64,
     pub restart: Restart,
     pub auto_deploy: bool,
-    /// Where the service's volume is mounted in its container: an absolute
-    /// path, if it has one; with one the service runs on one node, the
-    /// first it names, where its data lives.
+    /// Absolute mount path of the service's volume; with one it runs on one node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub volume_path: Option<String>,
-    /// The most memory each of its containers may use, in MiB; 0 for no
-    /// limit.
+    /// Memory limit per container, in MiB; 0 for none.
     pub memory_mib: i64,
-    /// The most CPU each of its containers may use, in thousandths of a
-    /// core (500 is half a core); 0 for no limit.
+    /// CPU limit per container, in thousandths of a core; 0 for none.
     pub cpu_millicores: i64,
-    /// For a repository service: gitignore-style patterns, `!` before one
-    /// to exclude, of the files a push must change to deploy. Empty is
-    /// every file under the root directory.
+    /// Gitignore-style patterns a push must change to deploy, `!` to exclude; empty is the whole root directory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub watch_paths: Vec<String>,
 }
 
-/// Where a service's image comes from: a GitHub repository's branch that
-/// Meridian builds, or an image someone else built. The parts that don't
-/// apply are left out.
+/// A GitHub branch Meridian builds, or an image built elsewhere; parts that don't apply are left out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[schema(as = ServiceSource)]
 pub struct Source {
@@ -109,13 +81,11 @@ pub struct Source {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub branch: Option<String>,
-    /// The directory to build in; none is the repository's root.
+    /// The directory to build in; none is the repository root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub root_dir: Option<String>,
-    /// The Dockerfile to build with, relative to `root_dir`, which stays the
-    /// build's context; none is `Dockerfile` there when it has one, else
-    /// Railpack.
+    /// Relative to `root_dir`; none uses its `Dockerfile` if there is one, else Railpack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub dockerfile_path: Option<String>,
@@ -126,21 +96,16 @@ pub struct Source {
 }
 
 impl Source {
-    /// Whether `other` names the same repository and branch, so a head read
-    /// from one is the other's.
     pub fn same_branch(&self, other: &Self) -> bool {
         self.repo == other.repo && self.branch == other.branch
     }
 
-    /// The image an image service runs; none for a repository service.
     pub fn image(&self) -> Option<&str> {
         self.image
             .as_deref()
             .filter(|_| self.kind == SourceKind::Image)
     }
 
-    /// The repository, `owner/name`, and branch a repository service
-    /// builds; none for an image service.
     pub fn branch(&self) -> Option<(&str, &str)> {
         if self.kind != SourceKind::Repo {
             return None;
@@ -149,13 +114,12 @@ impl Source {
     }
 }
 
-/// What kind of source a service has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum SourceKind {
-    /// A GitHub repository's branch, which Meridian builds.
+    /// A GitHub branch, which Meridian builds.
     Repo,
-    /// An image someone else built.
+    /// An image built elsewhere.
     Image,
 }
 
@@ -168,8 +132,6 @@ pub struct Restart {
     pub max_retries: i64,
 }
 
-/// Whether `name` may name a service or a project: lower case letters,
-/// digits and dashes, starting with a letter, at most 31 long.
 pub fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(|c| c.is_ascii_lowercase())
@@ -177,8 +139,6 @@ pub fn valid_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// Whether `name` may name a variable: letters, digits and underscores, not
-/// starting with a digit.
 pub fn valid_variable_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
@@ -187,7 +147,6 @@ pub fn valid_variable_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Whether `repo` is `owner/name`.
 fn valid_repo(repo: &str) -> bool {
     let part = |p: &str| {
         !p.is_empty()
@@ -199,7 +158,6 @@ fn valid_repo(repo: &str) -> bool {
 }
 
 impl Settings {
-    /// A new service's settings for a source of `kind`.
     pub fn defaults(kind: SourceKind) -> Self {
         Self {
             source: Source {
@@ -227,13 +185,6 @@ impl Settings {
         }
     }
 
-    /// What, if anything, is wrong with these settings, keyed by the name
-    /// of the setting's field in the API (`repo`, `branch`, `root_dir`,
-    /// `dockerfile_path`, `image`, `port`, `health_path`, `health_timeout`,
-    /// `max_retries`, `volume_path`, `memory_mib`, `cpu_millicores`,
-    /// `watch_paths`).
-    /// The source's kind and the restart policy are the API's words,
-    /// checked as it reads them.
     pub fn validate(&self) -> Result<(), FieldErrors> {
         let mut bad = FieldErrors::new();
         let source = &self.source;
@@ -309,24 +260,18 @@ impl Settings {
         bad.into_result()
     }
 
-    /// Whether going from `self` to `next` needs a new image, not only a new
-    /// container from the same image.
     pub fn needs_build(&self, next: &Self) -> bool {
         self.source != next.source
             || self.build_command != next.build_command
             || self.start_command != next.start_command
     }
 
-    /// Whether the service has a volume, so it runs on one node.
     pub fn has_volume(&self) -> bool {
         self.volume_path.is_some()
     }
 }
 
-/// What is wrong with a volume's mount path, if anything: it is an
-/// absolute path other than `/`, without `..`, of letters, digits and
-/// `/._-` (a colon or a comma would break the container's mount option), at
-/// most 255 bytes.
+/// A colon or a comma would break the container's mount option.
 fn check_volume_path(path: &str) -> Result<(), &'static str> {
     if !path.starts_with('/') {
         return Err("starts with /");
@@ -349,9 +294,6 @@ fn check_volume_path(path: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// What is wrong with a service's watch paths, if anything: at most
-/// [`MAX_WATCH_PATHS`], none blank, trimmed, longer than [`MAX_PATH`], or
-/// using gitignore syntax they don't have (see `watch`).
 fn check_watch_paths(paths: &[String]) -> Result<(), &'static str> {
     if paths.len() > MAX_WATCH_PATHS {
         return Err("are at most 100");
@@ -373,8 +315,6 @@ fn check_watch_paths(paths: &[String]) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Whether a relative directory, once `.` and `..` are resolved, climbs out
-/// of where it starts.
 fn leaves_root(dir: &str) -> bool {
     let mut depth = 0usize;
     for part in dir.split('/') {
@@ -390,8 +330,7 @@ fn leaves_root(dir: &str) -> bool {
     false
 }
 
-/// Whether an image reference names a tag or a digest. A colon before the
-/// last slash is a registry's port, not a tag.
+/// A colon before the last slash is a registry's port, not a tag.
 pub fn has_tag(reference: &str) -> bool {
     if reference.contains('@') {
         return true;

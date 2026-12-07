@@ -1,6 +1,4 @@
-//! What every handler and background task shares: the configuration, the
-//! store, the vault, sign-in, and the hub, clients and queues. Every field
-//! is cheap to clone (an `Arc` inside), so the state is cloned per request.
+//! Every field is cheap to clone (an `Arc` inside), so the state is cloned per request.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +15,6 @@ use crate::store::Store;
 use crate::vault::Vault;
 use crate::web::Files;
 
-/// How long an outbound HTTP request (GitHub, Cloudflare) may take in all.
 pub const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
@@ -26,36 +23,23 @@ pub enum StateError {
     Http(#[source] reqwest::Error),
 }
 
-/// The application state.
 #[derive(Clone)]
 pub struct AppState {
     pub config: Arc<Config>,
     pub store: Store,
-    /// Seals and opens secrets.
     pub vault: Vault,
     pub auth: Auth,
-    /// The outbound HTTP client (rustls with aws-lc-rs), with [`HTTP_TIMEOUT`].
     pub http: reqwest::Client,
-    /// The live hub.
     pub live: Hub,
-    /// The snapshot queue.
     pub ingest: ingest::Queue,
-    /// The Cloudflare reconciler.
     pub cloudflare: Reconciler,
-    /// ClickHouse, for history.
     pub clickhouse: clickhouse::Client,
-    /// The process's GitHub client.
     pub git: GitHub,
-    /// The built web app, when `MERIDIAN_WEB_DIR` names one.
     pub web: Option<Files>,
-    /// When this process started serving, its store migrated: no node
-    /// could reach Meridian before, so a live node's silence, and a
-    /// deployment's wait, count from no earlier than this (see `desired`).
     pub started: desired::Started,
 }
 
 impl AppState {
-    /// The state for `config` over an open `store`.
     pub fn new(
         config: Config,
         store: Store,
@@ -90,8 +74,6 @@ impl AppState {
         })
     }
 
-    /// Tells open pages that something they show moved, and the Cloudflare
-    /// reconciler that a service may have been placed, moved or removed.
     pub fn changed(&self) {
         self.live.changed();
         self.cloudflare.kick();

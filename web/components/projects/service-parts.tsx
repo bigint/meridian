@@ -4,15 +4,11 @@ import { isBusy } from "@/lib/states";
 import type { ServiceSummary } from "./data";
 import { serviceLook } from "./data";
 
-// The picture a service wears: a database for one with a volume, else its
-// source's.
 export const serviceIcon = (service: ServiceSummary): IconName => {
   if (service.volume) return "database";
   return service.source.kind === "image" ? "image" : "repo";
 };
 
-// A service's state where only a mark fits: a spinning one while it
-// deploys, else a dot. Both say the state's word to screen readers.
 export const StateMark = ({ service }: { service: ServiceSummary }) => {
   const look = serviceLook(service.status);
   if (isBusy(service.status)) {

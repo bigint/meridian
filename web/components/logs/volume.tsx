@@ -18,8 +18,6 @@ const LEVELS: { key: string; label: string; tone: ChartTone }[] = [
   { key: "error", label: "Error", tone: "bad" }
 ];
 
-// The query's lines by level in each step of its histogram, the levels with
-// any lines in the range.
 export const levelSeries = (
   result: QueryResult
 ): {
@@ -43,7 +41,6 @@ export const levelSeries = (
   return { series, totals };
 };
 
-// The time now, to the minute: moves the hour's window along.
 const useMinute = (): number => {
   const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000));
   useEffect(() => {
@@ -56,11 +53,7 @@ const useMinute = (): number => {
   return minute;
 };
 
-// Log lines per minute over the last hour, by level, from the filters'
-// histogram, with the service's deploys in that hour marked.
-//
-// Its read, for the page to wait on: the chart sits above the lines, so it
-// landing late would push them down.
+// Exposed so the page waits on it: a late chart would push the lines down.
 export const useLogVolumeRead = (projectId: string, filters: Filters) => {
   const minute = useMinute();
   const to = (minute + 1) * 60;

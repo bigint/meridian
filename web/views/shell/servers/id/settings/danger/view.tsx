@@ -5,7 +5,6 @@ import { useAction } from "@/lib/api/action";
 import { removeServer } from "../../../changes";
 import { useServer, useServerCrumbs } from "../../frame";
 
-// A server's settings · Danger zone: taking it out of Meridian.
 export const ServerDangerView = () => {
   const server = useServer();
   useServerCrumbs(

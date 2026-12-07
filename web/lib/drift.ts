@@ -1,4 +1,3 @@
-// The drift states' words.
 export const LABELS: Record<string, string> = {
   in_sync: "In sync",
   missing: "Missing",
@@ -7,7 +6,6 @@ export const LABELS: Record<string, string> = {
   unknown: "Unknown"
 };
 
-// pathWith is a path with its query changed: undefined or "" drops a key.
 // Built as a string, so a query can never pick the link's host.
 export const pathWith = (
   path: string,

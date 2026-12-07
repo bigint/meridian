@@ -17,7 +17,6 @@ const CLASSES: {
   { label: "5xx", tone: "bad", test: (s) => s >= 500 }
 ];
 
-// The range's responses by status class.
 export const StatusCodes = ({ rows }: { rows: TopRow[] }) => {
   const total = rows.reduce((sum, r) => sum + r.requests, 0);
   const parts = CLASSES.map((c) => ({

@@ -15,13 +15,9 @@ const WEEK = 7 * 24 * 3600 * 1000;
 export const ms = (time: string | null | undefined): number | null =>
   time ? new Date(time).getTime() : null;
 
-// span says how long a stretch of milliseconds is, short: "47 s",
-// "2 m 31 s", "1 h 4 m".
 export const span = (millis: number): string =>
   duration(Math.max(millis, 0) / 1000);
 
-// ago says how long ago, short: "40 s ago", "18 min ago", "3 h ago",
-// "yesterday", "4 days ago".
 export const ago = (at: number, now: number): string => {
   const s = Math.max(Math.round((now - at) / 1000), 0);
   if (s < 60) return `${s} s ago`;
@@ -31,15 +27,11 @@ export const ago = (at: number, now: number): string => {
   return `${Math.floor(s / 86400)} days ago`;
 };
 
-// The deployment's tag, as the deploy markers write it: "api #42".
 export const tag = (d: RecentDeployment) =>
   `${d.service.name} #${shortId(d.id)}`;
 
 const finished = (d: RecentDeployment) => wentLive(d) || d.status === "failed";
 
-// The week's deployments: how many finished, how many of those went live,
-// which failed, the median from push to healthy (seconds), and how many
-// started each day (oldest first).
 export const week = (list: RecentDeployment[], now: number) => {
   const recent = list.filter((d) => (ms(d.created_at) ?? 0) > now - WEEK);
   const done = recent.filter(finished);
@@ -61,8 +53,6 @@ export const week = (list: RecentDeployment[], now: number) => {
   };
 };
 
-// The failed deployments that are still their service's newest: what the
-// attention list shows, with the deployment still serving, if any.
 export const stillFailed = (
   list: RecentDeployment[]
 ): { failed: RecentDeployment; serving?: RecentDeployment }[] => {
@@ -83,22 +73,16 @@ export const stillFailed = (
     }));
 };
 
-// How many of the newest steps fleetNow looks back over: two minutes of the
-// last hour's 30 s steps, as long as the server waits for a late server.
+// Two minutes of 30 s steps: as long as the server waits for a late server.
 const LOOKBACK = 4;
 
 export type FleetNow = {
-  // The step the figures are from (seconds), when memory picked it.
   at: number | null;
   cpu: number | null;
   memory: { used: number; total: number } | null;
 };
 
-// The fleet's CPU and memory now, both from one step: the newest of the last
-// few whose servers' memory adds up to the most. A step still waiting for
-// some servers' rows holds only theirs, so its total (and its used memory
-// and CPU) would read low; the servers' total memory says which steps are
-// whole. Without memory, CPU is the newest step that has it.
+// A step still waiting on some servers reads low, so take the one with the most total memory.
 export const fleetNow = (data: HistorySeries | undefined): FleetNow | null => {
   if (!data) return null;
   const used = lineOf(data, "memory")?.points ?? [];

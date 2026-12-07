@@ -1,6 +1,3 @@
-//! `POST /agent/builds/claim`: the oldest queued deployment, for this
-//! builder.
-
 use std::collections::BTreeMap;
 
 use axum::Json;
@@ -16,11 +13,7 @@ use crate::service::Service;
 use crate::vault::Vault;
 use crate::{deployments, service, store};
 
-/// Moves the oldest queued deployment to building, for this builder: 200
-/// with the job, or 204 when nothing is queued. First it lets go of the
-/// builds this builder claimed before and is done with (see
-/// [`sweep::let_go`]), so one whose claim it never heard back from goes
-/// out again at once.
+/// Lets go of this builder's earlier claims first, so one whose answer it never got goes out again at once.
 pub(super) async fn claim(
     State(state): State<AppState>,
     builder: Builder,
@@ -48,8 +41,7 @@ pub(super) async fn claim(
     let (repo, commit, build_args) = match built {
         Ok(built) => built,
         Err(why) => {
-            // It can't build as made, and claiming it again won't change
-            // that: it fails, and the next claim takes the next one.
+            // Claiming it again won't change that, so it fails and the next claim takes the next one.
             tracing::warn!(deployment = %d.id, error = %why, "build variables");
             deployments::set_status(&mut *tx, d.id, Status::Failed, Some(&why), now).await?;
             tx.commit().await?;
@@ -83,10 +75,7 @@ pub(super) async fn claim(
     Ok(Json(job).into_response())
 }
 
-/// The variables a build sees, Railpack or Dockerfile: those the
-/// deployment was made with, and Meridian's names for the build on top of
-/// any the user set, as the container's environment has them. Says why when
-/// the variables can't be opened.
+/// Meridian's names win over any the user set, as in the container's environment.
 fn build_args(
     vault: &Vault,
     d: &Deployment,

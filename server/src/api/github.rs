@@ -1,7 +1,3 @@
-//! GitHub: the App Meridian reads repositories as (made by hand on GitHub,
-//! its keys pasted and kept, and forgotten), the accounts it is installed
-//! on, and the repositories and branches it can read.
-
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -49,10 +45,7 @@ async fn get_github(State(state): State<AppState>) -> Result<Json<GitHubStatus>,
     }))
 }
 
-/// A GitHub failure for the browser, with its message, which is written for
-/// people and holds no secret: 409 when the repository or branch isn't
-/// there or the App can't read it, which a person can fix; else 503, as
-/// GitHub isn't connected, didn't answer or refused.
+/// Its message is written for people and holds no secret.
 pub(super) fn github_failure(err: GitError) -> ApiError {
     match err.kind {
         GitErrorKind::NotFound => ApiError::message(StatusCode::CONFLICT, err.message),
@@ -95,8 +88,7 @@ async fn save_github_app(
             format!("GitHub refused this App ID and key: {}", err.message),
         ))
     })?;
-    // A secret of Meridian's own, which GitHub is told along with where to
-    // send: nobody has to type one.
+    // A secret of Meridian's own, told to GitHub, so nobody has to type one.
     let mut bytes = [0u8; 32];
     rand::fill(&mut bytes);
     let secret = hex::encode(bytes);

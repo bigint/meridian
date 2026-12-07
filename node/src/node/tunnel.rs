@@ -1,8 +1,3 @@
-//! The connector of Meridian's shared Cloudflare Tunnel, which every node
-//! that serves traffic runs beside the proxy. Cloudflare holds the tunnel's
-//! configuration, which sends every request to the proxy's tunnel listener on
-//! whichever node it reached.
-
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -18,35 +13,19 @@ use tokio_util::sync::CancellationToken;
 use super::docker::{DockerError, Engine, ImageRef, Limits, Restart, Spec, State, Summary};
 use super::proxy::NETWORK;
 
-/// The connector's image, by digest: it holds the tunnel's token.
+// Pinned by digest: it holds the tunnel's token.
 const IMAGE: &str = "cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254";
-/// Holds a hash of what the connector was made with, so a new token or
-/// image replaces it. Only a container carrying it is meridian-node's to remove.
+// Only containers carrying this label are ours to remove.
 const HASH_LABEL: &str = "meridian.tunnel.hash";
-/// Holds [`token_hash`] of the token the connector runs, which this node
-/// tells Meridian with the connector's id.
 const TOKEN_LABEL: &str = "meridian.tunnel.token";
-/// Over HTTP/2: QUIC needs UDP 7844 to Cloudflare's edge, which many
-/// networks drop, and cloudflared keeps retrying QUIC rather than falling
-/// back.
+// HTTP/2: QUIC needs UDP 7844, often blocked, and cloudflared never falls back.
 const COMMAND: [&str; 5] = ["tunnel", "--no-autoupdate", "--protocol", "http2", "run"];
-/// What cloudflared logs each time Cloudflare's edge takes one of its
-/// connections: from then on it serves.
 const REGISTERED: &str = "Registered tunnel connection";
-/// What cloudflared logs as it starts, before its connector id: the client
-/// id Cloudflare lists its connections under.
 const CONNECTOR_ID: &str = "Generated Connector ID: ";
-/// How many of a connector's last log lines are searched for [`REGISTERED`].
 const LOG_TAIL: u32 = 1000;
-/// How long a pass waits for a new connector to connect before it leaves
-/// the old one serving, for a later pass to replace.
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(20);
 const REGISTER_INTERVAL: Duration = Duration::from_secs(1);
-/// How long a connector has to stop before Docker kills it, whether
-/// meridian-node stops it or Docker does (shutting down, or the host
-/// rebooting): longer than cloudflared's own 30 s grace period for the
-/// requests in flight, so it finishes draining them rather than being
-/// killed as it does.
+// Longer than cloudflared's own 30 s drain grace period.
 const STOP_TIMEOUT: Duration = Duration::from_secs(35);
 
 #[derive(Debug, thiserror::Error)]
@@ -61,29 +40,15 @@ pub enum TunnelError {
     Cancelled,
 }
 
-/// A connector of meridian-node's that runs, as this node tells Meridian of
-/// it, and which run of its container that is: each start, Docker's own
-/// restarts included, is a new cloudflared run with a new connector id.
+// Each container start, Docker's restarts included, makes a new connector id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Running {
-    /// Docker's id for its container.
     pub container: String,
-    /// When its container last started, as Docker puts it.
     pub started_at: String,
     pub connector: Connector,
 }
 
-/// Runs the connector `tunnel` asks for, from [`IMAGE`], or removes meridian-node's
-/// connectors when there is no tunnel. The caller makes the proxy run first,
-/// so the connector always has somewhere to send Cloudflare's requests.
-///
-/// A new token or image is make-before-break: the new connector starts
-/// beside the old one, and the old one is stopped only once the new one has
-/// connected to Cloudflare. Every node replaces its connector within a few
-/// seconds of the others when the token changes, and a stopping cloudflared
-/// leaves the edge at once, so stopping first would leave the tunnel with no
-/// connector at all. Each connector's container is named for its hash and
-/// carries the network alias [`NAME`], which the proxy trusts.
+// Make-before-break: a stopping cloudflared leaves the edge at once.
 pub async fn apply(
     engine: &Engine,
     tunnel: Option<&Tunnel>,
@@ -97,7 +62,7 @@ pub async fn apply(
         }
         return Ok(());
     };
-    // Its name is the alias the proxy trusts.
+    // The name is the alias the proxy trusts.
     if let Some(named) = engine.inspect(NAME).await?
         && !made_by_meridian(&named.labels)
     {
@@ -125,7 +90,7 @@ pub async fn apply(
     if stale.is_empty() {
         return Ok(());
     }
-    // Only one this pass started is waited for; a later pass looks once.
+    // Only one started this pass is waited for; a later pass looks once.
     let patience = if since == 0 {
         Duration::ZERO
     } else {
@@ -141,7 +106,6 @@ pub async fn apply(
     Ok(())
 }
 
-/// meridian-node's connectors on this host, whatever their state.
 pub async fn ours(engine: &Engine) -> Result<Vec<Summary>, DockerError> {
     Ok(engine
         .list_labelled(HASH_LABEL)
@@ -151,13 +115,10 @@ pub async fn ours(engine: &Engine) -> Result<Vec<Summary>, DockerError> {
         .collect())
 }
 
-/// Whether a container's labels say meridian-node made it.
 fn made_by_meridian(labels: &HashMap<String, String>) -> bool {
     labels.get(HASH_LABEL).is_some_and(|hash| !hash.is_empty())
 }
 
-/// Makes and starts the connector `tunnel` asks for, from [`IMAGE`],
-/// whose hash is `want`, and gives its id.
 async fn create(
     engine: &Engine,
     tunnel: &Tunnel,
@@ -193,8 +154,6 @@ async fn create(
     Ok(id)
 }
 
-/// Whether connector `id` has connected to Cloudflare since second `since`,
-/// asking again for up to `wait`.
 async fn registered(
     engine: &Engine,
     id: &str,
@@ -218,12 +177,6 @@ async fn registered(
     }
 }
 
-/// meridian-node's connectors that run, each with the connector id its
-/// cloudflared run made and the hash of its token, for Meridian to tell
-/// this node's connectors apart from any other's. `known`, what the last
-/// look found, spares reading the log of a connector that hasn't started
-/// again since; else its log is read from when it started. One that hasn't
-/// logged its id yet is left out, for a later look.
 pub async fn running(engine: &Engine, known: &[Running]) -> Result<Vec<Running>, DockerError> {
     let mut running = Vec::new();
     for container in ours(engine).await? {
@@ -263,12 +216,7 @@ pub async fn running(engine: &Engine, known: &[Running]) -> Result<Vec<Running>,
     Ok(running)
 }
 
-/// Takes this node out of the tunnel: stops meridian-node's running
-/// connectors, which ends their connections to Cloudflare and finishes the
-/// requests in flight, so Cloudflare sends this node's share of requests
-/// to the other nodes' connectors meanwhile. Returns the stopped
-/// connectors' ids, for [`resume`]. When one won't stop, those it stopped
-/// are started again, so the node isn't left half out of the tunnel.
+// If one won't stop, the stopped ones start again so the node isn't half out of the tunnel.
 pub async fn pause(engine: &Engine) -> Result<Vec<String>, DockerError> {
     let mut stopped = Vec::new();
     for container in ours(engine).await? {
@@ -287,9 +235,6 @@ pub async fn pause(engine: &Engine) -> Result<Vec<String>, DockerError> {
     Ok(stopped)
 }
 
-/// Puts this node back in the tunnel: starts the connectors `ids`, such as
-/// those [`pause`] stopped. One that won't start is only logged: the next
-/// pass, or the next try while Meridian can't be reached, starts it.
 pub async fn resume(engine: &Engine, ids: &[String]) {
     let mut started = false;
     for id in ids {
@@ -303,8 +248,6 @@ pub async fn resume(engine: &Engine, ids: &[String]) {
     }
 }
 
-/// Stops and removes a connector, then its image unless another container
-/// still runs it.
 async fn drop_connector(engine: &Engine, container: &Summary) -> Result<(), DockerError> {
     if matches!(container.state, State::Running | State::Restarting) {
         engine.stop(&container.id, STOP_TIMEOUT).await?;
@@ -316,9 +259,7 @@ async fn drop_connector(engine: &Engine, container: &Summary) -> Result<(), Dock
     Ok(())
 }
 
-/// The first 16 bytes, in hex, of the SHA-256 of the connector's image,
-/// command, stop timeout and token: the token itself is never put in a
-/// label.
+// Hashed so the token never lands in a label.
 fn hash(image: &str, token: &str) -> String {
     let input = format!(
         "{image}\0{}\0{}\0{token}",

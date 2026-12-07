@@ -19,17 +19,11 @@ const dnsLook: Record<
   outside: { label: "No record", tone: "info", icon: "globe" }
 };
 
-// The CNAME's content, cut in the middle so a long tunnel id fits; the whole
-// is its tooltip, which the keyboard reaches too.
 const shortTarget = (target: string): string => {
   const [id, ...rest] = target.split(".");
   return id && id.length > 12 ? `${id.slice(0, 8)}…${rest.join(".")}` : target;
 };
 
-// Every domain on every service, with the CNAME Meridian keeps for it. A DNS
-// state Meridian can't tell (no Cloudflare token) is a dash, never a guess. A
-// domain in no zone the token sees gets no record: its content is where to
-// send it, such as a Cloudflare for SaaS hostname's fallback origin.
 export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
   return (
     <Card as="section" aria-labelledby="dns-records">

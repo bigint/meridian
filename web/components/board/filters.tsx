@@ -2,9 +2,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { pathWith } from "@/lib/drift";
 import { usePathname, useRouter } from "@/lib/navigation";
 
-// useFilter changes the page's query the way every filter bar does: it
-// replaces the URL (no history entry per keystroke or pick) and keeps the
-// scroll, so focus stays on the control.
+// Replace, not push, and keep the scroll so focus stays on the control.
 export const useFilter = (query: Record<string, string | undefined>) => {
   const router = useRouter();
   const path = usePathname();
@@ -13,16 +11,11 @@ export const useFilter = (query: Record<string, string | undefined>) => {
   };
 };
 
-// useTypedFilter is a filter box's text, applied as you type: a moment
-// after the last key, so the URL isn't replaced on every letter. A change
-// from elsewhere (Clear, a link, Back) shows in the box; the box's own
-// change landing in the URL leaves what was typed since alone.
 export const useTypedFilter = (
   value: string,
   onChange: (value: string) => void
 ) => {
   const [text, setText] = useState(value);
-  // The value last seen, and the last one the box applied itself.
   const [seen, setSeen] = useState(value);
   const [applied, setApplied] = useState(value);
   if (value !== seen) {

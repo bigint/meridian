@@ -1,6 +1,3 @@
-//! What a node reported about its units, kept, and the deployments it
-//! settles; and the sweep that settles the ones no report moves.
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
@@ -22,16 +19,11 @@ use crate::servers::Server;
 use crate::service;
 use crate::store::{Store, Tx};
 
-/// How often [`sweep`] runs.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(15);
-/// How long a deployment may deploy, from when its image was ready or this
-/// process started, whichever is later, before [`sweep`] fails it once none
-/// of its nodes is still working through its units.
+/// Counted from when the image was ready or this process started, whichever is later.
 const DEPLOY_TIMEOUT: Duration = Duration::from_mins(30);
-/// The error of a deployment [`sweep`] failed for taking too long.
 const TIMED_OUT: &str = "Not every node finished it in 30 minutes.";
 
-/// A node's word on one unit, as `unit_reports` keeps it.
 #[derive(sqlx::FromRow)]
 struct Reported {
     server_id: Uuid,
@@ -40,20 +32,7 @@ struct Reported {
     error: Option<String>,
 }
 
-/// Keeps what `server` reported about its units, with the address of the
-/// container serving each when it is on the node's own container subnet,
-/// and moves their deployments on (see [`settle`]). It also keeps where
-/// the node's proxy is, when that is on the node's own container subnet,
-/// and the tunnel connectors it runs, by which the Cloudflare reconciler
-/// tells whose each of the tunnel's connectors is, and notes the node as
-/// seen, as a fetch does: a node reports as it
-/// deploys, and fetches only between deploys. `started` is when this
-/// process started (see [`super::heard_since`]). It says whether anything
-/// moved.
-///
-/// A node's word is kept as it is only for units of services that target
-/// it (see `Units::status`), since a unit with a container serving it
-/// routes its service's traffic to the node.
+/// Only units of services that target the node are kept as reported: a serving unit routes traffic there.
 pub async fn record(
     store: &Store,
     server: &Server,
@@ -118,13 +97,7 @@ pub async fn record(
     Ok(moved)
 }
 
-/// Settles what no report moves, and says whether anything moved: places
-/// the services that have nowhere to run (see `placement::repin`), and settles every deployment
-/// still deploying again, so a node gone stale mid-deploy no longer holds
-/// one back, failing each one [`DEPLOY_TIMEOUT`] overdue that no node is
-/// still working toward. A deployment's wait counts from no earlier than
-/// when this process `started` (see [`super::heard_since`]): nodes that
-/// finished it while Meridian was down say so once they reach it again.
+/// Waits count from process start: nodes that finished while Meridian was down say so when they reach it again.
 pub async fn sweep(
     store: &Store,
     now: OffsetDateTime,
@@ -132,8 +105,7 @@ pub async fn sweep(
 ) -> Result<bool, DesiredError> {
     let repinned = placement::repin(store, now).await? > 0;
     super::volumes::sweep(store).await;
-    // A build's image is ready at about its builder's last word; any other
-    // deployment's when it was made.
+    // A build's image is ready at about its builder's last word; others' when made.
     let deploying = sqlx::query_as::<_, (Uuid, bool)>(
         "SELECT id, GREATEST(COALESCE(heard_at, started_at, created_at), $1) < $2
          FROM deployments WHERE status = 'deploying' ORDER BY id",
@@ -155,22 +127,6 @@ pub async fn sweep(
     Ok(moved)
 }
 
-/// Moves deployment `id` on, while it deploys, from what its target nodes
-/// reported (its own nodes, and with its own settings' volume only the
-/// first). It fails as soon as one of them failed it, with
-/// that node's error, and the previous active deployment keeps serving. It
-/// goes active once every counted target node succeeded with it, at least
-/// one: the service's earlier active deployment is removed, and its earlier
-/// ones still deploying, which never went live, are cancelled, and its nodes
-/// become the service's. Under a newer
-/// active deployment it never goes live, and is cancelled itself. A target
-/// node counts while its meridian-node is heard from, or is busy applying
-/// any unit (see [`node_counts`]); one that isn't never holds it back,
-/// whatever its snapshots say. One `overdue` (see [`sweep`]) fails once no
-/// counted target node that hasn't finished it is busy: a node applies its
-/// units one at a time, so one still busy comes to this one's after.
-/// `started` is when this process started (see [`super::heard_since`]). It
-/// says whether the deployment moved.
 async fn settle(
     conn: &mut PgConnection,
     fleet: &Fleet,
@@ -216,11 +172,7 @@ async fn settle(
         .filter(|r| r.status == UnitStatus::Succeeded)
         .map(|r| r.server_id)
         .collect();
-    // A node applying any unit holds it back while it is quiet: it applies
-    // its units one at a time, so one busy with another service's unit
-    // comes to this one's after. It reports as it starts each unit, and one
-    // unit's apply takes at most UNIT_TIMEOUT, so a unit it started longer
-    // ago than that was cut short: it died, or was restarted and moved on.
+    // Nodes apply units one at a time, so a busy one gets here later; a start older than UNIT_TIMEOUT means it died.
     let busy: HashSet<Uuid> = sqlx::query_scalar::<_, Uuid>(
         "SELECT DISTINCT server_id FROM unit_reports
          WHERE status = 'applying' AND server_id = ANY($1)
@@ -268,9 +220,6 @@ async fn settle(
     Ok(true)
 }
 
-/// Makes deployment `d` its service's active one: the earlier active one is
-/// removed, the earlier ones still deploying are cancelled, and the nodes
-/// it runs on become the service's.
 async fn go_live(
     conn: &mut PgConnection,
     d: &deployments::Deployment,
@@ -294,42 +243,25 @@ async fn go_live(
     .bind(d.id)
     .execute(&mut *conn)
     .await?;
-    // The nodes it runs on are the service's now: a later deployment that
-    // moves nothing runs there too.
+    // Its nodes become the service's, so a later deployment that moves nothing runs there too.
     if let Some(nodes) = &d.nodes {
         placement::set_nodes(&mut *conn, d.service_id, nodes, now).await?;
     }
     Ok(())
 }
 
-/// Whether a deployment waits for `node`: its meridian-node is heard from
-/// (see [`node_heard`]), or it is `busy`, applying a unit, any unit, it
-/// reported starting within [`UNIT_TIMEOUT`]. A busy meridian-node neither
-/// fetches nor reports while it applies a unit (a pull, a health check, a
-/// drain and a stop that can take minutes), and applies them one at a
-/// time, so a slow unit of another service still holds this deployment
-/// until the node comes to its own. It reports as it starts each unit, so a
-/// live node counts for as long as it works through its units, and one that
-/// died mid-apply holds deployments back for one unit's longest.
-/// `servers.last_seen_at` doesn't count: the snapshot agent sets it, and
-/// it keeps reporting while meridian-node is down.
+/// `servers.last_seen_at` doesn't count: the snapshot agent sets it even while meridian-node is down.
 fn node_counts(node: &Server, busy: bool, now: OffsetDateTime, started: Started) -> bool {
-    // A busy node's own last word is within one unit's longest apply too: an
-    // 'applying' row outliving its node's silence was left by one gone.
+    // An 'applying' row outliving its node's silence was left by a node that died.
     let working = busy
         && heard_since(node.node_seen_at, started, UNIT_TIMEOUT)
             .is_some_and(|seen| now - seen < UNIT_TIMEOUT);
     working || node_heard(node.node_seen_at, now, started)
 }
 
-/// The error a unit Meridian never placed on the node is kept with, whatever
-/// the node says: [`ran_on`] reads it.
 pub const NOT_PLACED: &str = "Meridian doesn't place this unit on this server";
 
-/// Whether `service` runs on `server`, or did: the node reported its
-/// unit and Meridian placed it there, or the service targets the node now.
-/// A node's telemetry is taken only for such services; container labels,
-/// which anything on the node can set, don't count.
+/// Container labels don't count: anything on the node can set them.
 pub async fn ran_on(
     conn: &mut PgConnection,
     server: Uuid,
@@ -353,13 +285,8 @@ pub async fn ran_on(
         .runs(service, server))
 }
 
-/// What a node may report about: the services that target it or are held
-/// on it, and the units it was told to remove.
 struct Units {
-    /// The services that target the node or are held on it.
     placed: HashSet<Uuid>,
-    /// The node's units as last reported: their status, and whether
-    /// Meridian placed them there (their error isn't [`NOT_PLACED`]).
     reported: HashMap<String, (String, bool)>,
 }
 
@@ -369,8 +296,7 @@ impl Units {
         server_id: Uuid,
         targets: &Targets,
     ) -> Result<Self, sqlx::Error> {
-        // A node holding a service's active deployment while a newer one
-        // deploys elsewhere still runs it as Meridian placed it.
+        // A node holding the active deployment while a newer one deploys elsewhere still runs it.
         let placed = targets
             .on(server_id)
             .into_iter()
@@ -390,17 +316,7 @@ impl Units {
         Ok(Self { placed, reported })
     }
 
-    /// The status `unit` is kept with, and whether Meridian placed it on the
-    /// node, so the node's own error is kept with it; `None` when it isn't
-    /// kept:
-    /// - the unit of a service that targets the node, for one of that
-    ///   service's deployments, as reported;
-    /// - a unit the node is removing, only as removed or failed, placed as
-    ///   it was;
-    /// - any other unit the node runs, as failed and not placed, so the
-    ///   node is told to remove it (a service moved, deleted or no longer
-    ///   allowed on the node before the node's first word), no route ever
-    ///   leads to it, and its telemetry isn't taken.
+    /// Any other unit is kept as failed and not placed, so the node removes it and no route leads to it.
     async fn status(
         &self,
         conn: &mut PgConnection,
@@ -433,12 +349,6 @@ impl Units {
     }
 }
 
-/// Keeps what the report says of the server itself: its proxy's peer
-/// listener, `proxy`, already checked, and its tailnet name and address.
-/// Says whether anything the other
-/// servers' desired states hold of it moved: the proxy's address, the name
-/// the other servers and image references reach it at, or the address a
-/// control node's proxy forwards from, which the other nodes' proxies trust.
 async fn note_server(
     tx: &mut Tx,
     server: &Server,
@@ -465,9 +375,6 @@ const TAILNET_NAME: &str =
 const TAILNET_IP: &str =
     "UPDATE servers SET tailnet_ip = $1 WHERE id = $2 AND tailnet_ip IS DISTINCT FROM $1";
 
-/// Runs `update`, one of the statements above, which sets a column of
-/// server `id` to `value` unless it holds it already, and says whether it
-/// changed.
 async fn set<T>(tx: &mut Tx, id: Uuid, update: &'static str, value: T) -> Result<bool, sqlx::Error>
 where
     T: for<'q> sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send,
@@ -481,8 +388,6 @@ where
     Ok(changed > 0)
 }
 
-/// The reported proxy address when it is an address on the node's own
-/// container subnet, at the proxy's peer port; else none.
 fn proxy_address(server: &Server, reported: Option<&str>) -> Option<String> {
     if server.deleted_at.is_some() {
         return None;
@@ -494,17 +399,12 @@ fn proxy_address(server: &Server, reported: Option<&str>) -> Option<String> {
     (on_subnet && addr.port() == PROXY_PEER_PORT).then(|| addr.to_string())
 }
 
-/// The reported tailnet address when it is one: an IPv4 address in
-/// Tailscale's 100.64.0.0/10.
 fn tailnet_ip(reported: &str) -> Option<String> {
     let ip = reported.trim().parse::<Ipv4Addr>().ok()?;
     let [a, b, ..] = ip.octets();
     (a == 100 && (64..128).contains(&b)).then(|| ip.to_string())
 }
 
-/// The reported connectors that are well formed, each once, at most
-/// [`MAX_CONNECTORS`]: a UUID, as cloudflared makes its connector id, with
-/// a SHA-256 in lowercase hex.
 fn connectors(reported: &[Connector]) -> Vec<Connector> {
     let uuid = |id: &str| {
         id.len() == 36
@@ -532,8 +432,6 @@ fn connectors(reported: &[Connector]) -> Vec<Connector> {
         .collect()
 }
 
-/// The reported address of a unit's container when it is an IPv4 address
-/// on the node's own container subnet; else none.
 fn unit_address(server: &Server, reported: Option<&str>) -> Option<String> {
     if server.deleted_at.is_some() {
         return None;

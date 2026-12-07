@@ -1,12 +1,4 @@
-//! File descriptors: how many the proxy may hold, and how it shares them.
-//!
-//! Every client connection holds one, and so does every connection to a
-//! backend, pooled or upgraded. Past the soft `RLIMIT_NOFILE` every accept
-//! and every connect fails, and every service on the node answers 502. So
-//! the soft limit goes up to the hard one, and what is left once
-//! [`RESERVE`] is set aside goes half to client connections, half to
-//! backend connections: past its share a client waits in the listen
-//! backlog, and a backend connection waits for another to close.
+//! Past the soft `RLIMIT_NOFILE` every accept and connect fails, so raise it and split it.
 
 use std::io;
 use std::pin::Pin;
@@ -19,33 +11,23 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use meridian_proto::runtime::report;
 
-/// Kept for everything but proxied traffic: the listeners, the control
-/// socket and its connections, the health checks, the state files, stdout
-/// and the runtime's own. A few dozen in use at most; the rest is slack.
+/// For listeners, control socket, health checks, state files and stdout; a few dozen used at most.
 const RESERVE: u64 = 256;
-/// The fewest client or backend connections allowed, however low the
-/// limit: below this the proxy would be no use to anyone.
+/// Below this the proxy would be no use to anyone.
 const MIN_CONNECTIONS: usize = 64;
-/// The highest soft limit asked for: Linux's default `nr_open`, the most a
-/// process may have open there. A hard limit of unlimited can't be a soft
-/// limit, and nothing here needs more.
+/// Linux's default `nr_open`; an unlimited hard limit can't be a soft one.
 const MAX_NOFILE: u64 = 1 << 20;
-/// The usual soft limit, assumed when it can't be read.
+/// Assumed when the limit can't be read.
 const DEFAULT_NOFILE: u64 = 1024;
 
-/// How many connections each side may hold.
 #[derive(Debug, Clone, Copy)]
 pub struct Budget {
-    /// Client connections, across every listener.
     pub clients: usize,
-    /// Connections to backends and to other nodes' proxies.
     pub backends: usize,
 }
 
 impl Budget {
-    /// Raises the soft `RLIMIT_NOFILE` to the hard limit, logging the
-    /// outcome once, and splits what it allows. Never fails: a limit that
-    /// can't be raised is used as it is.
+    /// Never fails: a limit that can't be raised is used as it is.
     pub fn raise() -> Self {
         Self::of(raise_nofile())
     }
@@ -60,7 +42,6 @@ impl Budget {
     }
 }
 
-/// The soft limit in force once raised as far as it may go.
 fn raise_nofile() -> u64 {
     let (soft, hard) = match getrlimit(Resource::RLIMIT_NOFILE) {
         Ok(limits) => limits,
@@ -95,8 +76,6 @@ fn raise_nofile() -> u64 {
     }
 }
 
-/// Whether a failed accept or connect means the process or the system is
-/// out of file descriptors, or of the memory for another socket.
 pub fn out_of_fds(err: &io::Error) -> bool {
     matches!(
         err.raw_os_error().map(Errno::from_raw),
@@ -104,8 +83,7 @@ pub fn out_of_fds(err: &io::Error) -> bool {
     )
 }
 
-/// A client connection and its slot, given back when it closes: after its
-/// WebSocket closes, for one that upgraded.
+/// The slot goes back after the WebSocket closes, for one that upgraded.
 pub struct Slotted<IO> {
     io: IO,
     _slot: OwnedSemaphorePermit,

@@ -1,14 +1,9 @@
-//! The names series groups and rows read with: services and servers as
-//! they are called now, read once per request.
-
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use super::OTHER;
 use crate::store::Store;
 
-/// Names for series groups, read from the store when first asked. Use one
-/// per request.
 #[derive(Debug)]
 pub struct Labeler {
     store: Store,
@@ -46,7 +41,6 @@ impl Labeler {
         Ok(self.names.insert(names))
     }
 
-    /// A service's name, or "deleted service <id>" when it is gone.
     pub async fn service(&mut self, id: Uuid) -> Result<String, sqlx::Error> {
         Ok(self
             .names()
@@ -57,7 +51,6 @@ impl Labeler {
             .unwrap_or_else(|| format!("deleted service {id}")))
     }
 
-    /// A server's name, deleted ones included, or "server <id>".
     pub async fn server(&mut self, id: Uuid) -> Result<String, sqlx::Error> {
         Ok(self
             .names()
@@ -68,15 +61,11 @@ impl Labeler {
             .unwrap_or_else(|| format!("server {id}")))
     }
 
-    /// A container as "<server> · <first 12 characters of its id>".
     pub async fn replica(&mut self, server_id: Uuid, replica: &str) -> Result<String, sqlx::Error> {
         let short: String = replica.chars().take(12).collect();
         Ok(format!("{} · {short}", self.server(server_id).await?))
     }
 
-    /// How a group of a series grouped `by` reads: a service's or server's
-    /// name, a replica (`<server id>/<replica>`), "Other" past the top ten,
-    /// and anything else as it is.
     pub async fn label(&mut self, by: &str, group: &str) -> Result<String, sqlx::Error> {
         if group == OTHER {
             return Ok("Other".to_owned());

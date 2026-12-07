@@ -12,8 +12,6 @@ import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 import { imageChoice, repoChoice, SourcePicker } from "../../source-picker";
 import { SourceStep } from "../../source-step";
 
-// Add a service to a project: where it comes from, then its details, with
-// what will be created beside them.
 export const NewServiceView = () => {
   const id = useIdParam();
   const raw = useSearchParams().get("source");

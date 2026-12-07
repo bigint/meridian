@@ -1,7 +1,3 @@
-//! Filters, a range and a page into the ClickHouse queries that read them.
-//! The condition is written once; the cutoff, rows and histogram reads are
-//! made from it.
-
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -10,22 +6,16 @@ use super::sql::Binds;
 use crate::api::model::{QueryError, QueryErrorCode, QueryRequest, QuerySource};
 use crate::clickhouse::Params;
 
-/// Rows a page when the request leaves the limit out.
 pub const DEFAULT_LIMIT: u16 = 100;
-/// The most rows a page.
 pub const MAX_LIMIT: u16 = 1000;
 
-/// A page's limit and cursor, checked.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Checked {
     pub limit: u16,
     pub cursor: Option<Cursor>,
-    /// Whether the cursor is `after`: the page is read oldest first.
     pub after: bool,
 }
 
-/// Which page of rows `req` asks for: those older than `before`, those newer
-/// than `after`, or the newest; at most `limit` of them.
 fn check(req: &QueryRequest) -> Result<Checked, QueryError> {
     let limit = match req.limit {
         None | Some(0) => DEFAULT_LIMIT,
@@ -57,22 +47,17 @@ fn check(req: &QueryRequest) -> Result<Checked, QueryError> {
     })
 }
 
-/// Filters compiled for a range, a project and a page.
 #[derive(Clone, Debug)]
 pub struct Plan {
     source: QuerySource,
-    /// Every parameter the condition and the cursor use.
     binds: Binds,
-    /// The range, scope, filter and search.
     cond: String,
-    /// `cond`, and past the cursor.
     paged: String,
     from: i64,
     page: Checked,
 }
 
 impl Plan {
-    /// Compiles `f` for `from..to` in `project` (or the fleet).
     pub fn prepare(
         f: &QueryRequest,
         project: Option<Uuid>,
@@ -84,9 +69,7 @@ impl Plan {
         let cond = condition(&mut binds, f, project, from, to);
         let mut paged = cond.clone();
         if let Some(cur) = page.cursor {
-            // From the cursor's row on, its own timestamp included: the rows
-            // sharing it are told apart by their hash, which is worked out
-            // only for them (AND and OR don't evaluate what they don't need).
+            // Rows sharing the cursor's timestamp are told apart by hash, computed only for them.
             let ts = binds.int64(cur.ts);
             let hash = binds.uint64(cur.hash);
             let (cmp, bound) = if page.after { (">=", ">") } else { ("<=", "<") };
@@ -110,21 +93,16 @@ impl Plan {
         self.page
     }
 
-    /// The order the page is read in.
     fn dir(&self) -> &'static str {
         if self.page.after { "ASC" } else { "DESC" }
     }
 
-    /// How many rows a page reads: the limit, one more to tell whether there
-    /// are more, and the rows at the cursor that earlier pages returned.
+    // The limit, one more to tell if there are more, and the cursor's rows earlier pages returned.
     fn want(&self) -> u32 {
         u32::from(self.page.limit) + 1 + self.page.cursor.map_or(0, |c| u32::from(c.dup))
     }
 
-    /// The query for the timestamp of the last row the page could need, `t`
-    /// in Unix nanoseconds, or no row when the range holds fewer. It reads
-    /// only timestamps and the filter's columns, so [`Plan::rows_sql`] can
-    /// then hash and read whole rows for that stretch alone.
+    // Reads only timestamps and filter columns, so `rows_sql` hashes whole rows for that stretch alone.
     pub fn cutoff_sql(&self) -> (String, Params) {
         let mut b = self.binds.clone();
         let sql = format!(
@@ -137,10 +115,6 @@ impl Plan {
         (sql, b.into_params())
     }
 
-    /// The query for the page's rows in the order they are read: newest
-    /// first, or after a cursor oldest first. `cutoff` is from
-    /// [`Plan::cutoff_sql`], when it found one. Each row has `row_ts`, its
-    /// time in Unix nanoseconds, and `row_hash` for its cursor.
     pub fn rows_sql(&self, cutoff: Option<i64>) -> (String, Params) {
         let mut b = self.binds.clone();
         let mut cond = self.paged.clone();
@@ -163,10 +137,6 @@ impl Plan {
         (sql, b.into_params())
     }
 
-    /// The query that counts every row of the range the query keeps,
-    /// whatever the page, in steps of `step` seconds from the range's start,
-    /// by level or status class: rows of `b` (the step), `g` (the group)
-    /// and `n`.
     pub fn histogram_sql(&self, step: i64) -> (String, Params) {
         let mut b = self.binds.clone();
         let sql = format!(
@@ -182,7 +152,6 @@ impl Plan {
     }
 }
 
-/// The condition that keeps `f`'s rows from `from` to `to` in `project`.
 fn condition(
     b: &mut Binds,
     f: &QueryRequest,
@@ -233,8 +202,7 @@ fn condition(
             .collect();
         parts.push(format!("({})", any.join(" OR ")));
     }
-    // Ignoring case, both sides lowered by ClickHouse, in the shape the
-    // column's n-gram index serves.
+    // Both sides lowered, in the shape the column's n-gram index serves.
     let search = f.search.trim();
     if !search.is_empty() {
         parts.push(format!(
@@ -246,8 +214,6 @@ fn condition(
     parts.join("\n  AND ")
 }
 
-/// `word` matched as written inside a `LIKE` pattern: its `\`, `%` and `_`
-/// escaped with a backslash.
 fn escape_like(word: &str) -> String {
     let mut out = String::with_capacity(word.len());
     for c in word.chars() {
@@ -259,7 +225,6 @@ fn escape_like(word: &str) -> String {
     out
 }
 
-/// `t` in Unix nanoseconds; ranges are checked to be near now first.
 fn nanos(t: OffsetDateTime) -> i64 {
     i64::try_from(t.unix_timestamp_nanos()).unwrap_or(i64::MAX)
 }

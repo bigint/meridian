@@ -1,8 +1,3 @@
-//! Settings · Cloudflare: the API token, how the tunnel is doing, and every
-//! service's domain with its DNS record. A token is checked with Cloudflare
-//! before it is kept; deleting it first deletes the tunnel and the records
-//! Meridian made.
-
 use std::collections::BTreeMap;
 
 use axum::Json;
@@ -120,15 +115,12 @@ async fn get_cloudflare(
     }))
 }
 
-/// The tunnel in a few words: Cloudflare's word for it and how many
-/// connections the nodes hold open.
 fn tunnel_status(t: &TunnelRow) -> String {
     let status = t.status.as_deref().unwrap_or("not checked yet");
     let plural = if t.connections == 1 { "" } else { "s" };
     format!("Tunnel {status}, {} connection{plural}", t.connections)
 }
 
-/// 422 with `message` on the value.
 fn value_error(message: impl Into<String>) -> ApiError {
     ApiError::invalid(FieldErrors::one("value", message))
 }
@@ -161,8 +153,6 @@ async fn set_cloudflare_token(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Saving the Cloudflare token failed: what Cloudflare refused, as a form
-/// error reads it, or that it didn't answer.
 fn refused(err: &CloudflareError) -> ApiError {
     if let Some(message) = refusal(err) {
         return value_error(message);
@@ -171,7 +161,6 @@ fn refused(err: &CloudflareError) -> ApiError {
     value_error("Cloudflare didn't answer; try again in a minute")
 }
 
-/// What Cloudflare refused, as a form error reads it.
 fn refusal(err: &CloudflareError) -> Option<String> {
     let CloudflareError::Api(answer) = err else {
         return None;

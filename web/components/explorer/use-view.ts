@@ -8,8 +8,6 @@ import {
   toParam
 } from "./model";
 
-// The URL keeps the view: the filters (see filters.ts), ?range= a preset
-// (15 min when absent), or ?from= and ?to= a custom range.
 export const useView = () => {
   const params = useSearchParams();
   const filters = filtersFrom(new URLSearchParams(params.toString()));
@@ -30,8 +28,6 @@ export const useView = () => {
   };
 };
 
-// writeView moves the URL to a new view: as a step Back undoes (push), or
-// in place.
 export const writeView = (
   next: { filters?: Filters; range?: RangeKey; from?: number; to?: number },
   push: boolean

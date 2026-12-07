@@ -1,12 +1,8 @@
 import { usePathname } from "@/lib/navigation";
 import { Tabs } from "./tabs";
 
-// A tab by its path under the base: "" is the base page itself.
 export type PathTab = { path: string; label: string; count?: number };
 
-// PathTabs are the tabs of one thing's pages, a server's or a project's,
-// each a route under base. The one the address is in is marked, a page
-// nested under a tab's path included.
 export const PathTabs = ({
   label,
   base,

@@ -18,8 +18,6 @@ import { RepoList } from "./service-form-repos";
 
 type Repo = components["schemas"]["GitHubRepo"];
 
-// useCreate is the form's change: add to projectId, or, with none, start a
-// new project holding the service. Either way the service opens.
 const useCreate = (projectId: string | undefined) => {
   return useAction({
     run: (form: FormData) =>
@@ -36,8 +34,6 @@ const useCreate = (projectId: string | undefined) => {
   });
 };
 
-// RepoForm adds a service that Meridian builds from a GitHub repository's
-// branch. Picking a repository loads its branches. summary draws the aside.
 export const RepoForm = ({
   projectId,
   repos,
@@ -59,7 +55,6 @@ export const RepoForm = ({
   const [root, setRoot] = useState("");
   const branches = useQuery(queries.branches(repo.full_name));
 
-  // The default branch is always offered, even before GitHub answers.
   const offered = Array.from(
     new Set([repo.default_branch, ...(branches.data ?? [])])
   );
@@ -199,11 +194,8 @@ export const RepoForm = ({
   );
 };
 
-// The port a service listens on when the form doesn't say.
 const DEFAULT_PORT = "8080";
 
-// ImageForm adds a service that runs an image as it is: the image, the
-// port it listens on, and, for a private registry, what pulling it takes.
 export const ImageForm = ({
   projectId,
   summary

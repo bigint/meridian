@@ -15,10 +15,6 @@ import { applyChanges, discardDraft, resumeAutoDeploy } from "../changes";
 
 type Service = components["schemas"]["ServiceDetail"];
 
-// What waits to deploy: the staged settings and nodes and changed
-// variables, with Deploy and Discard. Deploying a move of a service with a
-// volume asks first: its data stays behind. And, after a rollback, that
-// pushes don't deploy.
 export const PendingBanner = ({
   service,
   deployments
@@ -33,7 +29,6 @@ export const PendingBanner = ({
   ];
   const what = service.variables_changed ? [...names, "variables"] : names;
   const hasDraft = Boolean(service.draft || nodeIds);
-  // A service whose volume holds data, staged off every node it runs on.
   const from = service.nodes[0];
   const moves =
     Boolean(service.settings.volume_path) &&

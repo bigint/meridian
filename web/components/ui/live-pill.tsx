@@ -1,8 +1,5 @@
 import { cx } from "@/lib/cx";
 
-// What a live view says about its stream: live (ok), stopped (warn), or on
-// its way (quiet). The live dot pulses; the pulse is the live exception in
-// app.css (data-pulse).
 export type LiveTone = "live" | "stopped" | "quiet";
 
 const pills: Record<LiveTone, string> = {

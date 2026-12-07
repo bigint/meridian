@@ -1,19 +1,14 @@
-//! Parsers for the `/proc` files the host's numbers come from.
-
-/// The aggregate `cpu` line of `/proc/stat`, in clock ticks.
 #[derive(Debug, Clone, Copy)]
 pub struct CpuTimes {
     pub busy: u64,
     pub total: u64,
 }
 
-/// A `/proc` file that isn't what it should be.
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
 pub struct Malformed(pub &'static str);
 
-/// The aggregate cpu line (user nice system idle iowait irq softirq steal;
-/// guest time is already inside user) and the number of `cpuN` lines.
+/// Guest time is already inside user.
 pub fn parse_stat(text: &str) -> Result<(CpuTimes, u32), Malformed> {
     let mut times = None;
     let mut cores = 0u32;
@@ -77,7 +72,6 @@ pub fn parse_meminfo(text: &str) -> Result<(u64, u64), Malformed> {
     }
 }
 
-/// The one-minute load average.
 pub fn parse_loadavg(text: &str) -> Result<f64, Malformed> {
     text.split_whitespace()
         .next()
@@ -87,14 +81,9 @@ pub fn parse_loadavg(text: &str) -> Result<f64, Malformed> {
         .ok_or(Malformed("loadavg: bad value"))
 }
 
-/// Interface name prefixes that aren't the host's own traffic: Docker,
-/// container, bridge, WireGuard and Tailscale links, whose bytes cross a
-/// physical interface too (or never leave the host).
+/// Links whose bytes cross a physical interface too, or never leave the host.
 const SKIPPED_INTERFACES: [&str; 5] = ["docker", "veth", "br-", "wg", "tailscale"];
 
-/// The bytes received and sent over the host's interfaces, from
-/// `/proc/net/dev`: two header lines, then per interface
-/// `name: rx_bytes … (8 receive fields) tx_bytes …`.
 pub fn parse_net_dev(text: &str) -> Result<(u64, u64), Malformed> {
     let (mut rx, mut tx, mut found) = (0u64, 0u64, false);
     for line in text.lines() {

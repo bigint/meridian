@@ -1,6 +1,3 @@
-//! Builds whose builder went away: given back to the queue at start, or
-//! when their builder asks for another, or failed while Meridian runs.
-
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -10,23 +7,13 @@ use time::OffsetDateTime;
 
 use crate::store::Store;
 
-/// How long a claimed build may go without a log line or a heartbeat
-/// before Meridian, starting up, gives it back to the queue.
 pub const STALE_AFTER: Duration = Duration::from_mins(2);
-/// How often Meridian looks for quiet builds.
 pub const SWEEP_EVERY: Duration = Duration::from_mins(1);
 
-/// A quiet build's error, and its log's last line.
 const QUIET: &str = "The builder stopped answering.";
-/// The error of a build its builder left for another, and its log's last
-/// line.
 const LEFT: &str = "The builder started another build without finishing this one.";
 
-/// Fails every build whose builder hasn't posted a log line or a heartbeat
-/// for [`BUILDER_QUIET_AFTER`] before `now`, and says how many. The clock
-/// starts no sooner than `up`, when Meridian started: a builder that kept
-/// building while Meridian was down gets as long to reach it again. The
-/// service's active deployment keeps serving.
+/// The clock starts no sooner than `up`, so a builder that kept building while Meridian was down gets as long again.
 pub async fn fail_quiet_builds(
     store: &Store,
     up: OffsetDateTime,
@@ -52,11 +39,7 @@ pub async fn fail_quiet_builds(
     Ok(failed)
 }
 
-/// Gives back to the queue every build a builder claimed more than
-/// [`STALE_AFTER`] before `now`, never wrote a line for, and hasn't sent a
-/// heartbeat for in as long: a builder still pulling or cloning keeps its
-/// build. Meridian runs it as it starts, before any quiet build can fail.
-/// Says how many went back.
+/// A builder still pulling or cloning keeps its build; runs at start, before any quiet build can fail.
 pub async fn requeue_stale(store: &Store, now: OffsetDateTime) -> Result<u64, sqlx::Error> {
     let before = now - STALE_AFTER;
     let mut tx = store.write().await?;
@@ -73,12 +56,7 @@ pub async fn requeue_stale(store: &Store, now: OffsetDateTime) -> Result<u64, sq
     Ok(requeued)
 }
 
-/// Lets go of every build `builder` claimed and is still building. A
-/// builder runs one build at a time, and asks for another only once it is
-/// done with the last, so a claim's answer it never got, or a build it was
-/// running when it restarted, is one it will never finish. One it never
-/// wrote a line for goes back to the queue; one it did fails. Says whether
-/// any changed. Pass a write transaction.
+/// A builder runs one build at a time, so any it still holds when it asks again it will never finish.
 pub(super) async fn let_go(
     conn: &mut PgConnection,
     builder: Uuid,
@@ -107,11 +85,7 @@ pub(super) async fn let_go(
     Ok(failed > 0 || !unstarted.is_empty())
 }
 
-/// Gives the building deployments `ids` back to the queue, as never
-/// claimed, and says how many went back. One whose service has a newer
-/// deployment on its way or live is cancelled instead: it would only be
-/// replaced, and the queue holds at most one deployment of a service, the
-/// newest.
+/// One with something newer on its way or live is cancelled instead: the queue holds only a service's newest.
 async fn give_back(
     conn: &mut PgConnection,
     ids: &[Uuid],

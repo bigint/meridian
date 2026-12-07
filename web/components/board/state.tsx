@@ -9,14 +9,11 @@ type BoardService = components["schemas"]["BoardService"];
 type BoardServer = components["schemas"]["BoardServer"];
 type BoardCell = components["schemas"]["BoardCell"];
 
-// A drift state as an icon and a word: never colour alone.
 export const StateBadge = ({ state }: { state: string }) => (
   <StatusBadge {...driftLook(state)} />
 );
 
-// A version cell's look: a border that differs per state, so colour is
-// never the only cue (solid in sync, dashed missing, dotted stray, dashed
-// and grey when stale or unknown), and the state's tint.
+// The border differs per state so colour is never the only cue.
 const cellLook: Record<string, { border: string; tint: string }> = {
   in_sync: { border: "border", tint: "border-ok-line bg-ok-soft text-ok" },
   missing: {
@@ -46,11 +43,8 @@ const cellClass = (state: string) => {
   );
 };
 
-// Versions show their first 7 characters, as a commit does everywhere else.
 const SHORT = 7;
 
-// One service on one server: an icon and the version it runs, or what is
-// wrong. Screen readers hear the whole sentence the tooltip shows.
 export const VersionCell = ({
   cell,
   service,

@@ -1,8 +1,3 @@
-//! The live line: the agent's one outbound WebSocket into Meridian,
-//! `/agent/live`, JSON messages both ways. The agent says hello with its
-//! machine id and Meridian answers ready; from then on Meridian's leases
-//! arrive here and the frames the sampler and tailer send go out.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,39 +29,28 @@ use crate::node::user_agent;
 
 /// Meridian pings every 3 s, so this much silence means the line is dead.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long a hello may go unanswered.
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(15);
-/// Dialing, TLS and the upgrade together.
 const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
-/// A write that can't finish in this long ends the session.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
-/// The first retry's delay, doubled per failure up to the most.
 const BACKOFF_BASE: Duration = Duration::from_secs(5);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
-/// The largest message read from Meridian.
 const MAX_INBOUND: usize = 1 << 20;
-/// The most past lines one tail may ask for.
 pub const MAX_BACKLOG: u32 = 1000;
 
-/// How many leases may wait for their owner before new ones are dropped;
-/// the next renewal does the job.
+/// Past this, leases are dropped; the next renewal does the job.
 const WATCHES_WAITING: usize = 8;
 const TAILS_WAITING: usize = 32;
 const FRAMES_WAITING: usize = 64;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-/// A `tail` lease the line has checked.
 #[derive(Debug)]
 pub struct TailRequest {
-    /// A full container id.
     pub container: String,
     pub seconds: u32,
-    /// 0 to [`MAX_BACKLOG`].
     pub backlog: u32,
 }
 
-/// Why a session ended.
 #[derive(Debug, thiserror::Error)]
 pub enum LineError {
     #[error("dial")]
@@ -98,8 +82,6 @@ pub enum LineError {
 }
 
 impl LineError {
-    /// Meridian doesn't want this agent: a revoked token, or a refusal. The
-    /// line backs off long.
     fn refused(&self) -> bool {
         match self {
             Self::Refused(_) => true,
@@ -111,7 +93,6 @@ impl LineError {
     }
 }
 
-/// The line's own end: what Meridian asks for, and the frames to send.
 pub struct Line {
     endpoint: String,
     token: String,
@@ -123,8 +104,6 @@ pub struct Line {
     tails: mpsc::Sender<TailRequest>,
 }
 
-/// What the line hands its users: the outbox for frames, and the leases
-/// Meridian sends for stats (seconds) and container logs.
 pub struct Leases {
     pub outbox: Outbox,
     pub watches: mpsc::Receiver<u32>,
@@ -162,8 +141,6 @@ impl Line {
         Ok((line, leases))
     }
 
-    /// Connects, serves one session at a time and backs off between them,
-    /// until `shutdown`.
     pub async fn run(mut self, shutdown: CancellationToken) {
         let mut failures = 0u32;
         while !shutdown.is_cancelled() {
@@ -200,7 +177,6 @@ impl Line {
         }
     }
 
-    /// Waits `delay` between sessions, dropping any frame sent meanwhile.
     async fn pause(&mut self, shutdown: &CancellationToken, delay: Duration) {
         let wake = sleep(delay);
         tokio::pin!(wake);
@@ -213,7 +189,6 @@ impl Line {
         }
     }
 
-    /// One pass through dialing, hello and serving; why it ended.
     async fn session(&mut self, shutdown: &CancellationToken, confirmed: &mut bool) -> LineError {
         let mut socket = tokio::select! {
             () = shutdown.cancelled() => return LineError::Shutdown,
@@ -277,8 +252,6 @@ impl Line {
         Ok(request)
     }
 
-    /// Says hello, then reads Meridian's messages and writes frames until
-    /// something ends the session.
     async fn serve(
         &mut self,
         socket: &mut Socket,
@@ -327,8 +300,7 @@ impl Line {
         }
     }
 
-    /// Acts on one message from Meridian. Anything that doesn't parse is
-    /// ignored: a newer Meridian may send what this agent doesn't know.
+    /// Ignores what doesn't parse: a newer Meridian may send what this agent doesn't know.
     fn handle(&self, text: &str, confirmed: &mut bool) -> Result<(), LineError> {
         let Ok(message) = serde_json::from_str::<ServerMessage>(text) else {
             return Ok(());
@@ -343,9 +315,7 @@ impl Line {
             }
             ServerMessage::Rejected => return Err(LineError::Rejected),
             ServerMessage::Refused => return Err(LineError::Refused("the token was revoked")),
-            // Leases count only once the hello is taken. Neither waits: when
-            // its owner is busy the lease is dropped, and the next renewal
-            // does the job.
+            // Leases count only once the hello is taken, and never wait: the next renewal does the job.
             ServerMessage::Watch { seconds } if *confirmed => {
                 if self.watches.try_send(seconds).is_err() {
                     tracing::debug!("watch dropped: the sampler is busy");
@@ -379,7 +349,6 @@ async fn write(socket: &mut Socket, text: String) -> Result<(), LineError> {
     }
 }
 
-/// A wait as the log shows it, in whole milliseconds.
 fn round_to_millis(delay: Duration) -> Duration {
     Duration::from_millis(u64::try_from(delay.as_millis()).unwrap_or(u64::MAX))
 }

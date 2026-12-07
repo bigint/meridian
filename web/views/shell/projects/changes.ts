@@ -2,18 +2,14 @@ import { field, Invalid } from "@/lib/api/action";
 import { api, data, done } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
-// The changes the Projects pages make through the API.
-
 type Input = components["schemas"]["ServiceInput"];
 
-// createProject makes an empty project.
 export const createProject = (form: FormData) => {
   return data(
     api.POST("/api/projects", { body: { name: field(form, "name").trim() } })
   );
 };
 
-// renameProject gives project id a new name; its services keep running.
 export const renameProject = (id: string, form: FormData): Promise<void> => {
   return done(
     api.PATCH("/api/projects/{id}", {
@@ -23,14 +19,10 @@ export const renameProject = (id: string, form: FormData): Promise<void> => {
   );
 };
 
-// deleteProject deletes project id and its services; Meridian removes them
-// from their servers.
 export const deleteProject = (id: string): Promise<void> => {
   return done(api.DELETE("/api/projects/{id}", { params: { path: { id } } }));
 };
 
-// inputOf reads the new-service form: a GitHub repo, or an image with
-// the port it listens on and, for a private registry, its credentials.
 const inputOf = (form: FormData): Input => {
   const name = field(form, "name").trim();
   if (field(form, "kind") === "image") {
@@ -57,8 +49,6 @@ const inputOf = (form: FormData): Input => {
   };
 };
 
-// addService makes the service in project projectId, which queues its
-// first deployment.
 const addService = (projectId: string, input: Input) => {
   return data(
     api.POST("/api/projects/{id}/services", {
@@ -68,15 +58,11 @@ const addService = (projectId: string, input: Input) => {
   );
 };
 
-// createService makes a service in project projectId from the new-service
-// form, a GitHub repo or an image, which queues its first deployment.
 export const createService = (projectId: string, form: FormData) => {
   return addService(projectId, inputOf(form));
 };
 
-// launchService starts a new project from a GitHub repo or an image: a
-// project named after the service, holding it. If the service can't be
-// made, the empty project is taken back so a retry can use the name.
+// If the service can't be made, the empty project is taken back so a retry can use the name.
 export const launchService = async (form: FormData) => {
   const input = inputOf(form);
   const project = await data(

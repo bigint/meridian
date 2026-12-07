@@ -1,8 +1,4 @@
-//! An image service's registry credentials: kept, sealed, or forgotten.
-//! They are kept for the registry of the image its settings page shows,
-//! the staged one when there is one, and sign in only to an image on it.
-//! They apply at once: every node pulls with them from its next deploy of
-//! the service on. The password is never answered.
+//! Credentials sign in only to an image on their registry, apply at once, and are never answered.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -14,11 +10,8 @@ use crate::form::FieldErrors;
 use crate::service;
 use crate::store;
 
-/// The longest username or password kept, in bytes.
 const MAX_CREDENTIAL: usize = 4 << 10;
 
-/// The credentials as given, checked: 422 by field for a blank or overlong
-/// one.
 pub(super) fn credentials_in(input: RegistryCredentials) -> Result<RegistryAuth, ApiError> {
     let auth = RegistryAuth {
         username: input.username.trim().to_owned(),
@@ -59,8 +52,7 @@ pub(super) async fn put_service_registry(
     let svc = service::get(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
-    // The image the settings page shows: one staged is the one about to
-    // run, and the one the credentials are being given for.
+    // One staged is the one about to run, and the one the credentials are given for.
     let source = &svc.draft.as_ref().unwrap_or(&svc.settings).source;
     let Some(image) = source.image() else {
         return Err(ApiError::message(

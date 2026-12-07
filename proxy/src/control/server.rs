@@ -1,7 +1,4 @@
-//! The control API's server side. Deploys, removes, and changes to the
-//! mesh (the remote routes, the peers and the region) are serialised, and
-//! each is saved before it is answered. A deploy's health check runs
-//! outside that: only deploys and removes of the same service wait for it.
+//! Changes are serialized and saved before answering; health checks block only the same service.
 
 use std::collections::HashMap;
 use std::sync::{Arc, PoisonError};
@@ -33,7 +30,6 @@ const BODY_LIMIT: usize = 1 << 20;
 const DEFAULT_HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
 const HEALTH_INTERVAL: Duration = Duration::from_secs(1);
 
-/// What the control API works on.
 #[derive(Debug, Clone)]
 pub struct ControlState {
     pub table: Arc<Table>,
@@ -41,13 +37,10 @@ pub struct ControlState {
     pub peers: Arc<MeshPeers>,
     pub region: Arc<Region>,
     pub health: HealthClient,
-    /// Serialises the changes to the table and the mesh, with the saves
-    /// after them. Never held across a health check or a drain.
+    /// Never held across a health check or a drain.
     pub changes: Arc<Mutex<()>>,
-    /// Keeps each service's deploys and removes in the order they came,
-    /// health checks included.
+    /// Keeps each service's deploys and removes in order, health checks included.
     pub services: Arc<ServiceLocks>,
-    /// The id meridian-node made this proxy with.
     pub instance: Arc<str>,
 }
 
@@ -56,20 +49,16 @@ impl ControlState {
         Arc::clone(&self.changes).lock_owned().await
     }
 
-    /// Saves the services as they are now, holding `guard` until the file
-    /// is written.
     async fn save_services(&self, guard: OwnedMutexGuard<()>) -> Result<(), StateError> {
         let services = self.table.services();
         persist(guard, async move { state::save_services(&services).await }).await
     }
 }
 
-/// One lock per service with a deploy or remove under way. Each is FIFO,
-/// and dropped from the map once nobody holds or waits for it.
+/// FIFO; dropped from the map once nobody holds or waits for it.
 #[derive(Debug, Default)]
 pub struct ServiceLocks(std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>);
 
-/// A service's lock, held.
 struct ServiceGuard {
     locks: Arc<ServiceLocks>,
     name: String,
@@ -107,9 +96,7 @@ impl Drop for ServiceGuard {
     }
 }
 
-/// Runs `save` to the end with `guard` held, even if the request that
-/// started it goes away: the next change waits until this one is on disk,
-/// so two writes of the state never overlap.
+/// Runs even if the request goes away, so two writes of the state never overlap.
 async fn persist<F>(guard: OwnedMutexGuard<()>, save: F) -> Result<(), StateError>
 where
     F: Future<Output = Result<(), StateError>> + Send + 'static,
@@ -122,7 +109,6 @@ where
     .await?
 }
 
-/// The control API's routes.
 pub fn router(ctx: ControlState) -> Router {
     Router::new()
         .route("/services", get(list))
@@ -132,7 +118,6 @@ pub fn router(ctx: ControlState) -> Router {
         .with_state(ctx)
 }
 
-/// An error answer: its status, and `{"error": message}`.
 #[derive(Debug)]
 struct ApiError {
     status: StatusCode,
@@ -167,8 +152,6 @@ impl IntoResponse for ApiError {
 
 type ApiResult<T> = Result<T, ApiError>;
 
-/// Reads a JSON body of at most [`BODY_LIMIT`] bytes. `what` starts the
-/// error message.
 async fn read_json<T: DeserializeOwned>(body: Body, what: &str) -> ApiResult<T> {
     let bytes = axum::body::to_bytes(body, BODY_LIMIT)
         .await
@@ -176,13 +159,11 @@ async fn read_json<T: DeserializeOwned>(body: Body, what: &str) -> ApiResult<T> 
     serde_json::from_slice(&bytes).map_err(|err| ApiError::bad_request(format!("{what}: {err}")))
 }
 
-/// A duration field in milliseconds: `None` when missing or zero.
 fn duration(millis: Option<u64>) -> Option<Duration> {
     millis.filter(|&ms| ms != 0).map(Duration::from_millis)
 }
 
-/// Waits for `old` to drain, logging when it runs out of time. Stopping the
-/// old container is the caller's job either way.
+/// Stopping the old container is the caller's job either way.
 async fn drain(service: &str, old: &Target, timeout: Duration) {
     if let Err(err) = old.drain(timeout).await {
         tracing::warn!(
@@ -212,8 +193,7 @@ async fn deploy(
     }
     let health_timeout = duration(req.health_timeout_ms).unwrap_or(DEFAULT_HEALTH_TIMEOUT);
     let wait = duration(req.wait_ms);
-    // Without a path the target only has to take connections; with one it
-    // is asked as the service, by its first host, as a visitor would ask.
+    // No path checks only a connect; a path is asked by the first host, as a visitor would.
     let probe = match req.health_path.as_deref() {
         None | Some("") => Probe::Connect(req.target.clone()),
         Some(path) => {
@@ -237,9 +217,7 @@ async fn deploy(
         hosts: req.hosts,
     };
 
-    // The wait bounds the queues and the health check together. Once it
-    // passes this target is never switched in: the caller discards its
-    // container next.
+    // Bounds the queue and health check together; once past, the caller discards this container.
     let not_switched =
         || ApiError::new(StatusCode::GATEWAY_TIMEOUT, "not switched: the wait passed");
     let deadline = wait.and_then(|wait| Instant::now().checked_add(wait));
@@ -267,9 +245,7 @@ async fn deploy(
     let saved = ctx.save_services(guard).await;
     drop(in_order);
 
-    // Drain outside the lock, so a slow drain doesn't hold up other changes,
-    // and before answering, so a caller that stops the old container next
-    // drops nothing.
+    // Drain outside the lock, and before answering so a stop right after drops nothing.
     if let Some(old) = old {
         drain(&name, &old, DRAIN_TIMEOUT).await;
     }

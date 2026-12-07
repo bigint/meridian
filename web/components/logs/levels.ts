@@ -1,8 +1,4 @@
-// A log line's level, the way Meridian stores it (server/src/telemetry/
-// levels.rs): a JSON line's level, severity or lvl field; else a leading
-// DEBUG, INFO, WARN, ERROR, FATAL or PANIC word; else info for stdout and
-// error for stderr. Live lines carry no level, so the viewer works it out
-// the same way and a live line counts where its stored copy would.
+// Must match server/src/telemetry/levels.rs, so a live line counts like its stored copy.
 import { type JSONObject, jsonObjectOf } from "@/lib/logs/structured";
 
 export type Level = "debug" | "info" | "warn" | "error";
@@ -30,9 +26,6 @@ const normalize = (raw: unknown): Level | null => {
   return null;
 };
 
-// levelOf is a line's level. stream is "out" or "err"; object is the line
-// parsed, when it is one JSON object (jsonObjectOf), so a caller that has
-// parsed it already doesn't parse it again.
 export const levelOf = (
   message: string,
   stream: string | undefined,
@@ -49,7 +42,6 @@ export const levelOf = (
   return stream === "err" ? "error" : "info";
 };
 
-// isLevel narrows a stored row's level.
 export const isLevel = (value: unknown): value is Level => {
   return (
     value === "debug" ||

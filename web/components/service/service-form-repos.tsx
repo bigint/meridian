@@ -6,8 +6,6 @@ import { cx } from "@/lib/cx";
 
 type Repo = components["schemas"]["GitHubRepo"];
 
-// The repositories to pick from, with a search box and a mark on the ones
-// a project already builds.
 export const RepoList = ({
   repos,
   value,

@@ -1,14 +1,3 @@
-//! The shipper: collected rows to Meridian's `/agent/telemetry`, per table,
-//! in gzipped NDJSON batches of at most [`MAX_BATCH_ROWS`] rows and
-//! [`MAX_BATCH_BYTES`], sent [`SHIP_EVERY`] after their first row (or sooner
-//! once full), one batch in flight per table.
-//!
-//! One task owns every queue. Metrics rows never wait: past
-//! [`MAX_METRICS_BUFFER`] the oldest are dropped and counted. Log and HTTP
-//! rows wait, which pauses their source instead of losing lines, while their
-//! table's batch is being retried or [`MAX_EVENTS_PENDING`] is pending: the
-//! task simply stops taking them.
-
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,26 +13,18 @@ use super::drops::Drops;
 use super::positions::Positions;
 use super::send::{Outcome, Sender};
 
-/// A batch goes at most this long after its first row. Each batch is a new
-/// part ClickHouse merges into the day's, so fewer is cheaper there.
+/// Each batch is a new ClickHouse part, so fewer is cheaper.
 const SHIP_EVERY: Duration = Duration::from_secs(10);
-/// Of NDJSON before gzip, per batch.
+/// NDJSON before gzip.
 const MAX_BATCH_BYTES: usize = 1 << 20;
 const MAX_BATCH_ROWS: usize = 10_000;
-/// Metrics rows (both tables together) kept while Meridian is unreachable.
 const MAX_METRICS_BUFFER: usize = 16 << 20;
-/// Log and HTTP sources wait while this much is pending.
 const MAX_EVENTS_PENDING: usize = 4 << 20;
-/// Rows a log or HTTP source may hand over before it waits its turn.
 const EVENTS_WAITING: usize = 64;
 
-/// One encoded row waiting to ship.
 #[derive(Debug)]
 pub struct Queued {
-    /// The row's JSON and a newline.
     pub line: Vec<u8>,
-    /// The followed container whose saved position the row moves once its
-    /// batch is taken, and to where.
     pub position: Option<(String, OffsetDateTime)>,
 }
 
@@ -52,20 +33,11 @@ enum Control {
     Health(oneshot::Sender<BTreeMap<Table, SourceHealth>>),
 }
 
-/// What a batch in flight reports.
 pub enum Event {
-    /// It is being retried: its sources wait.
-    Retrying {
-        table: Table,
-        error: String,
-    },
-    Done {
-        table: Table,
-        outcome: Outcome,
-    },
+    Retrying { table: Table, error: String },
+    Done { table: Table, outcome: Outcome },
 }
 
-/// The handle sources ship through. Cheap to clone.
 #[derive(Clone)]
 pub struct Shipper {
     metrics: mpsc::UnboundedSender<(Table, Queued)>,
@@ -81,7 +53,6 @@ impl std::fmt::Debug for Shipper {
 }
 
 impl Shipper {
-    /// Queues a metrics row. It never waits.
     pub fn add_metric<R: Row>(&self, row: &R) {
         match encode(row, None) {
             Some(queued) => {
@@ -91,8 +62,6 @@ impl Shipper {
         }
     }
 
-    /// Queues a log or HTTP row that moves `position` once taken; waits
-    /// while its table is held.
     pub async fn add_event<R: Row>(&self, row: &R, position: (String, OffsetDateTime)) {
         let Some(queued) = encode(row, Some(position)) else {
             self.dropped(R::TABLE, 1);
@@ -105,12 +74,10 @@ impl Shipper {
         let _ = queue.send(queued).await;
     }
 
-    /// Counts rows a source couldn't ship, for the health's drops.
     pub fn dropped(&self, table: Table, rows: u64) {
         let _ = self.control.send(Control::Dropped(table, rows));
     }
 
-    /// Each table's last batch taken, drops in the last hour and last error.
     pub async fn health(&self) -> BTreeMap<Table, SourceHealth> {
         let (tx, rx) = oneshot::channel();
         if self.control.send(Control::Health(tx)).is_err() {
@@ -126,15 +93,12 @@ fn encode<R: Row>(row: &R, position: Option<(String, OffsetDateTime)>) -> Option
     Some(Queued { line, position })
 }
 
-/// One table's pending rows and health.
 #[derive(Debug, Default)]
 struct Queue {
     rows: VecDeque<Queued>,
     bytes: usize,
-    /// When the oldest pending row arrived.
     first: Option<Instant>,
     in_flight: bool,
-    /// The batch in flight is being retried.
     retrying: bool,
     last_batch_at: Option<OffsetDateTime>,
     last_error: Option<String>,
@@ -160,7 +124,6 @@ impl Queue {
         self.first.map(|first| first + SHIP_EVERY)
     }
 
-    /// The oldest rows that fit one batch.
     fn cut(&mut self) -> Vec<Queued> {
         let (mut size, mut n) = (0, 0);
         for row in &self.rows {
@@ -177,7 +140,6 @@ impl Queue {
     }
 }
 
-/// The task that owns the queues.
 pub struct ShipperTask {
     metrics: mpsc::UnboundedReceiver<(Table, Queued)>,
     logs: mpsc::Receiver<Queued>,
@@ -188,11 +150,9 @@ pub struct ShipperTask {
     sender: Arc<Sender>,
     positions: Positions,
     queues: BTreeMap<Table, Queue>,
-    /// Stops the shipper and the batches in flight.
     shutdown: CancellationToken,
 }
 
-/// The shipper's handle and the task to run.
 pub fn shipper(
     sender: Sender,
     positions: Positions,
@@ -228,7 +188,6 @@ pub fn shipper(
 }
 
 impl ShipperTask {
-    /// Ships until `shutdown`, then waits for the batches in flight to stop.
     pub async fn run(mut self) {
         let shutdown = self.shutdown.clone();
         let batches = TaskTracker::new();
@@ -251,7 +210,6 @@ impl ShipperTask {
         batches.wait().await;
     }
 
-    /// Whether a log or HTTP source may hand over a row now.
     fn takes(&self, table: Table) -> bool {
         self.queues
             .get(&table)
@@ -327,10 +285,7 @@ impl ShipperTask {
         }
     }
 
-    /// Keeps both metrics tables within [`MAX_METRICS_BUFFER`] together: the
-    /// oldest rows of `added`, the table just added to, go first, then the
-    /// other's, never `added`'s newest row. Drops count against the table
-    /// that lost them.
+    /// Drops `added`'s oldest rows first, then the other's, never `added`'s newest row.
     fn trim_metrics(&mut self, added: Table) {
         let other = match added {
             Table::HostMetrics => Table::ContainerMetrics,
@@ -361,7 +316,6 @@ impl ShipperTask {
         }
     }
 
-    /// Sends every table's batch that is due and has none in flight.
     fn dispatch(&mut self, batches: &TaskTracker) {
         let now = Instant::now();
         for (table, queue) in &mut self.queues {

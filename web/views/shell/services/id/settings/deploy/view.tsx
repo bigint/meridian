@@ -4,9 +4,6 @@ import { useService, useServiceCrumbs } from "../../frame";
 import { Pair, SectionForm } from "../section-form";
 import { NodesCard } from "./nodes-form";
 
-// A service's settings · Deploy: the nodes its copies run on, when a new
-// container counts as healthy, what each copy may use, and the volume that
-// keeps its data, all staged for the next deploy.
 export const ServiceDeployView = () => {
   const service = useService();
   useServiceCrumbs(

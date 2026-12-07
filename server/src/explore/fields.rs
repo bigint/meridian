@@ -1,6 +1,4 @@
-//! What the explorer reads: each source's table and columns, and the values
-//! its filters match. These constants are the only names that reach the
-//! SQL text.
+//! These constants are the only names that reach the SQL text.
 
 use crate::api::model::{QueryLevel, QuerySource, QueryStatus, QueryStream};
 use crate::clickhouse::{TABLE_HTTP, TABLE_LOGS};
@@ -26,7 +24,6 @@ impl QueryStream {
 }
 
 impl QueryStatus {
-    /// The class's first status, such as 400.
     pub(super) fn low(self) -> u16 {
         match self {
             Self::S2xx => 200,
@@ -45,8 +42,7 @@ impl QuerySource {
         }
     }
 
-    /// The column search words look in. Each has an n-gram index on its
-    /// lowercased text in the schema, which the search's SQL is shaped for.
+    // Each has an n-gram index on its lowercased text, which the search's SQL is shaped for.
     pub(super) fn search_col(self) -> &'static str {
         match self {
             Self::Logs => "message",
@@ -54,7 +50,6 @@ impl QuerySource {
         }
     }
 
-    /// What the histogram stacks by: the level, or the status class.
     pub(super) fn group(self) -> &'static str {
         match self {
             Self::Logs => "level",
@@ -62,7 +57,6 @@ impl QuerySource {
         }
     }
 
-    /// The columns a row is read with.
     pub(super) fn selects(self) -> &'static str {
         match self {
             Self::Logs => {
@@ -75,8 +69,6 @@ impl QuerySource {
         }
     }
 
-    /// The expression that tells rows with the same timestamp apart: a hash
-    /// of everything else in them.
     pub(super) fn hash(self) -> &'static str {
         match self {
             Self::Logs => {

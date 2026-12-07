@@ -7,7 +7,7 @@ import { formatNumber } from "@/lib/text";
 import type { Filter } from "./model";
 import { ExplorerLink } from "./parts";
 
-const WAITING_AFTER = 10_000; // ms without anything from the agents
+const WAITING_AFTER = 10_000;
 
 const STREAMS: [string, Filter["stream"]][] = [
   ["Both", "both"],
@@ -39,18 +39,14 @@ const TONE: Record<State, LiveTone> = {
   unavailable: "stopped"
 };
 
-// Where the live stream stands. It ticks each second on its own, so "live"
-// turns "waiting" when the agents go quiet without drawing the lines again.
+// Ticks on its own so "live" turns "waiting" without redrawing the lines.
 const StatusPill = ({
   status,
   unavailable,
   heard
 }: {
   status: string;
-  // Every live source said it won't stream.
   unavailable: boolean;
-  // When the agents were last heard from (ms): a line, a drop, an end, or
-  // the stream connecting.
   heard: number;
 }) => {
   const [now, setNow] = useState<number | null>(null);
@@ -71,8 +67,6 @@ const StatusPill = ({
   return <LivePill tone={TONE[state]}>{STATUS[state]}</LivePill>;
 };
 
-// The logs view's controls: the filter, the level and stream toggles, what
-// the lines are, Wrap, Follow and the stream's state.
 export const Toolbar = ({
   query,
   onQuery,
@@ -94,14 +88,10 @@ export const Toolbar = ({
   onQuery: (query: string) => void;
   level: Filter["level"];
   onLevel: (level: Filter["level"]) => void;
-  // Lines held of each level, notices aside.
   counts: Record<Filter["level"], number>;
   stream: Filter["stream"];
   onStream: (stream: Filter["stream"]) => void;
-  // Whether stored lines were asked for (null: live only), and whether
-  // they are on their way or in (keeps).
   history: { keeps: boolean } | null;
-  // Stored lines a page.
   page: number;
   explorer?: string;
   wrap: boolean;

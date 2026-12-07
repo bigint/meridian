@@ -1,16 +1,4 @@
-//! `POST /agent/builds/prune` and `POST /agent/builds/pruned`: which images
-//! a builder's registry may let go of, and which it did.
-//!
-//! A deployment's image stays while Meridian may still deploy it: it is a
-//! service's active or deploying image, or among the images of the
-//! service's newest [`KEEP`] deployments that went live (the ones a rollback
-//! brings back), or a placement on a node still runs it. Queued and
-//! building deployments keep their tag, still to be pushed. Every other
-//! image a builder built goes, and every image of a service that is gone.
-//!
-//! An image handed out to delete is given up at once: a rollback to it is
-//! refused from then on, so none can start between the list and the
-//! delete. It is listed again until the builder says it is gone.
+//! A handed-out image is given up at once, so no rollback to it can start before the delete.
 
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -33,12 +21,9 @@ use super::{Builder, refuse, repository, tag};
 use crate::api::{ApiError, AppState};
 use crate::store;
 
-/// How many of a service's newest deployments that went live keep their
-/// image, to roll back to.
+/// A service's newest live deployments that keep their image, to roll back to.
 const KEEP: i64 = 5;
 
-/// The images this builder may delete, now given up, and the repositories
-/// of its request whose service is gone.
 pub(super) async fn prune(
     State(state): State<AppState>,
     builder: Builder,
@@ -65,8 +50,7 @@ pub(super) async fn prune(
     .into_response())
 }
 
-/// Records the deployments whose images are gone from this builder's
-/// registry; only images handed out to it count.
+/// Only images handed out to this builder count.
 pub(super) async fn pruned(
     State(state): State<AppState>,
     builder: Builder,
@@ -94,7 +78,6 @@ pub(super) async fn pruned(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// A JSON body of at most [`MAX_PRUNE_BYTES`], or the 400 that refuses it.
 async fn read_json<T: DeserializeOwned>(body: Body) -> Result<T, Response> {
     let unreadable = || refuse(StatusCode::BAD_REQUEST, "The request couldn't be read.");
     let body = read_capped(body, MAX_PRUNE_BYTES)
@@ -103,9 +86,6 @@ async fn read_json<T: DeserializeOwned>(body: Body) -> Result<T, Response> {
     serde_json::from_slice(&body).map_err(|_| unreadable())
 }
 
-/// Up to [`MAX_PRUNE_BATCH`] images for this builder to delete: first
-/// those handed out before and not yet gone, then new ones, given up as of
-/// `now` along with every deployment that shares their image.
 async fn hand_out(
     conn: &mut PgConnection,
     builder_id: Uuid,
@@ -151,13 +131,7 @@ async fn hand_out(
         .collect())
 }
 
-/// Up to `limit` deployments this builder built whose image no longer has
-/// to stay, oldest first: with the deployment, its project and service.
-///
-/// Every image that stays is named by its tag, `d<deployment>`, whichever
-/// deployment runs it: a rollback's or a redeploy's image is the one an
-/// earlier deployment built. A placement's image is read the same way, as
-/// its node reported it.
+/// Images are named by their `d<deployment>` tag, whichever deployment runs them.
 async fn unkept(
     conn: &mut PgConnection,
     builder_id: Uuid,
@@ -193,8 +167,6 @@ async fn unkept(
     .await
 }
 
-/// The repositories among `names` that are a service's, `<project>-<service>`,
-/// when that service is gone.
 async fn dead_repositories(
     db: impl sqlx::PgExecutor<'_>,
     names: &[String],
@@ -225,9 +197,6 @@ async fn dead_repositories(
         .collect())
 }
 
-/// The project and service a repository's name, `<project>-<service>`,
-/// is for; `None` for any other name, or one not written as Meridian
-/// writes it.
 fn parse_repository(name: &str) -> Option<(Uuid, Uuid)> {
     let (project, service) = (name.get(..36)?, name.get(36..)?.strip_prefix('-')?);
     let project: Uuid = project.parse().ok()?;

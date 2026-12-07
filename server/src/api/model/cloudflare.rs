@@ -1,5 +1,3 @@
-//! Cloudflare: the token, the tunnel, and every service's domains.
-
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -34,7 +32,7 @@ pub struct Cloudflare {
     /// The tunnel every node runs a connector of; null while Cloudflare isn't connected.
     #[schema(required)]
     pub tunnel: Option<CloudflareTunnel>,
-    /// Every service's domains, by name, with their DNS records as Meridian last made them.
+    /// By name, with their DNS records as Meridian last made them.
     pub domains: Vec<CloudflareDomain>,
 }
 
@@ -42,7 +40,7 @@ pub struct Cloudflare {
 pub struct CloudflareTunnel {
     /// The name Meridian gave it at Cloudflare.
     pub name: String,
-    /// What Cloudflare last said, such as inactive, healthy, degraded or down; null until checked.
+    /// Such as inactive, healthy, degraded or down; null until checked.
     #[schema(required)]
     pub status: Option<String>,
     /// How many connections the nodes' connectors hold open.
@@ -62,10 +60,10 @@ pub struct CloudflareDomain {
     pub service_name: String,
     pub project_id: Uuid,
     pub project_name: String,
-    /// The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel. For a domain outside the zones, where to send it.
+    /// The tunnel's <id>.cfargotunnel.com; null with no tunnel.
     #[schema(required)]
     pub target: Option<String>,
-    /// ok: Meridian made the CNAME to the tunnel. pending: not made yet. problem: the last pass couldn't make it (dns_error says why). outside: in no zone the token sees, so served with no record of Meridian's; someone else sends it to the tunnel, such as a Cloudflare for SaaS custom hostname. null while Cloudflare isn't connected.
+    /// ok, pending, problem (see dns_error), outside (no zone the token sees), or null while Cloudflare isn't connected.
     #[schema(required)]
     pub dns: Option<DnsState>,
     #[schema(required)]

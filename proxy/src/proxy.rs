@@ -1,11 +1,4 @@
-//! The proxy: routes each request by host to its service's current target,
-//! or on to another node's proxy, and logs it once it has finished.
-//!
-//! A request served by this node's copy of its service holds a [`Lease`] on
-//! that target until its response body has been sent, or its WebSocket has
-//! closed, so a deploy or remove can drain the old target before its
-//! container stops. One served by another node's copy holds none here, and
-//! is logged there.
+//! A request holds a [`Lease`] on its local target until its body is sent, so a deploy can drain it.
 
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -38,24 +31,18 @@ use crate::trust::Trust;
 use crate::upstream::{Capped, Lent, Progress, Saturated, StallBody};
 use meridian_proto::runtime::report;
 
-/// nginx's status for a client that went away before its response was
-/// sent. It is only ever logged: nobody is left to read it.
+/// nginx's status for a client gone before its response; only ever logged.
 const CLIENT_CLOSED: u16 = 499;
-/// The access line's service for a request sent on to another node's proxy.
 const REMOTE_SERVICE: &str = "remote";
 
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
 const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
-/// The visitor's address alone, as the access line has it: what many apps
-/// read in place of the `X-Forwarded-For` chain.
 const X_REAL_IP: HeaderName = HeaderName::from_static("x-real-ip");
 const CF_CONNECTING_IP: HeaderName = HeaderName::from_static("cf-connecting-ip");
 const CF_IPCOUNTRY: HeaderName = HeaderName::from_static("cf-ipcountry");
 const CF_RAY: HeaderName = HeaderName::from_static("cf-ray");
 
-/// The headers that describe one connection rather than the message, which
-/// a proxy must not pass on.
 const HOP_BY_HOP: [HeaderName; 9] = [
     CONNECTION,
     HeaderName::from_static("proxy-connection"),
@@ -68,37 +55,21 @@ const HOP_BY_HOP: [HeaderName; 9] = [
     UPGRADE,
 ];
 
-/// What the proxy sends a backend: the client's body, streamed, and lent so
-/// that a request whose connect failed can go to a second address.
+/// Lent so a request whose connect failed can go to a second address.
 type UpstreamBody = StallBody<Lent<Incoming>>;
 
-/// The client for backends: HTTP/1.1, pooled, its connections capped.
 pub type UpstreamClient = Client<Capped<HttpConnector>, UpstreamBody>;
 
-/// How long a backend has to accept a connection, and how long a request
-/// waits for one of the capped backend connections to free up.
+/// Also how long a request waits for a capped backend connection.
 const UPSTREAM_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long a backend has to answer with its response headers after it
-/// last took part of the request: a hung backend gives back its
-/// connections, and its client's, in bounded time. Generous for apps that
-/// answer slowly on purpose: a long poll is held up to a minute or two
-/// before its answer, an export or report may take minutes. SSE and
-/// streamed responses send their headers first, and a body streamed after
-/// them has no deadline, nor has an upload the backend keeps reading.
+/// Counted from when the backend last took part of the request; generous for long polls and slow exports.
 const UPSTREAM_RESPONSE_TIMEOUT: Duration = Duration::from_secs(300);
-/// How long a request body may send nothing while its backend waits for
-/// more, as nginx's `client_body_timeout`: a stalled upload gives back its
-/// two connections, a slow one that keeps sending is never cut.
+/// As nginx's `client_body_timeout`: a stalled upload is cut, a slow one never is.
 const REQUEST_BODY_STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// How long an idle connection to a backend is kept for the next request:
-/// under the 5s Node.js servers keep one and the 10s Meridian and another
-/// node's proxy keep one, so no request goes out on a connection the
-/// backend is closing.
+/// Under Node's 5s and Meridian's 10s keep-alive, so no request goes out on a closing connection.
 const UPSTREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(4);
 
-/// The client for backends, its connections, idle ones included, each
-/// holding one of `permits`.
 pub fn upstream_client(permits: Arc<Semaphore>) -> UpstreamClient {
     let mut connector = HttpConnector::new();
     connector.set_connect_timeout(Some(UPSTREAM_CONNECT_TIMEOUT));
@@ -111,32 +82,23 @@ pub fn upstream_client(permits: Arc<Semaphore>) -> UpstreamClient {
         .build(Capped::new(connector, permits, UPSTREAM_CONNECT_TIMEOUT))
 }
 
-/// One listener's proxy.
 #[derive(Debug, Clone)]
 pub struct Proxy {
     table: Arc<Table>,
-    /// Where hosts this node doesn't serve go: only on the tunnel listener.
     remote: Option<Arc<Remote>>,
-    /// Which peers are a proxy the proxy trusts, a Cloudflare Tunnel
-    /// connector or another node's proxy, whose forwarding headers count.
     trust: Arc<Trust>,
-    /// This node's region, its hop in each request's trace.
     region: Arc<Region>,
     log: AccessLog,
     client: UpstreamClient,
 }
 
-/// Who a connection came from.
 #[derive(Debug, Clone, Copy)]
 pub struct Peer {
     pub addr: SocketAddr,
-    /// Whether its forwarding headers count.
     pub trusted: bool,
 }
 
 impl Proxy {
-    /// A proxy that believes the forwarding headers of `trust`'s peers,
-    /// with no remote routes.
     pub fn new(
         table: Arc<Table>,
         region: Arc<Region>,
@@ -160,7 +122,6 @@ impl Proxy {
         self
     }
 
-    /// The peer at `addr`, and whether this listener trusts it.
     pub async fn peer(&self, addr: SocketAddr) -> Peer {
         Peer {
             addr,
@@ -168,12 +129,10 @@ impl Proxy {
         }
     }
 
-    /// Proxies one request from `peer`.
     pub async fn handle(&self, mut req: Request<Incoming>, peer: Peer) -> Response<ProxyBody> {
         let start = Instant::now();
         let trace = self.trace(req.headers(), peer);
-        // Two Host headers would let the backend read a host other than the
-        // one routed by.
+        // Two Host headers would let the backend read another host than the one routed by.
         if req.headers().get_all(HOST).iter().nth(1).is_some() {
             return traced(bad_request(), trace.as_ref());
         }
@@ -186,8 +145,7 @@ impl Proxy {
             trace.clone_into(&mut line.trace);
         }
         let client_ip = line.client_ip.clone();
-        // Logs 499 if the client goes away before the response is ready,
-        // which drops this future.
+        // Logs 499 if the client leaves before the response, which drops this future.
         let mut pending = Guard(Some(Pending {
             log: self.log.clone(),
             line,
@@ -224,9 +182,7 @@ impl Proxy {
         }
     }
 
-    /// The request's trace up to and including this node: started from
-    /// Cloudflare's `CF-Ray` on the tunnel listener, from the trace of the
-    /// node's proxy that sent it on the mesh listener, afresh otherwise.
+    /// Starts from `CF-Ray` on the tunnel listener, the peer's trace on the mesh listener, else afresh.
     fn trace(&self, headers: &HeaderMap, peer: Peer) -> Option<HeaderValue> {
         let so_far = match (&*self.trust, peer.trusted) {
             (Trust::Connector(_), true) => Trace::from_cf_ray(header(headers, &CF_RAY)),
@@ -238,14 +194,7 @@ impl Proxy {
             .header()
     }
 
-    /// Where a request for `host` goes: this node's own copy of the
-    /// service, with a copy on another node to fall back to when this one
-    /// can't be reached (on the tunnel listener, which has the remote
-    /// routes); else a copy on another node. While this node's copy is
-    /// taken as unreachable, the other node's copy comes first and this one
-    /// is the fallback, so requests don't each wait on a connect bound to
-    /// fail; such a request holds no lease on this node's copy unless it
-    /// falls back to it.
+    /// While the local copy is down the remote one goes first, so requests don't wait on a failing connect.
     fn route(&self, host: &str) -> Option<Route> {
         if let Some((service, lease)) = self.table.acquire(host) {
             let local = Arc::clone(lease.target());
@@ -278,13 +227,7 @@ impl Proxy {
         })
     }
 
-    /// Sends `outgoing` to the route's target and, when that can't be
-    /// reached and the route has a fallback, once more to the fallback: a
-    /// request that never connected never left, nor did any of its body.
-    /// Falling back to this node's copy, it leases the copy serving `host`
-    /// now, which a deploy may have put in place meanwhile. Failures are
-    /// logged and answered with their status: 408 for a client whose body
-    /// stalled, 504 for a backend that never answered, else 502.
+    /// Falls back only when the connect failed, so no body left yet.
     async fn send(
         &self,
         outgoing: Request<Incoming>,
@@ -362,9 +305,6 @@ impl Proxy {
         sent(&fallback, local.as_deref(), result).map_err(|err| err.status(&progress))
     }
 
-    /// Sends `req`, waiting for its response headers until the backend has
-    /// gone [`UPSTREAM_RESPONSE_TIMEOUT`] since it last took part of the
-    /// request, as `progress` has it.
     async fn request(
         &self,
         req: Request<UpstreamBody>,
@@ -385,10 +325,6 @@ impl Proxy {
         }
     }
 
-    /// The request to send on as `to` says: same method, path and body,
-    /// Host set to the routing host, the hop-by-hop headers dropped and the
-    /// forwarding headers set, `X-Real-Ip` to the client's address, and the
-    /// trace so far.
     fn outgoing(
         req: Request<Incoming>,
         to: &Upstream<'_>,
@@ -416,8 +352,7 @@ impl Proxy {
             headers.insert(CONNECTION, HeaderValue::from_static("upgrade"));
             headers.insert(UPGRADE, protocol);
         }
-        // The backend sees the host the proxy routed by, never another: an
-        // absolute URI's authority wins over the Host header, as in routing.
+        // An absolute URI's authority wins over Host, as in routing, so the backend sees the routed host.
         if let Ok(value) = HeaderValue::from_str(host) {
             headers.insert(HOST, value);
         }
@@ -440,8 +375,7 @@ impl Proxy {
         ] {
             headers.remove(name);
         }
-        // Cloudflare's say about the visitor stands only when Cloudflare
-        // said it: anyone else's would reach the backend as if it had.
+        // Cloudflare's headers count only from Cloudflare; anyone else's would reach the backend as real.
         if !peer.trusted {
             for name in [CF_CONNECTING_IP, CF_IPCOUNTRY, CF_RAY] {
                 headers.remove(name);
@@ -472,7 +406,6 @@ impl Proxy {
         Ok(Request::from_parts(parts, body))
     }
 
-    /// The request's access line, everything but its outcome.
     fn access_line(req: &Request<Incoming>, host: &str, peer: Peer, route: &Route) -> AccessLine {
         let headers = req.headers();
         let peer_ip = peer.addr.ip().to_string();
@@ -526,32 +459,25 @@ impl Proxy {
     }
 }
 
-/// Where [`Proxy::outgoing`] sends a request, and what it tells it.
 #[derive(Clone, Copy)]
 struct Upstream<'a> {
     target: &'a str,
-    /// The host routed by.
     host: &'a str,
     client_ip: &'a str,
     trace: Option<&'a HeaderValue>,
 }
 
-/// Why a request got no response from its backend.
 enum Failure {
     Client(hyper_util::client::legacy::Error),
-    /// The backend took too long to answer.
     TimedOut,
 }
 
 impl Failure {
-    /// Whether the request never got a connection, and so never left.
     fn is_connect(&self) -> bool {
         matches!(self, Self::Client(err) if err.is_connect())
     }
 
-    /// Whether the request reached its backend: `false` when the connect
-    /// to it failed, `None` when the connect only waited in vain for one of
-    /// the capped backend connections, which says nothing of the backend.
+    /// `None` when it only waited for a capped backend connection, which says nothing of the backend.
     fn reached(&self) -> Option<bool> {
         let Self::Client(err) = self else {
             return Some(true);
@@ -569,7 +495,6 @@ impl Failure {
         Some(false)
     }
 
-    /// The status to answer with, given how the request's body went.
     fn status(&self, progress: &Progress) -> StatusCode {
         match self {
             _ if progress.stalled() => StatusCode::REQUEST_TIMEOUT,
@@ -591,32 +516,21 @@ impl std::fmt::Display for Failure {
     }
 }
 
-/// Where one request goes.
 struct Route {
     target: String,
-    /// Where the request goes when its connect to `target` fails: another
-    /// copy of the service.
     fallback: Option<String>,
-    /// `None` for a remote route.
     service: Option<Arc<Service>>,
-    /// This node's own copy of the service, the target or the fallback;
-    /// `None` for a remote route.
     local: Option<Arc<Target>>,
-    /// The lease on `local` while it is the target; `None` otherwise: a
-    /// request going to another node's copy holds none here, as that
-    /// node's proxy drains its own.
+    /// `None` for another node's copy: that node's proxy drains its own.
     lease: Option<Lease>,
 }
 
 impl Route {
-    /// This node's own copy of the service, when `addr` is its address.
     fn local_at(&self, addr: &str) -> Option<&Target> {
         self.local.as_deref().filter(|local| local.addr() == addr)
     }
 
-    /// The access line's service for the route's target: the service's own
-    /// name at this node's copy, else [`REMOTE_SERVICE`], as the other
-    /// node's proxy logs it under the service's name itself.
+    /// The other node's proxy logs it under the service's own name.
     fn logged_service(&self) -> &str {
         if self.local_at(&self.target).is_some() {
             self.service_name()
@@ -632,23 +546,18 @@ impl Route {
     }
 }
 
-/// A request's access line waiting for its outcome, and its hold on the
-/// target. Writing the line lets the target go.
+/// Writing the line lets the target go.
 struct Pending {
     log: AccessLog,
     line: AccessLine,
     start: Instant,
-    /// Whether the request went to another node's copy, whose proxy
-    /// stamps the response's trace.
     remote: bool,
     lease: Option<Lease>,
     trace: Option<HeaderValue>,
 }
 
 impl Pending {
-    /// Sets the response's trace to the request's, unless another node's
-    /// proxy served it and stamped its own, which goes further. An app's
-    /// own trace never stands.
+    /// Another node's proxy's trace goes further, so it stands; an app's own never does.
     fn stamp(&self, headers: &mut HeaderMap) {
         if self.remote && headers.contains_key(X_MERIDIAN_TRACE) {
             return;
@@ -669,14 +578,10 @@ impl Pending {
     }
 }
 
-/// Holds a request's [`Pending`] until its response is ready. Dropped while
-/// still holding it, the client went away first: 499.
+/// Dropped while still holding it means the client went away first: 499.
 struct Guard(Option<Pending>);
 
 impl Guard {
-    /// Logs the request as sent to `target`, under `service`, holding
-    /// `lease` there in place of the lease it held: none when `target` is
-    /// another node's copy.
     fn retarget(&mut self, target: &str, service: &str, lease: Option<Lease>) {
         if let Some(pending) = &mut self.0 {
             target.clone_into(&mut pending.line.target);
@@ -720,8 +625,7 @@ impl Guard {
         response
     }
 
-    /// Answers the client's 101 and joins the two upgraded connections. The
-    /// access line is written, with status 101, once they close.
+    /// The access line is written, with 101, once both sides close.
     fn upgrade(
         mut self,
         mut response: Response<Incoming>,
@@ -762,9 +666,7 @@ impl Drop for Guard {
     }
 }
 
-/// A response body: the backend's, streamed, or a fixed one. It counts the
-/// bytes it hands on and writes the access line when it ends, or, dropped
-/// before the end, with 499: the client went away mid-response.
+/// Dropped before the end means the client went away mid-response: 499.
 pub struct ProxyBody {
     inner: Inner,
     pending: Option<Pending>,
@@ -774,7 +676,6 @@ pub struct ProxyBody {
 
 enum Inner {
     Upstream(Incoming),
-    /// Sent in one frame; `None` once sent, or for an empty body.
     Fixed(Option<Bytes>),
 }
 
@@ -819,8 +720,7 @@ impl Body for ProxyBody {
                     this.bytes = this.bytes.saturating_add(len);
                 }
             }
-            // The end, or the backend failed mid-body: either way the
-            // status the client got stands.
+            // The end, or the backend failed mid-body: either way the client's status stands.
             None | Some(Err(_)) => this.finish(this.status),
         }
         Poll::Ready(frame)
@@ -847,9 +747,7 @@ impl Body for ProxyBody {
 
 impl Drop for ProxyBody {
     fn drop(&mut self) {
-        // A body that had nothing left to send (empty, HEAD, 204, 304) may be
-        // dropped without being read to its end; that is not the client
-        // going away.
+        // An empty body (HEAD, 204, 304) may be dropped unread; that isn't the client leaving.
         let status = if self.is_end_stream() {
             self.status
         } else {
@@ -859,7 +757,6 @@ impl Drop for ProxyBody {
     }
 }
 
-/// `response` with `trace`, the request's.
 fn traced(mut response: Response<ProxyBody>, trace: Option<&HeaderValue>) -> Response<ProxyBody> {
     if let Some(trace) = trace {
         response
@@ -869,18 +766,16 @@ fn traced(mut response: Response<ProxyBody>, trace: Option<&HeaderValue>) -> Res
     response
 }
 
-/// 404 for a host the proxy doesn't serve. Not logged: it was never proxied.
+/// Not logged: never proxied.
 fn not_found() -> Response<ProxyBody> {
     plain(StatusCode::NOT_FOUND, b"404 page not found\n")
 }
 
-/// 400 for a request whose host is ambiguous. Not logged: it was never
-/// proxied.
+/// Not logged: never proxied.
 fn bad_request() -> Response<ProxyBody> {
     plain(StatusCode::BAD_REQUEST, b"400 Bad Request\n")
 }
 
-/// A plain-text answer from the proxy itself.
 fn plain(status: StatusCode, body: &'static [u8]) -> Response<ProxyBody> {
     let mut response = Response::new(ProxyBody::fixed(Some(Bytes::from_static(body))));
     *response.status_mut() = status;
@@ -896,8 +791,6 @@ fn plain(status: StatusCode, body: &'static [u8]) -> Response<ProxyBody> {
     response
 }
 
-/// The host a request is for: an absolute URI's authority, else the Host
-/// header.
 fn request_host<B>(req: &Request<B>) -> &str {
     req.uri().authority().map_or_else(
         || header(req.headers(), &HOST),
@@ -905,7 +798,6 @@ fn request_host<B>(req: &Request<B>) -> &str {
     )
 }
 
-/// `uri`'s path and query at `target`, over plain HTTP.
 fn upstream_uri(uri: &Uri, target: &str) -> Result<Uri, http::Error> {
     let path = uri.path_and_query().map_or("/", PathAndQuery::as_str);
     Uri::builder()
@@ -915,14 +807,10 @@ fn upstream_uri(uri: &Uri, target: &str) -> Result<Uri, http::Error> {
         .build()
 }
 
-/// `body` as sent to a backend: lent, and failing once it stalls, as
-/// `progress` notes.
 fn upstream_body(body: Lent<Incoming>, progress: &Progress) -> UpstreamBody {
     StallBody::new(body, REQUEST_BODY_STALL_TIMEOUT, progress.clone())
 }
 
-/// A copy of the request `parts` describe, to send again, its body still to
-/// come.
 fn head(parts: &Parts) -> Request<()> {
     let mut req = Request::new(());
     parts.method.clone_into(req.method_mut());
@@ -932,7 +820,6 @@ fn head(parts: &Parts) -> Request<()> {
     req
 }
 
-/// The protocol an HTTP/1.1 request asks to switch to, when it asks.
 fn upgrade_protocol<B>(req: &Request<B>) -> Option<HeaderValue> {
     if req.version() != Version::HTTP_11 || !list_has(req.headers(), &CONNECTION, "upgrade") {
         return None;
@@ -940,8 +827,6 @@ fn upgrade_protocol<B>(req: &Request<B>) -> Option<HeaderValue> {
     req.headers().get(UPGRADE).cloned()
 }
 
-/// Removes the hop-by-hop headers, including any the Connection header
-/// names.
 fn remove_hop_by_hop(headers: &mut HeaderMap) {
     let named: Vec<HeaderName> = headers
         .get_all(CONNECTION)
@@ -955,7 +840,6 @@ fn remove_hop_by_hop(headers: &mut HeaderMap) {
     }
 }
 
-/// Whether the comma-separated header `name` lists `token`.
 fn list_has(headers: &HeaderMap, name: &HeaderName, token: &str) -> bool {
     headers
         .get_all(name)
@@ -965,7 +849,6 @@ fn list_has(headers: &HeaderMap, name: &HeaderName, token: &str) -> bool {
         .any(|item| item.trim().eq_ignore_ascii_case(token))
 }
 
-/// Every value of `name` joined with `, `; `None` when there is none.
 fn joined(headers: &HeaderMap, name: &HeaderName) -> Option<String> {
     let values: Vec<&str> = headers
         .get_all(name)
@@ -975,7 +858,6 @@ fn joined(headers: &HeaderMap, name: &HeaderName) -> Option<String> {
     (!values.is_empty()).then(|| values.join(", "))
 }
 
-/// The first value of `name` as text; empty when absent or not text.
 fn header<'a>(headers: &'a HeaderMap, name: &HeaderName) -> &'a str {
     headers
         .get(name)

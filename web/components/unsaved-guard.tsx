@@ -2,8 +2,6 @@ import { useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useRouter } from "@/lib/navigation";
 
-// The link a click follows to another page of this site in this tab: not
-// one opening a new tab or window, a download, or a jump within the page.
 const leavingBy = (event: MouseEvent): URL | null => {
   if (
     event.defaultPrevented ||
@@ -29,10 +27,6 @@ const leavingBy = (event: MouseEvent): URL | null => {
   return url;
 };
 
-// UnsavedGuard asks before edits not yet saved are lost: a link to another
-// page asks in a dialog, and a reload or a closed tab in the browser's own.
-// message is the question, such as "Leave without saving 3 variable
-// changes?". It does nothing while dirty is false.
 export const UnsavedGuard = ({
   dirty,
   message
@@ -45,7 +39,7 @@ export const UnsavedGuard = ({
   useEffect(() => {
     if (!dirty) return;
     const unload = (event: BeforeUnloadEvent) => event.preventDefault();
-    // In the capture phase, before the link's own handler would navigate.
+    // Capture phase, before the link's own handler navigates.
     const click = (event: MouseEvent) => {
       const url = leavingBy(event);
       if (!url) return;

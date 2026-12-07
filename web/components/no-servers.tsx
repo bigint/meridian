@@ -6,9 +6,7 @@ import { Pending } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
 
-// Stands in for a page of figures until the first server is added: with
-// nothing to measure, its tiles and charts would only show zeros. The page
-// itself, and every read it makes, waits until there is a server.
+// With no servers, tiles and charts would only show zeros.
 export const ServersGate = ({
   title,
   href,

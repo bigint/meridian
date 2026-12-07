@@ -569,10 +569,7 @@ export interface paths {
         delete: operations["deleteProject"];
         options?: never;
         head?: never;
-        /**
-         * Rename a project
-         * @description Its services keep running: nothing in them has the name.
-         */
+        /** Rename a project */
         patch: operations["updateProject"];
         trace?: never;
     };
@@ -583,12 +580,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Which of a project's services reach which
-         * @description A link is a service's variable whose value names another service of the
-         *     project at its private name, `<service>.meridian.internal`. Only the
-         *     variables' names are answered, never their values.
-         */
+        /** Which of a project's services reach which */
         get: operations["getProjectLinks"];
         put?: never;
         post?: never;
@@ -694,13 +686,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Build the branch's newest commit, or pull the image's tag, whether auto-deploy is on or not
-         * @description A repository service builds its branch's newest commit. An image service
-         *     pins its tag to the digest it names now and deploys that, unless it
-         *     already runs it or is deploying it: then the answer is 200 with that
-         *     deployment, and nothing starts.
-         */
+        /** Build the newest commit or pull the image's tag, even with auto-deploy off */
         post: operations["deployLatest"];
         delete?: never;
         options?: never;
@@ -786,15 +772,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /**
-         * Stage the nodes a service runs on; nothing moves until they are applied
-         * @description It runs a copy on each of them. Applying deploys it: copies start on the
-         *     new nodes, and the ones left out keep serving until the new ones are
-         *     healthy. A service with a volume runs on one node; moving it stops it on
-         *     the old one and copies its data to the new one, and a move that fails
-         *     starts it on the old one again. Nodes the same as it is set to are no
-         *     change.
-         */
+        /** Stage the nodes a service runs on; nothing moves until they are applied */
         put: operations["putServiceNodes"];
         post?: never;
         delete?: never;
@@ -846,7 +824,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Build a failed or cancelled deployment's commit again, with the service's settings and variables as they are */
+        /** Rebuild a failed or cancelled deployment's commit with current settings and variables */
         post: operations["retryDeployment"];
         delete?: never;
         options?: never;
@@ -1029,7 +1007,7 @@ export interface components {
         };
         BuildLog: {
             log: string;
-            /** @description True when the log lost its start to the 1 MiB a deployment keeps: log is the end of it. */
+            /** @description The log lost its start to the 1 MiB kept: log is the end of it. */
             truncated: boolean;
             deployment: components["schemas"]["Deployment"];
             /**
@@ -1061,7 +1039,7 @@ export interface components {
             tone: components["schemas"]["Tone"] | null;
             problems: string[];
             tunnel: components["schemas"]["CloudflareTunnel"] | null;
-            /** @description Every service's domains, by name, with their DNS records as Meridian last made them. */
+            /** @description By name, with their DNS records as Meridian last made them. */
             domains: components["schemas"]["CloudflareDomain"][];
         };
         CloudflareDomain: {
@@ -1072,7 +1050,7 @@ export interface components {
             /** Format: uuid */
             project_id: string;
             project_name: string;
-            /** @description The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel. For a domain outside the zones, where to send it. */
+            /** @description The tunnel's <id>.cfargotunnel.com; null with no tunnel. */
             target: string | null;
             dns: components["schemas"]["DnsState"] | null;
             dns_error: string | null;
@@ -1086,7 +1064,7 @@ export interface components {
         CloudflareTunnel: {
             /** @description The name Meridian gave it at Cloudflare. */
             name: string;
-            /** @description What Cloudflare last said, such as inactive, healthy, degraded or down; null until checked. */
+            /** @description Such as inactive, healthy, degraded or down; null until checked. */
             status: string | null;
             /** @description How many connections the nodes' connectors hold open. */
             connections: number;
@@ -1122,32 +1100,23 @@ export interface components {
              * @enum {string}
              */
             kind: "push" | "manual" | "rollback" | "redeploy";
-            /** @description The commit it builds; null for a deployment of an image. */
+            /** @description Null for an image deployment. */
             commit_sha: string | null;
             /** @description That commit's message's first line. */
             commit_message: string | null;
-            /**
-             * @description The repository it builds from, `owner/name`; null for a deployment
-             *     of an image.
-             */
+            /** @description `owner/name`; null for an image deployment. */
             repo: string | null;
-            /** @description The branch it builds from; null for a deployment of an image. */
+            /** @description Null for an image deployment. */
             branch: string | null;
-            /** @description What it runs; null until a build pushes one. */
+            /** @description Null until a build pushes one. */
             image: string | null;
-            /**
-             * @description Whether its image can run again: it has one, and its builder's
-             *     registry hasn't given it up.
-             */
+            /** @description It has one, and its builder's registry hasn't given it up. */
             image_available: boolean;
             status: components["schemas"]["DeploymentStatus"];
             error: string | null;
             /** @description Who asked for it; null for Meridian itself */
             actor: string | null;
-            /**
-             * @description The email address of who asked for it, for their picture; null for
-             *     Meridian itself
-             */
+            /** @description For their picture; null for Meridian itself */
             actor_email: string | null;
             /** Format: date-time */
             created_at: string;
@@ -1159,10 +1128,7 @@ export interface components {
         DeploymentList: {
             deployments: components["schemas"]["Deployment"][];
         };
-        /**
-         * @description Where a deployment stands.
-         * @enum {string}
-         */
+        /** @enum {string} */
         DeploymentStatus: "queued" | "building" | "deploying" | "active" | "failed" | "cancelled" | "removed";
         /** @enum {string} */
         DnsState: "ok" | "pending" | "problem" | "outside";
@@ -1241,7 +1207,7 @@ export interface components {
             /** @description Whether Meridian has a GitHub App whose key it can open. */
             connected: boolean;
             app: components["schemas"]["GitHubApp"] | null;
-            /** @description The App's webhook URL: `MERIDIAN_URL`'s `/hooks/github`. */
+            /** @description `MERIDIAN_URL`'s `/hooks/github`. */
             webhook_url: string;
         };
         HistoryError: {
@@ -1320,7 +1286,7 @@ export interface components {
         };
         /** @enum {string} */
         HistoryUnit: "cores" | "percent" | "bytes" | "bytes/s" | "load" | "req/min" | "ms" | "count";
-        /** @description What an answer left out, said for people in message: W_RANGE_SHORTENED when table keeps only days of data, so the range starts later; W_METRIC_UNAVAILABLE when metric can't be read as asked. */
+        /** @description What an answer left out: W_RANGE_SHORTENED or W_METRIC_UNAVAILABLE; message says it for people. */
         HistoryWarning: {
             /** @enum {string} */
             code: "W_RANGE_SHORTENED" | "W_METRIC_UNAVAILABLE";
@@ -1338,7 +1304,7 @@ export interface components {
             /** Format: double */
             longitude: number | null;
         };
-        /** @description Every key is required, so a missing key is a 422 and never a clear. A blank location_name clears it; null latitude and longitude take the hub off the map. */
+        /** @description Every key is required (a missing one is a 422); a blank location_name or null coordinates clear them. */
         HubLocationRequest: {
             location_name: string | null;
             /** Format: double */
@@ -1351,7 +1317,7 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
         };
-        /** @description A server added from Meridian is a builder, a node or both. The control server runs Meridian itself and is set up with install.sh --role control. */
+        /** @description A builder, a node or both; the control server is set up with install.sh --role control. */
         JoinTokenInput: {
             roles: ("builder" | "node")[];
         };
@@ -1373,11 +1339,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        /**
-         * @description The data of a `logs` or `traffic` frame: a batch from one container and
-         *     the placement it came from. A traffic batch carries only request lines,
-         *     and never a backlog.
-         */
+        /** @description One container's batch and its placement; a traffic batch carries no backlog. */
         LiveBatch: components["schemas"]["LogBatch"] & {
             /**
              * Format: uuid
@@ -1385,10 +1347,7 @@ export interface components {
              */
             source: string;
         };
-        /**
-         * @description One container's figures in a stats frame; each is left out when the
-         *     agent sent no good number for it. Rates are bytes a second.
-         */
+        /** @description One container's figures; rates are bytes a second. */
         LiveContainerStats: {
             /**
              * Format: double
@@ -1412,10 +1371,7 @@ export interface components {
             /** Format: double */
             net_tx?: number;
         };
-        /**
-         * @description A host's figures in a stats frame; each is left out when the agent sent
-         *     no good number for it.
-         */
+        /** @description A host's figures; each is left out when the agent sent no good number. */
         LiveHost: {
             /**
              * Format: double
@@ -1461,16 +1417,13 @@ export interface components {
             s: "out" | "err";
             m: string;
         };
-        /**
-         * @description The data of a `stats` frame: a server's host and its running
-         *     containers, as its agent last sampled them.
-         */
+        /** @description A server's host and running containers, as its agent last sampled them. */
         LiveStats: {
             containers: components["schemas"]["LiveContainerStats"][];
             /** @description Left out until the agent has two samples of the host to compare */
             host?: components["schemas"]["LiveHost"];
         };
-        /** @description Both keys are required, so a missing key is a 422 and never a clear. Null latitude and longitude take the server off the map. */
+        /** @description Both keys are required, so a missing key is a 422; null takes the server off the map. */
         LocationRequest: {
             /** Format: double */
             latitude: number | null;
@@ -1495,7 +1448,7 @@ export interface components {
             refused?: string;
         };
         LogContainers: {
-            /** @description Their placement ids, in the view's order. */
+            /** @description In the view's order. */
             ids: string[];
         };
         LogPlacement: {
@@ -1503,7 +1456,7 @@ export interface components {
             id: string;
             /**
              * Format: uuid
-             * @description The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
+             * @description From the meridian.deployment label; null when the container has none.
              */
             deployment_id: string | null;
             name: string;
@@ -1522,19 +1475,13 @@ export interface components {
         LogSource: {
             /** Format: uuid */
             id: string;
-            /** @description The container's full id, as its agent reported it. Stored log rows keep its first 12 characters as replica. */
+            /** @description As its agent reported it; stored log rows keep its first 12 characters as replica. */
             container_id: string;
             label: string;
             server: string;
-            /**
-             * @description What it runs and where, such as `web on edge-1`: the service's name,
-             *     or the container's own when it runs no service.
-             */
+            /** @description Such as `web on edge-1`; the container's own name when it runs no service. */
             title: string;
-            /**
-             * Format: uuid
-             * @description The service it runs, if any.
-             */
+            /** Format: uuid */
             service_id: string | null;
             tone: number;
         };
@@ -1546,10 +1493,7 @@ export interface components {
             targets: components["schemas"]["StringMap"];
             placement: components["schemas"]["LogPlacement"] | null;
             proxy_servers: number;
-            /**
-             * @description How many more containers the page is about than it streams: past
-             *     the most one page reads at once, the rest are left out.
-             */
+            /** @description Containers past the most one page reads at once. */
             hidden: number;
             /**
              * Format: int64
@@ -1567,7 +1511,7 @@ export interface components {
         MapPath: {
             /**
              * Format: uuid
-             * @description The site it leaves from: its key.
+             * @description The site's key.
              */
             site: string;
             from: components["schemas"]["GeoPoint"];
@@ -1600,18 +1544,15 @@ export interface components {
             container_id: string;
             /**
              * Format: uuid
-             * @description The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
+             * @description From the meridian.deployment label; null when the container has none.
              */
             deployment_id: string | null;
             /** Format: uuid */
             id: string;
-            /**
-             * Format: uuid
-             * @description The Meridian service it runs, if any.
-             */
+            /** Format: uuid */
             service_id: string | null;
             name: string;
-            /** @description What runs in it: a service's container (app), or one of Meridian's own. */
+            /** @description A service's container (app), or one of Meridian's own. */
             kind: string;
             /** @description The service name its labels give. */
             service: string | null;
@@ -1636,7 +1577,7 @@ export interface components {
             services_count: number;
             /** Format: date-time */
             created_at: string;
-            /** @description The project's newest deployment, of any service and status. Absent when it has none, and on the made project's answer. */
+            /** @description Of any service and status; absent when none, and on the made project's answer. */
             last_deploy?: components["schemas"]["LastDeploy"];
         };
         ProjectDetail: {
@@ -1657,7 +1598,6 @@ export interface components {
             projects: components["schemas"]["Project"][];
         };
         ProjectUpdate: {
-            /** @description Its new name; its services restart with it. */
             name?: string;
         };
         QueryBucket: {
@@ -1676,7 +1616,7 @@ export interface components {
             code: "E_RANGE" | "E_PAGE" | "E_LIMIT";
             message: string;
         };
-        /** @description Every row the filters keep in the range, about 60 steps, by level (logs) or status class (http). */
+        /** @description Rows by level or status class over about 60 steps. */
         QueryHistogram: {
             /**
              * Format: int64
@@ -1720,20 +1660,20 @@ export interface components {
             to: number;
             /** @description A cursor from an earlier page: the rows older than it */
             before?: string;
-            /** @description A cursor from an earlier page: the rows newer than it, the oldest first in the page */
+            /** @description A cursor from an earlier page: newer rows, oldest first */
             after?: string;
             /**
              * Format: int64
              * @description Rows a page; 100 when left out
              */
             limit?: number;
-            /** @description Whether to count the histogram; true when left out. False skips that read, and the answer's histogram has its step and no buckets. */
+            /** @description Count the histogram; true when left out. False returns only its step. */
             histogram?: boolean;
         };
         QueryResult: {
             /** @enum {string} */
             source: "logs" | "http";
-            /** @description Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now, or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica, stream, message and attributes; http rows add status, method, host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto, rx_bytes, tx_bytes, cf_ray and trace (X-Meridian-Trace: the Cloudflare location, each node's region, then the ray, `cf-lhr::edge-blr-01::<ray>`). */
+            /** @description Newest first: id (its cursor), ts, service, service_id and deployment, plus the source's own columns. */
             rows: {
                 [key: string]: unknown;
             }[];
@@ -1772,17 +1712,10 @@ export interface components {
         };
         RegistryCredentials: {
             username: string;
-            /**
-             * @description The password, or a token, such as a GitHub token that can read
-             *     packages for GHCR.
-             */
+            /** @description Or a token, such as a GitHub token that can read packages for GHCR. */
             password: string;
         };
-        /**
-         * @description The registry an image service's credentials sign in to, and their
-         *     username; the password is never answered. They sign in only to an image
-         *     on that registry: one on another is pulled without them.
-         */
+        /** @description Used only for an image on this registry; the password is never answered. */
         RegistrySignIn: {
             /** @description Its host, and port, in lower case; Docker Hub is `docker.io`. */
             registry: string;
@@ -1797,11 +1730,11 @@ export interface components {
         ServerDetail: components["schemas"]["ServerSummary"] & {
             placements: components["schemas"]["PlacementInfo"][];
             board: components["schemas"]["Board"];
-            /** @description Its MagicDNS name, where the other servers reach it; null until it has said one. */
+            /** @description Its MagicDNS name, where other servers reach it; null until said. */
             tailnet_name: string | null;
-            /** @description Its tailnet IPv4 address, as its last report said; null until one said. */
+            /** @description Its tailnet IPv4 address; null until reported. */
             tailnet_ip: string | null;
-            /** @description Its container subnet, such as 10.0.8.0/22, when it is a node; null otherwise. */
+            /** @description Such as 10.0.8.0/22 on a node; null otherwise. */
             subnet: string | null;
             log_shipping: components["schemas"]["LogShipping"] | null;
         };
@@ -1813,7 +1746,7 @@ export interface components {
             roles: string[];
             /** @description How many containers run on it, as its agent last reported. */
             running: number;
-            /** @description How many services run on it that Meridian didn't place there: its board cells in the stray state. 0 while it isn't reporting or has gone silent, as the board judges no cell stray there. */
+            /** @description Services Meridian didn't place there (stray board cells); 0 while it isn't reporting. */
             stray: number;
             /** Format: uuid */
             id: string;
@@ -1832,7 +1765,7 @@ export interface components {
             last_seen_at: string | null;
             reporting: boolean;
             stale: boolean;
-            /** @description Whether it can run services now: a node, not deleted. A service's nodes are chosen among these. */
+            /** @description A node, not deleted: a service's nodes are chosen among these. */
             live_node: boolean;
         };
         ServiceCreated: {
@@ -1851,32 +1784,22 @@ export interface components {
             variables_count: number;
             settings: components["schemas"]["ServiceSettings"];
             draft: components["schemas"]["ServiceSettings"] | null;
-            /** @description How many settings the draft changes, plus one when nodes are staged, plus one when the variables changed since the newest deployment. */
+            /** @description Draft settings changed, plus one for staged nodes, plus one for changed variables. */
             pending_changes: number;
-            /** @description Whether the variables changed since the newest deployment: one of the pending changes. */
+            /** @description Variables changed since the newest deployment; counts as a pending change. */
             variables_changed: boolean;
             active: components["schemas"]["Deployment"] | null;
             auto_deploy_paused: boolean;
-            /** @description Its public domain: the first of domains. */
+            /** @description The first of domains. */
             domain: string | null;
-            /** @description The domains it is served on, in the order they were added. */
+            /** @description In the order they were added. */
             domains: string[];
             registry: components["schemas"]["RegistrySignIn"] | null;
-            /**
-             * @description The nodes it is set to run on, by server id, in id order: one by
-             *     default, which Meridian picks on its first deploy; none before then.
-             */
+            /** @description One by default, picked on the first deploy; none before then. */
             node_ids: string[];
-            /**
-             * @description The nodes staged for it to run on, by server id, in id order: they
-             *     take over `node_ids` on the next apply. Null when none are staged.
-             */
+            /** @description Take over `node_ids` on the next apply; null when none are staged. */
             draft_node_ids: string[] | null;
-            /**
-             * @description The nodes it runs on, in id order: the live ones its current
-             *     deployment runs on, or with a volume the first of them alone. Empty
-             *     before its first deployment, or with no node to run on.
-             */
+            /** @description Live nodes its current deployment runs on; with a volume only the first. */
             nodes: components["schemas"]["NamedRef"][];
         };
         ServiceInput: {
@@ -1884,8 +1807,7 @@ export interface components {
             source: components["schemas"]["ServiceSource"];
             /**
              * Format: int64
-             * @description The port it listens on, which Meridian sets PORT to; 8080 when
-             *     left out.
+             * @description Meridian sets PORT to it; 8080 when left out.
              */
             port?: number | null;
             registry?: components["schemas"]["RegistryCredentials"] | null;
@@ -1902,14 +1824,11 @@ export interface components {
              * @description The service they name.
              */
             to: string;
-            /** @description The names of the variables that name it, by name. Never their values. */
+            /** @description The variables that name it. Never their values. */
             variables: string[];
         };
         ServiceNodesInput: {
-            /**
-             * @description The nodes to run it on, by server id, each a live node: at least
-             *     one, and one alone for a service with a volume.
-             */
+            /** @description Live nodes: at least one, and only one for a service with a volume. */
             node_ids: string[];
         };
         /** @description What Docker does when the service's container exits. */
@@ -1919,77 +1838,47 @@ export interface components {
             /** Format: int64 */
             max_retries: number;
         };
-        /**
-         * @description A service's settings, as the UI edits them and a deployment keeps them.
-         *     Unset commands, health path and volume path, and no watch paths, are
-         *     left out.
-         */
+        /** @description A service's settings, as the UI edits them and a deployment keeps them. */
         ServiceSettings: {
             source: components["schemas"]["ServiceSource"];
             build_command?: string;
             start_command?: string;
             /** Format: int64 */
             port: number;
-            /**
-             * @description The path a new container must answer 2xx or 3xx at, asked for the
-             *     service's public domain, before it takes traffic; none waits only
-             *     for its port to take connections.
-             */
+            /** @description Path a new container must answer 2xx or 3xx at before it takes traffic; none waits for its port. */
             health_path?: string;
             /**
              * Format: int64
-             * @description How long a new container has to pass its health check, in seconds:
-             *     1 to 600.
+             * @description Seconds a new container has to pass its health check: 1 to 600.
              */
             health_timeout: number;
             restart: components["schemas"]["ServiceRestart"];
             auto_deploy: boolean;
-            /**
-             * @description Where the service's volume is mounted in its container: an absolute
-             *     path, if it has one; with one the service runs on one node, the
-             *     first it names, where its data lives.
-             */
+            /** @description Absolute mount path of the service's volume; with one it runs on one node. */
             volume_path?: string;
             /**
              * Format: int64
-             * @description The most memory each of its containers may use, in MiB; 0 for no
-             *     limit.
+             * @description Memory limit per container, in MiB; 0 for none.
              */
             memory_mib: number;
             /**
              * Format: int64
-             * @description The most CPU each of its containers may use, in thousandths of a
-             *     core (500 is half a core); 0 for no limit.
+             * @description CPU limit per container, in thousandths of a core; 0 for none.
              */
             cpu_millicores: number;
-            /**
-             * @description For a repository service: gitignore-style patterns, `!` before one
-             *     to exclude, of the files a push must change to deploy. Empty is
-             *     every file under the root directory.
-             */
+            /** @description Gitignore-style patterns a push must change to deploy, `!` to exclude; empty is the whole root directory. */
             watch_paths?: string[];
         };
-        /**
-         * @description Where a service's image comes from: a GitHub repository's branch that
-         *     Meridian builds, or an image someone else built. The parts that don't
-         *     apply are left out.
-         */
+        /** @description A GitHub branch Meridian builds, or an image built elsewhere; parts that don't apply are left out. */
         ServiceSource: {
-            /**
-             * @description What kind of source a service has.
-             * @enum {string}
-             */
+            /** @enum {string} */
             kind: "repo" | "image";
             /** @description `owner/name`. */
             repo?: string;
             branch?: string;
-            /** @description The directory to build in; none is the repository's root. */
+            /** @description The directory to build in; none is the repository root. */
             root_dir?: string;
-            /**
-             * @description The Dockerfile to build with, relative to `root_dir`, which stays the
-             *     build's context; none is `Dockerfile` there when it has one, else
-             *     Railpack.
-             */
+            /** @description Relative to `root_dir`; none uses its `Dockerfile` if there is one, else Railpack. */
             dockerfile_path?: string;
             /** @description A full image reference with a tag or a digest. */
             image?: string;
@@ -2000,7 +1889,7 @@ export interface components {
             name: string;
             source: components["schemas"]["ServiceSource"];
             status: components["schemas"]["DeploymentStatus"] | null;
-            /** @description Its public domain: the first one added. */
+            /** @description The first domain added. */
             domain: string | null;
             /**
              * Format: int64
@@ -2034,7 +1923,7 @@ export interface components {
             email_address: string;
             display_name: string;
         };
-        /** @description Every key but current_password is required, so a missing key is a 422. A blank password keeps the current one. Changing email_address or password needs current_password. */
+        /** @description Every key but current_password is required. A blank password keeps the current one. */
         UserSettingsRequest: {
             name: string;
             email_address: string;
@@ -2050,7 +1939,7 @@ export interface components {
             sites: components["schemas"]["MapSite"][];
             flows: components["schemas"]["MapPath"][];
             unlocated: string[];
-            /** @description Each server label's values, by label, for the label filters. */
+            /** @description For the label filters. */
             label_values: {
                 [key: string]: string[];
             };

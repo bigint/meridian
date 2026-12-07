@@ -1,8 +1,3 @@
-//! The few Docker Engine calls `meridian-node` makes, on bollard, with answers
-//! cut down to what the node reads. A missing container is `None` rather
-//! than an error, and a name already taken is its own error, because the
-//! callers decide on both.
-
 mod archive;
 mod container;
 mod image;
@@ -19,11 +14,9 @@ pub use self::container::{Details, Health, Limits, Restart, Spec, State, Summary
 pub use self::image::ImageRef;
 pub use self::network::last_host;
 
-/// How long Docker has to answer a call before it fails. A pull's stream
-/// is not bounded by it, only the wait for its first answer.
+// A pull's stream isn't bounded by it, only the wait for its first answer.
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// A Docker call failed.
 #[derive(Debug, thiserror::Error)]
 pub enum DockerError {
     #[error("{action}")]
@@ -48,7 +41,6 @@ pub enum DockerError {
     Cancelled { action: String },
 }
 
-/// A Docker call that failed with `source` while doing `action`.
 fn api(action: impl Into<String>, source: BollardError) -> DockerError {
     DockerError::Api {
         action: action.into(),
@@ -56,7 +48,6 @@ fn api(action: impl Into<String>, source: BollardError) -> DockerError {
     }
 }
 
-/// The HTTP status Docker answered with, when it answered.
 fn status(err: &BollardError) -> Option<u16> {
     match err {
         BollardError::DockerResponseServerError { status_code, .. } => Some(*status_code),
@@ -64,23 +55,19 @@ fn status(err: &BollardError) -> Option<u16> {
     }
 }
 
-/// The host's Docker Engine. Cheap to clone.
 #[derive(Debug)]
 pub struct Engine {
     docker: Docker,
 }
 
 impl Engine {
-    /// The deploys' calls on the shared connection, each bounded by
-    /// [`CALL_TIMEOUT`].
     pub fn new(docker: Docker) -> Self {
         Self {
             docker: docker.with_timeout(CALL_TIMEOUT),
         }
     }
 
-    /// How many CPUs Docker can run containers on: the host's, or fewer in
-    /// an LXC or under a CPU set. None when Docker doesn't say.
+    // Fewer than the host's in an LXC or under a CPU set.
     pub async fn cpus(&self) -> Result<Option<i64>, DockerError> {
         let info = self.docker.info().await.map_err(|err| api("info", err))?;
         Ok(info.ncpu.filter(|&cpus| cpus > 0))

@@ -1,6 +1,3 @@
-//! Every 10 seconds, one row for the host and one for each running service
-//! container. Rates are over those 10 seconds.
-
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -17,28 +14,23 @@ use crate::agent::docker::{Counters, Docker, DockerError};
 use crate::agent::host::HostMetrics;
 
 const COLLECT_EVERY: Duration = Duration::from_secs(10);
-/// Containers whose stats are taken at once.
 const STATS_AT_ONCE: usize = 8;
 
-/// What a container's rows carry beyond its stats, inspected once.
 #[derive(Debug, Clone, Copy)]
 struct Meta {
     ids: Ids,
-    /// Cores; 0 when unlimited.
+    /// 0 when unlimited.
     cpu_limit: f64,
 }
 
 pub struct Metrics {
     docker: Docker,
     shipper: Shipper,
-    /// Its own: the live sampler's measures 1-second windows.
+    /// Its own, as the live sampler's measures 1-second windows.
     host: HostMetrics,
-    /// Each container's sample at the last tick.
     prev: HashMap<String, Counters>,
     meta: HashMap<String, Meta>,
-    /// The host's network counters at the last reading.
     net: Option<(u64, u64, Instant)>,
-    /// An unreadable host network has been logged.
     net_warned: bool,
 }
 
@@ -55,7 +47,6 @@ impl Metrics {
         }
     }
 
-    /// Ships a tick's rows every 10 seconds until `stop`.
     pub async fn run(mut self, stop: CancellationToken) {
         self.host.reset().await;
         self.sample_net().await;
@@ -131,8 +122,6 @@ impl Metrics {
         }
     }
 
-    /// One stats sample of each running service container, a few at once;
-    /// none when Docker can't list them.
     async fn sample_containers(&self) -> Option<HashMap<String, Counters>> {
         let listed = match self.docker.list().await {
             Ok(listed) => listed,
@@ -187,8 +176,6 @@ impl Metrics {
         Some(latest)
     }
 
-    /// Reads the host's network counters and returns the rates since the
-    /// last reading; none without a baseline or after a failed read.
     #[expect(
         clippy::cast_precision_loss,
         reason = "counter deltas over 10 seconds are far below 2^52"
@@ -222,7 +209,6 @@ impl Metrics {
         Some((rate(rx, prev_rx), rate(tx, prev_tx)))
     }
 
-    /// Container `id`'s ids and CPU limit, inspected once and kept.
     async fn meta_for(&mut self, id: &str) -> Option<Meta> {
         if let Some(meta) = self.meta.get(id) {
             return Some(*meta);
@@ -249,7 +235,6 @@ impl Metrics {
     }
 }
 
-/// A rate rounded to whole bytes a second, the columns' type.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,

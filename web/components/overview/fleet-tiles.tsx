@@ -12,7 +12,6 @@ import { windowOf } from "@/components/service/window";
 import { fleetNow, type RecentDeployment, week } from "./figures";
 import { useFleetHour } from "./fleet-now";
 
-// The fleet's headline figures over the range, and the week's deploys.
 export const FleetTiles = ({
   range,
   summary,
@@ -24,7 +23,6 @@ export const FleetTiles = ({
   series: HistorySeries | undefined;
   deployments: RecentDeployment[] | undefined;
 }) => {
-  // CPU and memory now, from the same read as the sidebar's.
   const fleet = fleetNow(useFleetHour());
   const memory = fleet?.memory;
   const deploys = deployments && week(deployments, Date.now());

@@ -9,19 +9,7 @@ import { queries } from "@/lib/api/queries";
 import { readCookie } from "@/lib/cookie";
 import { cx } from "@/lib/cx";
 
-// The shell around every signed-in page: a skip link, the sidebar, the top
-// bar and the page itself, with the breadcrumbs a page sets in between. The
-// collapsed sidebar comes from a cookie, read before the first render, so a
-// reload shows no flicker; who is signed in, like everything else, the
-// browser asks the API. The grid's columns are the shell exception in
-// app.css. A page marked data-wide (the board, the map, logs) takes the whole
-// width. main takes focus (tabIndex -1) so the skip link lands there.
-//
-// Until who is signed in and the servers list have answered, the shell is
-// laid out but not shown: the account button and the sidebar's fleet footer
-// would otherwise land after the first paint and push the search box and
-// the sidebar around. The page is in it all along, so its reads start at
-// once rather than after these. A read that fails shows the shell anyway.
+// Hidden until the user and servers answer, so late header and footer parts don't push things.
 const ShellLayout = () => {
   const collapsed = readCookie("sidebar") === "collapsed";
   const session = useQuery(queries.session());

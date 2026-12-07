@@ -1,7 +1,3 @@
-//! The Docker Engine API, as the agent uses it: it only ever reads, on the
-//! connection it shares with the rest of meridian-node. Docker's answers are
-//! reduced at once to the few fields the agent reports.
-
 mod logs;
 mod stats;
 
@@ -17,10 +13,8 @@ use tokio::time::timeout;
 pub use logs::{Line, LogError, LogReader, LogsFrom, fit_message};
 pub use stats::{Counters, round_to};
 
-/// How long a one-shot call may take, and a stream to answer.
 pub const DOCKER_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The Docker client. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct Docker {
     api: bollard::Docker,
@@ -28,7 +22,6 @@ pub struct Docker {
 
 #[derive(Debug, thiserror::Error)]
 pub enum DockerError {
-    /// 404: the container is gone, or never was.
     #[error("not found")]
     NotFound,
     #[error("Docker didn't answer within {}s", DOCKER_TIMEOUT.as_secs())]
@@ -49,24 +42,18 @@ impl From<BollardError> for DockerError {
     }
 }
 
-/// A container as the list shows it: enough to decide what to inspect or
-/// follow.
 #[derive(Debug)]
 pub struct Listed {
-    /// The full id.
     pub id: String,
     pub labels: HashMap<String, String>,
-    /// `running`, `exited` and so on.
     pub state: String,
 }
 
-/// Whether a time Docker wrote is one: not blank, nor Docker's zero time,
-/// which it writes for a container that never started or stopped.
+/// Docker writes its zero time for a container that never started or stopped.
 fn is_set(at: &str) -> bool {
     !at.is_empty() && !at.starts_with("0001-01-01")
 }
 
-/// A container as inspect shows it: only the fields the agent reports.
 #[derive(Debug)]
 pub struct Inspected {
     pub id: String,
@@ -74,9 +61,7 @@ pub struct Inspected {
     pub image: String,
     pub labels: HashMap<String, String>,
     pub status: String,
-    /// Docker's health status; none without a health check.
     pub health: Option<String>,
-    /// RFC 3339 as Docker wrote it; none when it never started.
     pub started_at: Option<String>,
     /// The previous run's end, while running.
     pub finished_at: Option<String>,
@@ -86,8 +71,7 @@ pub struct Inspected {
 }
 
 impl Inspected {
-    /// The CPU limit in cores, 0 when unlimited: `--cpus` sets `NanoCpus`,
-    /// `--cpu-quota` and `--cpu-period` the other two.
+    /// `--cpus` sets `NanoCpus`; `--cpu-quota` and `--cpu-period` the other two.
     #[expect(
         clippy::cast_precision_loss,
         reason = "CPU limits are far below 2^52 nanocores"
@@ -104,16 +88,13 @@ impl Inspected {
 }
 
 impl Docker {
-    /// The agent's reads on the shared connection. Its timeout bounds
-    /// the time to the response headers, which is also what a stream may
-    /// take to start.
+    /// The timeout bounds the time to response headers, so also how long a stream may take to start.
     pub fn new(api: bollard::Docker) -> Self {
         Self {
             api: api.with_timeout(DOCKER_TIMEOUT),
         }
     }
 
-    /// Every container, running or not.
     pub async fn list(&self) -> Result<Vec<Listed>, DockerError> {
         let options = ListContainersOptionsBuilder::new().all(true).build();
         let listed = timeout(DOCKER_TIMEOUT, self.api.list_containers(Some(options)))
@@ -122,7 +103,6 @@ impl Docker {
         Ok(listed.into_iter().map(Listed::from).collect())
     }
 
-    /// One container, by its id, a unique prefix of it, or its name.
     pub async fn inspect(&self, id: &str) -> Result<Inspected, DockerError> {
         let inspected = timeout(DOCKER_TIMEOUT, self.api.inspect_container(id, None))
             .await
@@ -130,8 +110,6 @@ impl Docker {
         Ok(Inspected::from(inspected))
     }
 
-    /// The container's stats, a sample a second, until it stops. A sample
-    /// without a time (a stopped container's last) is `None`.
     pub fn stats(
         &self,
         id: &str,
@@ -145,8 +123,7 @@ impl Docker {
             .map(|sample| sample.map(Counters::of).map_err(DockerError::from))
     }
 
-    /// One stats sample, taken now, without the second Docker would wait a
-    /// stream's first rates for. `None` for a container that isn't running.
+    /// Skips the second Docker would wait for a stream's first rates.
     pub async fn stats_once(&self, id: &str) -> Result<Option<Counters>, DockerError> {
         let options = StatsOptionsBuilder::new()
             .stream(false)
@@ -162,8 +139,6 @@ impl Docker {
         }
     }
 
-    /// The container's log lines, from where `from` says; with `follow`,
-    /// every new one too until Docker ends the stream.
     pub fn logs(&self, id: &str, follow: bool, from: LogsFrom) -> LogReader {
         LogReader::open(&self.api, id, follow, from)
     }

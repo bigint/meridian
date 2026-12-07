@@ -1,6 +1,3 @@
-//! Running a read: the range checked and shortened to what is kept, then a
-//! page of rows and the histogram read from ClickHouse side by side.
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 use uuid::Uuid;
@@ -20,25 +17,19 @@ use crate::clickhouse::{self, ClickHouseError};
 use crate::history::{self, Labeler};
 use crate::store::Store;
 
-/// About how many steps a histogram has.
 pub const HISTOGRAM_BARS: i64 = 60;
-/// How far past now a range may end.
 pub const MAX_AHEAD: time::Duration = time::Duration::HOUR;
 
-/// Why a run has no answer.
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
-    /// The request can't be answered as written; the explorer shows it.
     #[error(transparent)]
     Query(#[from] QueryError),
     #[error("read the store")]
     Store(#[from] sqlx::Error),
-    /// ClickHouse failed in a way the query can't fix.
     #[error("read clickhouse")]
     ClickHouse(#[source] ClickHouseError),
 }
 
-/// Runs `req` in `project`, or the fleet for `None`.
 pub async fn run(
     ch: &clickhouse::Client,
     store: &Store,
@@ -87,8 +78,6 @@ pub async fn run(
     })
 }
 
-/// The range `from..to` (Unix seconds) checked, and shortened to what
-/// `source` keeps, with the warnings that says so.
 async fn range(
     store: &Store,
     source: QuerySource,
@@ -122,8 +111,6 @@ async fn range(
     Ok((from, to, warnings))
 }
 
-/// The histogram: `steps` steps of `step` seconds from `from`, with the
-/// cells' counts by group.
 fn buckets(cells: Vec<Cell>, from: i64, step: i64, steps: i64) -> Vec<QueryBucket> {
     let mut buckets: Vec<QueryBucket> = (0..steps)
         .map(|i| QueryBucket {
@@ -142,8 +129,6 @@ fn buckets(cells: Vec<Cell>, from: i64, step: i64, steps: i64) -> Vec<QueryBucke
     buckets
 }
 
-/// The page out of the rows read: newest first, and the cursors for each
-/// end.
 struct Paged<'a> {
     rows: Vec<&'a Row>,
     before: Option<String>,
@@ -152,9 +137,7 @@ struct Paged<'a> {
 }
 
 impl<'a> Paged<'a> {
-    /// `rows` in the order `plan` read them. The rows at the cursor that
-    /// earlier pages returned are dropped, then the one past the limit.
-    /// `asked_after` is the request's `after`; `from` the range's start.
+    // Drops the cursor's rows earlier pages returned, then the one past the limit.
     fn of(rows: &'a [Row], plan: &Plan, asked_after: &str, from: i64) -> Self {
         let page = plan.page();
         let mut rows = rows;
@@ -172,7 +155,6 @@ impl<'a> Paged<'a> {
         if more {
             rows = &rows[..usize::from(page.limit)];
         }
-        // Cursors for each end, in the order read.
         let (first, last) = (!rows.is_empty())
             .then(|| {
                 (
@@ -199,7 +181,6 @@ impl<'a> Paged<'a> {
     }
 }
 
-/// Unix seconds as a time, held to the years a time can have.
 fn unix(secs: i64) -> OffsetDateTime {
     OffsetDateTime::from_unix_timestamp(secs).unwrap_or_else(|_| {
         if secs < 0 {
@@ -210,8 +191,6 @@ fn unix(secs: i64) -> OffsetDateTime {
     })
 }
 
-/// The page's rows: first the timestamp of the last row it could need, then
-/// whole rows from there on.
 async fn read_page(ch: &clickhouse::Client, plan: &Plan) -> Result<Vec<Row>, ClickHouseError> {
     #[derive(Deserialize)]
     struct Cut {
@@ -223,8 +202,6 @@ async fn read_page(ch: &clickhouse::Client, plan: &Plan) -> Result<Vec<Row>, Cli
     ch.query::<Row>(&sql, &params).await
 }
 
-/// The cursor for `rows[i]`: how many rows with its timestamp and hash this
-/// page holds, and the earlier pages' if `cur` is the same row.
 fn cursor_at(rows: &[Row], i: usize, cur: Option<Cursor>) -> String {
     let row = &rows[i];
     let mut n = rows
@@ -242,9 +219,7 @@ fn cursor_at(rows: &[Row], i: usize, cur: Option<Cursor>) -> String {
     .encode()
 }
 
-/// A read's failure as the run answers it. A limit ClickHouse hit is an
-/// [`QueryError`] that says what to change; ClickHouse's own words aren't passed
-/// on. Anything else, such as ClickHouse not answering, comes back as it is.
+// ClickHouse's own words aren't passed on; a limit it hit says what to change.
 fn read_error(err: ClickHouseError) -> RunError {
     match err.limit() {
         Some(limit) => RunError::Query(QueryError::new(
@@ -255,7 +230,6 @@ fn read_error(err: ClickHouseError) -> RunError {
     }
 }
 
-/// A histogram cell: step `b`, group `g`, `n` rows.
 #[derive(Deserialize)]
 struct Cell {
     b: i64,
@@ -263,7 +237,6 @@ struct Cell {
     n: i64,
 }
 
-/// A row as the rows query reads it; a source fills only its own columns.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct Row {
@@ -296,9 +269,6 @@ struct Row {
 }
 
 impl Row {
-    /// The row as the API returns it: its id (also its cursor), its time
-    /// with nanoseconds, and its source's fields, with services and servers
-    /// named as history names them, beside their ids.
     async fn to_json(
         &self,
         source: QuerySource,

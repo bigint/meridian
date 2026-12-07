@@ -13,8 +13,6 @@ import { METRICS } from "./metric-series";
 import { StatusCodes } from "./status-codes";
 import { type Window, WindowNote, windowOf } from "./window";
 
-// A card beside the charts: a title line, its content, and a faint note
-// when the answer covers less than the range.
 const Panel = ({
   title,
   meta,
@@ -44,8 +42,6 @@ const Panel = ({
   );
 };
 
-// The Metrics tab: the service's traffic, latency and resources over a
-// range, with its deploys marked, from history.
 export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
   const [range, setRange] = useRange("24h");
   const scope = { scope: "service" as const, id: serviceId, range };
@@ -64,8 +60,6 @@ export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
     queries.historyTop({ ...scope, by: "status", limit: 50 })
   );
   const statusWindow = windowOf(range, statuses.data);
-  // Every panel shows at once, when all four reads have answered, so none
-  // pushes the others down as it lands.
   const whole = settled([summary, series, replicas, statuses]);
 
   return (

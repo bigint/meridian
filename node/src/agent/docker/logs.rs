@@ -1,10 +1,4 @@
-//! A container's log stream as lines: Docker's timestamp split off, the
-//! message cleaned to fit the wire format.
-//!
-//! Without a TTY, Docker multiplexes stdout and stderr in frames, and a line
-//! may span frames while the other stream's lines come in between, so each
-//! stream assembles its own partial line. With a TTY the stream is raw and
-//! all of it is stdout. bollard reads the frames; this reads the lines.
+//! Without a TTY a line may span frames with the other stream's in between, so each stream assembles its own.
 
 use std::collections::VecDeque;
 use std::pin::Pin;
@@ -18,31 +12,21 @@ use time::format_description::well_known::Rfc3339;
 
 use super::DockerError;
 
-/// The longest timestamp Docker writes, with room to spare.
 const MAX_TIMESTAMP: usize = 40;
-/// A raw line is `<timestamp> <message>\n`. Keeping one byte more than a
-/// full message and the longest timestamp is enough to know the message is
-/// too long, so a line without a newline never grows the buffer past this.
+/// One byte past the longest line is enough to know the message is too long.
 const MAX_RAW_LINE: usize = MAX_TIMESTAMP + 1 + MAX_MESSAGE_BYTES + 1;
 
-/// Where a log read starts.
 #[derive(Debug, Clone, Copy)]
 pub enum LogsFrom {
-    /// The last `n` lines; 0 for none.
     Tail(u32),
-    /// Every line stamped after this.
     After(OffsetDateTime),
 }
 
-/// One log line.
 #[derive(Debug)]
 pub struct Line {
-    /// Docker's timestamp; none when the line didn't start with one.
     pub at: Option<OffsetDateTime>,
-    /// The timestamp as Docker wrote it; empty without one.
     pub t: String,
     pub stream: LineStream,
-    /// Valid UTF-8, at most [`MAX_MESSAGE_BYTES`] and then an ellipsis.
     pub message: String,
 }
 
@@ -58,25 +42,21 @@ impl Line {
 
 #[derive(Debug, thiserror::Error)]
 pub enum LogError {
-    /// Docker refused the read before sending anything.
     #[error("cannot open the log stream")]
     Open(#[source] DockerError),
-    /// The stream broke after it had started.
     #[error("the log stream broke")]
     Broke(#[source] DockerError),
 }
 
 type Chunks = Pin<Box<dyn Stream<Item = Result<LogOutput, bollard::errors::Error>> + Send>>;
 
-/// A container's log lines. Docker is asked when the first line is.
+/// Docker is asked only when the first line is wanted.
 pub struct LogReader {
     chunks: Chunks,
     out: Splitter,
     err: Splitter,
-    /// Lines complete and not yet taken.
     ready: VecDeque<Line>,
-    /// Docker's `since` takes whole seconds: lines at or before this, which
-    /// the second's start brings along, are left out here.
+    /// Docker's `since` takes whole seconds, so lines at or before this are left out here.
     after: Option<OffsetDateTime>,
     started: bool,
     ended: Option<Result<(), LogError>>,
@@ -111,17 +91,14 @@ impl LogReader {
         }
     }
 
-    /// The next line; then, once the stream ends, `None` for a clean end or
-    /// the error it broke with, once. A partial last line comes out either
-    /// way. Cancel-safe: a line read is kept until it is taken.
+    /// Cancel-safe: a line read is kept until it is taken.
     pub async fn next(&mut self) -> Option<Result<Line, LogError>> {
         loop {
             if let Some(line) = self.ready.pop_front() {
                 return Some(Ok(line));
             }
             if let Some(ended) = self.ended.take() {
-                // Taken once; a later call finds `ended` empty and the
-                // stream done.
+                // Taken once; a later call finds `ended` empty and the stream done.
                 self.ended = Some(Ok(()));
                 return ended.err().map(Err);
             }
@@ -172,10 +149,8 @@ impl LogReader {
     }
 }
 
-/// Assembles one stream's lines from chunks that cut them anywhere.
 struct Splitter {
     stream: LineStream,
-    /// The partial line, at most [`MAX_RAW_LINE`] bytes.
     buf: Vec<u8>,
 }
 
@@ -187,7 +162,6 @@ impl Splitter {
         }
     }
 
-    /// Adds `bytes` and returns the lines they complete.
     fn write(&mut self, mut bytes: &[u8]) -> Vec<Line> {
         let mut lines = Vec::new();
         while !bytes.is_empty() {
@@ -202,7 +176,6 @@ impl Splitter {
         lines
     }
 
-    /// The partial line, if there is one.
     fn flush(&mut self) -> Option<Line> {
         if self.buf.is_empty() {
             return None;
@@ -213,8 +186,6 @@ impl Splitter {
     }
 }
 
-/// Splits Docker's timestamp off a raw line and cleans the message. A line
-/// that doesn't start with a timestamp keeps all of itself as the message.
 fn parse_line(raw: &[u8], stream: LineStream) -> Line {
     let stamped = raw
         .iter()
@@ -241,9 +212,6 @@ fn parse_line(raw: &[u8], stream: LineStream) -> Line {
     }
 }
 
-/// A message as the wire format carries it: no trailing `\r`, invalid UTF-8
-/// replaced, and at most [`MAX_MESSAGE_BYTES`] (cut between characters)
-/// followed by an ellipsis.
 fn clean_message(raw: &[u8]) -> String {
     let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
     let mut message = String::from_utf8_lossy(raw).into_owned();
@@ -254,8 +222,6 @@ fn clean_message(raw: &[u8]) -> String {
     message
 }
 
-/// A message as the logs table keeps it: at most [`MAX_MESSAGE_BYTES`],
-/// ellipsis included.
 pub fn fit_message(message: &str) -> String {
     if message.len() <= MAX_MESSAGE_BYTES {
         return message.to_owned();
@@ -264,7 +230,6 @@ pub fn fit_message(message: &str) -> String {
     format!("{}{ELLIPSIS}", &message[..cut])
 }
 
-/// The largest character boundary of `s` at or before `at`.
 fn char_boundary(s: &str, at: usize) -> usize {
     (0..=at.min(s.len()))
         .rev()

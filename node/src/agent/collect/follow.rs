@@ -1,16 +1,3 @@
-//! The follower: the logs of every Meridian container on this server to the
-//! logs table, and the requests the proxy logs to the http table, while
-//! collection runs.
-//!
-//! Every five seconds it matches Docker's container list: a running
-//! container nobody follows gets a stream; a stopped one is read to the end
-//! of its log once (it may have run and exited between two looks); a removed
-//! one's saved position is forgotten. A stream resumes after the last line
-//! Meridian took, or after the last line it handled itself when reopened in
-//! the same run; a container never followed is read from its start, at most
-//! an hour back. The shipper paces every stream: a source waits while its
-//! table is held.
-
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -39,28 +26,19 @@ use crate::agent::docker::{
 };
 
 const FOLLOW_EVERY: Duration = Duration::from_secs(5);
-/// A container never followed is read from its start, but no further back.
 const MAX_LOOKBACK: time::Duration = time::Duration::HOUR;
-/// Lines a process prints at once can be stamped just before Docker records
-/// its start: a container is read from this much earlier.
+/// Lines printed at once can be stamped just before Docker records the start.
 const START_SLACK: time::Duration = time::Duration::SECOND;
-/// After a stream couldn't open, or broke quickly [`MAX_QUICK_BREAKS`] times
-/// in a row, it is tried again this much later.
 const FOLLOW_RETRY: Duration = Duration::from_secs(60);
-/// A stream that broke sooner than this broke quickly.
 const QUICK_BREAK: Duration = Duration::from_secs(10);
 const MAX_QUICK_BREAKS: u32 = 3;
-/// The proxy's targets of containers that are gone are kept this long, so lines
-/// read late still find them, and at most this many.
+/// So lines read late still find a gone container's target.
 const GONE_TARGET_TTL: Duration = Duration::from_hours(1);
 const MAX_GONE_TARGETS: usize = 4096;
 
-/// What a followed container's lines become.
 #[derive(Debug, Clone, Copy)]
 enum Source {
-    /// Rows of the logs table, each carrying the container's ids.
     Logs(Ids),
-    /// The proxy's: rows of the http table.
     Http,
 }
 
@@ -72,9 +50,6 @@ impl Source {
         }
     }
 
-    /// The source of a container's lines: the proxy's go to http, and any
-    /// container carrying a `meridian.service` id, as every unit meridian-node
-    /// runs does, to logs. Anything else isn't followed.
     fn of(labels: &HashMap<String, String>) -> Option<Self> {
         if labels.contains_key(PROXY_LABEL) {
             return Some(Self::Http);
@@ -84,33 +59,23 @@ impl Source {
     }
 }
 
-/// What a stream keeps across its reopenings in one run.
 #[derive(Debug, Default)]
 struct StreamState {
-    /// The newest line this run handled.
     last: Option<OffsetDateTime>,
-    /// A failed stream isn't reopened before this.
     retry_at: Option<Instant>,
-    /// Quick breaks in a row.
     breaks: u32,
-    /// A failure has been logged; logged once until a stream holds.
     warned: bool,
-    /// The last stream read to the end of the log with the container
-    /// stopped: nothing more comes until it runs again.
     drained: bool,
 }
 
-/// What lets lines that ship nothing move the saved position: the newest
-/// line queued for Meridian, and the newest skipped or dropped since.
+/// Lets lines that ship nothing still move the saved position.
 #[derive(Debug, Default)]
 struct Marks {
     queued: Option<OffsetDateTime>,
     passed: Option<OffsetDateTime>,
 }
 
-/// A stream's marks, shared with the follower, which moves the position.
-/// A mutex: the stream writes them as it reads, the follower reads them at
-/// each look; never held across an await.
+/// A mutex: the stream writes as it reads, the follower reads at each look; never held across an await.
 #[derive(Debug, Clone, Default)]
 struct SharedMarks(Arc<Mutex<Marks>>);
 
@@ -135,14 +100,12 @@ enum Stream {
     Running(JoinHandle<StreamState>),
 }
 
-/// One followed container.
 struct Followed {
     source: Source,
     marks: SharedMarks,
     stream: Stream,
 }
 
-/// What a stream's task needs.
 struct StreamContext {
     docker: Docker,
     shipper: Shipper,
@@ -155,13 +118,9 @@ pub struct Follower {
     docker: Docker,
     shipper: Shipper,
     positions: Positions,
-    /// Every container's 12-digit id, with its full id and ids: what the proxy's
-    /// targets name.
     targets: watch::Sender<Arc<Targets>>,
-    /// Targets the list stopped showing, and since when.
     gone: HashMap<String, (Target, Instant)>,
     followed: HashMap<String, Followed>,
-    /// A failed list has been logged.
     list_warned: bool,
 }
 
@@ -178,10 +137,7 @@ impl Follower {
         }
     }
 
-    /// Matches Docker every five seconds until `stop`, then waits for every
-    /// stream to stop. Positions are per run: rows queued when a run stops
-    /// are emptied with the shipper's queues, so the next run starts from
-    /// the saved positions.
+    /// Rows queued when a run stops are emptied with the shipper's queues, so the next run starts from the saved positions.
     pub async fn run(mut self, stop: CancellationToken) {
         let streams = TaskTracker::new();
         let mut ticker = tokio::time::interval(FOLLOW_EVERY);
@@ -194,8 +150,7 @@ impl Follower {
         }
         streams.close();
         streams.wait().await;
-        // Every stream has stopped: positions the taken batches allow can
-        // still move past the lines that shipped nothing.
+        // Every stream has stopped, so lines that shipped nothing can still move the positions.
         for (id, followed) in &self.followed {
             commit(&self.positions, id, &followed.marks);
         }
@@ -244,8 +199,7 @@ impl Follower {
             if state.retry_at.is_some_and(|at| now < at) {
                 continue;
             }
-            // A stopped container is read to its end once; one never
-            // started has no lines.
+            // Read a stopped container to its end once (it may have run between looks); one never started has no lines.
             if !running
                 && (state.drained || container.state == "created" || container.state == "removing")
             {
@@ -283,8 +237,6 @@ impl Follower {
         }
     }
 
-    /// Publishes what the proxy's lines are filed by: every listed container,
-    /// and the ones gone within the hour.
     fn publish_targets(&mut self, listed: &[Listed]) {
         let now = Instant::now();
         let mut targets: Targets = listed
@@ -315,7 +267,6 @@ impl Follower {
     }
 }
 
-/// The stream's state once no task runs it; none while one does.
 fn settle(stream: &mut Stream) -> Option<&mut StreamState> {
     if let Stream::Running(task) = stream {
         if !task.is_finished() {
@@ -331,9 +282,7 @@ fn settle(stream: &mut Stream) -> Option<&mut StreamState> {
     }
 }
 
-/// Moves `id`'s saved position past the lines that shipped nothing once
-/// every row queued before them is taken (the position has reached the
-/// newest queued row), so a restart never reads them again.
+/// Only once every row queued before them is taken, so a restart never reads them again.
 fn commit(positions: &Positions, id: &str, marks: &SharedMarks) {
     let (queued, passed) = {
         let marks = marks.lock();
@@ -352,8 +301,6 @@ fn commit(positions: &Positions, id: &str, marks: &SharedMarks) {
     positions.advance(id, passed);
 }
 
-/// Streams one container's lines after its position until Docker ends the
-/// stream or the run stops.
 async fn follow(
     cx: StreamContext,
     id: String,
@@ -439,7 +386,6 @@ async fn follow(
     state
 }
 
-/// Ships, skips or drops one line; false if the run stopped meanwhile.
 async fn ship<R: Row>(
     cx: &StreamContext,
     id: &str,
@@ -464,8 +410,6 @@ async fn ship<R: Row>(
     true
 }
 
-/// Whether the container isn't running, or is gone, after its stream
-/// ended: then the stream had every line there is.
 async fn stopped(cx: &StreamContext, id: &str) -> bool {
     tokio::select! {
         () = cx.stop.cancelled() => false,
@@ -477,9 +421,6 @@ async fn stopped(cx: &StreamContext, id: &str) -> bool {
     }
 }
 
-/// Where a container never followed is read from: a little before it
-/// started (or the end of its previous run, if later), and no earlier than
-/// an hour ago. That time itself is excluded.
 fn start_point(inspected: &Inspected) -> OffsetDateTime {
     let mut from = OffsetDateTime::now_utc() - MAX_LOOKBACK;
     if let Some(started) = inspected.started_at.as_deref().and_then(docker_time) {
@@ -495,17 +436,14 @@ fn start_point(inspected: &Inspected) -> OffsetDateTime {
     from
 }
 
-/// One of inspect's times; Docker's zero time isn't one.
+/// Docker's zero time is none.
 fn docker_time(raw: &str) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(raw, &Rfc3339)
         .ok()
         .filter(|at| at.year() > 1)
 }
 
-/// Handles a stream Docker closed. One that held, or ended cleanly, clears
-/// the failures; one that broke quickly [`MAX_QUICK_BREAKS`] times in a row
-/// waits [`FOLLOW_RETRY`]. A cut after a long while (a socket proxy closes
-/// idle streams) is only a debug line; other breaks warn once.
+/// A socket proxy cuts idle streams, so a cut after a long while is only a debug line.
 fn ended(
     state: &mut StreamState,
     id: &str,
@@ -548,9 +486,6 @@ fn ended(
     }
 }
 
-/// Records a stream that couldn't start: it is tried again after
-/// [`FOLLOW_RETRY`], and logged once. A container that is gone is dropped
-/// at the next look instead.
 fn failed(state: &mut StreamState, id: &str, source: Source, what: &str, err: &DockerError) {
     if matches!(err, DockerError::NotFound) {
         return;

@@ -10,7 +10,6 @@ import { pluralize } from "@/lib/text";
 
 export type ServiceSummary = components["schemas"]["ServiceSummary"];
 
-// A project's health in one badge, from its services' newest deployments.
 export const healthOf = (
   services: readonly Pick<ServiceSummary, "name" | "status">[]
 ): Look => {
@@ -37,8 +36,6 @@ export const healthOf = (
   };
 };
 
-// A project's health while its services are still being read: a spinner,
-// or a warning when they couldn't be, never "No services" for either.
 export const healthOfRead = (read: {
   data: { services: readonly ServiceSummary[] } | undefined;
   error: unknown;
@@ -50,7 +47,6 @@ export const healthOfRead = (read: {
   return { tone: "mute", icon: "spinner", label: "Checking" };
 };
 
-// A service's state for a dot and a word.
 export const serviceLook = (
   status: DeploymentState | null
 ): {
@@ -64,7 +60,6 @@ export const serviceLook = (
   return { tone: "mute", word: "No deploys" };
 };
 
-// How many services are active, on their way, and failed.
 export const tally = (
   services: readonly Pick<ServiceSummary, "status">[]
 ): { active: number; busy: number; failed: number } => {

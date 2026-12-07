@@ -13,8 +13,7 @@ import { type DeploymentState, deploymentLook, isBusy } from "@/lib/states";
 import { duration } from "@/lib/time";
 import { ago, ms, type RecentDeployment, span, tag, week } from "./figures";
 
-// A deployment's status. One removed from its servers here was superseded
-// by the next deploy, so it says so.
+// Removed here means superseded by the next deploy.
 const Status = ({ status }: { status: DeploymentState }) => {
   return (
     <StatusBadge
@@ -23,7 +22,6 @@ const Status = ({ status }: { status: DeploymentState }) => {
   );
 };
 
-// One stretch of a deployment's bar, as wide as its share of the whole.
 type Part = { grow: number; className: string };
 
 const Stretch = ({ grow, className }: Part) => {
@@ -53,7 +51,6 @@ const Phases = ({ parts, label }: { parts: Part[]; label: string }) => {
 
 const queueTone = toneBg.line;
 
-// The head of a deployment's row: its status, tag, commit and times.
 const Line = ({
   d,
   meta,
@@ -62,7 +59,6 @@ const Line = ({
 }: {
   d: RecentDeployment;
   meta: string;
-  // The row's tint: the one under way is lit.
   className?: string;
   children?: React.ReactNode;
 }) => {
@@ -98,8 +94,6 @@ const Line = ({
   );
 };
 
-// A deployment under way: queued for, then building or starting for so far,
-// then roughly what is left, from how long its service's last deploys took.
 const Running = ({
   d,
   typical,
@@ -147,7 +141,6 @@ const Running = ({
   );
 };
 
-// A finished deployment: queued, then the rest to healthy (or to failing).
 const Finished = ({ d, now }: { d: RecentDeployment; now: number }) => {
   const created = ms(d.created_at) ?? now;
   const started = ms(d.started_at);
@@ -181,7 +174,6 @@ const Finished = ({ d, now }: { d: RecentDeployment; now: number }) => {
   );
 };
 
-// What is deploying now, the last few deploys, and how the week went.
 export const DeploysCard = ({
   running,
   recent
@@ -190,7 +182,6 @@ export const DeploysCard = ({
   recent: RecentDeployment[];
 }) => {
   const now = Date.now();
-  // How long its service's live deployments took, in milliseconds.
   const typical = (serviceId: string) => {
     const s = median(
       recent

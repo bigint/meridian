@@ -1,7 +1,3 @@
-//! Deploying: applying staged changes, redeploying, building the newest
-//! commit or pulling an image's tag, retrying a build, rolling back,
-//! cancelling, and pausing or resuming deploys on push.
-
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -20,7 +16,6 @@ use crate::githost::GitError;
 use crate::service::{self, SourceKind};
 use crate::store;
 
-/// 201 with the deployment `user` just made.
 fn made(d: &deployments::Deployment, user: &User) -> Response {
     let out = deployment_out(
         d,
@@ -44,8 +39,7 @@ pub(super) async fn apply_service(
     SignedIn { user, .. }: SignedIn,
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Response, ApiError> {
-    // A build reads the staged branch's head now: the last head may be
-    // another branch's, or older than GitHub's.
+    // Read the staged branch's head now: the last one may be another branch's, or older than GitHub's.
     let mut conn = state.store.read().acquire().await?;
     let (source, build) = deployments::build_source(&mut conn, &state.vault, id)
         .await
@@ -116,12 +110,7 @@ pub(super) async fn redeploy_service(
     Ok(made(&d, &user))
 }
 
-/// Build the branch's newest commit, or pull the image's tag, whether auto-deploy is on or not
-///
-/// A repository service builds its branch's newest commit. An image service
-/// pins its tag to the digest it names now and deploys that, unless it
-/// already runs it or is deploying it: then the answer is 200 with that
-/// deployment, and nothing starts.
+/// Build the newest commit or pull the image's tag, even with auto-deploy off
 #[utoipa::path(
     post,
     path = "/api/services/{id}/deploy-latest",
@@ -192,9 +181,7 @@ enum KnowHeadError {
     Store(#[from] sqlx::Error),
 }
 
-/// Makes sure a repository service has a last head to build: one read from
-/// GitHub when Meridian has none yet, such as after a failed first read.
-/// It is kept only while the service still builds that branch.
+/// The head read is kept only while the service still builds that branch.
 async fn know_head(state: &AppState, id: Uuid) -> Result<(), KnowHeadError> {
     let Some(svc) = service::get(state.store.read(), id).await? else {
         return Ok(());
@@ -237,7 +224,7 @@ pub(super) async fn rollback_deployment(
     Ok(made(&d, &user))
 }
 
-/// Build a failed or cancelled deployment's commit again, with the service's settings and variables as they are
+/// Rebuild a failed or cancelled deployment's commit with current settings and variables
 #[utoipa::path(
     post,
     path = "/api/deployments/{id}/retry",
@@ -305,9 +292,7 @@ pub(super) async fn set_service_auto_deploy(
         .await?
         .ok_or_else(not_found)?;
     let settings = &svc.settings;
-    // Resuming a paused service also deploys its branch's head, or its
-    // image's tag as it is now, if that isn't what runs, so the pushes made
-    // while paused deploy.
+    // Resuming also deploys what isn't running yet, so pushes made while paused deploy.
     let resumes = !input.paused && svc.auto_deploy_paused_at.is_some() && settings.auto_deploy;
     let source = &settings.source;
     let catch_up_to = if !resumes {
@@ -353,9 +338,7 @@ pub(super) async fn set_service_auto_deploy(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Queues a build of a branch head, or a deployment of an image service's
-/// pinned image, unless it is what the service runs. A service that can't
-/// deploy, such as one whose image changed meanwhile, stays as it is.
+/// A service that can't deploy, such as one whose image changed meanwhile, stays as it is.
 async fn catch_up(state: &AppState, id: Uuid, to: &Target, actor: Uuid) -> Result<(), ApiError> {
     let active = deployments::active(state.store.read(), id).await?;
     if active.as_ref().is_some_and(|d| to.runs(d)) {

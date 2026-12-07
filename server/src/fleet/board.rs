@@ -1,7 +1,4 @@
-//! The board's data: every app on every server it targets or runs on,
-//! each a cell with its drift state. It loads with the same fixed set of
-//! queries however large the fleet, in one read transaction so the cells
-//! agree with each other. The attention list is in `layout`.
+//! One read transaction and a fixed set of queries, so the cells agree however large the fleet.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
@@ -14,7 +11,6 @@ use crate::ingest;
 use crate::placement::Targets;
 use crate::servers::{Labels, Server};
 
-/// The server labels the map filters by.
 pub const LABELS: [&str; 3] = ["region", "provider", "role"];
 
 #[derive(Debug, thiserror::Error)]
@@ -29,8 +25,6 @@ fn read(what: &'static str) -> impl FnOnce(sqlx::Error) -> FleetError {
     move |source| FleetError { what, source }
 }
 
-/// A service as the board shows it. The board calls its rows apps, as its
-/// API does.
 #[derive(Clone, Debug)]
 pub struct App {
     pub id: Uuid,
@@ -39,8 +33,6 @@ pub struct App {
     pub service: String,
 }
 
-/// A server as the board shows it: its row, whether its agent has ever
-/// reported, and whether it has gone quiet since.
 #[derive(Clone, Debug)]
 pub struct Host {
     pub server: Server,
@@ -65,25 +57,21 @@ impl Host {
         &self.server.name
     }
 
-    /// One of its labels, or blank.
     pub fn label(&self, key: &str) -> &str {
         self.server.labels.get(key).map_or("", String::as_str)
     }
 }
 
-/// One app on one server, and its state there.
 #[derive(Clone, Debug)]
 pub struct Cell {
     pub app_id: Uuid,
     pub server_id: Uuid,
     pub state: State,
-    /// What the server reported running, never the deployment's version
-    /// standing in for it. A container without a version counts as blank.
+    // What the server reported, never the deployment's version standing in for it.
     pub versions: Vec<String>,
 }
 
 impl Cell {
-    /// The first version running, or blank.
     pub fn version(&self) -> &str {
         self.versions
             .iter()
@@ -92,29 +80,22 @@ impl Cell {
     }
 }
 
-/// What the board, the map and the server pages narrow it by. Blank strings
-/// and `None` are no filter.
 #[derive(Clone, Debug, Default)]
 pub struct Filters {
     pub project: Option<Uuid>,
-    /// Server labels by key (region, provider, role).
     pub labels: Labels,
     pub server_id: Option<Uuid>,
 }
 
-/// The apps × servers grid and everything around it.
 #[derive(Clone, Debug)]
 pub struct Board {
     pub apps: HashMap<Uuid, App>,
     pub servers: HashMap<Uuid, Host>,
-    /// The version of each app's newest active deployment.
     pub releases: HashMap<Uuid, String>,
     pub(super) all: Vec<Cell>,
 }
 
 impl Board {
-    /// Reads the board. Pass a read transaction, so every query sees the
-    /// same moment.
     pub async fn load(
         db: &mut PgConnection,
         filters: Filters,
@@ -148,8 +129,6 @@ impl Board {
         Ok(board)
     }
 
-    /// The cell of `app` on `server`, or `None` when it has no state to
-    /// show.
     fn cell(
         &self,
         (app_id, server_id): (Uuid, Uuid),
@@ -172,9 +151,6 @@ impl Board {
     }
 }
 
-/// The services the filters keep, as apps, and the (app, server) pairs
-/// among the board's servers where Meridian runs them: each app's targets
-/// (see `placement`).
 async fn apps(
     db: &mut PgConnection,
     filters: &Filters,
@@ -218,7 +194,6 @@ async fn apps(
     Ok((apps, assigned))
 }
 
-/// Each app's release: the tag of its newest active deployment's image.
 async fn releases(
     db: &mut PgConnection,
     apps: &HashMap<Uuid, App>,
@@ -236,8 +211,6 @@ async fn releases(
     .collect())
 }
 
-/// The versions of the containers running each app on each server, as
-/// agents last reported.
 async fn running(
     db: &mut PgConnection,
     apps: &HashMap<Uuid, App>,
@@ -269,8 +242,6 @@ async fn running(
     Ok(running)
 }
 
-/// The servers the filters keep, by id, with the values each label in
-/// [`LABELS`] takes across the whole fleet, whatever the filters.
 pub async fn hosts(
     db: &mut PgConnection,
     filters: &Filters,
@@ -292,8 +263,6 @@ pub async fn hosts(
     Ok((servers, label_values))
 }
 
-/// Every server not deleted, by name: a deleted one is gone from the
-/// fleet, and its agent can't report.
 async fn all_servers(db: &mut PgConnection) -> Result<Vec<Server>, FleetError> {
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
@@ -307,8 +276,6 @@ async fn all_servers(db: &mut PgConnection) -> Result<Vec<Server>, FleetError> {
     .map_err(read("servers"))
 }
 
-/// The values each filter label takes across `servers`, sorted; every label
-/// is present, with no values when no server has it.
 fn label_values(servers: &[Server]) -> BTreeMap<String, Vec<String>> {
     LABELS
         .iter()
@@ -327,8 +294,6 @@ fn label_values(servers: &[Server]) -> BTreeMap<String, Vec<String>> {
         .collect()
 }
 
-/// The tag of an image reference: "d42" for
-/// "builder-1.example.ts.net:5000/1-2:d42@sha256:…", blank when it has none.
 pub fn image_tag(image: &str) -> &str {
     let name = image.split_once('@').map_or(image, |(name, _)| name);
     match name.rsplit_once(':') {

@@ -5,35 +5,27 @@ import { ApiError, isStatus } from "./client";
 declare module "@tanstack/react-query" {
   interface Register {
     defaultError: Error;
-    // stream: a log view, whose grant opens a /live stream; history: a
-    // ClickHouse read, which keeps its own pace (see queries).
+    // stream: a log view with a /live grant; history: a ClickHouse read with its own pace.
     queryMeta: { stream?: boolean; history?: boolean };
-    // signingIn: the sign-in and first-run forms, where a 401 is the answer
-    // they show, not a session that ended.
+    // signingIn: on these forms a 401 is the answer, not an ended session.
     mutationMeta: { signingIn?: boolean };
   }
 }
 
-// Pages a 401 never sends anyone away from: they are where it sends them.
+// A 401 never sends anyone away from these: they are where it sends them.
 const signInPages = new Set(["/sign-in", "/setup"]);
 let leaving = false;
 
-// startOver opens path as a fresh page load, not a router push: signing in
-// or out ends one session's page, so nothing the browser kept for it, in
-// the query cache or the router's, outlives it.
+// A full page load, not a router push, so no cache outlives the session.
 export const startOver = (path: string): void => {
   window.location.assign(path);
 };
 
-// signInPath is the sign-in page that comes back to here, a path and its
-// query, or to / when here would leave the site.
 const signInPath = (here: string): string => {
   return `/sign-in?return_to=${encodeURIComponent(safeReturnTo(here))}`;
 };
 
-// signInAgain sends the person to sign in when the API says the session is
-// over, to come back to this page. The proxy only looks for the cookie; the
-// API alone says whether it still signs anyone in.
+// The proxy only checks the cookie exists; only the API knows if it is valid.
 const signInAgain = (error: unknown): void => {
   if (!isStatus(error, 401) || leaving) return;
   const { pathname, search } = window.location;
@@ -42,8 +34,7 @@ const signInAgain = (error: unknown): void => {
   startOver(signInPath(pathname + search));
 };
 
-// A 4xx says what is wrong with the request, so asking again can't help. A
-// dropped connection or a 5xx gets two more tries.
+// A 4xx won't change on retry; a dropped connection or 5xx gets two more tries.
 const retry = (failures: number, error: Error): boolean => {
   if (error instanceof ApiError && error.status < 500) return false;
   return failures < 2;

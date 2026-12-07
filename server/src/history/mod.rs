@@ -1,11 +1,4 @@
-//! History, read from ClickHouse. The series (one
-//! metric over a range, grouped, with deploy markers), the summary tiles and
-//! the top lists the pages chart, for one scope (the fleet, a server, a
-//! project, a service or a deployment) over a named range; how long each
-//! table keeps data; and the names series groups are labelled with.
-//!
-//! Every value reaches ClickHouse as a query parameter. The SQL is put
-//! together only from constants in this module, chosen by enums.
+//! SQL is built only from constants here; every value goes as a query parameter.
 
 mod deploys;
 mod labels;
@@ -31,10 +24,8 @@ pub use crate::clickhouse::kept_days;
 use crate::clickhouse::{ClickHouseError, Retention};
 use crate::store::{Store, Tx};
 
-/// The group of the series past the top ten.
 pub const OTHER: &str = "other";
 
-/// A parameter a page sent that history can't use; its message is shown.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 pub struct ParamError {
@@ -49,10 +40,8 @@ impl ParamError {
     }
 }
 
-/// Why a history read failed.
 #[derive(Debug, thiserror::Error)]
 pub enum ReadError {
-    /// The request asks for something history can't answer as asked.
     #[error(transparent)]
     Param(#[from] ParamError),
     #[error("history")]
@@ -61,7 +50,6 @@ pub enum ReadError {
     Store(#[from] sqlx::Error),
 }
 
-/// How long the settings keep each kind of data.
 pub async fn retention(store: &Store) -> Result<Retention, sqlx::Error> {
     let row = sqlx::query_as::<_, (i64, i64)>(
         "SELECT event_days, metrics_days FROM retention WHERE id = 1",
@@ -77,7 +65,6 @@ pub async fn retention(store: &Store) -> Result<Retention, sqlx::Error> {
     })
 }
 
-/// Keeps `retention` as the settings. Pass a write transaction.
 pub async fn put_retention(
     tx: &mut Tx,
     retention: Retention,
@@ -94,8 +81,6 @@ pub async fn put_retention(
     .map(drop)
 }
 
-/// Moves `from` up to the oldest whole `step` every table still keeps, and
-/// says so once a table (`W_RANGE_SHORTENED`).
 pub fn shorten(
     tables: &[&str],
     from: OffsetDateTime,
@@ -117,7 +102,6 @@ pub fn shorten(
     )
 }
 
-/// [`shorten`] in Unix seconds.
 fn shorten_secs(
     tables: &[&str],
     from: i64,
@@ -148,13 +132,11 @@ fn shorten_secs(
     (from, warnings)
 }
 
-/// `secs` down to a whole multiple of `step`.
 fn truncate(secs: i64, step: i64) -> i64 {
     secs - secs.rem_euclid(step)
 }
 
-/// `template` with each `$name` replaced by its value, in one pass, so a
-/// value is never read as a template.
+/// In one pass, so a value is never read as a template.
 fn fill_in(template: &str, values: &[(&str, &str)]) -> String {
     let mut out = String::with_capacity(template.len() * 2);
     let mut rest = template;

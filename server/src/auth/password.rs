@@ -1,8 +1,4 @@
-//! Password hashes: argon2id with the crate's defaults (19 MiB, two passes),
-//! stored as PHC strings. Hashing is deliberately slow, so it runs on the
-//! blocking pool, never on a runtime thread, and only a few run at once:
-//! each holds 19 MiB, and sign-ins from many addresses must not add up to
-//! more memory than the server has.
+//! Hashing holds 19 MiB, so it runs on the blocking pool and only a few at once.
 
 use std::sync::OnceLock;
 
@@ -11,13 +7,10 @@ use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher as _, PasswordVerifier as _};
 use tokio::sync::Semaphore;
 
-/// Hashes that may run at once; the rest wait their turn.
 static RUNNING: Semaphore = Semaphore::const_new(4);
 
-/// The shortest password, in characters.
 pub const MIN_LENGTH: usize = 12;
-/// The longest password, in characters: the sign-in pages say 12–72, and a
-/// cap bounds what one request can make the server hash.
+// A cap bounds what one request can make the server hash.
 pub const MAX_LENGTH: usize = 72;
 
 #[derive(Debug, thiserror::Error)]
@@ -32,7 +25,6 @@ pub enum PasswordError {
     Closed(#[source] tokio::sync::AcquireError),
 }
 
-/// The PHC string of a new hash of `password`, with a fresh salt.
 pub async fn hash(password: String) -> Result<String, PasswordError> {
     let _turn = RUNNING.acquire().await.map_err(PasswordError::Closed)?;
     tokio::task::spawn_blocking(move || hash_now(&password))
@@ -40,9 +32,7 @@ pub async fn hash(password: String) -> Result<String, PasswordError> {
         .map_err(PasswordError::Join)?
 }
 
-/// Whether `password` matches `hash`. `None` compares against a hash of
-/// nothing anyone knows, so an unknown email address costs what a wrong
-/// password does, and the two can't be told apart by timing.
+// `None` checks against a dummy hash, so an unknown email can't be told apart by timing.
 pub async fn verify(password: String, hash: Option<String>) -> Result<bool, PasswordError> {
     let _turn = RUNNING.acquire().await.map_err(PasswordError::Closed)?;
     tokio::task::spawn_blocking(move || {
@@ -67,7 +57,6 @@ fn hash_now(password: &str) -> Result<String, PasswordError> {
     Ok(hash.to_string())
 }
 
-/// A hash made once per process from random bytes nobody keeps.
 fn dummy() -> Result<&'static str, PasswordError> {
     static DUMMY: OnceLock<String> = OnceLock::new();
     if let Some(hash) = DUMMY.get() {
@@ -79,7 +68,6 @@ fn dummy() -> Result<&'static str, PasswordError> {
     Ok(DUMMY.get_or_init(|| hash))
 }
 
-/// Whether a password is within the length rules, in characters.
 pub fn length_problem(password: &str) -> Option<String> {
     let chars = password.chars().count();
     if chars < MIN_LENGTH {

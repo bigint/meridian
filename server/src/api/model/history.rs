@@ -1,6 +1,3 @@
-//! History: stored metrics as lines, headline tiles and top lists, read from
-//! `ClickHouse`.
-
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::RefOr;
 use utoipa::openapi::schema::{
@@ -17,8 +14,6 @@ pub enum HistoryErrorCode {
     Param,
 }
 
-// Every history answer's error body; `message` says, for people, what is
-// wrong: that ClickHouse isn't answering, or what is wrong with a parameter.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct HistoryError {
     #[schema(inline)]
@@ -26,8 +21,7 @@ pub struct HistoryError {
     pub message: String,
 }
 
-// `[t, v]`: `t` in Unix seconds, `v` null where nothing was kept. A tuple
-// struct is a JSON array, and `t` stays an integer on the wire.
+// A tuple struct is a JSON array, and `t` stays an integer on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct HistoryPoint(pub i64, pub Option<f64>);
 
@@ -95,7 +89,7 @@ pub enum HistoryWarningCode {
     MetricUnavailable,
 }
 
-/// What an answer left out, said for people in message: W_RANGE_SHORTENED when table keeps only days of data, so the range starts later; W_METRIC_UNAVAILABLE when metric can't be read as asked.
+/// What an answer left out: W_RANGE_SHORTENED or W_METRIC_UNAVAILABLE; message says it for people.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct HistoryWarning {
     #[schema(inline)]
@@ -114,7 +108,6 @@ pub struct HistoryWarning {
 }
 
 impl HistoryWarning {
-    /// `table` keeps only `days` days, so the range starts later.
     pub fn range_shortened(table: &str, days: i64) -> Self {
         Self {
             code: HistoryWarningCode::RangeShortened,
@@ -125,7 +118,6 @@ impl HistoryWarning {
         }
     }
 
-    /// `metric` can't be read as asked; `message` says why.
     pub fn metric_unavailable(metric: &str, message: String) -> Self {
         Self {
             code: HistoryWarningCode::MetricUnavailable,
@@ -193,15 +185,13 @@ pub struct HistoryTopRow {
     pub p95: Option<f64>,
 }
 
-// The rows, busiest first.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct HistoryTop {
     pub rows: Vec<HistoryTopRow>,
     pub warnings: Vec<HistoryWarning>,
 }
 
-// What a history read is about. Every scope but the fleet names one row by
-// `id`.
+// Every scope but the fleet names one row by `id`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum HistoryScope {
@@ -212,7 +202,7 @@ pub enum HistoryScope {
     Deployment,
 }
 
-// How far back a history read goes; an hour when left out.
+// An hour when left out.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub enum HistoryRange {
     #[default]
@@ -245,7 +235,6 @@ pub enum TopBy {
     Status,
 }
 
-// `GET /api/history/series`.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct HistorySeriesParams {
@@ -262,7 +251,6 @@ pub struct HistorySeriesParams {
     pub by: Option<SeriesBy>,
 }
 
-// `GET /api/history/summary`.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct HistorySummaryParams {
@@ -275,7 +263,6 @@ pub struct HistorySummaryParams {
     pub range: HistoryRange,
 }
 
-// `GET /api/history/top`.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct HistoryTopParams {

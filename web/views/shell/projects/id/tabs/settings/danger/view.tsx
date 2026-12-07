@@ -5,14 +5,12 @@ import { useAction } from "@/lib/api/action";
 import { pluralize } from "@/lib/text";
 import { deleteProject } from "../../../../changes";
 
-// A project's settings · Danger zone: deleting it, with its services.
 export const ProjectDangerView = () => {
   const project = useProject();
   useProjectCrumbs(
     { label: "Settings", href: `/projects/${project.id}/settings` },
     { label: "Danger zone" }
   );
-  // Meridian stops the services' containers on their servers.
   const remove = useAction({
     run: () => deleteProject(project.id),
     done: () => ({

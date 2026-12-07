@@ -13,15 +13,12 @@ import { nowOf, windowOf } from "@/components/service/window";
 import { queries } from "@/lib/api/queries";
 import { useProject, useProjectCrumbs } from "./frame";
 
-// The charts, each a metric with a line per service.
 const CHARTS = [
   { metric: "requests", title: "Requests by service", unit: "req/min" },
   { metric: "cpu", title: "CPU by service", unit: "cores" },
   { metric: "memory", title: "Memory by service", unit: "bytes" }
 ] as const satisfies readonly { metric: string; title: string; unit: Unit }[];
 
-// A project's Metrics tab: its figures over the range, then its charts by
-// service.
 export const ProjectMetrics = () => {
   const project = useProject();
   const id = project.id;
@@ -41,8 +38,6 @@ export const ProjectMetrics = () => {
   );
   const services = project.services;
 
-  // The charts' lines, kept between renders so a chart redraws only when
-  // its data changes.
   const lines = useMemo(() => series.data?.series ?? [], [series.data]);
   const byMetric = useMemo(
     () =>
@@ -54,8 +49,7 @@ export const ProjectMetrics = () => {
       ),
     [lines]
   );
-  // A metric now, all services: only the project's services as they are
-  // (not a deleted one's line), each at its newest complete step.
+  // Only current services (no deleted one's line), each at its newest complete step.
   const live = new Set(services.map((s) => String(s.id)));
   const nowTotal = (metric: string) => {
     const step = series.data?.step;
@@ -85,8 +79,6 @@ export const ProjectMetrics = () => {
         <span className="text-xs text-ink-muted">{RANGE_NOTE[range]}</span>
       </div>
 
-      {/* The figures and the charts show together, once both reads have
-          answered. */}
       {!settled([summary, series]) ? (
         <Spinner />
       ) : (

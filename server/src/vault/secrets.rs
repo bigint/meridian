@@ -1,24 +1,16 @@
-//! Meridian's own secrets (the Cloudflare API token, the GitHub App's key and
-//! webhook secret), kept sealed in `global_secrets`, one row per name.
-
 use sqlx::PgExecutor;
 use time::OffsetDateTime;
 
 use super::{Binding, Vault, VaultError};
 
-/// One of Meridian's own secrets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Secret {
-    /// The Cloudflare API token the tunnel and DNS are managed with.
     CloudflareApiToken,
-    /// The GitHub App's private key, PEM, that Meridian signs its JWTs with.
     GitHubAppKey,
-    /// What GitHub signs the App's webhook deliveries with.
     GitHubWebhook,
 }
 
 impl Secret {
-    /// Its name in `global_secrets` and in its AAD.
     pub fn name(self) -> &'static str {
         match self {
             Self::CloudflareApiToken => "cloudflare_api_token",
@@ -38,7 +30,6 @@ pub enum SecretError {
     Vault(&'static str, #[source] VaultError),
 }
 
-/// The secret's value, or `None` when none is kept.
 pub async fn get(
     db: impl PgExecutor<'_>,
     vault: &Vault,
@@ -57,8 +48,6 @@ pub async fn get(
         .map_err(|e| SecretError::Vault(name, e))
 }
 
-/// Keeps `value` as the secret, replacing any kept before. Pass a write
-/// transaction.
 pub async fn put(
     db: impl PgExecutor<'_>,
     vault: &Vault,
@@ -83,8 +72,6 @@ pub async fn put(
     Ok(())
 }
 
-/// Forgets the secret. Returns whether one was kept. Pass a write
-/// transaction.
 pub async fn delete(db: impl PgExecutor<'_>, secret: Secret) -> Result<bool, SecretError> {
     let name = secret.name();
     let done = sqlx::query("DELETE FROM global_secrets WHERE name = $1")
@@ -95,8 +82,6 @@ pub async fn delete(db: impl PgExecutor<'_>, secret: Secret) -> Result<bool, Sec
     Ok(done.rows_affected() > 0)
 }
 
-/// Whether the secret is kept, without opening it: for pages that only say
-/// "set" or "not set".
 pub async fn exists(db: impl PgExecutor<'_>, secret: Secret) -> Result<bool, SecretError> {
     let name = secret.name();
     sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM global_secrets WHERE name = $1)")

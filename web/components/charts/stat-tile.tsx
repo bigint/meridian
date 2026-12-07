@@ -9,8 +9,6 @@ const deltaTone: Record<DeltaTone, string> = {
   flat: "text-ink-muted"
 };
 
-// A key figure: its label and change on top, the number, a sparkline and a
-// note. children take the sparkline's place (a StackBar, say).
 export const StatTile = ({
   label,
   value,
@@ -22,12 +20,9 @@ export const StatTile = ({
 }: {
   label: string;
   value: React.ReactNode;
-  // The change against the previous range; good is green whichever way it
-  // went, so a falling error rate is good.
   delta?: Delta;
   spark?: readonly SparkPoint[];
   note?: React.ReactNode;
-  // The sparkline's colour.
   tone?: ChartTone;
   children?: React.ReactNode;
 }) => {
@@ -60,9 +55,7 @@ export const StatTile = ({
   );
 };
 
-// The columns for a count of tiles, by the width the grid has (each tile
-// 180px or more): rows of even length, so six read 3 + 3 or six across,
-// never 5 + 1. Other counts take as many across as fit.
+// Rows of even length: six read 3 + 3 or six across, never 5 + 1.
 const statColumns: Record<number, string> = {
   1: "grid-cols-1",
   2: "grid-cols-1 @sm:grid-cols-2",
@@ -71,8 +64,7 @@ const statColumns: Record<number, string> = {
   6: "grid-cols-1 @sm:grid-cols-2 @xl:grid-cols-3 @6xl:grid-cols-6"
 };
 
-// How many tiles there are, counting into fragments: a page may pass some
-// of its tiles in one.
+// Counts into fragments: a page may pass some of its tiles in one.
 const countTiles = (children: React.ReactNode): number => {
   return Children.toArray(children).reduce<number>(
     (n, child) =>
@@ -85,12 +77,10 @@ const countTiles = (children: React.ReactNode): number => {
   );
 };
 
-// Stat tiles side by side.
 export const StatGrid = ({
   label,
   children
 }: {
-  // What the tiles sum up, for screen readers.
   label: string;
   children: React.ReactNode;
 }) => {
@@ -106,9 +96,6 @@ export const StatGrid = ({
   );
 };
 
-// Charts side by side, as many across as fit at 420px or more.
-// pairs lays the charts two across (one on narrow screens), for a grid of
-// four that would leave one alone at three across.
 export const ChartGrid = ({
   label,
   pairs,

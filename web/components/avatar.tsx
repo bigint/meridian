@@ -2,8 +2,6 @@ import { useEffect, useState } from "react";
 import { soft } from "@/components/ui/tone";
 import { cx } from "@/lib/cx";
 
-// initials returns the first letters of a name's first two words, or the first
-// two letters of a single word.
 const initials = (name: string): string => {
   const words = name.match(/[\p{L}\p{N}]+/gu) ?? [];
   const letters =
@@ -18,7 +16,6 @@ const initials = (name: string): string => {
   return letters.toUpperCase() || "?";
 };
 
-// avatarClass is a round accent tint.
 const avatarClass = (small = false): string => {
   return cx(
     "relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full text-xs font-semibold",
@@ -27,10 +24,7 @@ const avatarClass = (small = false): string => {
   );
 };
 
-// gravatarUrl is the Gravatar image for an email address: the SHA-256 of the
-// trimmed, lowercased address. d=404 makes an address with no Gravatar fail,
-// so the initials stay. crypto.subtle exists only in a secure context; without
-// it there is no URL and the initials stay too.
+// d=404 makes a missing Gravatar fail so the initials stay; crypto.subtle needs a secure context.
 const gravatarUrl = async (email: string): Promise<string | null> => {
   if (!globalThis.crypto?.subtle) return null;
   const bytes = new TextEncoder().encode(email.trim().toLowerCase());
@@ -41,7 +35,6 @@ const gravatarUrl = async (email: string): Promise<string | null> => {
   return `https://gravatar.com/avatar/${hash}?s=80&d=404`;
 };
 
-// useGravatar is the Gravatar URL for an email, once hashed, or null.
 const useGravatar = (email?: string): string | null => {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -58,9 +51,6 @@ const useGravatar = (email?: string): string | null => {
   return url;
 };
 
-// Avatar shows a person's initials on the accent tint, and their Gravatar over the
-// initials when an email is given and it has one. It is decoration: the name
-// is always written beside it.
 export const Avatar = ({
   name,
   email,

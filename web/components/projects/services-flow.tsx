@@ -13,20 +13,14 @@ type ServiceLink = components["schemas"]["ServiceLink"];
 type Deployment = components["schemas"]["Deployment"];
 type Cell = components["schemas"]["BoardCell"];
 
-// One service as the Services tab shows it.
 export type ServiceRow = {
   service: ServiceSummary;
-  // Its newest deployment.
   latest: Deployment | undefined;
-  // The servers it is placed on.
   cells: Cell[];
 };
 
-// The most flags a card shows before it counts the rest.
 const SHOWN_FLAGS = 3;
 
-// Where a service runs, in one line: each place's flag, then the one
-// place's name or how many places, and how many servers.
 const RunsOn = ({
   service,
   cells,
@@ -69,7 +63,6 @@ const RunsOn = ({
   );
 };
 
-// The flags of the places a service runs in, the first few.
 const Flags = ({ places }: { places: Place[] }) => {
   return places
     .slice(0, SHOWN_FLAGS)
@@ -78,22 +71,16 @@ const Flags = ({ places }: { places: Place[] }) => {
     );
 };
 
-// The drawing's measures, in px.
 const CARD_W = 240;
 const CARD_H = 112;
 const GAP_X = 80;
-// Room between rows for a line's variable names, or a domain above a card.
 const GAP_Y = 80;
 const PILL_H = 28;
 const EDGE = 16;
-// The most cards a row holds before it wraps.
 const PER_ROW = 4;
 
 type Box = { x: number; y: number };
 
-// Where each service sits. A public service starts a row at the top; one
-// its variables reach sits a row below the lowest that reaches it. Within a
-// row, a service sits under the ones that reach it, as near as it can.
 const layout = (rows: ServiceRow[], links: ServiceLink[]) => {
   const ids = rows.map((r) => r.service.id);
   const open = new Set(
@@ -116,7 +103,6 @@ const layout = (rows: ServiceRow[], links: ServiceLink[]) => {
   const lines: string[][] = [];
   const column = new Map<string, number>();
   for (const layer of layers.filter(Boolean)) {
-    // Under the services that reach it: the mean of their columns.
     const pull = (id: string) => {
       const from = links
         .filter((l) => l.to === id && column.has(l.from))
@@ -125,7 +111,6 @@ const layout = (rows: ServiceRow[], links: ServiceLink[]) => {
         ? from.reduce((a, b) => a + b, 0) / from.length
         : Number.POSITIVE_INFINITY;
     };
-    // A service that reaches another of its own row sits left of it.
     const inRow = (id: string) =>
       links.filter((l) => l.from === id && layer.includes(l.to)).length;
     const sorted = [...layer].sort(
@@ -157,30 +142,15 @@ const layout = (rows: ServiceRow[], links: ServiceLink[]) => {
   return { boxes, width, height };
 };
 
-// A line from one card to another: down from the bottom of one to the top
-// of the next, or across between their sides when they share a row.
-const route = (a: Box, b: Box) => {
+const route = (a: Box, b: Box): string => {
   if (b.y > a.y) {
-    const from = { x: a.x + CARD_W / 2, y: a.y + CARD_H };
-    const to = { x: b.x + CARD_W / 2, y: b.y };
-    const bend = (to.y - from.y) / 2;
-    return {
-      d: `M${from.x} ${from.y} C${from.x} ${from.y + bend} ${to.x} ${to.y - bend} ${to.x} ${to.y}`,
-      mid: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }
-    };
+    return `M${a.x + CARD_W / 2} ${a.y + CARD_H} L${b.x + CARD_W / 2} ${b.y}`;
   }
   const right = b.x > a.x;
-  const from = { x: right ? a.x + CARD_W : a.x, y: a.y + CARD_H / 2 };
-  const to = { x: right ? b.x : b.x + CARD_W, y: b.y + CARD_H / 2 };
-  const bend = (to.x - from.x) / 2;
-  return {
-    d: `M${from.x} ${from.y} C${from.x + bend} ${from.y} ${to.x - bend} ${to.y} ${to.x} ${to.y}`,
-    mid: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }
-  };
+  const y = a.y + CARD_H / 2;
+  return `M${right ? a.x + CARD_W : a.x} ${y} L${right ? b.x : b.x + CARD_W} ${y}`;
 };
 
-// Where a service comes from, short enough for a card: its image, or its
-// root directory, else its branch.
 const shortSource = (service: ServiceRow["service"]): string => {
   const src = service.source;
   if (src.kind === "image") return src.image ?? "";
@@ -189,8 +159,6 @@ const shortSource = (service: ServiceRow["service"]): string => {
     : (src.branch ?? "");
 };
 
-// One service on the drawing: its name and state, where it comes from, and
-// where it runs. Clicking it opens the service.
 const Node = ({
   row,
   box,
@@ -237,9 +205,6 @@ const Node = ({
   );
 };
 
-// The services as a drawing: each a card, with a line where one's variables
-// name another at its private name, and its domain above a public one. It
-// sits in the middle of its scrolling parent, or at its start when larger.
 export const ServicesFlow = ({
   rows,
   links,
@@ -250,12 +215,10 @@ export const ServicesFlow = ({
   places: Map<string, Place>;
 }) => {
   const { boxes, width, height } = layout(rows, links);
-  const name = (id: string) =>
-    rows.find((r) => r.service.id === id)?.service.name ?? "";
   const drawn = links.flatMap((l) => {
     const a = boxes.get(l.from);
     const b = boxes.get(l.to);
-    return a && b && l.from !== l.to ? [{ link: l, ...route(a, b) }] : [];
+    return a && b && l.from !== l.to ? [{ link: l, d: route(a, b) }] : [];
   });
   return (
     <div className="relative m-auto shrink-0" style={{ width, height }}>
@@ -325,18 +288,6 @@ export const ServicesFlow = ({
           </a>
         );
       })}
-      {drawn.map(({ link, mid }) => (
-        <span
-          key={`${link.from}-${link.to}`}
-          className="absolute -translate-x-1/2 -translate-y-1/2 rounded-sm bg-canvas px-1 font-mono text-[11px] whitespace-nowrap text-ink-muted"
-          style={{ left: mid.x, top: mid.y }}
-          data-tooltip={`${name(link.from)} reaches ${name(link.to)} through ${link.variables.join(", ")}`}
-        >
-          {link.variables.length > 2
-            ? `${link.variables.slice(0, 2).join(", ")} +${link.variables.length - 2}`
-            : link.variables.join(", ")}
-        </span>
-      ))}
       {rows.map((row) => {
         const box = boxes.get(row.service.id);
         if (!box) return null;

@@ -1,10 +1,4 @@
-//! The API's gate, which fails closed. For every path under `/api/` it
-//! resumes the session the `meridian_session` cookie names and puts
-//! [`SignedIn`] in the request; a request without a session gets 401 "Not
-//! signed in." before routing, whether or not a route serves its path,
-//! unless its method and path are public. Everything else (`/up`, `/live`,
-//! `/agent/*` and the web pages) passes untouched: those check their own
-//! credentials.
+//! Fails closed: an `/api/` request without a session gets 401 before routing unless its method and path are public.
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, header};
@@ -17,8 +11,6 @@ use super::extract::SignedIn;
 use super::state::AppState;
 use crate::auth::COOKIE;
 
-/// The routes under `/api` that answer signed out: reading, starting and
-/// ending a session, and first run.
 const PUBLIC: [(Method, &str); 5] = [
     (Method::GET, "/api/session"),
     (Method::POST, "/api/session"),
@@ -31,7 +23,7 @@ fn is_public(method: &Method, path: &str) -> bool {
     PUBLIC.iter().any(|(m, p)| m == method && *p == path)
 }
 
-/// The session cookie's value, from the first `Cookie` header that has one.
+/// From the first `Cookie` header that has one.
 pub fn session_token(headers: &HeaderMap) -> Option<&str> {
     headers
         .get_all(header::COOKIE)
@@ -43,7 +35,6 @@ pub fn session_token(headers: &HeaderMap) -> Option<&str> {
         .map(|(_, value)| value.trim_matches('"'))
 }
 
-/// The gate, as middleware.
 pub async fn authenticate(
     State(state): State<AppState>,
     mut request: Request,

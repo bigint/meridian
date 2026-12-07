@@ -18,7 +18,6 @@ import { NoValue } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
 import { hostNow } from "./stats";
 
-// What one server's page asks the history for: its host's lines.
 const HOST =
   "cpu_percent,cpu,memory_percent,memory,load1,disk_used,network_rx,network_tx,disk_read,disk_write,requests";
 
@@ -28,8 +27,6 @@ const useHost = (id: string, range: Range) => {
   );
 };
 
-// Every read a server's overview makes, for the page to wait on: its
-// panels show together, once all have answered.
 export const useHostReads = (id: string, range: Range) => {
   return [
     useHost(id, range),
@@ -37,13 +34,12 @@ export const useHostReads = (id: string, range: Range) => {
   ];
 };
 
-// The host's key figures over the range, each with its sparkline.
 export const HostTiles = ({ id, range }: { id: string; range: Range }) => {
   const host = useHost(id, range);
   const summary = useQuery(
     queries.historySummary({ scope: "server", id, range })
   );
-  // The charts say when history is unavailable; the tiles stay quiet then.
+  // The charts say when history is unavailable; the tiles stay quiet.
   if (historyCode(host.error)) return null;
   return (
     <HistoryState query={host}>
@@ -113,7 +109,6 @@ export const HostTiles = ({ id, range }: { id: string; range: Range }) => {
   );
 };
 
-// The host's charts.
 export const HostCharts = ({ id, range }: { id: string; range: Range }) => {
   const host = useHost(id, range);
   return (
@@ -123,8 +118,6 @@ export const HostCharts = ({ id, range }: { id: string; range: Range }) => {
   );
 };
 
-// The lines each chart draws, built once per read so the charts' own memo
-// holds across renders.
 const useHostLines = (series: HistorySeries) => {
   return useMemo(() => {
     const pick = (...metrics: string[]): ChartSeries[] =>
@@ -240,7 +233,6 @@ const HostChartGrid = ({
 
 const NO_LINES: ChartSeries[] = [];
 
-// What the proxy on this server carried over the range.
 export const TrafficCard = ({ id, range }: { id: string; range: Range }) => {
   const host = useHost(id, range);
   const summary = useQuery(

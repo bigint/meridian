@@ -1,6 +1,3 @@
-//! The proxy's access lines as rows of the http table, filed under the
-//! container each request was proxied to.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -12,24 +9,18 @@ use tokio::sync::watch;
 use crate::agent::containers::{is_hex, label_ids};
 use crate::agent::docker::{Docker, DockerError};
 
-/// The most targets one proxy stream looks up itself.
 const MAX_CACHE: usize = 1024;
-/// The `service` of a request the proxy forwarded to another node's proxy,
-/// which logs it there.
+/// A request forwarded to another node's proxy, which logs it there.
 const REMOTE: &str = "remote";
 
-/// A container the proxy routes to.
 #[derive(Debug, Clone, Default)]
 pub struct Target {
-    /// The full container id; empty for one that doesn't exist.
     pub id: String,
     pub ids: Ids,
 }
 
-/// What the proxy's targets name: every container by its 12-digit id.
 pub type Targets = HashMap<String, Target>;
 
-/// What becomes of one line.
 pub enum Verdict<R> {
     Ship(R),
     /// Not the table's: never shipped, and no drop.
@@ -38,11 +29,9 @@ pub enum Verdict<R> {
     Drop,
 }
 
-/// Turns one proxy stream's lines into http rows.
 pub struct Requests {
     docker: Docker,
     targets: watch::Receiver<Arc<Targets>>,
-    /// Targets missing from the list, inspected here.
     cache: HashMap<String, Target>,
 }
 
@@ -55,11 +44,6 @@ impl Requests {
         }
     }
 
-    /// `message`, stamped `ts`, as a row when it is a request the proxy forwarded
-    /// to one of this node's service containers. The proxy's own lines, requests
-    /// forwarded to another node, and requests to a target that isn't a
-    /// service's container are skipped. A request line that can't be read,
-    /// or whose container can't be found, is dropped.
     pub async fn row(&mut self, ts: OffsetDateTime, message: &str) -> Verdict<HttpRow> {
         if !message.contains(&format!("\"{ACCESS_MSG}\"")) {
             return Verdict::Skip;
@@ -101,10 +85,7 @@ impl Requests {
         })
     }
 
-    /// The container a target (`<12-digit id>:<port>`) names: from the
-    /// follower's map, else inspected (Docker takes the prefix) and
-    /// remembered. A target that isn't container-shaped, or a container
-    /// without a service id, is skipped; one that can't be found is dropped.
+    /// Inspects a target missing from the follower's map; Docker takes the 12-digit prefix.
     async fn target(&mut self, raw: &str) -> Verdict<Target> {
         let Some((id, _port)) = raw.rsplit_once(':') else {
             return Verdict::Skip;

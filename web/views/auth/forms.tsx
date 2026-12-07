@@ -14,7 +14,6 @@ import { useSearchParams } from "@/lib/navigation";
 import { safeReturnTo } from "@/lib/return-to";
 import { firstRun, signIn } from "./changes";
 
-// The labels that start a field's error message: "Password is too short".
 const labels: Record<string, string> = {
   setup_code: "Setup code",
   name: "Name",
@@ -22,8 +21,6 @@ const labels: Record<string, string> = {
   password: "Password"
 };
 
-// The sign-in page. While first run is open there is no one to sign in, so
-// it goes there instead.
 export const SignIn = () => {
   const opening = useQuery(queries.firstRun());
   const returnTo = safeReturnTo(useSearchParams().get("return_to"));
@@ -105,8 +102,6 @@ const SignInForm = ({ returnTo }: { returnTo: string }) => {
   );
 };
 
-// The first-run page: it makes the one account, once. When there is one
-// already, it goes to Overview.
 export const FirstRun = () => {
   const opening = useQuery(queries.firstRun());
   if (opening.data && !opening.data.open) return <Navigate to="/" replace />;
@@ -128,7 +123,6 @@ const FirstRunForm = () => {
   const create = useMutation({
     mutationFn: firstRun,
     meta: { signingIn: true },
-    // Overview, where the getting-started steps go on.
     onSuccess: () => startOver("/"),
     // 409: someone else got there first, and first run is closed.
     onError: (error) => {

@@ -1,7 +1,3 @@
-//! The `meridian-node` command on every server: keeps the server's
-//! containers as Meridian wants them, keeps its firewall, and observes the
-//! server for Meridian.
-
 use std::process::ExitCode;
 
 use anyhow::Context as _;
@@ -15,8 +11,7 @@ use crate::{docker, meridian, node, version};
 
 const BINARY: &str = "meridian-node";
 
-/// Keeps this server's containers as Meridian wants them, keeps its
-/// firewall, and observes the server for Meridian.
+/// Keeps this server's containers and firewall as Meridian wants them, and observes the server.
 #[derive(Debug, Parser)]
 #[command(name = BINARY, version = version())]
 struct Cli {
@@ -26,9 +21,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Keep this server's containers as Meridian wants them, and run the
-    /// agent. Reads MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PROXY_IMAGE,
-    /// MERIDIAN_NODE_IMAGE, MERIDIAN_TAILNET_NAME and MERIDIAN_LABELS.
+    /// Keep this server's containers as Meridian wants them, and run the agent. Reads MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PROXY_IMAGE, MERIDIAN_NODE_IMAGE, MERIDIAN_TAILNET_NAME and MERIDIAN_LABELS.
     Run,
     /// Run the private DNS, which `run` starts in a container of its own.
     Dns,
@@ -36,8 +29,6 @@ enum Command {
     Version,
 }
 
-/// Runs `meridian-node` on the process's arguments: the exit code is the
-/// command's.
 pub fn main() -> ExitCode {
     meridian_proto::tls::install_provider();
     exit_code(BINARY, dispatch(&Cli::parse()))
@@ -69,8 +60,6 @@ fn dispatch(cli: &Cli) -> Result<(), Exit> {
     }
 }
 
-/// A warning when the token and every report would cross the network in
-/// the clear.
 fn warn_if_plain(server: &meridian::Config) {
     if server.is_plain_http() {
         tracing::warn!(
@@ -79,9 +68,7 @@ fn warn_if_plain(server: &meridian::Config) {
     }
 }
 
-/// The node and the agent side by side until `shutdown`, on one connection
-/// to Docker. Whichever stops first stops the other, so a failure in either
-/// ends the process and systemd starts both again.
+/// Runs the node and the agent; whichever stops first stops the other, so systemd starts both again.
 async fn run(
     config: node::Config,
     agent: agent::Config,

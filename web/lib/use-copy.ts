@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-// useCopy copies text to the clipboard and says so for a moment: copied is
-// true for `hold` ms after a copy. A second copy starts the moment over, and
-// nothing is set once the component is gone. copy resolves false when the
-// browser refused (no permission, or not a secure page).
+// copy resolves false when the browser refuses (no permission, or not a secure page).
 export const useCopy = (hold = 1500) => {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);

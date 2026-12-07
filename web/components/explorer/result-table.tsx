@@ -22,7 +22,6 @@ import {
   text
 } from "./model";
 
-// The line with every search word marked.
 const Marked = ({ line, words }: { line: string; words: string[] }) => {
   const wanted = words.map((w) => w.toLowerCase()).filter(Boolean);
   if (!wanted.length) return <>{line}</>;
@@ -65,7 +64,7 @@ const Marked = ({ line, words }: { line: string; words: string[] }) => {
   );
 };
 
-// Rows with their keys: identical rows share an id, so repeats count up.
+// Identical rows share an id, so repeats get a count.
 const keyed = (rows: Row[]): [string, Row][] => {
   const seen = new Map<string, number>();
   return rows.map((row) => {
@@ -76,18 +75,12 @@ const keyed = (rows: Row[]): [string, Row][] => {
   });
 };
 
-const ROW = 33; // px a row takes before it is measured
-const HEADER = 34; // px the sticky header row takes
+const ROW = 33;
+const HEADER = 34;
 
 const short = (s: string, n: number) =>
   s.length > n ? `${s.slice(0, n)}…` : s;
 
-// The rows, newest first: Load newer at the top, the next older page read
-// as the end scrolls into view, and Oldest in range once the start is
-// reached. Only a row's line picks it, so the rest of the row reads and
-// selects as text, and the picked line closes its detail again. The picked
-// row's line is the table's one stop for Tab; up and down (Home, End) move
-// the pick, and Enter opens its detail. Only the rows in view are drawn.
 export const ResultTable = ({
   rows,
   source,
@@ -105,11 +98,9 @@ export const ResultTable = ({
   source: Source;
   words: string[];
   picked: string | null;
-  // null closes the detail.
   onPick: (id: string | null) => void;
   onOpen: () => void;
   scroller: React.RefObject<HTMLElement | null>;
-  // Runs the view again from now.
   onNewer: () => void;
   older: {
     more: boolean;
@@ -122,7 +113,6 @@ export const ResultTable = ({
   const end = useRef<HTMLTableRowElement>(null);
   const { more, state, load } = older;
 
-  // The next older page, as the end of the table comes into view.
   useEffect(() => {
     const target = end.current;
     const root = scroller.current;
@@ -149,8 +139,7 @@ export const ResultTable = ({
     header: HEADER
   });
 
-  // A row the keyboard moved to may be out of view, so not drawn: the list
-  // scrolls to it, and it takes focus once it draws.
+  // A row the keyboard moved to may not be drawn yet: scroll to it, focus once drawn.
   const focusing = useRef<string | null>(null);
   useLayoutEffect(() => {
     const id = focusing.current;
@@ -163,9 +152,7 @@ export const ResultTable = ({
     el.focus();
   });
 
-  // The rows' handlers read the latest rows and callbacks through a ref, so
-  // they stay the same from render to render and a row only draws again
-  // when its own props change.
+  // Handlers read through a ref so they stay stable and rows redraw only on their own props.
   const { virtualizer } = list;
   const latest = useRef({ ids, onPick, onOpen, virtualizer });
   useEffect(() => {
@@ -198,7 +185,6 @@ export const ResultTable = ({
       if (to === undefined) return;
       onPick(to);
       focusing.current = to;
-      // The first row goes back to the very top, Load newer above it.
       if (next === 0) scroller.current?.scrollTo({ top: 0 });
       else virtualizer.scrollToIndex(next);
     },
@@ -323,9 +309,6 @@ export const ResultTable = ({
   );
 };
 
-// One row. Memoised: a pick, a key press or a new page draws again only
-// the rows whose props changed. first is the first of identical rows, the
-// one the keyboard and the pick reach.
 const ResultRow = memo(
   ({
     index,
@@ -339,7 +322,6 @@ const ResultRow = memo(
     onKeyDown,
     onToggle
   }: {
-    // Its place in the rows, for the table to measure it by.
     index: number;
     measure: (el: HTMLElement | null) => void;
     row: Row;

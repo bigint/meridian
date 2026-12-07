@@ -1,7 +1,3 @@
-//! Settings → Database. Both databases are run beside Meridian by the
-//! installer, so the page only reads their health; what it changes is how
-//! long ClickHouse keeps history, and emptying it.
-
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -18,9 +14,7 @@ use crate::clickhouse::Retention;
 use crate::form::FieldErrors;
 use crate::{history, store};
 
-/// Retention's bounds, in days.
 const RETENTION_DAYS: std::ops::RangeInclusive<i64> = 1..=365;
-/// What the operator types to delete the history.
 const DELETE_CONFIRM: &str = "meridian";
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -30,8 +24,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(delete_history))
 }
 
-/// Postgres's health. It answers every signed-in request, so a failure here
-/// is rare: the page says so rather than failing.
+/// A failure here is rare: the page says so rather than failing.
 async fn postgres(state: &AppState) -> PostgresHealth {
     let store = &state.store;
     let mut out = PostgresHealth {
@@ -52,8 +45,6 @@ async fn postgres(state: &AppState) -> PostgresHealth {
     out
 }
 
-/// ClickHouse's health, retention and tables. Its version and tables are
-/// read only while it is ready.
 async fn clickhouse(state: &AppState) -> Result<ClickHouseHealth, ApiError> {
     let retention = history::retention(&state.store).await?;
     let clickhouse = &state.clickhouse;
@@ -149,8 +140,7 @@ async fn update_retention(
     let mut tx = state.store.write().await?;
     history::put_retention(&mut tx, retention, now).await?;
     tx.commit().await?;
-    // A connection that is down leaves it pending, and the keeper applies
-    // it when ClickHouse comes back.
+    // A connection that is down leaves it pending; the keeper applies it when ClickHouse comes back.
     if let Err(err) = state.clickhouse.apply_retention(retention).await
         && !err.is_unavailable()
     {

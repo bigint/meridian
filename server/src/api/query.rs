@@ -1,6 +1,3 @@
-//! The explorer: a source and filters over a range, answered as a page of
-//! rows and a histogram, for the fleet or one project.
-
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -65,8 +62,6 @@ async fn run_project_query(
     answer(&state, Some(id), body).await
 }
 
-/// Runs `body`'s read in `project`, or the fleet, and answers it: the page,
-/// history down (503), or what is wrong with the request (422).
 async fn answer(
     state: &AppState,
     project: Option<Uuid>,

@@ -8,7 +8,6 @@ import { shortId } from "@/lib/uuid";
 
 type Service = components["schemas"]["ServiceDetail"];
 
-// The steps a value takes, and where this service's stand.
 export const HowTheyReach = ({
   service,
   changed

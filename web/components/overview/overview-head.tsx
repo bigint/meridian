@@ -4,8 +4,6 @@ import { ButtonLink } from "@/components/ui/button";
 import { pluralize } from "@/lib/text";
 import { clockUtc } from "@/lib/time";
 
-// The page's title, how many things need attention, the fleet in a line,
-// and what to add next.
 export const OverviewHead = ({
   attention,
   services,

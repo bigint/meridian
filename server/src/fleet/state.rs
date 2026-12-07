@@ -1,8 +1,4 @@
-//! Drift: how what a server runs compares with what Meridian placed there.
-//! It is computed on read and never stored. A container on another version
-//! than its deployment's is not one of them: the node deploys it again on
-//! its own, and during a deploy a node runs the new version before the
-//! deployment is active.
+//! A container on another version than its deployment's isn't drift: the node redeploys it on its own.
 
 /// A cell's drift state.
 #[derive(
@@ -24,11 +20,9 @@ pub enum State {
 }
 
 impl State {
-    /// The states that need a person, most urgent first.
+    // Most urgent first.
     pub const ATTENTION: [Self; 3] = [Self::Missing, Self::Stray, Self::Stale];
 
-    /// Where it sorts in the attention list: the urgent ones in their order,
-    /// then everything else together.
     pub fn attention_rank(self) -> usize {
         Self::ATTENTION
             .iter()
@@ -36,10 +30,7 @@ impl State {
             .unwrap_or(Self::ATTENTION.len())
     }
 
-    /// A service's state on one server, or `None` when there is nothing to
-    /// show. `assigned`: the service targets this node (`placement`); `versions`: what
-    /// runs there; `release`: the newest release's version, blank
-    /// when there is none yet. The first rule that holds wins.
+    // The first rule that holds wins.
     pub fn decide(
         assigned: bool,
         versions: &[String],

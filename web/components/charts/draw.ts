@@ -12,9 +12,6 @@ import {
 } from "./format";
 import { percent } from "./vars";
 
-// One line, area or stack of bars: a history series ({key, label, unit,
-// points: [[t, v]]}) as the history endpoints send it, with an optional tone
-// (1 to 4 by position when not given) and a dashed line (p99, say).
 export type ChartSeries = {
   key: string;
   label: string;
@@ -24,8 +21,6 @@ export type ChartSeries = {
   dash?: boolean;
 };
 
-// A deploy marker: when it went live and its tag ("api #42"). With a
-// deployment_id, the tag links to the deployment.
 export type ChartDeploy = {
   at: number | string;
   label: string;
@@ -34,7 +29,7 @@ export type ChartDeploy = {
 
 export type ChartKind = "area" | "line" | "bars";
 
-export const W = 600; // the viewBox's width; the height is the chart's, in px
+export const W = 600; // viewBox width
 const UNITS: Unit[] = [
   "cores",
   "percent",
@@ -48,25 +43,21 @@ const UNITS: Unit[] = [
 export const isUnit = (u: unknown): u is Unit =>
   typeof u === "string" && (UNITS as string[]).includes(u);
 export const NO_DEPLOYS: readonly ChartDeploy[] = [];
-const MAX_SLOTS = 400; // bars never thinner than a 400th of the plot
+const MAX_SLOTS = 400;
 
 type Drawn = {
   key: string;
   label: string;
   tone: ChartTone;
   dash: boolean;
-  values: Map<number, number | null>; // by time, ms
+  values: Map<number, number | null>; // keyed by time, ms
   line: string;
   area: string;
   bars: string;
 };
 
-// A deploy marker's line, 0–1 across the plot.
 export type Mark = { key: string; label: string; href?: string; at: number };
 
-// A tag over the deploy lines: one deploy's, or "3 deploys" for several
-// too close to label apart, with each one's tag on hover. lifted drops it a
-// row, inside the plot.
 export type Tag = {
   key: string;
   marks: Mark[];
@@ -75,19 +66,14 @@ export type Tag = {
   align: "start" | "middle" | "end";
 };
 
-// A tag's text, and roughly how wide it is in px: text-2xs (11 px) at about
-// 6.5 px a character, and its padding.
 export const tagText = (marks: Mark[]) =>
   marks.length === 1 ? (marks[0]?.label ?? "") : `${marks.length} deploys`;
+// text-2xs is about 6.5 px a character, plus padding.
 const tagWidth = (text: string) => text.length * 6.5 + 12;
-const TAG_GAP = 6; // px between two tags in a row
+const TAG_GAP = 6;
 const TAG_INSET = 6; // px a start or end tag reaches past its line
 
-// The tags for the deploy lines on a plot px wide: each in the top row, or
-// a row lower when it would touch the one before it there; a deploy with no
-// room in either row joins the tag before it, which then reads "2 deploys"
-// (and joins the one before it in turn if it has grown into it). No two tags
-// overlap.
+// Tags that would touch drop a row; with no room in either row they merge ("2 deploys").
 export const layTags = (marks: readonly Mark[], px: number): Tag[] => {
   const groups = marks.map((m) => [m]);
   for (;;) {
@@ -130,8 +116,6 @@ export const layTags = (marks: readonly Mark[], px: number): Tag[] => {
 
 export const f1 = (n: number) => n.toFixed(1);
 
-// The x of each time, the y of each value, and every path, worked out once
-// per answer.
 export const draw = ({
   kind,
   series,
@@ -172,13 +156,10 @@ export const draw = ({
     (a, b) => a - b
   );
 
-  // The plot runs from the range's start to the newest point: the series'
-  // own times when there are no from and to.
   const end = times[times.length - 1] ?? toMs(to) ?? now;
   const start = toMs(from) ?? times[0] ?? end - RANGE_MS[range];
   const span = end > start ? end - start : RANGE_MS[range];
 
-  // Bars stand in slots one step wide, the first and last whole.
   let step = Number.POSITIVE_INFINITY;
   for (let i = 1; i < times.length; i++) {
     const a = times[i - 1];
@@ -196,8 +177,6 @@ export const draw = ({
   const slot = slots ? W / slots : 0;
   const x = (t: number) => slot / 2 + ((t - start) / span) * (W - slot);
 
-  // The scale: max, or a round number above the highest point (the
-  // highest stack, for bars) and the limit.
   const stacks = new Map<number, number>();
   let peak = 0;
   read.forEach((values) => {
@@ -243,7 +222,7 @@ export const draw = ({
         if (first != null && last != null && last > first) {
           area += `${segment}L${f1(x(last))} ${H}L${f1(x(first))} ${H}Z`;
         }
-        // A lone point between gaps: a dot (the line's round cap).
+        // A lone point: a dot (the line's round cap).
         if (first != null && first === last) line += "h0.01";
         first = null;
         last = null;
@@ -269,8 +248,6 @@ export const draw = ({
     return { key: s.key, label: s.label, tone, dash, values, line, area, bars };
   });
 
-  // The deploys in the plot, oldest first; their tags are laid out once the
-  // plot's width is known (layTags).
   const marks: Mark[] = deploys
     .map((d, i) => ({ d, i, t: toMs(d.at) }))
     .filter(
@@ -286,7 +263,6 @@ export const draw = ({
     }));
 
   const limitAt = limit ? Math.min(Math.max(limit.value / top, 0), 1) : null;
-  // What the plot says to a screen reader: each series' latest value.
   const latest = drawn
     .map((s) => {
       const t = [...times].reverse().find((t) => s.values.get(t) != null);

@@ -1,21 +1,16 @@
-//! The bearer tokens agents report with, one per server, made when it
-//! joins. Only a token's SHA-256 digest is stored; the token itself is
-//! handed to the server once.
-
 use sha2::{Digest as _, Sha256};
 use sqlx::PgExecutor;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-/// Starts every token, so one found in a file or a log is recognisable.
+// So a token found in a file or a log is recognisable.
 pub const PREFIX: &str = "meridian_";
-/// How often `last_used_at` may move: every snapshot authenticates, and the
-/// page only needs the minute.
+// Every snapshot authenticates, and the page only needs the minute.
 pub const TOUCH_EVERY: Duration = Duration::minutes(1);
 
-/// base58: no 0, O, I or l to misread.
+// No 0, O, I or l to misread.
 const ALPHABET: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-/// Random characters after the prefix: about 234 bits.
+// About 234 bits.
 const LENGTH: usize = 40;
 
 #[derive(Debug, thiserror::Error)]
@@ -24,24 +19,19 @@ pub enum AgentTokenError {
     Store(&'static str, #[source] sqlx::Error),
 }
 
-/// A row of `agent_tokens`, without its digest.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct AgentToken {
     pub id: Uuid,
-    /// The server the token reports for; none once that server's row is
-    /// gone.
     pub server_id: Option<Uuid>,
     pub last_used_at: Option<OffsetDateTime>,
     pub revoked_at: Option<OffsetDateTime>,
     pub created_at: OffsetDateTime,
 }
 
-/// The stored form of a token (or a join token): its SHA-256.
 pub fn digest(token: &str) -> [u8; 32] {
     Sha256::digest(token.as_bytes()).into()
 }
 
-/// A fresh token: `prefix` and 40 random base58 characters.
 pub fn generate(prefix: &str) -> String {
     let mut token = String::with_capacity(prefix.len() + LENGTH);
     token.push_str(prefix);
@@ -52,8 +42,6 @@ pub fn generate(prefix: &str) -> String {
     token
 }
 
-/// Stores a new token's digest and returns the row and the token, which is
-/// never stored and can't be shown again. Pass a write transaction.
 pub async fn create(
     db: impl PgExecutor<'_>,
     label: &str,
@@ -76,9 +64,7 @@ pub async fn create(
     Ok((row, token))
 }
 
-/// The active (unrevoked) token a bearer value names. It only reads:
-/// `last_used_at` moves when the snapshot is applied, so a request never
-/// waits behind the write lock to authenticate.
+// Only reads, so a request never waits behind the write lock to authenticate.
 pub async fn find(
     db: impl PgExecutor<'_>,
     token: &str,
@@ -97,7 +83,6 @@ pub async fn find(
     .map_err(|e| AgentTokenError::Store("find", e))
 }
 
-/// The token with this id, revoked or not.
 pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<AgentToken>, AgentTokenError> {
     sqlx::query_as::<_, AgentToken>(
         "SELECT id, server_id, last_used_at, revoked_at, created_at
@@ -109,8 +94,6 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<AgentToken>
     .map_err(|e| AgentTokenError::Store("find", e))
 }
 
-/// Moves `last_used_at` to `now` when it is unset or older than
-/// [`TOUCH_EVERY`]. Pass a write transaction.
 pub async fn touch(
     db: impl PgExecutor<'_>,
     token: &AgentToken,

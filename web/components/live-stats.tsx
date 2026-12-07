@@ -34,7 +34,6 @@ const TONE: Record<ReturnType<typeof status>, LiveTone> = {
   paused: "stopped"
 };
 
-// A tile's number and sparkline take its level's colour.
 const LEVEL: Record<string, string> = {
   none: "text-ink",
   warn: "text-warn",
@@ -48,15 +47,12 @@ const SPARK: Record<string, ChartTone> = {
 
 type Stream = {
   latest: Frame | null;
-  window: Host[]; // the last WINDOW host frames, oldest first
+  window: Host[];
   lastFrameAt: number | null;
 };
 
-// The latest frame, for the container cells in LiveServer's children.
 const Latest = createContext<Frame | null>(null);
 
-// A server's host numbers, drawn from the frames its agent streams while this
-// page is open, and the latest frame for the LiveContainer cells in children.
 export const LiveServer = ({
   serverId,
   children
@@ -69,8 +65,6 @@ export const LiveServer = ({
     window: [],
     lastFrameAt: null
   });
-  // Ticks each second so "live" turns "paused" when frames stop. Null until
-  // the first tick.
   const [clock, setClock] = useState<{ start: number; now: number } | null>(
     null
   );
@@ -92,7 +86,6 @@ export const LiveServer = ({
     return () => clearInterval(timer);
   }, []);
 
-  // A new server starts over.
   const [shown, setShown] = useState(serverId);
   if (shown !== serverId) {
     setShown(serverId);
@@ -106,20 +99,14 @@ export const LiveServer = ({
     lastFrameAt == null &&
     clock.now - clock.start > HINT_AFTER;
 
-  // Without frames the numbers are the last ones, not the current ones:
-  // data-live="paused" dims them (the live-paused variant), here and in the
-  // container cells in children.
   return (
     <SplitMain data-live={state}>
       <Section aria-labelledby="section-host-live" className="@container">
-        {/* The pill sits by the title, not at the far end: its words
-            change with the state, and a right-aligned pill would jump as
-            they do. */}
+        {/* By the title, not right-aligned, so the pill doesn't jump as its words change. */}
         <SectionHeader align="start">
           <SectionTitle id="section-host-live">Host</SectionTitle>
           <LivePill tone={TONE[state]}>{STATUS[state]}</LivePill>
         </SectionHeader>
-        {/* Four across, or two by two: never three and a straggler. */}
         <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
           {TILES.map(([metric, label, icon]) => {
             const view = tile(metric, latest?.host, window);
@@ -198,8 +185,6 @@ export const LiveServer = ({
   );
 };
 
-// A container row's CPU, memory and network cells, from LiveServer's latest
-// frame. containerId is null for a container that isn't running.
 export const LiveContainer = ({
   containerId
 }: {
@@ -211,8 +196,7 @@ export const LiveContainer = ({
     : undefined;
   const view = container(stats, latest?.host);
 
-  // Fixed widths (data-tight: the table's tighter padding) and tabular
-  // numerals keep rows from shifting as the numbers change.
+  // Fixed widths and tabular numerals keep rows from shifting.
   return (
     <>
       <td

@@ -1,11 +1,6 @@
 import { ConfirmButton } from "@/components/confirm-button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 
-// DangerCard is a settings page's card for the one change that cannot be
-// taken back: what it does, and the button that asks before doing it.
-// Anything above the line, a warning, comes as children. typeToConfirm,
-// the record's name, makes the yes wait for it to be typed: for deleting a
-// project, a service or a server.
 export const DangerCard = ({
   id,
   title,
@@ -21,12 +16,9 @@ export const DangerCard = ({
 }: {
   id: string;
   title: string;
-  // The line's own heading, e.g. "Remove web-1".
   what: string;
   detail: React.ReactNode;
-  // The question the button asks first.
   confirm: string;
-  // What follows from it, under the question.
   confirmDetail?: React.ReactNode;
   typeToConfirm?: string;
   button: string;

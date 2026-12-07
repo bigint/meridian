@@ -1,6 +1,3 @@
-//! The world map: sites and their flows to the hub, by latitude and
-//! longitude for the page's globe. Servers only: no service is read.
-
 use axum::Json;
 use axum::extract::State;
 use utoipa_axum::router::OpenApiRouter;
@@ -12,7 +9,6 @@ use super::{ApiError, AppState, Query};
 use crate::fleet::{self, Filters, Site};
 use crate::store;
 
-/// The hub's name when the account hasn't named its location.
 const HUB_NAME: &str = "Meridian";
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -83,7 +79,7 @@ async fn get_map(
     }))
 }
 
-/// A site's agents reporting to the hub: live while any reports fresh.
+/// Live while any agent reports fresh.
 fn report_flow(site: &Site, hub: &MapHub) -> MapPath {
     MapPath {
         site: site.key,
@@ -99,7 +95,6 @@ fn report_flow(site: &Site, hub: &MapHub) -> MapPath {
     }
 }
 
-/// A site, with its servers by id.
 fn site_json(site: &Site) -> MapSite {
     let mut regions: Vec<&str> = Vec::new();
     for region in site.servers.iter().map(|s| s.label("region")) {
@@ -127,7 +122,7 @@ fn site_json(site: &Site) -> MapSite {
     }
 }
 
-/// Where a site links to: its one server, else the overview.
+/// A site links to its one server, else the overview.
 fn place_path(site: &Site) -> String {
     match site.servers.as_slice() {
         [only] => format!("/servers/{}", only.id()),

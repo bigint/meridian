@@ -1,6 +1,4 @@
-//! The server's settings, read from the environment once at start. The
-//! variable names, defaults and error messages are the ones the installer,
-//! `bin/dev` and the image already set and document.
+//! Names, defaults and messages here match what the installer, `bin/dev` and the image document.
 
 use std::env;
 use std::path::PathBuf;
@@ -10,22 +8,15 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use url::Url;
 
-/// The GitHub repository Meridian was released from, `owner/name`:
-/// `MERIDIAN_REPOSITORY`, which a release's image sets to its own, else
-/// `bigint/meridian`. So a fork's join lines fetch the fork's `install.sh`,
-/// and install the fork's images.
+// A fork's image sets `MERIDIAN_REPOSITORY`, so its join lines fetch the fork's `install.sh` and images.
 pub fn repository() -> &'static str {
     static REPOSITORY: OnceLock<String> = OnceLock::new();
     REPOSITORY.get_or_init(|| {
         trimmed("MERIDIAN_REPOSITORY").unwrap_or_else(|| "bigint/meridian".to_owned())
     })
 }
-/// The shortest `MERIDIAN_SECRET_KEY` taken, in bytes: it roots sessions,
-/// the setup code and live grants.
 pub const MIN_SECRET_KEY: usize = 32;
 
-/// What is wrong with the environment. The messages are the ones operators
-/// see in the log when Meridian refuses to start.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error(
@@ -66,52 +57,30 @@ pub enum ConfigError {
     SecretsKeyLength(usize),
 }
 
-/// The process configuration. Only `MERIDIAN_URL`, `MERIDIAN_SECRET_KEY`,
-/// `MERIDIAN_DATABASE_URL`, `MERIDIAN_CLICKHOUSE_URL` and
-/// `MERIDIAN_SECRETS_KEY` are required.
 #[derive(Clone)]
 pub struct Config {
-    /// `MERIDIAN_URL`: where people reach Meridian. Meridian speaks plain
-    /// HTTP; an `https://` URL means something in front (Tailscale Funnel, a
-    /// Cloudflare Tunnel, another proxy) does HTTPS.
+    // Meridian speaks plain HTTP; an `https://` URL means a proxy in front does HTTPS.
     pub url: Url,
-    /// Whether `url` is HTTPS: cookies are Secure and responses carry HSTS.
     pub https: bool,
-    /// `MERIDIAN_SECRET_KEY`: the root of the setup code and the live-grant
-    /// key.
     pub secret_key: String,
-    /// `MERIDIAN_DATABASE_URL`: the Postgres Meridian keeps its records in.
     pub database_url: String,
-    /// `PORT`, default 3000.
     pub port: u16,
-    /// `MERIDIAN_VERSION`, which the image sets, else `dev`.
     pub version: String,
-    /// `MERIDIAN_WEB_DIR`: the built web app Meridian serves, a folder
-    /// holding `index.html`; `None` in development, where Vite serves it.
     pub web_dir: Option<PathBuf>,
-    /// `MERIDIAN_CLICKHOUSE_*`: the ClickHouse the installer (or `bin/dev`)
-    /// runs beside Meridian, which keeps history in it.
     pub clickhouse: ClickHouseConfig,
-    /// `MERIDIAN_SECRETS_KEY`, 32 bytes: seals the secrets Meridian keeps.
     pub secrets_key: [u8; 32],
 }
 
-/// The `MERIDIAN_CLICKHOUSE_*` variables.
 #[derive(Clone)]
 pub struct ClickHouseConfig {
-    /// `MERIDIAN_CLICKHOUSE_URL`, required.
     pub url: String,
-    /// `MERIDIAN_CLICKHOUSE_USER`; empty is ClickHouse's `default`.
+    // Empty is ClickHouse's `default`.
     pub user: String,
-    /// `MERIDIAN_CLICKHOUSE_PASSWORD`.
     pub password: String,
-    /// `MERIDIAN_CLICKHOUSE_DB`, default `meridian`.
     pub database: String,
 }
 
 impl Config {
-    /// Reads the process environment. Every value is trimmed, and a blank
-    /// one is unset.
     pub fn from_env() -> Result<Self, ConfigError> {
         let get = |name: &str| trimmed(name).unwrap_or_default();
         let or = |name: &str, default: &str| trimmed(name).unwrap_or_else(|| default.to_owned());
@@ -168,9 +137,6 @@ impl Config {
     }
 }
 
-/// The variable `name`, trimmed; `None` when it is unset or blank. A
-/// trailing newline from an env file or a secret file is no part of a
-/// value.
 fn trimmed(name: &str) -> Option<String> {
     env::var(name)
         .ok()
@@ -178,8 +144,6 @@ fn trimmed(name: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// `MERIDIAN_SECRET_KEY`, at least [`MIN_SECRET_KEY`] bytes. A command run
-/// beside the server, such as `meridian setup-code`, needs only it.
 pub fn secret_key_from_env() -> Result<String, ConfigError> {
     let key = trimmed("MERIDIAN_SECRET_KEY").ok_or(ConfigError::NoSecretKey)?;
     if key.len() < MIN_SECRET_KEY {
@@ -188,14 +152,10 @@ pub fn secret_key_from_env() -> Result<String, ConfigError> {
     Ok(key)
 }
 
-/// `MERIDIAN_DATABASE_URL`, required. A command run beside the server that
-/// needs only the database works without the rest.
 pub fn database_url_from_env() -> Result<String, ConfigError> {
     trimmed("MERIDIAN_DATABASE_URL").ok_or(ConfigError::NoDatabaseUrl)
 }
 
-/// The release this is: `MERIDIAN_VERSION`, which the image sets, else
-/// `dev`; also for `meridian --version`.
 pub fn version_from_env() -> String {
     trimmed("MERIDIAN_VERSION").unwrap_or_else(|| "dev".to_owned())
 }

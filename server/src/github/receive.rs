@@ -1,11 +1,4 @@
-//! `POST /hooks/github`: the App's webhook. Outside `/api`, so no session
-//! or Origin is asked for, and any host may reach it (the internet reaches
-//! it under another name than `MERIDIAN_URL`, maybe): each delivery is
-//! signed with the App's webhook secret, and one that isn't is refused.
-//!
-//! A push is answered in the background, so GitHub hears back at once; an
-//! installation added, changed or removed makes the client list them
-//! again. Everything else is taken and ignored.
+//! Outside `/api`, so any host may reach it: each delivery is checked against the webhook secret.
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -22,16 +15,15 @@ use crate::api::AppState;
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// The largest delivery GitHub sends.
+// GitHub's largest delivery.
 const MAX_DELIVERY: usize = 25 << 20;
-/// A branch's head when the push deleted it.
+// GitHub's head for a deleted branch.
 const NO_COMMIT: &str = "0000000000000000000000000000000000000000";
 
 pub fn routes() -> Router<AppState> {
     Router::new().route(WEBHOOK_PATH, post(receive))
 }
 
-/// What Meridian reads of a push delivery.
 #[derive(Deserialize)]
 struct PushEvent {
     #[serde(rename = "ref")]
@@ -107,8 +99,6 @@ async fn receive(State(state): State<AppState>, headers: HeaderMap, body: Body) 
     }
 }
 
-/// Whether `X-Hub-Signature-256` is the HMAC of `body` under `secret`,
-/// compared in constant time.
 fn signed(secret: &str, headers: &HeaderMap, body: &[u8]) -> bool {
     let Some(given) = headers
         .get("x-hub-signature-256")

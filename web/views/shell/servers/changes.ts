@@ -1,10 +1,6 @@
 import { field, Invalid } from "@/lib/api/action";
 import { api, data, done } from "@/lib/api/client";
 
-// The changes the Servers pages make through the API.
-
-// coordinate reads a latitude or longitude field: null when blank, NaN when
-// it is not a number.
 const coordinate = (value: string): number | null => {
   const text = value.trim();
   if (text === "") return null;
@@ -12,7 +8,6 @@ const coordinate = (value: string): number | null => {
   return Number.isFinite(number) ? number : NaN;
 };
 
-// locateServer places server id on the map; blank fields take it off.
 export const locateServer = async (
   id: string,
   form: FormData
@@ -31,14 +26,10 @@ export const locateServer = async (
   );
 };
 
-// The roles a server added here may have. The control server runs Meridian
-// itself and is set up on its host with install.sh, never from this page.
+// No control role: that server is set up with install.sh, never from here.
 type Role = "builder" | "node";
 const roleNames: Role[] = ["builder", "node"];
 
-// createJoinCommand makes a one-time join token for the ticked roles: the
-// command that installs and joins a server with it, which the API shows only
-// once.
 export const createJoinCommand = async (form: FormData) => {
   const roles = form
     .getAll("role")
@@ -49,8 +40,6 @@ export const createJoinCommand = async (form: FormData) => {
   return data(api.POST("/api/join-tokens", { body: { roles } }));
 };
 
-// removeServer takes server id out: its tokens stop working and it gives
-// up its subnet.
 export const removeServer = (id: string): Promise<void> => {
   return done(api.DELETE("/api/servers/{id}", { params: { path: { id } } }));
 };

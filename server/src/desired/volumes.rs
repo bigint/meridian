@@ -1,9 +1,4 @@
-//! A service's volume on its way from one node to another (see
-//! `placement::Move`): the node it moves off `PUT`s its volume's archive to
-//! `/agent/volumes/<deployment>`, kept here as a file until the move is
-//! over, and the node it moves to `GET`s it. A node that can't send it
-//! `POST`s why to `/agent/volumes/<deployment>/failed`, which fails the
-//! deployment, so the service runs on the old node again.
+//! A node that can't send a volume fails the deployment, so the service runs on the old node again.
 
 use std::path::PathBuf;
 use uuid::Uuid;
@@ -29,34 +24,26 @@ use crate::placement::{Move, Targets};
 use crate::servers::Server;
 use crate::store::{self, Store};
 
-/// The most of a failure's reason Meridian reads.
 const MAX_REASON: usize = 4 << 10;
 
-/// `PUT` and `GET /agent/volumes/{id}`, `POST /agent/volumes/{id}/failed`.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(&format!("{VOLUMES_PATH}/{{id}}"), put(upload).get(download))
         .route(&format!("{VOLUMES_PATH}/{{id}}/failed"), post(failed))
 }
 
-/// Where moves' volumes are kept while they move.
 fn dir() -> PathBuf {
     std::env::temp_dir().join("meridian-volumes")
 }
 
-/// The archive of the volume deployment `id` moves.
 fn path(id: Uuid) -> PathBuf {
     dir().join(format!("{id}.tar"))
 }
 
-/// Whether the volume deployment `id` moves is here, all of it.
 pub async fn ready(id: Uuid) -> bool {
     tokio::fs::try_exists(path(id)).await.unwrap_or(false)
 }
 
-/// The server whose agent token `headers` carry, and the move deployment
-/// `id` makes, with its service; a refusal when there is no such server or
-/// move.
 async fn caller(
     store: &Store,
     headers: &HeaderMap,
@@ -82,8 +69,6 @@ async fn caller(
     Ok((server, service, m, targets))
 }
 
-/// Keeps the volume's archive the node it moves off sends: 204, or 403
-/// for any other node.
 async fn upload(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -115,7 +100,6 @@ async fn upload(
     StatusCode::NO_CONTENT.into_response()
 }
 
-/// Writes `body` to `part`, all of it.
 async fn keep(body: Body, part: &std::path::Path) -> std::io::Result<()> {
     tokio::fs::create_dir_all(dir()).await?;
     let mut file = tokio::fs::File::create(part).await?;
@@ -127,8 +111,6 @@ async fn keep(body: Body, part: &std::path::Path) -> std::io::Result<()> {
     file.sync_all().await
 }
 
-/// The volume's archive, for the node it moves to: 404 until it arrived,
-/// 403 for any other node.
 async fn download(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -170,8 +152,6 @@ struct Failure {
     error: String,
 }
 
-/// Fails the move, with why the node it moves off couldn't send its volume:
-/// the service runs there again. 204, or 403 for any other node.
 async fn failed(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -223,8 +203,6 @@ async fn failed(
     StatusCode::NO_CONTENT.into_response()
 }
 
-/// Deletes the archives of moves that are over: their deployment is no
-/// longer deploying. Whatever fails is only logged.
 pub async fn sweep(store: &Store) {
     let mut entries = match tokio::fs::read_dir(dir()).await {
         Ok(entries) => entries,

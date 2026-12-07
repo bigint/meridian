@@ -7,8 +7,6 @@ import { problemsOf, useAction } from "@/lib/api/action";
 import { saveCloudflareToken } from "@/views/shell/settings/changes";
 import { FormProblems, noManager } from "./parts";
 
-// KeyForm is the modal's form: one password field for the token, checked
-// with Cloudflare on Save. It exists only while the modal is open.
 const KeyForm = ({
   onClose,
   onBusy
@@ -17,9 +15,7 @@ const KeyForm = ({
   onBusy: (busy: boolean) => void;
 }) => {
   const input = useRef<HTMLInputElement>(null);
-  // The value never rides in the mutation's variables (React Query keeps
-  // those): run reads it from the input and empties the input once the
-  // answer is in, success or not.
+  // The token never rides in the mutation's variables: React Query keeps those.
   const save = useAction({
     run: async () => {
       const field = input.current;
@@ -38,8 +34,7 @@ const KeyForm = ({
     onBusy(pending);
   }, [pending, onBusy]);
   return (
-    // POST, so a submit before the page is ready never puts the token in the
-    // address.
+    // POST, so an early submit never puts the token in the URL.
     <form
       method="post"
       autoComplete="off"
@@ -98,8 +93,6 @@ const KeyForm = ({
   );
 };
 
-// KeyModal sets or replaces the Cloudflare token. Closing it, by Cancel,
-// Escape or a save, drops what was typed.
 export const KeyModal = ({
   set,
   open,
@@ -109,8 +102,7 @@ export const KeyModal = ({
   open: boolean;
   onClose: () => void;
 }) => {
-  // Cancel and Escape wait while a save runs, so a late refusal shows in the
-  // form instead of vanishing with it.
+  // Cancel and Escape wait during a save so a late refusal shows in the form.
   const [busy, setBusy] = useState(false);
   return (
     <Modal

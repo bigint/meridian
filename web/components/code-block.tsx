@@ -2,8 +2,6 @@ import { cx } from "@/lib/cx";
 import { useCopy } from "@/lib/use-copy";
 import { Icon } from "./icon";
 
-// Code to copy, with its label and a Copy button. Screen readers hear
-// "Copied" from the status beside the button.
 export const CodeBlock = ({ code, label }: { code: string; label: string }) => {
   const { copied, copy } = useCopy(2000);
   return (

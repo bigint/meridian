@@ -7,7 +7,6 @@ import { Field } from "@/components/ui/field";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { locateServer } from "../../../changes";
 
-// LocationCard places a server on the map; blank fields take it off.
 export const LocationCard = ({
   id,
   latitude,
@@ -23,7 +22,6 @@ export const LocationCard = ({
   });
   const { error, errors } = problemsOf(save.error);
   const value = (saved: number | null) => (saved === null ? "" : String(saved));
-  // What is typed, for the map to follow before it is saved.
   const [lat, setLat] = useState(value(latitude));
   const [lng, setLng] = useState(value(longitude));
   return (

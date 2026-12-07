@@ -1,6 +1,3 @@
-//! The snapshot: the server's Meridian containers as Docker inspects them,
-//! encoded under Meridian's size cap.
-
 use std::collections::BTreeMap;
 
 use futures_util::{StreamExt as _, stream};
@@ -13,7 +10,6 @@ use crate::agent::containers::{classify, label_id};
 use crate::agent::docker::{Docker, DockerError};
 use crate::agent::host;
 
-/// Containers inspected at once.
 const INSPECT_AT_ONCE: usize = 8;
 
 #[derive(Debug, thiserror::Error)]
@@ -26,18 +22,12 @@ pub enum SnapshotError {
     TooLarge,
 }
 
-/// A snapshot, encoded.
 pub struct Encoded {
     pub body: Vec<u8>,
-    /// Containers were dropped to fit.
     pub truncated: bool,
-    /// How many containers there were before any were dropped.
     pub containers: usize,
 }
 
-/// Lists every container, keeps Meridian's, and inspects each for its image,
-/// state, health and start time; reads the host's memory; then encodes the
-/// snapshot under the cap.
 pub async fn take(
     docker: &Docker,
     config: &Config,
@@ -66,8 +56,7 @@ pub async fn take(
 }
 
 async fn containers(docker: &Docker) -> Result<Vec<Container>, DockerError> {
-    // The list only decides what to inspect; what is reported comes from
-    // the inspect.
+    // The list only picks what to inspect; the report comes from the inspect.
     let ids = docker
         .list()
         .await?
@@ -107,8 +96,6 @@ async fn containers(docker: &Docker) -> Result<Vec<Container>, DockerError> {
     Ok(out)
 }
 
-/// `snapshot` as JSON, dropping containers from the end until it fits in
-/// `limit` bytes.
 fn encode_capped(mut snapshot: Snapshot, limit: usize) -> Result<(Vec<u8>, bool), SnapshotError> {
     let body = serde_json::to_vec(&snapshot)?;
     if body.len() <= limit {
@@ -120,8 +107,7 @@ fn encode_capped(mut snapshot: Snapshot, limit: usize) -> Result<(Vec<u8>, bool)
         snapshot.containers = all[..n].to_vec();
         Ok(serde_json::to_vec(&snapshot)?)
     };
-    // The fewest containers that don't fit, by bisection: every count below
-    // it fits.
+    // Bisect for the fewest containers that don't fit.
     let (mut fits, mut too_many) = (0, all.len());
     if encode(0)?.len() > limit {
         return Err(SnapshotError::TooLarge);

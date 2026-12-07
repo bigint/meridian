@@ -1,7 +1,3 @@
-// A country's name in English from its ISO 3166-1 alpha-2 code ("SG" is
-// Singapore). Anything that isn't one comes back as it is: Cloudflare's "XX"
-// and "T1" (Tor), or "" as "Unknown".
-
 const names = (() => {
   try {
     return new Intl.DisplayNames(["en"], { type: "region" });

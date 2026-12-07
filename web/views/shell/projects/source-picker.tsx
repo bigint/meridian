@@ -38,7 +38,6 @@ export const emptyChoice: SourceChoice = {
     "Make the project now and add services, variables and domains when you are ready."
 };
 
-// What each card says at its foot, from what Meridian knows.
 const useFoot = (): Record<
   SourceChoice["value"],
   { tone: Tone; text: string }
@@ -62,9 +61,6 @@ const useFoot = (): Record<
   };
 };
 
-// SourcePicker is the first step of making something: a card for each
-// place it can come from. A repository needs GitHub connected first. With
-// current set, the cards are toggles and that one is chosen.
 export const SourcePicker = ({
   base,
   choices,
@@ -80,9 +76,6 @@ export const SourcePicker = ({
     <section className="grid grid-cols-auto-sm gap-3" aria-label="Source">
       {choices.map((c) => {
         const note = foot[c.value];
-        // A repository can't be picked until GitHub is connected: the card
-        // says why and goes to Settings → GitHub to connect it. Compact, it
-        // opens the source step, which says the same.
         const blocked = !compact && c.value === "repo" && note.tone === "warn";
         const on = current === c.value;
         const reason = `source-${c.value}-note`;
@@ -128,7 +121,6 @@ export const SourcePicker = ({
   );
 };
 
-// BackToSources goes back to the first step.
 export const BackToSources = ({ base }: { base: string }) => {
   return (
     <Link

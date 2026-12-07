@@ -2,7 +2,6 @@ import { SettingsTab } from "@/components/settings/layout";
 import { useService, useServiceCrumbs } from "../../frame";
 import { Domains } from "./domains";
 
-// A service's settings · Domains: where it answers. These apply at once.
 export const ServiceDomainsView = () => {
   const service = useService();
   useServiceCrumbs(

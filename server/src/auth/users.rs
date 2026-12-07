@@ -1,6 +1,3 @@
-//! The one user: made at first run with the setup code, then signing in and
-//! changing their account.
-
 use std::fmt;
 use uuid::Uuid;
 
@@ -10,7 +7,6 @@ use super::{Auth, AuthError, password};
 use crate::form::FieldErrors;
 use crate::store::{self, Store};
 
-/// A person who can sign in.
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
 pub struct User {
     pub id: Uuid,
@@ -19,32 +15,22 @@ pub struct User {
 }
 
 impl User {
-    /// The name, or the email address when there is none.
     pub fn display_name(&self) -> &str {
         display_name(self.name.as_deref(), &self.email_address)
     }
 }
 
-/// The name a user goes by: their `name`, or their `email` address when
-/// they have none.
 pub fn display_name<'a>(name: Option<&'a str>, email: &'a str) -> &'a str {
     name.unwrap_or(email)
 }
 
-/// A name as a form gives it: trimmed, and none when blank.
 fn given_name(name: &str) -> Option<String> {
     Some(name.trim())
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
 }
 
-/// Sets a new password for the one user, for `meridian reset-password`: the
-/// way back in for someone who forgot theirs, run on the control server.
-/// The password follows the rules the forms do; one that breaks them is
-/// [`AuthError::Invalid`] under `password` and changes nothing, and so is no
-/// user at all, as [`AuthError::NoUser`]. Every session of the user's ends. A
-/// server running beside this sees the sessions gone at their
-/// next request; streams they had open stay up until they reconnect.
+// Running servers see the sessions gone at their next request; open streams stay up until they reconnect.
 pub async fn reset_password(store: &Store, password: String) -> Result<User, AuthError> {
     let problem = if password.trim().is_empty() {
         Some("can't be blank".to_owned())
@@ -83,7 +69,6 @@ pub async fn reset_password(store: &Store, password: String) -> Result<User, Aut
     Ok(user)
 }
 
-/// The form that creates the first user.
 #[derive(Clone, Default)]
 pub struct FirstUser {
     pub setup_code: String,
@@ -104,9 +89,7 @@ impl fmt::Debug for FirstUser {
     }
 }
 
-/// The form that changes the user. A blank password, or one of only
-/// whitespace, keeps the current one. A new email address or password needs
-/// `current_password`, so a stolen session can't take the account over.
+// A new email or password needs `current_password`, so a stolen session can't take the account over.
 #[derive(Clone, Default)]
 pub struct UserUpdate {
     pub name: String,
@@ -127,15 +110,13 @@ impl fmt::Debug for UserUpdate {
     }
 }
 
-/// What a secret field's `Debug` shows.
 const REDACTED: &str = "<redacted>";
 
 pub(super) fn normalize_email(email: &str) -> String {
     email.trim().to_lowercase()
 }
 
-/// Whether `email` is a valid email address as the HTML standard defines it:
-/// the check an `<input type=email>` makes in the browser.
+// As the HTML standard's `<input type=email>` checks it.
 fn valid_email(email: &str) -> bool {
     const LOCAL_EXTRA: &str = ".!#$%&'*+/=?^_`{|}~-";
     let Some((local, domain)) = email.split_once('@') else {
@@ -157,9 +138,6 @@ fn valid_email(email: &str) -> bool {
     local_ok && domain.split('.').all(label_ok)
 }
 
-/// Adds what is wrong with an email address and a password to `invalid`,
-/// and returns the normalized address. A blank password is a problem unless
-/// `blank_keeps` says it means "keep the current one".
 fn check_login(
     invalid: &mut FieldErrors,
     email_address: &str,
@@ -183,7 +161,6 @@ fn check_login(
 }
 
 impl Auth {
-    /// Whether first run is over.
     pub async fn has_user(&self) -> Result<bool, AuthError> {
         sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM users)")
             .fetch_one(self.store().read())
@@ -191,9 +168,7 @@ impl Auth {
             .map_err(AuthError::store("count users"))
     }
 
-    /// The user with this email address and password. Any failure is
-    /// [`AuthError::InvalidCredentials`], and costs about the same time
-    /// whatever the cause.
+    // Every failure costs about the same time, whatever the cause.
     pub async fn authenticate(&self, email: &str, password: &str) -> Result<User, AuthError> {
         let email = normalize_email(email);
         if email.is_empty()
@@ -223,8 +198,6 @@ impl Auth {
         }
     }
 
-    /// Creates the one user, if there is none and the setup code is right.
-    /// A form with problems is [`AuthError::Invalid`].
     pub async fn create_first_user(&self, form: FirstUser) -> Result<User, AuthError> {
         if self.has_user().await? {
             return Err(AuthError::FirstRunClosed);
@@ -278,9 +251,6 @@ impl Auth {
         Ok(user)
     }
 
-    /// When the email address or the password changes, that `current` is
-    /// the user's password now; else [`AuthError::Invalid`] under
-    /// `current_password`.
     async fn check_current_password(
         &self,
         user_id: Uuid,
@@ -313,13 +283,7 @@ impl Auth {
         )))
     }
 
-    /// Changes the user's name and email address, and their password when
-    /// one is given, in one transaction. A new email address or password
-    /// needs the current password, checked as a sign-in checks it. A new
-    /// password also ends every other session of the user's but
-    /// `keep_session` (the caller also hangs up those sessions' live
-    /// streams). A form with problems, or a missing or wrong current
-    /// password, is [`AuthError::Invalid`] and changes nothing.
+    // The caller also hangs up the ended sessions' live streams.
     pub async fn update_user(
         &self,
         user_id: Uuid,

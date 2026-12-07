@@ -1,13 +1,8 @@
-// The page's live regions (components/announcer.tsx, in the root layout):
-// what is written into one is read once by screen readers, the polite one
-// when the reader is free, the urgent one at once. Regions that are already
-// in the page are announced reliably; one that mounts with its text often
-// isn't, which is why a change says what it did through here.
+// A region already in the page is announced reliably; one mounting with its text often isn't.
 const POLITE = "announcer";
 const URGENT = "announcer-urgent";
 
-// The words each region is about to take: a second announce before the
-// first lands replaces it rather than racing it.
+// A second announce before the first lands replaces it rather than racing it.
 const waiting = new Map<string, ReturnType<typeof setTimeout>>();
 
 export const announce = (text: string, { urgent = false } = {}): void => {

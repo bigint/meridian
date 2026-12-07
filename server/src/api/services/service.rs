@@ -1,5 +1,3 @@
-//! Making a service, reading it, and deleting it.
-
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -81,8 +79,7 @@ pub(super) async fn create_service(
     .bind(now)
     .fetch_one(&mut *tx)
     .await;
-    // The project was looked for before GitHub was asked: it may be gone
-    // since.
+    // The project was looked for before GitHub was asked: it may be gone since.
     let service_id = match inserted {
         Ok(id) => id,
         Err(err) if is_unique(&err) => {
@@ -106,10 +103,7 @@ pub(super) async fn create_service(
     Ok((StatusCode::CREATED, Json(created)).into_response())
 }
 
-/// What a new service's first deployment runs: a repository's branch head,
-/// or an image pinned to the digest its tag names now. Both are read before
-/// anything is made: a branch, or an image, that isn't there, or that
-/// GitHub or the registry refuses, makes no service.
+/// The source is read before anything is made, so a missing or refused one makes no service.
 async fn first(
     state: &AppState,
     settings: &Settings,

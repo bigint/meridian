@@ -1,5 +1,3 @@
-//! A service's variables: read with their values, and replaced.
-
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;

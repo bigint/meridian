@@ -34,21 +34,16 @@ const roles = [
   }
 ] as const;
 
-// JoinForm makes a join command, shown once: it lives only in this page's
-// memory, never in the query cache. Once it is made, the page watches for
-// the new server and opens it when its agent checks in.
+// The command lives only in this page's memory, never in the query cache.
 export const JoinForm = () => {
   useCrumbs([{ label: "Servers", href: "/servers" }, { label: "Add server" }]);
   const router = useRouter();
   const [made, setMade] = useState<{ at: Date; roles: string[] } | null>(null);
-  // The servers there were when the command was made.
   const known = useRef<Set<string> | null>(null);
   const newcomer = (list: Server[] | undefined) =>
     known.current ? list?.find((s) => !known.current?.has(s.id)) : undefined;
   const servers = useQuery({
     ...queries.servers(),
-    // Watching for the new server starts with the command and stops once it
-    // is here.
     refetchInterval: (query) =>
       made && !newcomer(query.state.data?.servers) ? 3000 : false
   });
@@ -72,7 +67,6 @@ export const JoinForm = () => {
     router.push(`/servers/${arrived.id}`);
   }, [arrived, router]);
 
-  // Seconds since the command was made.
   const [waited, setWaited] = useState(0);
   useEffect(() => {
     if (!made) return;
@@ -259,7 +253,6 @@ export const JoinForm = () => {
   );
 };
 
-// One numbered step of the card.
 const Step = ({
   n,
   title,
@@ -289,8 +282,6 @@ const Step = ({
   );
 };
 
-// One line of the fleet card: a count beside its dot, then the servers'
-// names, cut to the line with all of them in the tooltip.
 const FleetRow = ({
   tone,
   label,

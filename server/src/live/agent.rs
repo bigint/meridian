@@ -1,16 +1,4 @@
-//! `GET /agent/live`: an agent's line. The agent says hello with its machine
-//! id; the hub answers ready, or rejected for a server it doesn't know yet
-//! (the agent's next snapshot makes it). Then the hub sends pings and
-//! leases, and the agent sends stats and log frames, which go to the pages
-//! reading them. Only containers on the agent's own server are relayed.
-//!
-//! A request with an `Authorization` header is an agent and nothing else:
-//! there is no fallback to a session cookie. So no Origin is checked: a
-//! site can't make a browser send the token.
-//!
-//! Besides the line's own pings, the hub sends WebSocket pings, which the
-//! agent's socket answers by itself; a line that has heard nothing for
-//! [`SILENT_FOR`] is dead, and is closed.
+//! An `Authorization` header means an agent, with no cookie fallback, so no Origin check: a site can't make a browser send the token.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -39,20 +27,13 @@ use super::{Hub, refuse, socket, tail_message, watch_message};
 use crate::agents::{self, AgentToken};
 use crate::api::AppState;
 
-/// The least time between two stats frames passed on.
 const MIN_FRAME_GAP: Duration = Duration::from_millis(500);
-/// How often a line checks that its token still stands.
 const RECHECK_TOKEN: Duration = Duration::from_mins(1);
-/// The longest machine id a hello may name, in characters.
 const MAX_MACHINE_ID: usize = 128;
-/// How long a line may stay silent, pongs included, before it is dead.
 const SILENT_FOR: Duration = PING_INTERVAL.saturating_mul(10);
-/// How long a container's placement is taken as looked up.
 const KNOWN_FOR: Duration = Duration::from_secs(10);
-/// The most containers a line remembers.
 const MAX_KNOWN: usize = 64;
 
-/// `GET /agent/live`.
 pub async fn serve(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -81,18 +62,15 @@ pub async fn serve(
         .on_upgrade(move |ws| AgentLine::open(hub, token).run(ws))
 }
 
-/// One agent's line, run by its own task.
 struct AgentLine {
     hub: Hub,
     id: ConnId,
     token: AgentToken,
     outbox: Outbox,
     outgoing: mpsc::Receiver<axum::extract::ws::Utf8Bytes>,
-    /// Set once the hello is taken.
     server: Option<Uuid>,
     last_stats: Option<Instant>,
-    /// Each container's placement and kind (`None`: not Meridian's), as
-    /// looked up when, so log frames don't each ask Postgres.
+    /// Cached so log frames don't each ask Postgres.
     known: HashMap<String, (Instant, Option<(Uuid, ContainerKind)>)>,
 }
 
@@ -162,8 +140,7 @@ impl AgentLine {
         self.close();
     }
 
-    /// Whether the line's token is still unrevoked. A failed check is no
-    /// reason to hang up.
+    /// A failed check is no reason to hang up.
     async fn token_stands(&self) -> bool {
         match agents::get(self.db(), self.token.id).await {
             Ok(token) => token.is_some_and(|t| t.revoked_at.is_none()),
@@ -182,10 +159,7 @@ impl AgentLine {
         }
     }
 
-    /// Takes the line for a server the agent made with a first snapshot,
-    /// and that its token speaks for. Leases sent while the agent was away
-    /// were lost, so the ones still running go out again: the tails with
-    /// history.
+    /// Leases sent while the agent was away were lost, so the running ones go out again.
     async fn hello(&mut self, machine_id: &str) {
         let machine: String = machine_id.trim().chars().take(MAX_MACHINE_ID).collect();
         let Ok(Some(server)) = self.find_server(&machine).await else {
@@ -220,10 +194,6 @@ impl AgentLine {
         }
     }
 
-    /// The live server `machine` is, when this line's token speaks for it:
-    /// the token's own server, or for a token with none the server with that
-    /// machine id, when it has no token of its own (as a snapshot's
-    /// `speaks_for` rules).
     async fn find_server(&self, machine: &str) -> Result<Option<Uuid>, sqlx::Error> {
         if machine.is_empty() {
             return Ok(None);
@@ -275,8 +245,6 @@ impl AgentLine {
         Ok(Some(id))
     }
 
-    /// One frame from a ready agent: stats for its watchers, a log batch for
-    /// its readers.
     async fn frame(&mut self, server: Uuid, raw: &[u8]) {
         let Ok(frame) = serde_json::from_slice::<AgentFrame>(raw) else {
             return;
@@ -334,9 +302,6 @@ impl AgentLine {
         }
     }
 
-    /// The placement id and kind of container `container` on `server`,
-    /// looked up at most once per [`KNOWN_FOR`]; `None` when it isn't one of
-    /// the server's, or the lookup failed.
     async fn placement(
         &mut self,
         server: Uuid,

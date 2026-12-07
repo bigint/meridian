@@ -1,5 +1,3 @@
-//! Deployments: one, a service's list, the fleet's newest, and a build log.
-
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
@@ -14,24 +12,22 @@ pub struct Deployment {
     pub service_id: Uuid,
     #[schema(inline)]
     pub kind: Kind,
-    /// The commit it builds; null for a deployment of an image.
+    /// Null for an image deployment.
     #[schema(required)]
     pub commit_sha: Option<String>,
     /// That commit's message's first line.
     #[schema(required)]
     pub commit_message: Option<String>,
-    /// The repository it builds from, `owner/name`; null for a deployment
-    /// of an image.
+    /// `owner/name`; null for an image deployment.
     #[schema(required)]
     pub repo: Option<String>,
-    /// The branch it builds from; null for a deployment of an image.
+    /// Null for an image deployment.
     #[schema(required)]
     pub branch: Option<String>,
-    /// What it runs; null until a build pushes one.
+    /// Null until a build pushes one.
     #[schema(required)]
     pub image: Option<String>,
-    /// Whether its image can run again: it has one, and its builder's
-    /// registry hasn't given it up.
+    /// It has one, and its builder's registry hasn't given it up.
     pub image_available: bool,
     pub status: Status,
     #[schema(required)]
@@ -39,8 +35,7 @@ pub struct Deployment {
     /// Who asked for it; null for Meridian itself
     #[schema(required)]
     pub actor: Option<String>,
-    /// The email address of who asked for it, for their picture; null for
-    /// Meridian itself
+    /// For their picture; null for Meridian itself
     #[schema(required)]
     pub actor_email: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
@@ -62,7 +57,7 @@ pub struct DeploymentList {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BuildLog {
     pub log: String,
-    /// True when the log lost its start to the 1 MiB a deployment keeps: log is the end of it.
+    /// The log lost its start to the 1 MiB kept: log is the end of it.
     pub truncated: bool,
     pub deployment: Deployment,
     /// How many days ClickHouse keeps logs.
@@ -82,8 +77,7 @@ pub struct RecentDeploymentList {
     pub deployments: Vec<RecentDeployment>,
 }
 
-// `GET /api/deployments`. The handler checks both, so a wrong status or
-// limit is a form error under its name.
+// The handler checks both, so a wrong value is a form error under its name.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ListRecentDeploymentsParams {

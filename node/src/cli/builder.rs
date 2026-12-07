@@ -1,6 +1,3 @@
-//! The `meridian-builder` command on a builder: builds Meridian's
-//! deployments with BuildKit.
-
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -21,15 +18,12 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Build Meridian's deployments. Reads MERIDIAN_URL, MERIDIAN_TOKEN,
-    /// BUILDKIT_HOST, MERIDIAN_REGISTRY and MERIDIAN_REGISTRY_LOCK.
+    /// Build Meridian's deployments. Reads MERIDIAN_URL, MERIDIAN_TOKEN, BUILDKIT_HOST, MERIDIAN_REGISTRY and MERIDIAN_REGISTRY_LOCK.
     Run,
     /// Print the version.
     Version,
 }
 
-/// Runs `meridian-builder` on the process's arguments: the exit code is the
-/// command's.
 pub fn main() -> ExitCode {
     meridian_proto::tls::install_provider();
     exit_code(BINARY, dispatch(&Cli::parse()))

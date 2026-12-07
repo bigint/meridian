@@ -1,10 +1,4 @@
-//! Units the host or Docker stopped. A reboot, or Docker stopping, stops
-//! every unit's container, and Docker starts again only those whose restart
-//! policy tells it to: an `on-failure` unit that stopped cleanly with the
-//! host, or a `no` one, would stay down for good. So each unit with no
-//! running container whose last container stopped before the Docker daemon
-//! that runs now started is started again. One that stopped on its own
-//! since stays stopped, as its restart policy has it.
+// Docker restarts only some policies after a reboot, so restart units stopped before the current dockerd started.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
@@ -16,18 +10,13 @@ use time::format_description::well_known::Rfc3339;
 
 use super::docker::{Engine, State, Summary};
 
-/// The host's `/proc`, mounted into meridian-node; its own when it isn't.
 const HOST_PROC: &str = "/host/proc";
 const OWN_PROC: &str = "/proc";
-/// What `/proc/<pid>/stat` counts a process's start in: `USER_HZ`, 100 on
-/// every Linux.
+// `USER_HZ`, 100 on every Linux.
 const TICKS_PER_SECOND: i64 = 100;
-/// Docker's stop time for a container that never stopped is year 1.
+// Docker reports year 1 for a container that never stopped.
 const EARLIEST_STOP_YEAR: i32 = 2000;
 
-/// Starts again the last container of each app of `apps` that has none
-/// running, when Docker or the host stopped it, among the node's
-/// `containers`. Whatever fails is only logged: the next pass tries again.
 pub async fn revive(engine: &Engine, apps: &BTreeSet<&str>, containers: &[Summary]) {
     if apps.is_empty() {
         return;
@@ -60,8 +49,7 @@ pub async fn revive(engine: &Engine, apps: &BTreeSet<&str>, containers: &[Summar
         return;
     };
     for (app, ids) in stopped {
-        // The one that stopped last is the one that served: an older one
-        // stopped when a deploy replaced it.
+        // The last to stop is the one that served; older ones were replaced by deploys.
         let mut last: Option<(OffsetDateTime, &str)> = None;
         for id in ids {
             let finished = match engine.inspect(id).await {
@@ -95,8 +83,6 @@ pub async fn revive(engine: &Engine, apps: &BTreeSet<&str>, containers: &[Summar
     }
 }
 
-/// When the Docker daemon that runs now started; when no `dockerd` shows,
-/// when the host booted, which it started after.
 async fn daemon_started() -> Option<OffsetDateTime> {
     tokio::task::spawn_blocking(|| {
         let proc = if Path::new(HOST_PROC).join("stat").exists() {
@@ -111,7 +97,6 @@ async fn daemon_started() -> Option<OffsetDateTime> {
     .flatten()
 }
 
-/// [`daemon_started`], from the `/proc` at `proc`.
 fn started(proc: &Path) -> Option<OffsetDateTime> {
     let stat = std::fs::read_to_string(proc.join("stat")).ok()?;
     let boot: i64 = stat
@@ -137,10 +122,7 @@ fn started(proc: &Path) -> Option<OffsetDateTime> {
         .ok()
 }
 
-/// A process's start, in ticks after boot, from its `/proc/<pid>/stat`,
-/// when it is `dockerd`. Its name sits in parentheses and may hold any
-/// byte, so the fields after it are counted from the last `)`: the start is
-/// the 22nd field, the 20th after the name.
+// The name may hold any byte, so fields are counted after the last `)`; the start is field 22.
 fn dockerd_ticks(stat: &str) -> Option<i64> {
     let (head, rest) = stat.rsplit_once(')')?;
     let (_, name) = head.split_once('(')?;

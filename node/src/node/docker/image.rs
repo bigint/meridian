@@ -1,6 +1,3 @@
-//! Images: pulling them, the id a reference resolves to, the ones nothing
-//! uses, and removing one nothing uses.
-
 use std::collections::HashSet;
 
 use bollard::auth::DockerCredentials;
@@ -14,12 +11,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::{DockerError, Engine, api, short, status};
 
-/// An image reference split into its parts, `repo:tag@digest`, at the
-/// last `:` after the last `/`.
+// Split at the last `:` after the last `/`.
 #[derive(Debug)]
 pub struct ImageRef<'a> {
     pub repo: &'a str,
-    /// `latest` when the reference names none.
     pub tag: &'a str,
     pub digest: Option<&'a str>,
 }
@@ -38,8 +33,7 @@ impl<'a> ImageRef<'a> {
         Self { repo, tag, digest }
     }
 
-    /// What to pull and run: by digest when there is one, as a tag can be
-    /// moved by anyone who can push to the registry.
+    // By digest when there is one: anyone who can push can move a tag.
     pub fn pinned(&self) -> String {
         match self.digest {
             Some(digest) => format!("{}@{digest}", self.repo),
@@ -49,13 +43,7 @@ impl<'a> ImageRef<'a> {
 }
 
 impl Engine {
-    /// Pulls `reference` within [`PULL_TIMEOUT`], unless `shutdown` comes
-    /// first, reading Docker's progress to its end: the first error in it
-    /// fails the pull. A reference by digest that is already here isn't
-    /// pulled: a digest names one content only, and Docker would still ask
-    /// the registry, so a rollback or a redeploy would need it up. `auth`
-    /// signs in to a private registry; the Engine API never reads the
-    /// host's own `docker login`.
+    // A digest already here isn't pulled, so a rollback doesn't need the registry up.
     pub async fn pull(
         &self,
         reference: &str,
@@ -98,7 +86,6 @@ impl Engine {
         }
     }
 
-    /// Whether image `reference` is here.
     async fn has_image(&self, reference: &str) -> Result<bool, DockerError> {
         match self
             .docker
@@ -111,7 +98,6 @@ impl Engine {
         }
     }
 
-    /// The id of the local image `reference`.
     pub async fn image_id(&self, reference: &str) -> Result<String, DockerError> {
         let image = self
             .docker
@@ -121,8 +107,6 @@ impl Engine {
         Ok(image.id.unwrap_or_default())
     }
 
-    /// The ids of the images no tag names and no container uses, stopped
-    /// ones included.
     pub async fn unused_untagged(&self) -> Result<Vec<String>, DockerError> {
         let options = ListContainersOptions {
             all: true,
@@ -150,9 +134,6 @@ impl Engine {
             .collect())
     }
 
-    /// Removes image `id`, or the reference it names, unless a container,
-    /// stopped ones included, still uses it or another tag still names it;
-    /// a missing one is fine.
     pub async fn remove_image(&self, id: &str) -> Result<(), DockerError> {
         match self
             .docker

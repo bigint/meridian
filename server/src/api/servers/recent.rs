@@ -1,5 +1,3 @@
-//! The newest deployments across every project, for the Deployments page.
-
 use axum::Json;
 use axum::extract::State;
 use time::OffsetDateTime;
@@ -16,7 +14,6 @@ use crate::form::FieldErrors;
 const DEFAULT_LIMIT: i64 = 20;
 const MAX_LIMIT: i64 = 100;
 
-/// A deployment as the list reads it, with its service, project and actor.
 #[derive(sqlx::FromRow)]
 struct Row {
     id: Uuid,
@@ -122,8 +119,7 @@ pub(super) async fn list_recent_deployments(
     Ok(Json(RecentDeploymentList { deployments }))
 }
 
-/// The statuses a comma list names, each checked; every status when it is
-/// blank.
+/// Every status when blank.
 fn statuses(raw: &str) -> Result<Vec<Status>, FieldErrors> {
     let raw = raw.trim();
     if raw.is_empty() {

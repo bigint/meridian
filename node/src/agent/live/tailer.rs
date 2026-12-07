@@ -1,8 +1,4 @@
-//! Follows containers' logs while somebody reads them, one tail per
-//! container, each with its own lease. A tail lease starts a tail or
-//! extends it; a sweep a second stops the ones whose lease lapsed, and with
-//! them their Docker streams. Everything slow happens in the tails' own
-//! tasks, so the tailer never waits on Docker.
+//! Everything slow happens in the tails' own tasks, so the tailer never waits on Docker.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,7 +17,6 @@ use super::outbox::Outbox;
 use super::tail::{self, TailContext};
 use crate::agent::docker::Docker;
 
-/// How often lapsed leases are noticed.
 const SWEEP_EVERY: Duration = Duration::from_secs(1);
 
 pub struct Tailer {
@@ -31,14 +26,12 @@ pub struct Tailer {
     tasks: TaskTracker,
 }
 
-/// One followed container.
 struct Tail {
     lease: Lease,
     stop: CancellationToken,
     task: JoinHandle<()>,
-    /// A history fetch is in flight; at most one runs per container.
+    /// At most one history fetch runs per container.
     fetching: Arc<AtomicBool>,
-    /// True once the container is accepted.
     admitted: watch::Receiver<bool>,
     context: TailContext,
 }
@@ -53,8 +46,6 @@ impl Tailer {
         }
     }
 
-    /// Handles tail leases and expires them until `shutdown`, then waits
-    /// for every stream it started to close.
     pub async fn run(
         mut self,
         mut tails: mpsc::Receiver<TailRequest>,
@@ -76,8 +67,6 @@ impl Tailer {
         self.tasks.wait().await;
     }
 
-    /// The lease rule per container, as the sampler has it for the host:
-    /// `until = max(until, now + min(seconds, 120 s))`.
     fn handle(&mut self, request: TailRequest, shutdown: &CancellationToken) {
         if request.seconds == 0 {
             return;
@@ -87,8 +76,7 @@ impl Tailer {
 
         if let Some(tail) = self.active.get_mut(&request.container) {
             tail.lease.watch(request.seconds);
-            // Already following: history is a separate, one-shot read, and
-            // the follow itself is never touched.
+            // Already following: history is a separate one-shot read; the follow is never touched.
             if request.backlog > 0 && !tail.fetching.swap(true, Ordering::AcqRel) {
                 self.tasks.spawn(tail::fetch_backlog(
                     tail.context.clone(),
@@ -126,7 +114,6 @@ impl Tailer {
         );
     }
 
-    /// Stops the tails whose lease lapsed or that ended.
     fn sweep(&mut self) {
         self.active.retain(|_, tail| {
             let keep = !tail.task.is_finished() && tail.lease.live();

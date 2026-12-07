@@ -3,12 +3,6 @@ import { Button } from "./button";
 import { Field } from "./field";
 import { Modal } from "./modal";
 
-// ConfirmDialog asks before something that stops, replaces or deletes:
-// the question as its title, what follows as its description, the verb on
-// the confirming button ("Delete project", never "OK"), and Cancel (or
-// cancelLabel, such as "Keep changes"), which has focus, beside it. With typeToConfirm the confirming button waits
-// until that name is typed, for what can't be undone (a project, a service,
-// a server). It holds no form, so it may sit inside one.
 export const ConfirmDialog = ({
   open,
   onCancel,
@@ -21,13 +15,11 @@ export const ConfirmDialog = ({
   onConfirm
 }: {
   open: boolean;
-  // Closes it: Cancel, Escape, or after a confirm.
   onCancel: () => void;
   title: React.ReactNode;
   detail?: React.ReactNode;
   confirmLabel: string;
   cancelLabel?: string;
-  // The confirming button's look: danger, or primary for a safe change.
   danger?: boolean;
   typeToConfirm?: string;
   onConfirm: () => void;
@@ -49,8 +41,7 @@ export const ConfirmDialog = ({
   );
 };
 
-// The dialog's body. It exists only while the dialog is open, so the name
-// typed is gone the next time it opens.
+// Its own component, so the typed name resets each time the dialog opens.
 const Answer = ({
   confirmLabel,
   cancelLabel,

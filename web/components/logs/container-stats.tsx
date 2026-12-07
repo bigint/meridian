@@ -7,13 +7,11 @@ import { useLive } from "@/lib/use-live";
 type Stats = components["schemas"]["LiveContainerStats"];
 type Frame = components["schemas"]["LiveStats"];
 
-const WINDOW = 60; // frames kept for the sparklines
+const WINDOW = 60;
 
 const percent = (part: number | undefined, whole: number | undefined) =>
   part != null && whole ? `${Math.round((part / whole) * 100)}%` : undefined;
 
-// A container's CPU, memory and network, live: each tile's number is the
-// latest frame, its sparkline the frames since the page opened.
 export const ContainerStats = ({
   serverId,
   containerId

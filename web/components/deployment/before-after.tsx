@@ -25,8 +25,6 @@ import type { Tone } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
 import { shortId } from "@/lib/uuid";
 
-// The shortest range in which the marker sits past the first quarter, so
-// there is some of before to see; the longest when it went live earlier.
 const rangeAround = (at: string): Range => {
   const ago = Date.now() - Date.parse(at);
   return RANGES.find((r) => ago <= RANGE_MS[r] * 0.75) ?? "30d";
@@ -37,7 +35,6 @@ type Metric = {
   title: string;
   unit: Unit;
   tone: ChartTone;
-  // Whether less is better, for the change's tone.
   lower: boolean;
 };
 
@@ -53,7 +50,6 @@ const METRICS: Metric[] = [
   { key: "memory", title: "Memory", unit: "bytes", tone: "3", lower: false }
 ];
 
-// The change from before to after, as words and a tone.
 const change = (
   metric: Metric,
   now: number,
@@ -77,9 +73,7 @@ const change = (
   return { text, tone, up };
 };
 
-// One metric: this deployment's line over the one before it (dashed), its
-// mean, and the change. The lines are worked out once per answer, so the
-// chart's drawing, keyed on them, isn't done again on every render.
+// Lines are worked out once per answer so the chart isn't redrawn every render.
 const Compared = ({
   metric: m,
   d,
@@ -157,9 +151,7 @@ const Compared = ({
   );
 };
 
-// What Before and after reads: this deployment's lines and the previous
-// one's, around when it went live; nothing until it has. The page waits for
-// both, so the card doesn't grow and push the logs down when they land.
+// Waits for both so the card doesn't grow and push the logs down.
 export const useBeforeAfterReads = (
   d: Deployment | undefined,
   previous: Deployment | null,
@@ -188,8 +180,6 @@ export const useBeforeAfterReads = (
   return [now, was] as const;
 };
 
-// This deployment's p95, error rate and memory beside the deployment before
-// it, over a range around the time it went live.
 export const BeforeAfter = ({
   d,
   previous,

@@ -9,11 +9,7 @@ type ButtonVariant =
   | "plain-danger";
 type ButtonSize = "default" | "small" | "icon";
 
-// Every utility lives in exactly one map, so two classes never fight over a
-// property. Hover and disabled sit with the variant that owns the colour.
-// Every filled variant is a solid block to its edge, so buttons of one size
-// look one size side by side: a body in the page's own colour shows only
-// its border and reads smaller than a primary beside it.
+// Each utility lives in one map, so two classes never fight over a property.
 const variants: Record<ButtonVariant, string> = {
   default: "border-line-strong bg-surface text-ink hover:bg-raised",
   primary: "border-transparent bg-accent text-accent-ink hover:bg-accent/85",
@@ -30,13 +26,10 @@ const sizes: Record<ButtonSize, string> = {
   icon: "size-8 gap-1.5 p-0 text-sm"
 };
 
-// A toggle button (aria-pressed) lights up while it is on. Its variants come
-// after the variant's own colours and hover, so on beats both.
+// After the variants' colours and hover, so on beats both.
 const pressedLook =
   "aria-pressed:border-accent/40 aria-pressed:bg-accent-soft aria-pressed:text-accent-strong";
 
-// buttonClass is a button's look, for an element that is not a <button> or a
-// Link: a <label>, a <summary> or a plain <a>.
 export const buttonClass = (
   variant: ButtonVariant = "default",
   size: ButtonSize = "default",
@@ -56,12 +49,10 @@ type Look = {
   variant?: ButtonVariant;
   size?: ButtonSize;
   block?: boolean;
-  // Layout only: margin, alignment, position.
   className?: string;
 };
 
 export type ButtonProps = Look & {
-  // A toggle: on or off, as aria-pressed, lit while on.
   pressed?: boolean;
 } & Omit<React.ComponentProps<"button">, "aria-pressed">;
 

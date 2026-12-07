@@ -1,8 +1,3 @@
-//! Cloudflare's v4 API, as far as Meridian calls it: zones, tunnels whose
-//! configuration Cloudflare keeps, and DNS records. Every answer comes in
-//! Cloudflare's envelope (`success`, `errors`, `result`); a refusal becomes
-//! [`ApiAnswer`] with Cloudflare's own messages.
-
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -14,21 +9,14 @@ use url::Url;
 
 use super::{ApiAnswer, CloudflareError, Zone, or_default};
 
-/// Cloudflare's API.
 const API: &str = "https://api.cloudflare.com/client/v4";
-/// The largest answer read; past it the answer is cut and fails to parse.
 const MAX_BODY: usize = 4 << 20;
-/// How many zones one page asks for.
 const ZONES_PAGE: usize = 50;
-/// The most zone pages read: 1,000 zones.
 const ZONE_PAGES: usize = 20;
-/// The most DNS records one zone's listing asks for: Cloudflare's own
-/// limit.
+/// Cloudflare's own limit.
 const RECORDS_PAGE: usize = 5_000_000;
-/// Marks the DNS records Meridian made.
 pub const RECORD_COMMENT: &str = "Made by Meridian";
 
-/// Cloudflare's API with one token.
 #[derive(Clone)]
 pub struct Client {
     token: String,
@@ -42,14 +30,12 @@ impl fmt::Debug for Client {
     }
 }
 
-/// A Cloudflare Tunnel, as its status reads.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Tunnel {
     #[serde(default, deserialize_with = "or_default")]
     pub id: String,
     #[serde(default, deserialize_with = "or_default")]
     pub name: String,
-    /// inactive, healthy, degraded or down.
     #[serde(default, deserialize_with = "or_default")]
     pub status: String,
     #[serde(default, deserialize_with = "or_default")]
@@ -58,28 +44,20 @@ pub struct Tunnel {
     deleted_at: Option<IgnoredAny>,
 }
 
-/// One of the connections a connector holds open to Cloudflare's edge; each
-/// connector holds several.
 #[derive(Clone, Debug, Default, Deserialize)]
 struct Connection {
-    /// The connector's id: one per cloudflared run, new each time it
-    /// starts.
+    /// One per cloudflared run, new each time it starts.
     #[serde(default, deserialize_with = "or_default")]
     client_id: String,
-    /// Whether Cloudflare waits for the connector to connect again.
     #[serde(default, deserialize_with = "or_default")]
     is_pending_reconnect: bool,
 }
 
 impl Tunnel {
-    /// How many connections the nodes' connectors hold open.
     pub fn connections(&self) -> usize {
         self.connections.len()
     }
 
-    /// The connectors that hold a connection, serving or waiting to connect
-    /// again, by Cloudflare's client id for each: whether each holds a
-    /// connection Cloudflare isn't waiting on, and so serves.
     pub fn connectors(&self) -> BTreeMap<&str, bool> {
         let mut connectors = BTreeMap::new();
         for c in self.connections.iter().filter(|c| !c.client_id.is_empty()) {
@@ -88,13 +66,11 @@ impl Tunnel {
         connectors
     }
 
-    /// Whether Cloudflare deleted it.
     pub fn deleted(&self) -> bool {
         self.deleted_at.is_some()
     }
 }
 
-/// A DNS record.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Record {
     #[serde(default, deserialize_with = "or_default")]
@@ -111,7 +87,6 @@ pub struct Record {
     pub proxied: bool,
 }
 
-/// Every answer's wrapper.
 #[derive(Deserialize)]
 struct Envelope {
     #[serde(default, deserialize_with = "or_default")]
@@ -135,7 +110,6 @@ impl Client {
         Self { token, http }
     }
 
-    /// [`API`] with `segments` added to its path, each escaped.
     fn url(segments: &[&str]) -> Url {
         let mut url = Url::parse(API).expect("API is a URL");
         url.path_segments_mut()
@@ -145,8 +119,6 @@ impl Client {
         url
     }
 
-    /// Calls `method url` with `body` as JSON, and gives the answer's
-    /// result.
     async fn call(
         &self,
         method: Method,
@@ -182,7 +154,6 @@ impl Client {
         Ok(envelope.result)
     }
 
-    /// [`Client::call`], reading the result as `T`.
     async fn fetch<T: DeserializeOwned>(
         &self,
         method: Method,
@@ -193,9 +164,7 @@ impl Client {
         serde_json::from_value(result).map_err(CloudflareError::Result)
     }
 
-    /// Every zone the token can see. More than 1,000 is refused rather
-    /// than cut: a domain in a zone past the cut would look unserved, and
-    /// its record be deleted.
+    /// More than 1,000 zones is refused, not cut: a domain past the cut would look unserved and lose its record.
     pub async fn list_zones(&self) -> Result<Vec<Zone>, CloudflareError> {
         let mut all = Vec::new();
         for page in 1..=ZONE_PAGES {
@@ -222,8 +191,7 @@ impl Client {
         Self::url(&segments)
     }
 
-    /// Makes a tunnel whose configuration Cloudflare keeps, so its
-    /// connector needs only the token.
+    /// Cloudflare keeps its configuration, so the connector needs only the token.
     pub async fn create_tunnel(
         &self,
         account: &str,
@@ -234,8 +202,6 @@ impl Client {
             .await
     }
 
-    /// The account's tunnel named `name` that isn't deleted, if there is
-    /// one.
     pub async fn find_tunnel(
         &self,
         account: &str,
@@ -249,14 +215,12 @@ impl Client {
         Ok(tunnels.into_iter().find(|t| t.name == name && !t.deleted()))
     }
 
-    /// A tunnel's status and connections.
     pub async fn get_tunnel(&self, account: &str, id: &str) -> Result<Tunnel, CloudflareError> {
         self.fetch(Method::GET, Self::tunnels(account, &[id]), None)
             .await
     }
 
-    /// Gives the tunnel a new secret, base64: connectors holding the old
-    /// token can't connect again, but keep the connections they hold.
+    /// Old-token connectors can't connect again but keep the connections they hold.
     pub async fn set_tunnel_secret(
         &self,
         account: &str,
@@ -269,8 +233,7 @@ impl Client {
             .map(drop)
     }
 
-    /// Cuts the connections of one connector, `client_id`; it connects again
-    /// only if the token it has still works. One already gone is no error.
+    /// It reconnects only if its token still works.
     pub async fn drop_connector(
         &self,
         account: &str,
@@ -285,14 +248,11 @@ impl Client {
         }
     }
 
-    /// The token a connector runs the tunnel with.
     pub async fn tunnel_token(&self, account: &str, id: &str) -> Result<String, CloudflareError> {
         self.fetch(Method::GET, Self::tunnels(account, &[id, "token"]), None)
             .await
     }
 
-    /// Sends every request the tunnel takes to `origin`, which routes it by
-    /// its Host.
     pub async fn configure_tunnel(
         &self,
         account: &str,
@@ -304,8 +264,6 @@ impl Client {
         self.call(Method::PUT, url, Some(body)).await.map(drop)
     }
 
-    /// Cuts the tunnel's connections, then deletes it. A tunnel already gone
-    /// is no error.
     pub async fn delete_tunnel(&self, account: &str, id: &str) -> Result<(), CloudflareError> {
         for url in [
             Self::tunnels(account, &[id, "connections"]),
@@ -325,7 +283,6 @@ impl Client {
         Self::url(&segments)
     }
 
-    /// The zone's records Meridian made.
     pub async fn list_records(&self, zone: &str) -> Result<Vec<Record>, CloudflareError> {
         let mut url = Self::records(zone, &[]);
         url.query_pairs_mut()
@@ -334,7 +291,6 @@ impl Client {
         self.fetch(Method::GET, url, None).await
     }
 
-    /// The zone's record named `name`, of any type, if there is one.
     pub async fn find_record(
         &self,
         zone: &str,
@@ -348,8 +304,6 @@ impl Client {
             .find(|r| r.name.eq_ignore_ascii_case(name)))
     }
 
-    /// Makes, or given its id changes, a proxied CNAME from `name` to
-    /// `content`, marked as Meridian's.
     pub async fn put_cname(
         &self,
         zone: &str,
@@ -377,7 +331,6 @@ impl Client {
         }
     }
 
-    /// Deletes a record; one already gone is no error.
     pub async fn delete_record(&self, zone: &str, id: &str) -> Result<(), CloudflareError> {
         match self
             .call(Method::DELETE, Self::records(zone, &[id]), None)
@@ -389,7 +342,6 @@ impl Client {
     }
 }
 
-/// The answer's body, cut at [`MAX_BODY`].
 async fn read_limited(mut response: Response) -> Result<Vec<u8>, CloudflareError> {
     let mut raw = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(CloudflareError::Read)? {

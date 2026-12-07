@@ -1,17 +1,4 @@
-//! Image registries, read through the Docker Registry HTTP API v2: the
-//! digest an image's tag names now. A deployment of an image service pins
-//! its tag to that digest, so every node runs the same image, whenever it
-//! pulls, and a rollback runs exactly what ran.
-//!
-//! Docker Hub, GHCR, ECR, GitLab and any registry that speaks v2 work: an
-//! anonymous request first, and on a 401 the sign-in its challenge asks for,
-//! a token from its realm or basic auth, with the service's credentials
-//! when it has some for the image's registry ([`registry_host`]).
-//!
-//! A read is bounded: [`READ_TIMEOUT`] for all of it, a manifest of at
-//! most [`MAX_MANIFEST`] and a sign-in's token answer of at most
-//! [`MAX_TOKEN`], so a registry that is down or hostile fails it
-//! fast rather than holding up a deploy.
+//! Pinning a tag to its digest makes every node, and a rollback, run the same image.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -24,31 +11,19 @@ use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use url::Url;
 
-/// What a manifest request accepts: an index, which a multi-platform image
-/// is, before a single manifest, as `docker pull` asks, so the digest is
-/// the one every node's pull resolves to whatever its platform.
+// Index first, as `docker pull` asks, so the digest is the same on every platform.
 const MANIFESTS: &str = "application/vnd.oci.image.index.v1+json, \
     application/vnd.docker.distribution.manifest.list.v2+json, \
     application/vnd.oci.image.manifest.v1+json, \
     application/vnd.docker.distribution.manifest.v2+json";
-/// The header a registry names a manifest's digest in.
 const CONTENT_DIGEST: &str = "docker-content-digest";
-/// Docker Hub, the registry of a reference that names none.
 const DOCKER_HUB: &str = "docker.io";
-/// Where Docker Hub's v2 API answers.
 const DOCKER_HUB_API: &str = "registry-1.docker.io";
-/// The largest manifest read, when a registry doesn't name its digest and
-/// it is hashed instead.
 const MAX_MANIFEST: usize = 4 << 20;
-/// The largest token answer read from a sign-in's realm, which the
-/// registry's challenge names: a token is a few kilobytes at most.
 const MAX_TOKEN: usize = 64 << 10;
-/// The longest a pin waits on a registry, every request it makes together:
-/// a sign-in and a manifest from one that answers take a second or two.
 const READ_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// A failed read, with a message written for people that never carries a
-/// credential: the service's pages show it as it is.
+// Messages never carry a credential: the service's pages show them as they are.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 pub struct RegistryError {
@@ -56,34 +31,23 @@ pub struct RegistryError {
     pub kind: RegistryErrorKind,
 }
 
-/// What kind of failure a [`RegistryError`] is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegistryErrorKind {
-    /// The registry has no such repository or tag.
     NotFound,
-    /// The registry refused: the image is private and there are no
-    /// credentials, or they are wrong.
     Denied,
-    /// The registry didn't answer, or not as a registry does.
     Other,
 }
 
-/// An image reference's parts: `[host/]repository[:tag][@digest]`.
 #[derive(Debug, PartialEq, Eq)]
 struct Reference<'a> {
-    /// The registry as the reference names it; [`DOCKER_HUB`] when none.
     host: &'a str,
-    /// The repository on it, `library/` added for Docker Hub's own images.
     repository: String,
-    /// `latest` when the reference names none.
     tag: &'a str,
     digest: Option<&'a str>,
 }
 
 impl<'a> Reference<'a> {
-    /// Splits `image` as Docker does: the first part is a registry when it
-    /// has a dot or a port, or is `localhost`; the tag follows the last `:`
-    /// after the last `/`.
+    // As Docker does: the first part is a registry when it has a dot or a port, or is `localhost`.
     fn parse(image: &'a str) -> Self {
         let (rest, digest) = match image.split_once('@') {
             Some((rest, digest)) => (rest, Some(digest)),
@@ -114,7 +78,6 @@ impl<'a> Reference<'a> {
         }
     }
 
-    /// The manifest's address on the registry's API, over HTTPS.
     fn manifest_url(&self, image: &str) -> Result<Url, RegistryError> {
         let api = match self.host {
             DOCKER_HUB | "index.docker.io" => DOCKER_HUB_API,
@@ -131,10 +94,7 @@ impl<'a> Reference<'a> {
     }
 }
 
-/// The registry `image` is pulled from, as credentials are kept for it: its
-/// host, and port, in lower case, Docker Hub by any of its names as
-/// `docker.io`. Credentials sign in only to an image whose registry this
-/// is, as Docker binds a sign-in to its server address.
+// Credentials sign in only to their own registry, as Docker binds a sign-in to its server.
 pub fn registry_host(image: &str) -> String {
     let host = Reference::parse(image).host.to_ascii_lowercase();
     if host == "index.docker.io" {
@@ -144,8 +104,6 @@ pub fn registry_host(image: &str) -> String {
     }
 }
 
-/// Whether `pinned` is `image` pinned by [`pin`]: `image` itself when it
-/// already names a digest, else `image@sha256:…`.
 pub fn pins(image: &str, pinned: &str) -> bool {
     if image.contains('@') {
         return pinned == image;
@@ -155,10 +113,6 @@ pub fn pins(image: &str, pinned: &str) -> bool {
         .is_some_and(|(named, digest)| named == image && digest.starts_with("sha256:"))
 }
 
-/// `image` with the digest its tag names now: `repo:tag@sha256:…`. An image
-/// that already names a digest is pinned as it is, without asking. `auth`
-/// signs in to a private registry: credentials for the image's
-/// [`registry_host`], never another's. It fails after [`READ_TIMEOUT`].
 pub async fn pin(
     client: &Client,
     image: &str,
@@ -186,7 +140,6 @@ pub async fn pin(
     Ok(format!("{image}@{digest}"))
 }
 
-/// One image's manifest, being read.
 struct Read<'a> {
     client: &'a Client,
     image: &'a str,
@@ -194,7 +147,6 @@ struct Read<'a> {
     url: &'a Url,
 }
 
-/// How a request signs in.
 enum SignIn<'a> {
     None,
     Basic(&'a RegistryAuth),
@@ -212,9 +164,7 @@ impl SignIn<'_> {
 }
 
 impl Read<'_> {
-    /// The manifest's digest: from a HEAD's `Docker-Content-Digest`, or,
-    /// from a registry that doesn't name it, the SHA-256 of the manifest
-    /// itself, which is what a digest is.
+    // Without a `Docker-Content-Digest`, the digest is the manifest's SHA-256.
     async fn digest(&self, auth: Option<&RegistryAuth>) -> Result<String, RegistryError> {
         let mut sign_in = SignIn::None;
         let mut head = self.send(Method::HEAD, &sign_in).await?;
@@ -240,10 +190,7 @@ impl Read<'_> {
         Ok(format!("sha256:{}", hex::encode(hash.finalize())))
     }
 
-    /// Feeds `answer`'s body to `each` as it arrives, and gives up, failing
-    /// with `too_large`, once it is past `max` bytes, or says it will be: a
-    /// registry, or a realm its challenge names, can't make Meridian read
-    /// more than that.
+    // A hostile registry can't make Meridian read more than `max`.
     async fn bounded(
         &self,
         mut answer: Response,
@@ -277,9 +224,6 @@ impl Read<'_> {
             .map_err(|err| self.unanswered(err))
     }
 
-    /// The sign-in a 401's challenge asks for: basic auth with `auth`, or a
-    /// pull token for the repository from the challenge's realm, which
-    /// gives anonymous ones for public images.
     async fn sign_in<'a>(
         &self,
         headers: &HeaderMap,
@@ -353,7 +297,6 @@ impl Read<'_> {
         Ok(SignIn::Bearer(token))
     }
 
-    /// A manifest answer's status as an error, unless it is a success.
     fn check(&self, status: StatusCode, auth: Option<&RegistryAuth>) -> Result<(), RegistryError> {
         match status {
             s if s.is_success() => Ok(()),
@@ -402,7 +345,6 @@ impl Read<'_> {
     }
 }
 
-/// A token realm's answer: `token`, or OAuth's `access_token`.
 #[derive(Deserialize)]
 struct Token {
     #[serde(default)]
@@ -411,7 +353,6 @@ struct Token {
     access_token: String,
 }
 
-/// The digest an answer names, when it names one.
 fn named_digest(headers: &HeaderMap) -> Option<String> {
     headers
         .get(CONTENT_DIGEST)
@@ -420,8 +361,7 @@ fn named_digest(headers: &HeaderMap) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The parameters of a challenge, `realm="…",service="…",scope="…"`, by
-/// name; a quoted value may hold commas.
+// A quoted value may hold commas.
 fn challenge_params(params: &str) -> HashMap<String, String> {
     let mut out = HashMap::new();
     let mut rest = params.trim();

@@ -1,10 +1,3 @@
-//! A service with a volume moving between nodes takes its data along,
-//! through Meridian. The node it moves off stops its containers, keeps
-//! them stopped, and sends Meridian its volume's archive ([`Node::exports`]).
-//! The node it moves to makes its volume afresh from that archive before it
-//! first runs it there ([`Node::restore`]). A move that fails runs the
-//! service on the old node again, with its data as it was.
-
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use uuid::Uuid;
@@ -21,10 +14,8 @@ use super::proxy::STOP_TIMEOUT;
 use super::reconcile::{Node, PassError};
 use crate::meridian::MeridianError;
 
-/// A tar header's size.
 const BLOCK: usize = 512;
 
-/// Why a volume couldn't move.
 #[derive(Debug, thiserror::Error)]
 pub enum MoveError {
     #[error(transparent)]
@@ -46,12 +37,7 @@ pub enum MoveError {
 }
 
 impl Node {
-    /// Stops, and keeps stopped, the containers of each service `desired`
-    /// moves off this node, and sends Meridian each one's volume when it
-    /// asks; Meridian hears why one couldn't be sent, which fails the move.
-    /// A service no longer moving off this node, its move failed, is
-    /// deployed here again when it is still wanted here: nothing else would
-    /// start it.
+    // A failed move redeploys the service here: nothing else would start it.
     pub(super) async fn exports(&mut self, desired: &Desired) -> Result<(), PassError> {
         let listed: BTreeMap<Uuid, Uuid> = desired
             .exports
@@ -107,8 +93,6 @@ impl Node {
         Ok(())
     }
 
-    /// Stops `export`'s service's containers, and sends its volume when
-    /// Meridian asks: the archive of its newest container's.
     async fn export(&self, export: &Export) -> Result<(), MoveError> {
         let app = app_name(export.service);
         let containers = self.engine.list(&[(APP_LABEL, &app)]).await?;
@@ -141,8 +125,6 @@ impl Node {
         Ok(())
     }
 
-    /// Forgets the volumes made for moves that are over: `desired` no
-    /// longer moves their service here.
     pub(super) fn restores_over(&mut self, desired: &Desired) {
         let moving: HashMap<Uuid, Uuid> = desired
             .units
@@ -154,19 +136,11 @@ impl Node {
             .retain(|service, deployment| moving.get(service) == Some(deployment));
     }
 
-    /// Whether `unit`'s volume is still to be made from the data of the
-    /// node it moves off.
     pub(super) fn restore_due(&self, unit: &Unit) -> bool {
         unit.volume_from
             .is_some_and(|from| self.state.restored.get(&unit.service) != Some(&from))
     }
 
-    /// Makes `unit`'s volume afresh from the data the node it moves off
-    /// sent, when it is still to be made: none of the service's containers
-    /// may run here, the ones stopped here are removed, and so is its
-    /// volume, then the archive is unpacked into a new one, through a
-    /// container never started, each entry with its owner. The caller saves
-    /// the state.
     pub(super) async fn restore(&mut self, unit: &Unit) -> Result<(), MoveError> {
         let Some(from) = unit.volume_from.filter(|_| self.restore_due(unit)) else {
             return Ok(());
@@ -215,10 +189,7 @@ impl Node {
         Ok(())
     }
 
-    /// Unpacks the archive of the volume `from` moves into `path` of
-    /// container `holder`. Docker gives the entries inside their owners,
-    /// but leaves `path` itself as it was made: its owner and mode are set
-    /// from the archive's first entry, the directory itself, after.
+    // Docker leaves `path` itself as made, so its owner and mode come from the archive's first entry.
     async fn unpack(&self, holder: &str, from: Uuid, path: &str) -> Result<(), MoveError> {
         let response = self.api.fetch_volume(from).await?;
         let mut body = response.bytes_stream();
@@ -252,8 +223,6 @@ impl Node {
     }
 }
 
-/// `path`'s directory and last name: `/var/lib/data` is `/var/lib` and
-/// `data`.
 fn split(path: &str) -> (&str, &str) {
     let path = path.trim_end_matches('/');
     match path.rsplit_once('/') {
@@ -263,8 +232,6 @@ fn split(path: &str) -> (&str, &str) {
     }
 }
 
-/// A tar archive of one directory entry named `name`, with `root`'s owner
-/// and mode.
 fn root_entry(root: &tar::Header, name: &str) -> Result<Bytes, MoveError> {
     let mut header = tar::Header::new_gnu();
     header.set_entry_type(tar::EntryType::Directory);

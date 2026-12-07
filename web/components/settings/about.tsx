@@ -10,12 +10,8 @@ import { formatNumber } from "@/lib/text";
 
 type Server = components["schemas"]["ServerSummary"];
 
-// A version run by a few servers names them, so the odd ones out are a
-// click away; past this many it only counts them.
 const NAMED = 3;
 
-// Agents says which agent versions the servers run, the most common first:
-// "5 on 0.9.2 · 1 on 0.8.7 (sgp-1)".
 const Agents = ({ servers }: { servers: Server[] }) => {
   const byVersion = new Map<string, Server[]>();
   for (const s of servers) {
@@ -56,7 +52,6 @@ const Agents = ({ servers }: { servers: Server[] }) => {
   );
 };
 
-// AboutCard says which Meridian this is and what its agents run.
 export const AboutCard = ({ version }: { version: string }) => {
   const servers = useQuery(queries.servers());
   return (

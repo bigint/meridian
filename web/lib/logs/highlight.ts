@@ -1,19 +1,15 @@
-// The filter's matches in a line, marked over its runs of text.
 import type { Segment } from "./ansi";
 
-// [from, to) offsets into a line's text.
 type Range = [number, number];
 
-// A run of text split where the filter matched.
 type MarkedRun = {
   classes: readonly string[];
   parts: { text: string; mark: boolean }[];
 };
 
-const MAX_MARKS = 200; // highlights drawn in one line
+const MAX_MARKS = 200;
 
-// Lower case that never changes a text's length, so match offsets from the
-// lower-cased copy still point into the original.
+// Never changes the length, so offsets from the lowered copy point into the original.
 export const lowerOf = (text: string): string => {
   const lower = text.toLowerCase();
   if (lower.length === text.length) return lower;
@@ -23,7 +19,6 @@ export const lowerOf = (text: string): string => {
   }).join("");
 };
 
-// [from, to) offsets of each match of an already lower-cased query.
 export const matchRanges = (lower: string, query: string): Range[] => {
   const ranges: Range[] = [];
   for (
@@ -36,9 +31,6 @@ export const matchRanges = (lower: string, query: string): Range[] => {
   return ranges;
 };
 
-// The segments split at the ranges (offsets into the segments' joined
-// text): each run keeps its classes, and its parts say which are marked.
-// Ranges past the end of the text mark nothing.
 export const markRuns = (
   segments: readonly Segment[],
   ranges: readonly Range[]

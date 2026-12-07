@@ -1,8 +1,3 @@
-//! A build's log on its way to Meridian. Whatever the build prints goes into
-//! a [`BuildLog`], which never blocks; a shipper task owns the text not yet
-//! sent and posts it every second, empty or not, because each post is also
-//! how a build learns it was cancelled.
-
 use std::fmt::Display;
 use std::time::Duration;
 use uuid::Uuid;
@@ -18,37 +13,29 @@ use tokio_util::sync::CancellationToken;
 use super::api::{Api, ApiError, Appended};
 use crate::backoff::{doubled, jittered, unit};
 
-/// How often the log is sent, and the build checked for cancellation.
+/// Each post, empty or not, is also how a build learns it was cancelled.
 const SEND_EVERY: Duration = Duration::from_secs(1);
-/// How often the last of the log is tried once the build is over, and the
-/// longest wait between tries: its last lines say why a build failed.
+/// The last lines say why a build failed, so they get retries.
 const LAST_ATTEMPTS: u32 = 5;
 const LAST_BACKOFF_CEILING: Duration = Duration::from_secs(8);
 
-/// Where a build's output goes. Cheap to clone; the log is sent for the
-/// last time once every clone is dropped.
+/// The log is sent for the last time once every clone is dropped.
 #[derive(Debug, Clone)]
 pub(super) struct BuildLog {
     text: mpsc::UnboundedSender<Bytes>,
 }
 
 impl BuildLog {
-    /// Appends `line` and a newline.
     pub(super) fn line(&self, line: impl Display) {
         self.write(Bytes::from(format!("{line}\n")));
     }
 
-    /// Appends `text` as it is.
     pub(super) fn write(&self, text: Bytes) {
-        // The shipper is gone only once the build was cancelled, when
-        // nobody reads the log any more.
+        // The shipper is gone only after a cancel, when nobody reads the log.
         let _ = self.text.send(text);
     }
 }
 
-/// Starts shipping build `id`'s log. A 409 or 404 from Meridian cancels
-/// `build`.
-/// The task ends once every [`BuildLog`] is dropped and the rest is sent.
 pub(super) fn start(api: Api, id: Uuid, build: CancellationToken) -> (BuildLog, JoinHandle<()>) {
     let (text, incoming) = mpsc::unbounded_channel();
     let shipper = Shipper {
@@ -65,23 +52,15 @@ struct Shipper {
     api: Api,
     id: Uuid,
     build: CancellationToken,
-    /// The text not yet sent: at most [`MAX_BUILD_LOG_BYTES`], the end of
-    /// it, as that is all Meridian keeps.
+    /// Only the end, as that is all Meridian keeps.
     pending: Vec<u8>,
-    /// The last post failed; said once in meridian-builder's own log.
     failing: bool,
 }
 
-/// How a round of posts went.
 enum Sent {
     All,
     Cancelled,
-    /// The first `sent` bytes reached Meridian; the rest waits for the next
-    /// round.
-    Failed {
-        sent: usize,
-        err: ApiError,
-    },
+    Failed { sent: usize, err: ApiError },
 }
 
 impl Shipper {
@@ -101,8 +80,6 @@ impl Shipper {
                 }
             }
         }
-        // The build is over: send what is left, trying again a while if
-        // Meridian can't take it, unless meridian-builder is stopping.
         for attempt in 1..=LAST_ATTEMPTS {
             if self.flush(&mut incoming, true).await || !self.failing {
                 return;
@@ -130,10 +107,7 @@ impl Shipper {
         }
     }
 
-    /// Sends the pending text, still taking in what the build prints
-    /// meanwhile. Until the `last` flush, a character the build has printed
-    /// only part of waits for the rest, so Meridian never gets half of one.
-    /// Returns whether Meridian cancelled the build.
+    /// Until the `last` flush, a partly printed character waits for the rest, so Meridian never gets half of one.
     async fn flush(&mut self, incoming: &mut mpsc::UnboundedReceiver<Bytes>, last: bool) -> bool {
         let mut pending = std::mem::take(&mut self.pending);
         if !last {
@@ -184,8 +158,6 @@ impl Shipper {
     }
 }
 
-/// Posts `text` in posts of at most [`MAX_LOG_POST`] bytes, or one empty
-/// post when there is none.
 async fn post_all(api: &Api, id: Uuid, text: Bytes) -> Sent {
     let mut sent = 0;
     loop {
@@ -209,9 +181,7 @@ async fn post_all(api: &Api, id: Uuid, text: Bytes) -> Sent {
     }
 }
 
-/// How much of `text` ends on a character boundary: all of it, unless it
-/// ends partway through a UTF-8 character. Bytes that aren't UTF-8 at all
-/// count as whole; they are sent as they are.
+/// Up to the last whole UTF-8 character; bytes that aren't UTF-8 count as whole.
 fn complete(text: &[u8]) -> usize {
     let len = text.len();
     for back in 1..=len.min(4) {

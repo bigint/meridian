@@ -7,10 +7,6 @@ import { SettingsTab } from "@/components/settings/layout";
 import { StorageCard } from "@/components/settings/storage";
 import { queries } from "@/lib/api/queries";
 
-// Settings · Database: the Postgres Meridian keeps its records in and the
-// ClickHouse it keeps history in. The installer runs both beside Meridian,
-// so there is nothing to connect: the page shows their health, what
-// ClickHouse stores, how long it keeps it (Retention), and the delete.
 export const DatabaseView = () => {
   useCrumbs([
     { label: "Settings", href: "/settings" },

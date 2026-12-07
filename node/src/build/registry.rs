@@ -1,12 +1,4 @@
-//! A small client for the builder's own registry (Docker's distribution, on
-//! the builder's loopback): what pushing an image, listing the registry and
-//! deleting tags need, over plain HTTP. The registry has no auth: only the
-//! builder's host reaches it there, and nodes pull through their dockerd
-//! over the tailnet, from Tailscale Serve at the builder's tailnet name,
-//! with its ts.net certificate.
-//!
-//! Every name that goes into a path is checked first: a repository, a tag
-//! or a digest with anything else in it is refused, never sent.
+//! The registry has no auth: only the builder's host reaches it, on loopback.
 
 use std::path::Path;
 use std::time::Duration;
@@ -18,20 +10,13 @@ use url::Url;
 
 use crate::meridian::{BodyEnd, read_body};
 
-/// How long a connection to the registry may take to open.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// A request's whole time, but a blob's upload.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
-/// A blob upload's whole time: a layer may be gigabytes.
 const UPLOAD_TIMEOUT: Duration = Duration::from_mins(30);
-/// The most of a listing's or an error's body read.
 const MAX_ANSWER_BYTES: usize = 4 << 20;
-/// How much of an error body an error keeps.
 const MAX_REASON_BYTES: usize = 300;
-/// How many names one listing page asks for.
 const PAGE: usize = 1000;
 
-/// A call to the registry failed, or what it answered was wrong.
 #[derive(Debug, thiserror::Error)]
 pub enum RegistryError {
     #[error("making the registry client")]
@@ -89,7 +74,6 @@ pub enum RegistryError {
     },
 }
 
-/// Where an image goes in the registry: its repository and tag.
 #[derive(Debug)]
 pub(super) struct ImageRef {
     pub repository: String,
@@ -97,7 +81,6 @@ pub(super) struct ImageRef {
 }
 
 impl ImageRef {
-    /// `host:port/repository:tag`, as Meridian names a build's image.
     pub(super) fn parse(image: &str) -> Result<Self, RegistryError> {
         let bad = || RegistryError::Reference(image.to_owned());
         let (_registry, rest) = image.split_once('/').ok_or_else(bad)?;
@@ -111,8 +94,6 @@ impl ImageRef {
     }
 }
 
-/// A repository name as the distribution spec has it: lower-case path
-/// components of letters and digits joined by `.`, `_` or `-`.
 pub(super) fn check_repository(name: &str) -> Result<(), RegistryError> {
     let component = |part: &str| {
         let bytes = part.as_bytes();
@@ -130,7 +111,6 @@ pub(super) fn check_repository(name: &str) -> Result<(), RegistryError> {
     }
 }
 
-/// A tag: a letter, digit or `_`, then up to 127 of those, `.` and `-`.
 pub(super) fn check_tag(tag: &str) -> Result<(), RegistryError> {
     let bytes = tag.as_bytes();
     let ok = (1..=128).contains(&bytes.len())
@@ -145,8 +125,6 @@ pub(super) fn check_tag(tag: &str) -> Result<(), RegistryError> {
     }
 }
 
-/// `sha256:` and 64 lower-case hex digits: the hex alone, the name of the
-/// blob's file in an OCI layout.
 pub(super) fn sha256_hex(digest: &str) -> Result<&str, RegistryError> {
     digest
         .strip_prefix("sha256:")
@@ -159,17 +137,14 @@ pub(super) fn sha256_hex(digest: &str) -> Result<&str, RegistryError> {
         .ok_or_else(|| RegistryError::Digest(digest.to_owned()))
 }
 
-/// The registry at `http://<host:port>`. Cheap to clone.
 #[derive(Debug)]
 pub(super) struct Registry {
     client: reqwest::Client,
-    /// `http://host:port/v2/`.
     base: Url,
 }
 
 impl Registry {
-    /// The registry at `address`, `host:port`. Proxies in the environment
-    /// are ignored: the registry is on this host's loopback.
+    /// Ignores proxies in the environment: the registry is on loopback.
     pub(super) fn new(address: &str, user_agent: &str) -> Result<Self, RegistryError> {
         let bad = || RegistryError::Address(address.to_owned());
         if address.is_empty() || address.contains(['/', '@', '?', '#']) {
@@ -189,14 +164,13 @@ impl Registry {
         Ok(Self { client, base })
     }
 
-    /// `path` under `/v2/`; every name in it already checked.
+    /// Every name in `path` must be checked first.
     fn url(&self, path: &str) -> Result<Url, RegistryError> {
         self.base
             .join(path)
             .map_err(|_| RegistryError::Address(format!("{}{path}", self.base)))
     }
 
-    /// Sends `method` to `url` with the default timeout.
     async fn send(&self, method: Method, url: &Url) -> Result<Response, RegistryError> {
         self.client
             .request(method.clone(), url.clone())
@@ -210,7 +184,6 @@ impl Registry {
             })
     }
 
-    /// Whether `repository` has blob `digest`.
     pub(super) async fn has_blob(
         &self,
         repository: &str,
@@ -226,9 +199,6 @@ impl Registry {
         }
     }
 
-    /// Uploads the file at `path`, `size` bytes, as blob `digest` of
-    /// `repository` in one request, streamed from the disk. The registry
-    /// checks the digest.
     pub(super) async fn upload_blob(
         &self,
         repository: &str,
@@ -286,8 +256,6 @@ impl Registry {
         check_stored(&url, &response, digest)
     }
 
-    /// Puts `body`, a manifest of `media_type` whose digest is `digest`,
-    /// under `reference` (a tag, or the digest itself) in `repository`.
     pub(super) async fn put_manifest(
         &self,
         repository: &str,
@@ -320,7 +288,6 @@ impl Registry {
         check_stored(&url, &response, digest)
     }
 
-    /// Every repository the registry holds, at most `max`.
     pub(super) async fn repositories(&self, max: usize) -> Result<Vec<String>, RegistryError> {
         #[derive(Deserialize)]
         struct Catalog {
@@ -348,7 +315,6 @@ impl Registry {
         }
     }
 
-    /// Every tag `repository` holds; none when the registry doesn't know it.
     pub(super) async fn tags(&self, repository: &str) -> Result<Vec<String>, RegistryError> {
         #[derive(Deserialize)]
         struct Tags {
@@ -375,8 +341,7 @@ impl Registry {
         }
     }
 
-    /// Deletes `tag` from `repository`: only the tag, so a manifest another
-    /// tag holds stays. Whether it was there; a tag that isn't is gone too.
+    /// Only the tag, so a manifest another tag holds stays.
     pub(super) async fn delete_tag(
         &self,
         repository: &str,
@@ -393,7 +358,6 @@ impl Registry {
         }
     }
 
-    /// `url`'s JSON answer; `None` for a 404.
     async fn get_json<T: serde::de::DeserializeOwned>(
         &self,
         url: Url,
@@ -423,8 +387,6 @@ impl Registry {
     }
 }
 
-/// The registry's `Docker-Content-Digest` for what it stored at `url` must
-/// be `want`.
 fn check_stored(url: &Url, response: &Response, want: &str) -> Result<(), RegistryError> {
     let got = response
         .headers()
@@ -442,8 +404,6 @@ fn check_stored(url: &Url, response: &Response, want: &str) -> Result<(), Regist
     }
 }
 
-/// The error for an answer with an unexpected status, with the start of
-/// its body, which says why.
 async fn status_error(method: Method, url: Url, response: Response) -> RegistryError {
     let status = response.status();
     let (body, _) = read_body(response, MAX_REASON_BYTES).await;

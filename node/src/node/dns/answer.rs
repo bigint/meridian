@@ -1,9 +1,4 @@
-//! Reading a query and answering a private name, with `hickory-proto`
-//! doing the wire format. Anything that doesn't read as a single query is
-//! ignored, never answered with a guess. Every name in the private zone is
-//! answered here, from the asking container's project; every other name,
-//! other `.internal` names such as a cloud's metadata server's included,
-//! goes to the host's resolvers.
+// Anything that isn't a single query is ignored, never answered with a guess.
 
 use std::net::{IpAddr, Ipv4Addr};
 use uuid::Uuid;
@@ -15,36 +10,25 @@ use meridian_proto::node::PRIVATE_ZONE;
 
 use super::Table;
 
-/// How long a private name's answer may be cached: copies come and go
-/// with deploys.
+// Short: copies come and go with deploys.
 const TTL: u32 = 5;
-/// The largest UDP answer the resolver offers to send, as EDNS's flag-day
-/// value: one that needs no fragments.
+// EDNS flag-day value: needs no fragments.
 const MAX_UDP_PAYLOAD: u16 = 1232;
-/// The smallest UDP answer a client takes, without EDNS.
 const MIN_UDP_PAYLOAD: usize = 512;
 
-/// What a query came over: a UDP answer has a size limit.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Transport {
     Udp,
     Tcp,
 }
 
-/// What to do with a message from a client.
 #[derive(Debug)]
 pub(super) enum Reply {
-    /// Send this answer back.
     Answer(Vec<u8>),
-    /// Pass it to the host's resolvers and send back what they say.
     Forward,
-    /// Not a query this resolver takes: drop it.
     Ignore,
 }
 
-/// Decides what to do with `message` from `client`: a query for one name
-/// in the private zone is answered from `table`, with the names of the
-/// client's project; one naming none is forwarded.
 pub(super) fn reply(message: &[u8], table: &Table, client: IpAddr, transport: Transport) -> Reply {
     let Ok(message) = Message::from_vec(message) else {
         return Reply::Ignore;
@@ -62,8 +46,7 @@ pub(super) fn reply(message: &[u8], table: &Table, client: IpAddr, transport: Tr
             }
             None => Reply::Forward,
         },
-        // Several questions in one query: no resolver answers that, and
-        // one about a private name must not leave the node.
+        // Several questions: no resolver answers that, and a private name must not leave the node.
         queries
             if queries
                 .iter()
@@ -75,10 +58,7 @@ pub(super) fn reply(message: &[u8], table: &Table, client: IpAddr, transport: Tr
     }
 }
 
-/// The answer that tells a client its query failed, so it gives up or asks
-/// again at once rather than waiting out its timeout: for a query that no
-/// upstream answered in time, or that the resolver had no room for. None
-/// for a message that doesn't read as a query.
+// Fails fast, so the client retries now instead of waiting out its timeout.
 pub(super) fn servfail(message: &[u8]) -> Option<Vec<u8>> {
     let message = Message::from_vec(message).ok()?;
     if message.metadata.message_type != MessageType::Query
@@ -94,8 +74,6 @@ pub(super) fn servfail(message: &[u8]) -> Option<Vec<u8>> {
     response.to_vec().ok()
 }
 
-/// The project of `client`, one of this node's services' containers; none
-/// for any other client.
 fn project_of(client: IpAddr, table: &Table) -> Option<Uuid> {
     let client = match client {
         IpAddr::V4(client) => client,
@@ -104,18 +82,12 @@ fn project_of(client: IpAddr, table: &Table) -> Option<Uuid> {
     table.callers.get(&client).copied()
 }
 
-/// The addresses of `name` when it is in the private zone: those of the
-/// service of that name in `project`; an empty list when no copy of it is
-/// up, or `project` has no such service, or there is no `project`. None for
-/// any other name.
 fn private<'a>(name: &Name, table: &'a Table, project: Option<Uuid>) -> Option<&'a [Ipv4Addr]> {
     let labels: Vec<String> = name
         .iter()
         .map(|label| String::from_utf8_lossy(label).to_ascii_lowercase())
         .collect();
     let name = labels.join(".");
-    // Every private name is in the private zone: any other is never looked
-    // up.
     if name != PRIVATE_ZONE && !name.ends_with(&format!(".{PRIVATE_ZONE}")) {
         return None;
     }
@@ -125,7 +97,6 @@ fn private<'a>(name: &Name, table: &'a Table, project: Option<Uuid>) -> Option<&
     Some(found.map_or(&[][..], Vec::as_slice))
 }
 
-/// An empty response to `message`, flagged as the resolver's.
 fn response(message: &Message) -> Message {
     let mut response = Message::response(message.metadata.id, OpCode::Query);
     response.metadata.recursion_desired = message.metadata.recursion_desired;
@@ -139,10 +110,7 @@ fn response(message: &Message) -> Message {
     response
 }
 
-/// The answer to `query` about a private name with `addrs`: them for an A
-/// query, nothing for another type, and no such name when it has none. An
-/// answer too large for UDP goes back empty and truncated, so the client
-/// asks again over TCP.
+// Too large for UDP: sent empty and truncated, so the client asks again over TCP.
 fn answer(
     message: &Message,
     query: &Query,
@@ -172,7 +140,6 @@ fn answer(
     response.to_vec().ok()
 }
 
-/// An A record for `name`, spelled as the client asked, at `addr`.
 fn record(name: &Name, addr: Ipv4Addr) -> Record {
     Record::from_rdata(name.clone(), TTL, RData::A(A(addr)))
 }

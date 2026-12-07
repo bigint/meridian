@@ -6,15 +6,11 @@ import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import type { Problems } from "@/lib/api/action";
 
-// The server's rules for a service's (or a project's) name: lower case
-// letters, digits and dashes, starting with a letter, at most 31
-// (server/src/service/mod.rs valid_name). The server stays the judge.
+// Matches server/src/service/mod.rs valid_name; the server stays the judge.
 export const NAME_MAX = 31;
 export const NAME_PATTERN = "[a-z][a-z0-9\\-]*";
-// The longest Dockerfile path or branch name the server keeps.
 export const PATH_MAX = 255;
 
-// How each field's name starts a sentence: "Port is not a number".
 export const fieldLabels: Record<string, string> = {
   name: "Name",
   repo: "Repository",
@@ -34,8 +30,6 @@ export const fieldLabels: Record<string, string> = {
   password: "Password"
 };
 
-// nameFor turns a repository's name into a service name: lower case
-// letters, digits and dashes, starting with a letter, at most 31.
 export const nameFor = (repo: string): string => {
   return (repo.split("/").pop() ?? "")
     .toLowerCase()
@@ -45,7 +39,6 @@ export const nameFor = (repo: string): string => {
     .replace(/-+$/, "");
 };
 
-// What the API said is wrong: the one line, then each field's.
 export const ProblemsOf = ({ problems }: { problems: Problems }) => {
   return (
     <>
@@ -59,8 +52,6 @@ export const ProblemsOf = ({ problems }: { problems: Problems }) => {
   );
 };
 
-// The form's card, and the aside beside it. footer is the sentence at its
-// foot, action the buttons at the far end.
 export const Layout = ({
   heading,
   note,
@@ -103,8 +94,6 @@ export const Layout = ({
   );
 };
 
-// The form's buttons: Cancel back to the project, then the one that makes
-// it ("Deploy" when it starts a new project too).
 export const Submit = ({
   pending,
   launching,

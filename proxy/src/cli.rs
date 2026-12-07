@@ -1,9 +1,3 @@
-//! The `meridian-proxy` command line. `run` starts the proxy; `list` asks a
-//! running one over its control socket, for the image's health check.
-//! meridian-node calls the socket itself. `hold` only waits: meridian-node
-//! runs it in the container that holds the proxy's network, which every
-//! proxy it makes joins.
-
 use std::io::{self, Write as _};
 use std::path::PathBuf;
 
@@ -29,8 +23,7 @@ pub struct Cli {
 pub enum Command {
     /// Run the proxy.
     Run,
-    /// Hold the proxy's network for the proxies that join it, until a
-    /// signal.
+    /// Hold the proxy's network for the proxies that join it, until a signal.
     Hold,
     /// Print the routed services, one `<name> <target> <hosts>` per line.
     List,
@@ -38,7 +31,6 @@ pub enum Command {
     Version,
 }
 
-/// `meridian-proxy list`: `<name>\t<target>\t<host1,host2>` per service, by name.
 pub async fn list() -> anyhow::Result<()> {
     let services = ControlClient::new(PathBuf::from(SOCKET)).list().await?;
     let mut out = io::stdout().lock();

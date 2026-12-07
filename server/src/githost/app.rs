@@ -1,12 +1,3 @@
-//! The GitHub App Meridian reads repositories as: its key, the JWTs it
-//! signs with it, the installations it has, and each installation's
-//! short-lived token.
-//!
-//! A call about a repository goes as the installation on the repository's
-//! owner, with a token GitHub gives for an hour and Meridian renews a few
-//! minutes before it ends. A call about the App itself (its installations,
-//! its webhook) goes with a JWT signed by the App's key.
-
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -20,10 +11,8 @@ use time::OffsetDateTime;
 
 use super::{GitError, GitErrorKind, GitHub};
 
-/// How long before an installation token ends Meridian asks for a new one.
 const RENEW_BEFORE: time::Duration = time::Duration::minutes(5);
 
-/// The App's id and its private key.
 #[derive(Clone)]
 pub struct AppKey {
     pub app_id: i64,
@@ -48,8 +37,7 @@ impl PartialEq for AppKey {
 impl Eq for AppKey {}
 
 impl AppKey {
-    /// The App's key from the PEM GitHub gave: PKCS#1 (`BEGIN RSA PRIVATE
-    /// KEY`), as GitHub makes them, or PKCS#8 (`BEGIN PRIVATE KEY`).
+    /// PKCS#1, as GitHub makes them, or PKCS#8.
     pub fn from_pem(app_id: i64, pem: &str) -> Result<Self, GitError> {
         let pkcs8 = pem.contains("BEGIN PRIVATE KEY");
         let body: String = pem
@@ -72,8 +60,7 @@ impl AppKey {
         })
     }
 
-    /// A JWT for the App, good for nine minutes: issued a minute ago, for
-    /// clocks a little apart, and under GitHub's ten.
+    /// Good for nine minutes: issued a minute ago for clock skew, under GitHub's ten.
     pub fn jwt(&self) -> Result<String, GitError> {
         let now = OffsetDateTime::now_utc().unix_timestamp();
         let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"RS256","typ":"JWT"}"#);
@@ -97,39 +84,29 @@ impl AppKey {
     }
 }
 
-/// An account the App is installed on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Installation {
     pub id: i64,
-    /// The user or organization, as GitHub spells it.
     pub account: String,
-    /// Its settings page on GitHub, where repositories are picked.
     pub html_url: String,
     /// `all` or `selected`.
     pub repository_selection: String,
 }
 
-/// The installations, by owner, and their tokens.
 #[derive(Debug, Default)]
 pub(super) struct Installs {
     /// By account, lowercase.
     by_owner: HashMap<String, Installation>,
-    /// By installation id: the token and when it ends.
     tokens: HashMap<i64, (String, OffsetDateTime)>,
 }
 
-/// Who a call goes as.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum As<'a> {
-    /// The App, with a JWT.
     App,
-    /// The installation on a repository's owner.
     Owner(&'a str),
-    /// An installation, by id.
     Installation(i64),
 }
 
-/// What GitHub says an installation is.
 #[derive(Deserialize)]
 struct Listed {
     id: i64,
@@ -145,7 +122,6 @@ struct Account {
     login: String,
 }
 
-/// An installation token as GitHub gives it.
 #[derive(Deserialize)]
 struct Token {
     token: String,
@@ -154,7 +130,6 @@ struct Token {
 }
 
 impl GitHub {
-    /// The App's key, or that there is no App yet.
     pub(super) fn app_key(&self) -> Result<AppKey, GitError> {
         self.app().ok_or_else(|| GitError {
             message: super::NOT_CONNECTED.to_owned(),
@@ -162,22 +137,18 @@ impl GitHub {
         })
     }
 
-    /// The `Authorization` a call as `who` carries; `None` for no one.
     pub(super) async fn bearer(&self, who: As<'_>) -> Result<Option<String>, GitError> {
         match who {
             As::App => Ok(Some(self.app_key()?.jwt()?)),
             As::Installation(id) => Ok(Some(self.install_token(id).await?)),
             As::Owner(owner) => {
-                // Boxed: listing the installations sends as the App, through
-                // here again.
+                // Boxed: listing the installations sends as the App, through here again.
                 let id = Box::pin(self.installation_for(owner)).await?.id;
                 Ok(Some(self.install_token(id).await?))
             }
         }
     }
 
-    /// The accounts the App is installed on, asked of GitHub now, by
-    /// account.
     pub async fn installations(&self) -> Result<Vec<Installation>, GitError> {
         let url = Self::endpoint(&["app", "installations"]);
         let listed = self.get_pages(url, As::App, |p: Vec<Listed>| p).await?;
@@ -205,15 +176,12 @@ impl GitHub {
         Ok(installs)
     }
 
-    /// Forgets the installations and their tokens, as after GitHub says
-    /// one was added, changed or removed: the next call lists them again.
     pub fn forget_installations(&self) {
         if let Ok(mut known) = self.inner.installs.lock() {
             *known = Installs::default();
         }
     }
 
-    /// The installation on `owner`, listing them again when none is known.
     async fn installation_for(&self, owner: &str) -> Result<Installation, GitError> {
         let key = owner.to_lowercase();
         let found = self
@@ -240,7 +208,6 @@ impl GitHub {
         })
     }
 
-    /// The installation's token, kept until a few minutes before it ends.
     async fn install_token(&self, id: i64) -> Result<String, GitError> {
         let now = OffsetDateTime::now_utc();
         let kept = self

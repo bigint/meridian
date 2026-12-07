@@ -1,16 +1,4 @@
-//! Build jobs: the control plane's side of building. A builder's
-//! `meridian-builder` claims the oldest queued deployment, fetches its
-//! source through Meridian, streams its log, and says how it ended; then the
-//! image deploys.
-//! The paths and bodies are `meridian_proto::build`'s.
-//!
-//! At start, builds claimed before a restart and never heard from go back to
-//! the queue; while Meridian runs, a build whose builder goes quiet fails.
-//! Both run in the scheduler ([`requeue_stale`], [`fail_quiet_builds`]). A
-//! builder runs one build at a time, so when it claims another, the builds
-//! it still holds go back to the queue, or fail once they have a log.
-//! Between builds, a builder asks which images its registry may let go of
-//! (`prune`).
+//! A builder runs one build at a time, so claiming another lets go of the ones it still holds.
 
 mod claim;
 mod finish;
@@ -39,7 +27,6 @@ use crate::servers::{Role, Server};
 
 pub use self::sweep::{SWEEP_EVERY, fail_quiet_builds, requeue_stale};
 
-/// `/agent/builds/*`.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(CLAIM_PATH, post(claim::claim))
@@ -50,10 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route(PRUNED_PATH, post(prune::pruned))
 }
 
-/// Where nodes pull a deployment's image from: its builder's registry,
-/// which Tailscale Serve serves with the builder's own certificate at its
-/// tailnet name, named for the project and service, tagged with the
-/// deployment.
+/// The builder's registry, which Tailscale Serve serves with its own certificate at its tailnet name.
 pub fn image_ref(
     builder_tailnet_name: &str,
     project: Uuid,
@@ -67,18 +51,15 @@ pub fn image_ref(
     )
 }
 
-/// A service's repository in a builder's registry.
 fn repository(project: Uuid, service: Uuid) -> String {
     format!("{project}-{service}")
 }
 
-/// A deployment's tag in its service's repository.
 fn tag(deployment: Uuid) -> String {
     format!("d{deployment}")
 }
 
-/// `text` with each NUL, which Postgres text can't hold, made U+FFFD; invalid
-/// UTF-8 already is.
+/// Postgres text can't hold NUL, so each becomes U+FFFD.
 fn without_nul(text: Cow<'_, str>) -> Cow<'_, str> {
     if text.contains('\0') {
         Cow::Owned(text.replace('\0', "\u{FFFD}"))
@@ -87,16 +68,13 @@ fn without_nul(text: Cow<'_, str>) -> Cow<'_, str> {
     }
 }
 
-/// `{"error": message}` with `status`, as builders read refusals.
 fn refuse(status: StatusCode, message: &str) -> Response {
     error_body(status, message)
 }
 
-/// The live server with the builder role whose agent token the request
-/// carries: 401 without it, 403 for any other server.
+/// 401 without the agent token, 403 for any other server.
 struct Builder {
     server: Server,
-    /// Its MagicDNS name, which its registry's address comes from.
     tailnet_name: String,
 }
 
@@ -128,7 +106,7 @@ impl FromRequestParts<AppState> for Builder {
     }
 }
 
-/// The build in the path: 404 unless this builder claimed it.
+/// 404 unless this builder claimed it.
 async fn claimed(state: &AppState, builder: &Builder, id: &str) -> Result<Deployment, Response> {
     let no_such = || refuse(StatusCode::NOT_FOUND, "No such build.");
     let id: Uuid = id.parse().map_err(|_| no_such())?;

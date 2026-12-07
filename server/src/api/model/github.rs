@@ -1,6 +1,3 @@
-//! GitHub: the App Meridian reads repositories as, the accounts it is
-//! installed on, and the repositories and branches it can read.
-
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -11,7 +8,7 @@ pub struct GitHubStatus {
     /// The App; null until one is made.
     #[schema(required)]
     pub app: Option<GitHubApp>,
-    /// The App's webhook URL: `MERIDIAN_URL`'s `/hooks/github`.
+    /// `MERIDIAN_URL`'s `/hooks/github`.
     pub webhook_url: String,
 }
 
@@ -71,7 +68,6 @@ pub struct GitHubBranchList {
     pub branches: Vec<String>,
 }
 
-// `GET /api/github/repos/{owner}/{repo}/branches`.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
 pub struct ListGitHubBranchesParams {

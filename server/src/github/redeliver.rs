@@ -1,9 +1,3 @@
-//! Pushes GitHub couldn't deliver, such as while Meridian was down or
-//! couldn't be reached: GitHub keeps the App's deliveries three days and
-//! sends one again when asked. Meridian asks once at start and then every
-//! hour, for every push or installation event none of whose attempts it
-//! took, a few times at most each.
-
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -13,19 +7,13 @@ use time::OffsetDateTime;
 use crate::api::AppState;
 use crate::githost::{Delivery, GitError};
 
-/// How often failed deliveries are looked for.
 pub const REDELIVER_EVERY: Duration = Duration::from_hours(1);
-/// How far back: GitHub keeps deliveries three days.
+// GitHub keeps deliveries three days.
 const LOOK_BACK: time::Duration = time::Duration::days(3);
-/// The most attempts at one event: after these it is left alone.
 const MAX_ATTEMPTS: usize = 3;
-/// The most events sent again in one go.
 const MAX_REDELIVERIES: usize = 50;
-/// The events worth sending again.
 const EVENTS: [&str; 3] = ["push", "installation", "installation_repositories"];
 
-/// Asks GitHub to send again what Meridian missed. Without an App it does
-/// nothing.
 pub async fn redeliver_missed(state: &AppState) -> Result<usize, GitError> {
     if state.git.app().is_none() {
         return Ok(0);

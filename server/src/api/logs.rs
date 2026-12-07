@@ -1,12 +1,3 @@
-//! The logs and traffic pages' JSON. The live hub (`live::Hub`) builds each
-//! view: the containers the page merges, their labels and tones, the names
-//! the proxy's request lines are read with, and the grant the page's `/live`
-//! stream opens with. The grant's subject is exactly what the page shows:
-//!
-//! - `["logs", "<placement id>", …]`: the service's, placement's or
-//!   project's containers.
-//! - `["traffic", "fleet"]`: every server's proxy.
-
 use axum::Json;
 use axum::extract::State;
 use utoipa_axum::router::OpenApiRouter;

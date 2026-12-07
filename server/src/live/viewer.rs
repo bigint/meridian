@@ -1,9 +1,4 @@
-//! `GET /live`: a signed-in browser's stream. The query names what it
-//! reads; logs and traffic need a grant from the page's JSON. The page says
-//! `renew` every [`RENEW_EVERY`] while it is open, and its leases lapse
-//! after [`SILENCE`] without one. The hub pings every [`RENEW_EVERY`], which
-//! browsers answer even in a hidden tab, so a stream that hears nothing at
-//! all for [`SILENCE`] is a dead connection and is closed.
+//! Browsers answer pings even in a hidden tab, so silence for [`SILENCE`] means a dead connection.
 
 use axum::extract::ws::{
     Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection,
@@ -26,28 +21,20 @@ use super::{Hub, MAX_PLACEMENTS, Placement, RENEW_EVERY, SILENCE, placements_lim
 use crate::api::AppState;
 use crate::api::gate::session_token;
 
-/// The largest message a page sends: `renew`.
 const MAX_MESSAGE: usize = 1024;
 
-/// What one stream reads.
 #[derive(Debug)]
 enum Stream {
-    /// "Something changed", to refresh the page.
     Refresh,
-    /// A deployment's build log.
     Build(Uuid),
-    /// A server's live stats.
     Stats(Uuid),
-    /// Some containers' logs.
     Logs(Vec<Placement>),
-    /// A subject's requests, through its proxies.
     Traffic {
         subject: String,
         proxies: Vec<Placement>,
     },
 }
 
-/// Why a stream can't open, answered before the upgrade.
 enum Refusal {
     NotFound,
     Forbidden,
@@ -73,7 +60,6 @@ impl From<sqlx::Error> for Refusal {
     }
 }
 
-/// `GET /live`.
 pub async fn serve(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -119,7 +105,6 @@ pub async fn serve(
         .on_upgrade(move |ws| hub.view(ws, stream, session))
 }
 
-/// The first value of `key` in a query string.
 fn param(query: &str, key: &str) -> Option<String> {
     url::form_urlencoded::parse(query.as_bytes())
         .find(|(k, _)| k == key)
@@ -127,7 +112,6 @@ fn param(query: &str, key: &str) -> Option<String> {
 }
 
 impl Hub {
-    /// The stream `query` asks for, if `user` may read it.
     async fn stream(&self, query: &str, user: Uuid) -> Result<Stream, Refusal> {
         let id = |key| param(query, key).and_then(|v| v.parse::<Uuid>().ok());
         let db = self.store().read();
@@ -188,14 +172,11 @@ impl Hub {
         }
     }
 
-    /// The subject the query's grant signs for `user`.
     fn granted(&self, query: &str, user: Uuid) -> Option<Vec<String>> {
         let grant = param(query, "grant").unwrap_or_default();
         self.grants().verify(&grant, user, crate::store::now())
     }
 
-    /// The proxies a traffic subject reads: the proxy on every server, the
-    /// first [`MAX_PLACEMENTS`] of them, for [`FLEET`]; none for any other.
     pub(super) async fn proxies(&self, subject: &str) -> Result<Vec<Placement>, sqlx::Error> {
         if subject != FLEET {
             return Ok(Vec::new());
@@ -209,8 +190,6 @@ impl Hub {
         .await
     }
 
-    /// Runs one page's stream until it closes, its session ends or the hub
-    /// stops.
     async fn view(self, mut ws: WebSocket, stream: Stream, session: Uuid) {
         let id = self.next_id();
         let (outbox, mut outgoing) = Outbox::new(self.shutdown());
@@ -226,8 +205,7 @@ impl Hub {
         outbox.send(confirm());
         self.renew(&stream, BACKLOG);
 
-        // `heard` is the page's last renew, which keeps its leases; `read`
-        // anything at all, pongs included, which keeps the connection.
+        // `heard` (last renew) keeps the leases; `read` (anything, pongs included) keeps the connection.
         let mut heard = Instant::now();
         let mut read = heard;
         let mut renewals = tokio::time::interval_at(heard + RENEW_EVERY, RENEW_EVERY);
@@ -273,7 +251,6 @@ impl Hub {
         outbox.close();
     }
 
-    /// Asks the agents to keep streaming what `stream` reads.
     fn renew(&self, stream: &Stream, backlog: u32) {
         match stream {
             Stream::Refresh | Stream::Build(_) => {}
@@ -328,7 +305,6 @@ impl Hub {
     }
 }
 
-/// The next refresh for a refresh stream; never for any other.
 async fn next_refresh(refreshes: &mut Option<watch::Receiver<u64>>) -> Result<(), RecvError> {
     match refreshes {
         Some(refreshes) => refreshes.changed().await,
@@ -336,7 +312,6 @@ async fn next_refresh(refreshes: &mut Option<watch::Receiver<u64>>) -> Result<()
     }
 }
 
-/// The placements with these ids that exist.
 async fn placements(db: &PgPool, ids: &[Uuid]) -> Result<Vec<Placement>, sqlx::Error> {
     sqlx::query_as::<_, Placement>(
         "SELECT id, server_id, container_id FROM placements

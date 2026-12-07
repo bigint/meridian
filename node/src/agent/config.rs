@@ -1,25 +1,18 @@
-//! The agent's own settings, read once from the environment. Where Meridian
-//! is, is meridian-node's: `meridian::Config`.
-
 use std::collections::BTreeMap;
 use std::fs;
 
-/// Host files come first: inside meridian-node's container, `/etc/machine-id`
-/// and the hostname are the container's own.
+/// Host files first: inside the container, `/etc/machine-id` is the container's own.
 const MACHINE_ID_PATHS: [&str; 2] = ["/host/etc/machine-id", "/etc/machine-id"];
 const HOSTNAME_PATHS: [&str; 2] = ["/host/etc/hostname", KERNEL_HOSTNAME];
-/// The kernel's hostname, the last resort: the container's.
 const KERNEL_HOSTNAME: &str = "/proc/sys/kernel/hostname";
 
 #[derive(Debug)]
 pub struct Config {
-    /// `MERIDIAN_LABELS`, such as `region=sgp,provider=ovh`.
     pub labels: BTreeMap<String, String>,
     pub machine_id: String,
     pub hostname: String,
 }
 
-/// A missing or malformed setting.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("MERIDIAN_LABELS: {0:?} is not key=value")]
@@ -29,7 +22,6 @@ pub enum ConfigError {
 }
 
 impl Config {
-    /// Reads the environment and the host's files.
     pub fn from_env() -> Result<Self, ConfigError> {
         let labels = parse_labels(&std::env::var("MERIDIAN_LABELS").unwrap_or_default())?;
         let machine_id = first_file(&MACHINE_ID_PATHS);
@@ -44,7 +36,6 @@ impl Config {
     }
 }
 
-/// `region=sgp,provider=ovh`.
 fn parse_labels(raw: &str) -> Result<BTreeMap<String, String>, ConfigError> {
     let mut labels = BTreeMap::new();
     for part in raw
@@ -62,7 +53,6 @@ fn parse_labels(raw: &str) -> Result<BTreeMap<String, String>, ConfigError> {
     Ok(labels)
 }
 
-/// What the first of `paths` that has something in it holds, trimmed.
 fn first_file(paths: &[&str]) -> String {
     paths
         .iter()

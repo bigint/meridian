@@ -1,4 +1,5 @@
 import { cancellable } from "@/components/deployment-status";
+import { Flag } from "@/components/flag";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { TimeAgo } from "@/components/page";
@@ -10,27 +11,95 @@ import { cx } from "@/lib/cx";
 import { deploymentLook, isBusy } from "@/lib/states";
 import { pluralize } from "@/lib/text";
 import { shortId } from "@/lib/uuid";
+import type { ServiceSummary } from "./data";
 import { Tile } from "./parts";
 import {
   FIGURES,
   Figure,
   ShortSha,
+  type Spark,
   StateMark,
   serviceIcon,
   sourceLine
 } from "./service-parts";
-import { RunsOn, type ServiceRow } from "./services-list";
 import {
   groupByPlace,
   type Place,
-  PlacesMap,
   RolloutBar,
-  rolloutDots,
   rolloutOf,
-  serversIn
+  serversIn,
+  troubled
 } from "./where";
 
 type ServiceLink = components["schemas"]["ServiceLink"];
+type Deployment = components["schemas"]["Deployment"];
+type Cell = components["schemas"]["BoardCell"];
+
+// One service as the Services tab shows it.
+export type ServiceRow = {
+  service: ServiceSummary;
+  // Its newest deployment.
+  latest: Deployment | undefined;
+  // The servers it is placed on.
+  cells: Cell[];
+  spark: Spark | null;
+};
+
+// The most flags a card shows before it counts the rest.
+const SHOWN_FLAGS = 3;
+
+// Where a service runs, in one line: each place's flag, then the one
+// place's name or how many places, and how many servers.
+const RunsOn = ({
+  service,
+  cells,
+  places
+}: {
+  service: ServiceSummary;
+  cells: Cell[];
+  places: Map<string, Place>;
+}) => {
+  if (cells.length === 0) {
+    return <span className="text-xs text-ink-muted">Nowhere yet</span>;
+  }
+  const groups = groupByPlace(
+    cells.map((c) => c.server_id),
+    places
+  );
+  const trouble = cells.filter(troubled).length;
+  const where =
+    groups.length === 1
+      ? groups[0]?.place.name
+      : groups.length > 1
+        ? pluralize(groups.length, "place")
+        : null;
+  return (
+    <Link
+      href={`/services/${service.id}/settings/deploy`}
+      className="flex min-w-0 items-center gap-1.5 text-xs text-ink-muted no-underline"
+      data-tooltip={groups.map((g) => g.place.name).join(", ") || undefined}
+    >
+      <Flags places={groups.map((g) => g.place)} />
+      <span className="truncate">
+        {where && <span className="text-ink">{where}</span>}
+        {where && " · "}
+        {pluralize(cells.length, "server")}
+        {trouble > 0 && (
+          <span className="text-warn"> · {trouble} need a look</span>
+        )}
+      </span>
+    </Link>
+  );
+};
+
+// The flags of the places a service runs in, the first few.
+const Flags = ({ places }: { places: Place[] }) => {
+  return places
+    .slice(0, SHOWN_FLAGS)
+    .map(
+      (place) => place.country && <Flag key={place.key} code={place.country} />
+    );
+};
 
 // The drawing's measures, in px.
 const CARD_W = 240;
@@ -196,12 +265,7 @@ const Node = ({
         className="text-xs text-ink-muted"
       />
       <span className="relative mt-auto w-fit">
-        <RunsOn
-          service={service}
-          cells={row.cells}
-          places={places}
-          width="w-12"
-        />
+        <RunsOn service={service} cells={row.cells} places={places} />
       </span>
     </div>
   );
@@ -395,51 +459,38 @@ const Rollout = ({
             </p>
           </div>
           {groups.length > 0 && (
-            <>
-              <PlacesMap
-                dots={rolloutDots(rollout, places)}
-                label="Where the new version runs"
-                size={14}
-                className="w-full"
-              />
-              <ul className="flex flex-col gap-1 text-xs">
-                {groups.slice(0, SHOWN_PLACES).map(({ place, ids }) => {
-                  const done = ids.filter((id) => rollout.live.includes(id));
-                  const all = done.length === ids.length;
-                  return (
-                    <li key={place.key} className="flex items-center gap-2">
-                      <span
-                        className={cx(
-                          "size-1.5 rounded-full",
-                          all ? "bg-info" : "bg-ink-subtle"
-                        )}
-                      />
-                      {place.name}
-                      <span className="text-ink-muted">
-                        {pluralize(ids.length, "server")}
-                      </span>
-                      <span
-                        className={cx(
-                          "ms-auto",
-                          all ? "text-info" : "text-ink-muted"
-                        )}
-                      >
-                        {all
-                          ? "New version"
-                          : done.length > 0
-                            ? `${done.length} of ${ids.length}`
-                            : "Waiting"}
-                      </span>
-                    </li>
-                  );
-                })}
-                {groups.length > SHOWN_PLACES && (
-                  <li className="text-ink-muted">
-                    and {pluralize(groups.length - SHOWN_PLACES, "more place")}
+            <ul className="flex flex-col gap-1 text-xs">
+              {groups.slice(0, SHOWN_PLACES).map(({ place, ids }) => {
+                const done = ids.filter((id) => rollout.live.includes(id));
+                const all = done.length === ids.length;
+                return (
+                  <li key={place.key} className="flex items-center gap-2">
+                    {place.country && <Flag code={place.country} />}
+                    {place.name}
+                    <span className="text-ink-muted">
+                      {pluralize(ids.length, "server")}
+                    </span>
+                    <span
+                      className={cx(
+                        "ms-auto",
+                        all ? "text-info" : "text-ink-muted"
+                      )}
+                    >
+                      {all
+                        ? "New version"
+                        : done.length > 0
+                          ? `${done.length} of ${ids.length}`
+                          : "Waiting"}
+                    </span>
                   </li>
-                )}
-              </ul>
-            </>
+                );
+              })}
+              {groups.length > SHOWN_PLACES && (
+                <li className="text-ink-muted">
+                  and {pluralize(groups.length - SHOWN_PLACES, "more place")}
+                </li>
+              )}
+            </ul>
           )}
         </>
       )}
@@ -523,7 +574,16 @@ const Panel = ({
         <dt>Runs on</dt>
         <dd>
           {row.cells.length > 0 ? (
-            <Link href={`${href}/settings/deploy`}>
+            <Link
+              href={`${href}/settings/deploy`}
+              className="inline-flex items-center gap-1.5"
+            >
+              <Flags
+                places={groupByPlace(
+                  row.cells.map((c) => c.server_id),
+                  places
+                ).map((g) => g.place)}
+              />
               {serversIn(
                 row.cells.map((c) => c.server_id),
                 places

@@ -1,3 +1,4 @@
+import { countryOf } from "@/components/fleet";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
@@ -6,28 +7,25 @@ type WorldMap = components["schemas"]["WorldMap"];
 type Cell = components["schemas"]["BoardCell"];
 type Deployment = components["schemas"]["Deployment"];
 
-// The world map's drawing, as /world.svg crops it: equirectangular,
-// 84 N to 58 S (components/map/world.tsx).
-const W = 1000;
-const H = 394.4;
-const NORTH = 84;
-const SOUTH = -58;
-
-// A place servers stand in, as the world map groups them, at its spot on
-// the drawing.
-export type Place = { key: string; name: string; x: number; y: number };
+// A place servers stand in, as the world map groups them, and its country
+// as an ISO alpha-2 code ("" when nothing says).
+export type Place = { key: string; name: string; country: string };
 
 // Each server's place, by server id. A server with no location has none.
-export const placesOf = (map: WorldMap | undefined): Map<string, Place> => {
+// A place's country comes from its servers' labels, else its coordinates.
+export const placesOf = (
+  map: WorldMap | undefined,
+  servers: { id: string; labels: Record<string, string> }[] = []
+): Map<string, Place> => {
+  const labels = new Map(servers.map((s) => [s.id, s.labels]));
   const out = new Map<string, Place>();
   for (const site of map?.sites ?? []) {
-    const lat = Math.min(NORTH, Math.max(SOUTH, site.lat));
-    const place = {
-      key: site.key,
-      name: site.name,
-      x: ((site.lng + 180) / 360) * W,
-      y: ((NORTH - lat) / (NORTH - SOUTH)) * H
-    };
+    const country = countryOf({
+      labels: labels.get(site.servers[0]?.id ?? "") ?? {},
+      latitude: site.lat,
+      longitude: site.lng
+    });
+    const place = { key: site.key, name: site.name, country };
     for (const server of site.servers) out.set(server.id, place);
   }
   return out;
@@ -69,75 +67,9 @@ export const serversIn = (
   return `${servers} in ${pluralize(groups.length, "place")}`;
 };
 
-export type Dot = {
-  key: string;
-  x: number;
-  y: number;
-  tone: "ink" | "warn" | "info" | "wait";
-};
-
-const fill: Record<Dot["tone"], string> = {
-  ink: "fill-ink",
-  warn: "fill-warn",
-  info: "fill-info",
-  wait: "fill-ink-subtle"
-};
-
-// A small world map with a dot on each place: where a service runs, or
-// where a deploy has reached. size is a dot's radius on the drawing, which
-// is 1000 wide: 40 reads as about 4 px on a 56 px map.
-export const PlacesMap = ({
-  dots,
-  label,
-  size,
-  className
-}: {
-  dots: Dot[];
-  label: string;
-  size: number;
-  // Layout only: width.
-  className?: string;
-}) => {
-  return (
-    <svg
-      role="img"
-      aria-label={label}
-      viewBox={`0 0 ${W} ${H}`}
-      className={cx("h-auto shrink-0 overflow-visible", className)}
-    >
-      <use href="/world.svg#land" className="text-line-strong" />
-      {dots.map((d) => (
-        <circle
-          key={d.key}
-          cx={d.x}
-          cy={d.y}
-          r={size}
-          className={cx(fill[d.tone], "stroke-canvas")}
-          strokeWidth={size / 3}
-        />
-      ))}
-    </svg>
-  );
-};
-
 // A cell that needs a look: placed, but not running or not heard from.
 export const troubled = (c: Cell): boolean => {
   return c.state === "missing" || c.state === "stale";
-};
-
-// The dots of where a service runs: amber where it needs a look.
-export const runDots = (cells: Cell[], places: Map<string, Place>): Dot[] => {
-  return groupByPlace(
-    cells.map((c) => c.server_id),
-    places
-  ).map(({ place, ids }) => ({
-    key: place.key,
-    x: place.x,
-    y: place.y,
-    tone: cells.some((c) => ids.includes(c.server_id) && troubled(c))
-      ? "warn"
-      : "ink"
-  }));
 };
 
 // A deployment's version as the servers report it: its image's tag.
@@ -162,22 +94,6 @@ export const rolloutOf = (latest: Deployment, cells: Cell[]): Rollout => {
     else waiting.push(c.server_id);
   }
   return { live, waiting };
-};
-
-// A rollout's dots: blue where its version runs everywhere in the place,
-// grey where it is still on its way.
-export const rolloutDots = (
-  rollout: Rollout,
-  places: Map<string, Place>
-): Dot[] => {
-  return groupByPlace([...rollout.live, ...rollout.waiting], places).map(
-    ({ place, ids }) => ({
-      key: place.key,
-      x: place.x,
-      y: place.y,
-      tone: ids.every((id) => rollout.live.includes(id)) ? "info" : "wait"
-    })
-  );
 };
 
 // A rollout as one thin bar: its live share, then what's still to go.

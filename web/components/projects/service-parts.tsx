@@ -24,11 +24,6 @@ export const serviceIcon = (service: ServiceSummary): IconName => {
   return service.source.kind === "image" ? "image" : "repo";
 };
 
-// Its private name, which every service of its project reaches it at.
-export const privateAddress = (service: ServiceSummary): string => {
-  return `${service.name}.meridian.internal:${service.port}`;
-};
-
 // A commit or image version cut to 7, with the whole of it as a tooltip
 // the keyboard reaches too.
 export const ShortSha = ({ sha }: { sha: string }) => {

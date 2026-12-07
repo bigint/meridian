@@ -5,38 +5,28 @@ import {
   HistoryUnavailable,
   historyCode
 } from "@/components/charts/history-state";
-import { Icon } from "@/components/icon";
-import { Link } from "@/components/link";
 import { EmptyState } from "@/components/page";
 import { Spinner, settled } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
-import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { useAction } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
-import { useSearchParams } from "@/lib/navigation";
 import { isBusy } from "@/lib/states";
 import { pluralize } from "@/lib/text";
 import { cancelDeployment } from "@/views/shell/services/changes";
 import { useProject, useProjectCrumbs } from "./frame";
-import { ServicesFlow } from "./services-flow";
-import { type ServiceRow, ServicesList } from "./services-list";
+import { type ServiceRow, ServicesFlow } from "./services-flow";
 import { placedCells, placesOf } from "./where";
 
 // The span read for each service's figures now: the shortest, so "now" is
 // the newest 30 s.
 const RANGE = "1h";
 
-type View = "flow" | "list";
-
 // A project's Services tab: its services as a drawing of how they reach
-// each other (Flow), or as one table (List). The charts are on the Metrics
-// tab.
+// each other, the chosen one beside it. The charts are on the Metrics tab.
 export const ProjectServices = () => {
   const project = useProject();
   useProjectCrumbs();
   const services = project.services;
-  const params = useSearchParams();
-  const view: View = params.get("view") === "list" ? "list" : "flow";
   const [filter, setFilter] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
   const board = useQuery(queries.board({ project: project.id }));
@@ -96,7 +86,7 @@ export const ProjectServices = () => {
         }
       : null
   }));
-  const places = placesOf(map.data);
+  const places = placesOf(map.data, board.data?.servers);
   const allLinks = links.data?.links ?? [];
   const query = filter.trim().toLowerCase();
   const shown = query
@@ -116,7 +106,6 @@ export const ProjectServices = () => {
         null);
   const step = series.data?.step;
   const onCancel = (id: string) => cancel.mutate(id);
-  const base = `/projects/${project.id}`;
 
   return (
     <div className="flex flex-col gap-4">
@@ -143,34 +132,15 @@ export const ProjectServices = () => {
             {query
               ? `${shown.length} of ${pluralize(rows.length, "service")}`
               : pluralize(rows.length, "service")}
-            {view === "flow" &&
-              allLinks.length > 0 &&
+            {allLinks.length > 0 &&
               ` · ${pluralize(allLinks.length, "private link")}`}
           </span>
-          <Segmented as="nav" aria-label="View" className="ms-auto">
-            <Link
-              href={base}
-              aria-current={view === "flow" ? "true" : undefined}
-              className={segmentClass()}
-            >
-              <Icon name="link" />
-              Flow
-            </Link>
-            <Link
-              href={`${base}?view=list`}
-              aria-current={view === "list" ? "true" : undefined}
-              className={segmentClass()}
-            >
-              <Icon name="table" />
-              List
-            </Link>
-          </Segmented>
         </div>
         {shown.length === 0 ? (
           <p className="p-6 text-center text-sm text-ink-muted">
             No service matches “{filter.trim()}”.
           </p>
-        ) : view === "flow" ? (
+        ) : (
           <div className="p-4">
             <ServicesFlow
               rows={shown}
@@ -185,19 +155,6 @@ export const ProjectServices = () => {
               cancelling={cancel.isPending}
             />
           </div>
-        ) : (
-          <>
-            <ServicesList
-              rows={shown}
-              places={places}
-              step={step}
-              onCancel={onCancel}
-              cancelling={cancel.isPending}
-            />
-            <p className="border-t border-line px-4 py-2.5 text-xs text-ink-muted">
-              Figures are the last 30 seconds, added up across servers.
-            </p>
-          </>
         )}
       </section>
     </div>

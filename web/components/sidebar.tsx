@@ -252,7 +252,7 @@ export const Sidebar = ({ collapsed: initial }: { collapsed: boolean }) => {
       <div className="flex h-full flex-col gap-1 p-3 lg:collapsed:items-center">
         <Link
           href="/"
-          className="mb-3 flex items-center gap-2 px-2.5 text-sm font-semibold lg:collapsed:px-0"
+          className="mb-3 flex items-center gap-2.25 px-1.75 text-sm font-semibold lg:collapsed:px-0"
           data-tooltip="Meridian"
         >
           <Icon name="logo" className="text-accent" size={24} />

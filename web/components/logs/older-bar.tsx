@@ -1,9 +1,7 @@
 import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
 import { cx } from "@/lib/cx";
-
-// Where a read of older lines stands.
-export type OlderState = "idle" | "loading" | "failed";
+import type { OlderState } from "@/lib/logs/tail";
 
 // The bar above a log's oldest line: Load older while there are older lines
 // to read, and a note on what is held. A failed read says so, and the

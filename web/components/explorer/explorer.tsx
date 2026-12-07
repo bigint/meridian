@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from "react";
 import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
@@ -17,14 +23,27 @@ import {
   type Status
 } from "./filters";
 import { Histogram } from "./histogram";
-import { type FeedStatus, LiveFeed } from "./live-feed";
 import { moment, type RangeKey, rangeOf, span } from "./model";
 import { QueryErrorBox, queryErrorOf } from "./query-error";
 import { ResultTable } from "./result-table";
 import { DETAIL_ID, RowDetail } from "./row-detail";
-import { useLiveReads, usePageHidden } from "./use-live-reads";
 import { type Run, useResults } from "./use-results";
 import { useView, writeView } from "./use-view";
+
+// How often a live run reads again, while the table is at its top.
+const LIVE_EVERY = 10_000;
+
+// Whether the tab is hidden: live waits while it is.
+const onVisibility = (changed: () => void) => {
+  document.addEventListener("visibilitychange", changed);
+  return () => document.removeEventListener("visibilitychange", changed);
+};
+const usePageHidden = () =>
+  useSyncExternalStore(
+    onVisibility,
+    () => document.visibilityState === "hidden",
+    () => false
+  );
 
 const TITLE: Record<Source, string> = {
   logs: "Runtime log lines",
@@ -33,8 +52,8 @@ const TITLE: Record<Source, string> = {
 };
 
 // The explorer: the filter bar and the range, then the result's histogram,
-// rows and the picked row's detail. Live reads the
-// rows newer than the newest shown whenever the agents stream a line.
+// rows and the picked row's detail. Live runs the view again every
+// LIVE_EVERY while the table is at its top.
 export const Explorer = ({
   projectId,
   services
@@ -107,26 +126,20 @@ export const Explorer = ({
   const picked = pick?.key === results.key ? pick.id : null;
   const pickedRow = results.rows.find((r) => r.id === picked) ?? null;
 
-  // Live: on while the range ends now, the result is in and the tab shows.
+  // Live: on while the range ends now and the tab shows.
   const [live, setLive] = useState(true);
-  const [feed, setFeed] = useState<FeedStatus>("connecting");
-  const [feedFor, setFeedFor] = useState(source);
-  if (feedFor !== source) {
-    setFeedFor(source);
-    setFeed("connecting");
-  }
   const hidden = usePageHidden();
   const following = live && run?.relative != null;
   const scroller = useRef<HTMLElement>(null);
-  const nudge = useLiveReads({
-    on: following && results.current !== undefined && !hidden,
-    source,
-    resultsKey: results.key,
-    loadNewer: results.loadNewer,
-    refreshHistogram: results.refreshHistogram,
-    scroller
-  });
-  const { loadNewer } = results;
+  const ready = results.current !== undefined;
+  useEffect(() => {
+    if (!following || hidden || !ready) return;
+    const timer = setTimeout(() => {
+      if ((scroller.current?.scrollTop ?? 0) <= 4)
+        setRan({ key: viewKey, at: Date.now() });
+    }, LIVE_EVERY);
+    return () => clearTimeout(timer);
+  }, [following, hidden, ready, viewKey]);
 
   // The run again from now: the newest rows, at the top.
   const rerun = () => {
@@ -134,9 +147,6 @@ export const Explorer = ({
     scroller.current?.scrollTo({ top: 0 });
   };
 
-  const watched = new Set(
-    filters.service ? [filters.service] : services.map((s) => s.id)
-  );
   const { copied: linkCopied, copy } = useCopy(2000);
 
   const total = answer
@@ -156,7 +166,6 @@ export const Explorer = ({
       ? `${span(run.from, run.to)} UTC`
       : "";
   const rangeLabel = range === "custom" ? "custom range" : preset.label;
-  const more = !!results.older.cursor && !results.older.done;
   const unavailable = historyCode(first.error) === "unavailable";
 
   return (
@@ -207,22 +216,8 @@ export const Explorer = ({
           </span>
           <span className="inline-flex items-center gap-2">
             {following && (
-              <LivePill
-                tone={
-                  feed === "connecting" && source !== "build_logs"
-                    ? "quiet"
-                    : "live"
-                }
-              >
-                {source === "build_logs"
-                  ? "Live · checking every 5 s"
-                  : feed === "streaming"
-                    ? "Live · streamed from the agents"
-                    : feed === "partial"
-                      ? "Live · streamed from some of the containers, the rest checked every 30 s"
-                      : feed === "none"
-                        ? "Live · checking every 30 s"
-                        : "Live · connecting to the agents"}
+              <LivePill tone="live">
+                Live · read again every {LIVE_EVERY / 1000} s
               </LivePill>
             )}
             <Button
@@ -296,39 +291,15 @@ export const Explorer = ({
                   )
                 }
                 scroller={scroller}
-                newer={{
-                  state: results.newerState,
-                  cut: results.cut,
-                  load:
-                    results.cut || results.overflow
-                      ? rerun
-                      : async () => {
-                          await loadNewer(false);
-                          scroller.current?.scrollTo({ top: 0 });
-                        }
-                }}
-                pending={
-                  following && !results.cut
-                    ? {
-                        count: results.pending,
-                        overflow: results.overflow,
-                        show: () => {
-                          if (results.overflow) rerun();
-                          else results.showPending();
-                          scroller.current?.scrollTo({ top: 0 });
-                        }
-                      }
-                    : null
-                }
+                onNewer={rerun}
                 older={{
-                  more,
-                  dropped: results.dropped,
+                  more: results.more,
                   state: results.olderState,
                   load: results.loadOlder
                 }}
                 oldest={
-                  results.older.done
-                    ? moment(results.older.oldest ?? answer.from)
+                  results.current && !results.more
+                    ? moment(results.oldest ?? answer.from)
                     : null
                 }
                 empty={`No ${answer.source === "http" ? "requests" : "lines"} match these filters between ${span(answer.from, answer.to)} UTC.`}
@@ -376,16 +347,6 @@ export const Explorer = ({
           </div>
         )}
       </section>
-      {following && !hidden && source !== "build_logs" && (
-        <LiveFeed
-          key={source}
-          projectId={projectId}
-          source={source}
-          services={watched}
-          onLines={nudge}
-          onStatus={setFeed}
-        />
-      )}
     </div>
   );
 };

@@ -20,7 +20,7 @@ export const LogLine = memo(
     query: string;
     multi: boolean;
     open: boolean;
-    onToggle: (id: number) => void;
+    onToggle: (id: string) => void;
   }) => {
     const tone =
       row.notice != null
@@ -45,7 +45,7 @@ export const LogLine = memo(
           >
             {clockMs(row.key)}
           </time>
-          {multi && !row.all && (
+          {multi && (
             <span
               className="max-w-40 shrink-0 self-start truncate rounded-sm bg-(--tone)/14 px-1.5 text-(--tone) select-none"
               data-tone={row.origin.tone}

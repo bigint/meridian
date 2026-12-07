@@ -6,8 +6,7 @@ import {
 } from "@/components/charts/history-state";
 import { explorerHref, type Filters } from "@/components/explorer/filters";
 import { Icon } from "@/components/icon";
-import { stamp } from "@/components/logs/model";
-import { OlderBar, type OlderState } from "@/components/logs/older-bar";
+import { OlderBar } from "@/components/logs/older-bar";
 import { ExplorerLink } from "@/components/logs/parts";
 import { Spinner } from "@/components/pending";
 import type { Deployment } from "@/components/service/deployment";
@@ -17,6 +16,8 @@ import { LivePill } from "@/components/ui/live-pill";
 import { Rows, useVirtualRows } from "@/components/ui/virtual";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
+import type { OlderState } from "@/lib/logs/tail";
+import { stamp } from "@/lib/logs/time";
 import { formatNumber, pluralize } from "@/lib/text";
 import { clockSeconds } from "@/lib/time";
 import { useCopy } from "@/lib/use-copy";

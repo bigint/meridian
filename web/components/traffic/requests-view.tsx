@@ -8,13 +8,16 @@ import { Button } from "@/components/ui/button";
 import { LivePill, type LiveTone } from "@/components/ui/live-pill";
 import { ApiError, isStatus } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
+import type { components } from "@/lib/api/schema";
+import { MAX_ROWS } from "@/lib/logs/tail";
 import { clockSeconds } from "@/lib/time";
 import { shortId } from "@/lib/uuid";
-import { LiveFeed, type LogView } from "./live-feed";
-import { type Class, classOf, KEEP, type Request } from "./requests";
+import { type Class, classOf, type Request } from "./requests";
 import { RequestsTable } from "./requests-table";
 import { RequestsToolbar } from "./requests-toolbar";
 import { useRequests } from "./use-requests";
+
+type LogView = components["schemas"]["LogView"];
 
 // A 422's own sentence, when the stored requests can't be read.
 const problemOf = (error: unknown): string | null => {
@@ -41,19 +44,18 @@ export const RequestsView = ({
   // Service names by id, to say "web" for the proxy's "svc-<id>-web".
   names: ReadonlyMap<string, string>;
 }) => {
-  const {
-    rows,
-    dropped,
-    live,
-    setLive,
-    paused,
-    pause,
-    resume,
-    refused,
-    stored,
-    onBatch,
-    loadOlder
-  } = useRequests({ view });
+  const { rows, first, refused, tail } = useRequests({ view });
+  const live = tail.status;
+  // When Pause was pressed, for the pill.
+  const [paused, setPaused] = useState<number | null>(null);
+  const pause = () => {
+    setPaused(Date.now());
+    tail.pause();
+  };
+  const resume = () => {
+    setPaused(null);
+    tail.resume();
+  };
   const [only, setOnly] = useState<Class>("all");
   const [query, setQuery] = useState("");
   // Typing stays quick: the table catches up with the filter after it.
@@ -107,9 +109,8 @@ export const RequestsView = ({
                 ? "Stopped: reload the page to keep reading"
                 : "Not streaming";
 
-  const code = historyCode(stored.error);
-  const problem = problemOf(stored.error);
-  const full = rows.length >= KEEP;
+  const code = historyCode(first.error);
+  const problem = problemOf(first.error);
 
   const nameOf = useCallback(
     (r: Request) => {
@@ -153,11 +154,6 @@ export const RequestsView = ({
           newest first · live, then stored
         </span>
       </SectionHeader>
-      {/* With no proxy, there is nothing to stream until the view, read
-          again every 5 s, names one. */}
-      {view && n > 0 && (
-        <LiveFeed view={view} onBatch={onBatch} onStatus={setLive} />
-      )}
       <RequestsToolbar
         only={only}
         onOnly={setOnly}
@@ -182,11 +178,10 @@ export const RequestsView = ({
           answering. Live requests still show.
         </p>
       )}
-      {dropped > 0 && (
+      {tail.cut && (
         <p className="text-xs text-ink-faint">
-          Holding the newest {formatValue(KEEP, "count")} requests: the{" "}
-          {formatValue(dropped, "count")} oldest were let go to keep the page
-          light.
+          Holding the newest {formatValue(MAX_ROWS, "count")} requests: older
+          ones were let go to keep the page light.
         </p>
       )}
       <RequestsTable
@@ -194,11 +189,15 @@ export const RequestsView = ({
         any={rows.length > 0}
         nameOf={nameOf}
         countryOf={serverCountry}
-        stored={stored}
-        full={full}
-        unavailable={code !== null}
+        loading={first.isPending}
+        older={{
+          more: tail.more,
+          cut: tail.cut,
+          state: tail.olderState,
+          load: () => void tail.loadOlder()
+        }}
+        failed={first.error != null && code === null && problem === null}
         problem={problem}
-        onLoadOlder={() => void loadOlder()}
       />
     </Section>
   );

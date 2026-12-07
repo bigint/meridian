@@ -24,13 +24,13 @@ const grantOf = (data: unknown): unknown => {
 // Opens a /live stream while the component is mounted, hands each message
 // to received and each change of status to changed. The stream reopens only
 // when params change, not when the handlers do, so they may be inline
-// functions.
+// functions. With params null, no stream is opened.
 // A stream turned down whose grant has had time to lapse reads its view
 // again: a session still signed in gets a fresh grant, and the page's
 // stream starts over with it; one that ended gets 401, which goes to
 // sign-in. Only when no fresh grant comes is the stream "rejected".
 export const useLive = (
-  params: Record<string, string | number>,
+  params: Record<string, string | number> | null,
   received: (data: unknown, type: string) => void,
   changed?: (status: LiveStatus) => void
 ): LiveStatus => {
@@ -41,9 +41,11 @@ export const useLive = (
     handlers.current = { received, changed };
   });
 
-  const key = new URLSearchParams(
-    Object.entries(params).map(([k, v]) => [k, String(v)])
-  ).toString();
+  const key = params
+    ? new URLSearchParams(
+        Object.entries(params).map(([k, v]) => [k, String(v)])
+      ).toString()
+    : "";
 
   // Another stream starts over at "connecting", not where the last one was.
   const [streaming, setStreaming] = useState(key);
@@ -53,6 +55,7 @@ export const useLive = (
   }
 
   useEffect(() => {
+    if (!key) return;
     let closed = false;
     const update = (next: LiveStatus) => {
       setStatus(next);

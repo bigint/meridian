@@ -6,7 +6,7 @@ import type { Tone } from "@/components/ui/tone";
 import { SpacerRow, useVirtualRows } from "@/components/ui/virtual";
 import { cx } from "@/lib/cx";
 import { clockMs, shortDate } from "@/lib/time";
-import { type Line, rowKey } from "./use-runtime-lines";
+import type { Line } from "./use-runtime-lines";
 
 const levelTone: Record<Level, Tone> = {
   debug: "mute",
@@ -23,7 +23,7 @@ const messageTone: Record<Level, string> = {
 
 // A line's time in UTC, with its day when the span runs past one:
 // "Dec 3 14:12:04.412".
-export const when = (ms: number, long: boolean): string => {
+const when = (ms: number, long: boolean): string => {
   return long ? `${shortDate(ms)} ${clockMs(ms)}` : clockMs(ms);
 };
 
@@ -48,7 +48,7 @@ export const RuntimeTable = ({
 }) => {
   const list = useVirtualRows({
     rows: lines,
-    keyOf: rowKey,
+    keyOf: (l) => l.id,
     scroller,
     estimate: ROW,
     newest: "start"

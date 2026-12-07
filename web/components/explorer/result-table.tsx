@@ -8,11 +8,9 @@ import {
 } from "react";
 import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
-import { Appear } from "@/components/ui/reveal";
 import { SpacerRow, useVirtualRows } from "@/components/ui/virtual";
 import { cx } from "@/lib/cx";
 import { selecting } from "@/lib/selecting";
-import { formatNumber, pluralize } from "@/lib/text";
 import { shortId } from "@/lib/uuid";
 import type { Source } from "./filters";
 import {
@@ -99,8 +97,7 @@ export const ResultTable = ({
   onPick,
   onOpen,
   scroller,
-  newer,
-  pending,
+  onNewer,
   older,
   oldest,
   empty
@@ -113,18 +110,10 @@ export const ResultTable = ({
   onPick: (id: string | null) => void;
   onOpen: () => void;
   scroller: React.RefObject<HTMLElement | null>;
-  // cut: the newest rows were let go, and load reads them again.
-  newer: {
-    state: "idle" | "loading" | "failed";
-    cut: boolean;
-    load: () => void;
-  };
-  // overflow: more came than are held, and show runs the read again.
-  pending: { count: number; overflow: boolean; show: () => void } | null;
-  // dropped: older rows let go at the end, read again with load.
+  // Runs the view again from now.
+  onNewer: () => void;
   older: {
     more: boolean;
-    dropped: number;
     state: "idle" | "loading" | "failed";
     load: () => void;
   };
@@ -132,14 +121,13 @@ export const ResultTable = ({
   empty: string;
 }) => {
   const end = useRef<HTMLTableRowElement>(null);
-  const { more, dropped, state, load } = older;
+  const { more, state, load } = older;
 
-  // The next older page, as the end of the table comes into view; once
-  // rows were let go there, only when asked.
+  // The next older page, as the end of the table comes into view.
   useEffect(() => {
     const target = end.current;
     const root = scroller.current;
-    if (!target || !root || !more || dropped > 0 || state !== "idle") return;
+    if (!target || !root || !more || state !== "idle") return;
     const watch = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) load();
@@ -148,7 +136,7 @@ export const ResultTable = ({
     );
     watch.observe(target);
     return () => watch.disconnect();
-  }, [scroller, more, dropped, state, load]);
+  }, [scroller, more, state, load]);
 
   const ids = useMemo(() => rows.map((r) => String(r.id)), [rows]);
   const stop = picked !== null && ids.includes(picked) ? picked : ids[0];
@@ -224,25 +212,6 @@ export const ResultTable = ({
   const build = source === "build_logs";
   return (
     <div className="relative min-w-0 flex-[2_1_560px]">
-      {/* On its way out it keeps the count it last showed. */}
-      <Appear
-        show={Boolean(pending && pending.count > 0)}
-        className="absolute top-21 left-1/2 z-20 -translate-x-1/2"
-      >
-        {pending && (
-          <Button
-            type="button"
-            size="small"
-            onClick={pending.show}
-            className="shadow-lg"
-          >
-            <Icon name="upload" size={14} />
-            {formatNumber(pending.count)}
-            {pending.overflow ? "+" : ""} new{" "}
-            {pending.count === 1 && !pending.overflow ? "row" : "rows"}
-          </Button>
-        )}
-      </Appear>
       <section
         ref={scroller}
         className="max-h-240 overflow-auto [overflow-anchor:none]"
@@ -268,34 +237,15 @@ export const ResultTable = ({
                 colSpan={3}
                 className="border-b border-line bg-surface px-4 py-2 text-center"
               >
-                {newer.cut && (
-                  <span className="me-2 text-xs text-ink-muted">
-                    Newer rows not kept ·
-                  </span>
-                )}
                 <Button
                   type="button"
                   variant="plain"
                   size="small"
-                  onClick={newer.load}
-                  disabled={newer.state === "loading"}
+                  onClick={onNewer}
                 >
-                  {newer.state === "loading" ? (
-                    <Icon
-                      name="spinner"
-                      size={14}
-                      className="motion-safe:animate-spin"
-                    />
-                  ) : (
-                    <Icon name="upload" size={14} />
-                  )}
-                  {newer.cut ? "Back to the newest rows" : "Load newer"}
+                  <Icon name="upload" size={14} />
+                  Load newer
                 </Button>
-                {newer.state === "failed" && (
-                  <span className="ms-2 text-xs text-bad" role="alert">
-                    Couldn&apos;t load newer rows.
-                  </span>
-                )}
               </td>
             </tr>
             <SpacerRow ref={list.start} height={list.before} columns={3} />
@@ -348,14 +298,7 @@ export const ResultTable = ({
                   colSpan={3}
                   className="bg-surface p-3 text-center text-xs text-ink-muted"
                 >
-                  {dropped > 0 && state === "idle" ? (
-                    <span className="inline-flex items-center gap-2">
-                      {pluralize(dropped, "older row")} not kept ·
-                      <Button type="button" size="small" onClick={load}>
-                        Load again
-                      </Button>
-                    </span>
-                  ) : state === "failed" ? (
+                  {state === "failed" ? (
                     <span className="inline-flex items-center gap-2">
                       Couldn&apos;t load older rows.
                       <Button type="button" size="small" onClick={load}>

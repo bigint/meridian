@@ -13,9 +13,9 @@ import {
   cloudflareName,
   rayLocation
 } from "@/lib/cloudflare-locations";
+import type { OlderState } from "@/lib/logs/tail";
 import { clockSeconds } from "@/lib/time";
 import { type Request, statusTone } from "./requests";
-import type { Stored } from "./use-requests";
 
 const COLUMNS = 8;
 const ROW = 37; // px a row takes before it is measured
@@ -68,9 +68,7 @@ const RequestRow = memo(
           {formatValue(r.took, "ms")}
         </td>
         <td className="truncate">
-          {r.forwarded ? (
-            <span className="text-ink-faint">forwarded</span>
-          ) : r.serviceId != null ? (
+          {r.serviceId != null ? (
             <Link href={`/services/${r.serviceId}`}>{name}</Link>
           ) : (
             name
@@ -81,7 +79,6 @@ const RequestRow = memo(
             {country && <Flag code={country} />}
             {r.server}
           </span>
-          {r.via && <span className="text-ink-faint"> via {r.via}</span>}
         </td>
         <td className="truncate">
           <Edge ray={r.ray} />
@@ -101,11 +98,10 @@ export const RequestsTable = ({
   any,
   nameOf,
   countryOf,
-  stored,
-  full,
-  unavailable,
-  problem,
-  onLoadOlder
+  loading,
+  older,
+  failed,
+  problem
 }: {
   shown: readonly Request[];
   // There are rows, before the filters.
@@ -113,19 +109,20 @@ export const RequestsTable = ({
   nameOf: (r: Request) => string;
   // A server's country by its name, for the Served by flag.
   countryOf: (server: string) => string;
-  stored: Stored;
-  // The list holds the most it keeps.
-  full: boolean;
-  // ClickHouse isn't answering (said above the table).
-  unavailable: boolean;
+  // The first stored page is on its way.
+  loading: boolean;
+  // Older stored pages: whether there are more, whether the oldest rows
+  // were let go, and where a read of them stands.
+  older: { more: boolean; cut: boolean; state: OlderState; load: () => void };
+  // The first stored page failed for another reason than the two below.
+  failed: boolean;
   // A 422's own sentence.
   problem: string | null;
-  onLoadOlder: () => void;
 }) => {
   const scroller = useRef<HTMLDivElement>(null);
   const list = useVirtualRows({
     rows: shown,
-    keyOf: (r) => r.id,
+    keyOf: (r) => r.key,
     scroller,
     estimate: ROW,
     newest: "start"
@@ -167,7 +164,7 @@ export const RequestsTable = ({
             </tr>
           </thead>
           <tbody className="font-mono text-xs">
-            {shown.length === 0 && !stored.loading && (
+            {shown.length === 0 && !loading && (
               <EmptyRow columns={COLUMNS}>
                 {any
                   ? "No requests match."
@@ -194,43 +191,43 @@ export const RequestsTable = ({
               );
             })}
             <SpacerRow height={list.after} columns={COLUMNS} />
-            {(stored.loading || (stored.next && stored.error == null)) && (
+            {(loading || older.state === "loading") && (
               <tr>
                 <td colSpan={COLUMNS} className="text-center">
-                  {stored.loading ? (
-                    <span
-                      className="inline-flex items-center gap-2 py-1 text-ink-faint"
-                      role="status"
-                    >
-                      <Icon
-                        name="spinner"
-                        className="motion-safe:animate-spin"
-                      />
-                      Loading older requests
-                    </span>
-                  ) : full ? (
-                    <span className="text-ink-faint">
-                      Holding the most this view keeps. Read older requests in
-                      the explorer.
-                    </span>
-                  ) : (
-                    <Button type="button" size="small" onClick={onLoadOlder}>
-                      Load older
-                    </Button>
-                  )}
+                  <span
+                    className="inline-flex items-center gap-2 py-1 text-ink-faint"
+                    role="status"
+                  >
+                    <Icon name="spinner" className="motion-safe:animate-spin" />
+                    Loading older requests
+                  </span>
                 </td>
               </tr>
             )}
-            {stored.started &&
-              !stored.loading &&
-              !stored.next &&
-              !stored.error && (
-                <tr>
-                  <td colSpan={COLUMNS} className="text-center text-ink-faint">
-                    The oldest stored request: nothing older is kept.
-                  </td>
-                </tr>
-              )}
+            {older.more && older.state === "idle" && (
+              <tr>
+                <td colSpan={COLUMNS} className="text-center">
+                  <Button type="button" size="small" onClick={older.load}>
+                    Load older
+                  </Button>
+                </td>
+              </tr>
+            )}
+            {older.cut && (
+              <tr>
+                <td colSpan={COLUMNS} className="text-center text-ink-faint">
+                  Holding the most this view keeps. Read older requests in the
+                  explorer.
+                </td>
+              </tr>
+            )}
+            {!loading && !older.more && !older.cut && !failed && !problem && (
+              <tr>
+                <td colSpan={COLUMNS} className="text-center text-ink-faint">
+                  The oldest stored request: nothing older is kept.
+                </td>
+              </tr>
+            )}
             {problem && (
               <tr>
                 <td colSpan={COLUMNS} className="text-bad" role="alert">
@@ -238,15 +235,17 @@ export const RequestsTable = ({
                 </td>
               </tr>
             )}
-            {stored.error != null && !unavailable && !problem && (
+            {(failed || older.state === "failed") && (
               <tr>
                 <td colSpan={COLUMNS} className="text-center">
                   <span className="text-bad">
                     Meridian couldn&apos;t read stored requests.
                   </span>{" "}
-                  <Button type="button" size="small" onClick={onLoadOlder}>
-                    Try again
-                  </Button>
+                  {older.state === "failed" && (
+                    <Button type="button" size="small" onClick={older.load}>
+                      Try again
+                    </Button>
+                  )}
                 </td>
               </tr>
             )}

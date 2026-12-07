@@ -15,17 +15,11 @@ import { chipClass } from "@/components/ui/chip";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
+import { MAX_ROWS } from "@/lib/logs/tail";
 import { formatNumber, pluralize } from "@/lib/text";
-import { useLive } from "@/lib/use-live";
 import { shortId } from "@/lib/uuid";
-import { RuntimeTable, when } from "./runtime-table";
-import {
-  MAX_LIVE,
-  MAX_STORED,
-  SPANS,
-  type Span,
-  useRuntimeLines
-} from "./use-runtime-lines";
+import { RuntimeTable } from "./runtime-table";
+import { SPANS, type Span, useRuntimeLines } from "./use-runtime-lines";
 
 type LogView = components["schemas"]["LogView"];
 
@@ -69,8 +63,8 @@ export const RuntimeLogs = ({
     filters,
     live
   });
-  const { span, first, total, before, full, older, following, dropped, gap } =
-    lines;
+  const { span, first, total, tail } = lines;
+  const following = !tail.paused;
   const all = lines.lines;
   const shown = useMemo(
     () => (hide.size ? all.filter((l) => !hide.has(l.level)) : all),
@@ -87,19 +81,12 @@ export const RuntimeLogs = ({
 
   const scroller = useRef<HTMLDivElement>(null);
   const scrolled = (el: HTMLDivElement) => {
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 48)
-      void lines.loadOlder();
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 48 && tail.more)
+      void tail.loadOlder();
   };
 
   return (
     <div className="flex flex-col gap-2">
-      {live && (
-        <LiveFeed
-          view={live}
-          onBatch={lines.received}
-          onConnect={lines.connected}
-        />
-      )}
       <Card as="section" aria-labelledby="h-runtime">
         <CardHeader
           id="h-runtime"
@@ -166,7 +153,7 @@ export const RuntimeLogs = ({
                     className={cx(chipClass(true), "ms-auto")}
                     aria-pressed={following}
                     data-tooltip={`Live lines from every running container of ${service.name}`}
-                    onClick={() => lines.follow(!following)}
+                    onClick={following ? tail.pause : tail.resume}
                   >
                     {following ? (
                       <span
@@ -236,18 +223,16 @@ export const RuntimeLogs = ({
                 }}
               </HistoryState>
             </div>
-            {!following && lines.waiting > 0 && (
+            {!following && tail.waiting > 0 && (
               <div className="flex justify-center border-t border-line p-2">
                 <Button
                   type="button"
                   variant="plain"
                   size="small"
-                  onClick={lines.resume}
+                  onClick={tail.resume}
                 >
                   <Icon name="upload" />
-                  Load newer ({formatNumber(lines.waiting)})
-                  {dropped.waiting > 0 &&
-                    ` · ${formatNumber(dropped.waiting)} more came and went`}
+                  Load newer ({formatNumber(tail.waiting)})
                 </Button>
               </div>
             )}
@@ -269,38 +254,24 @@ export const RuntimeLogs = ({
                       : "No lines in this range."
                 }
               />
-              {full && before && (
+              {tail.cut && (
                 <p className="p-3 text-center text-xs text-ink-muted">
-                  The table stops at {formatNumber(MAX_STORED)} stored rows.
-                  Open in explorer for the rest.
+                  The table holds the newest {formatNumber(MAX_ROWS)} rows. Open
+                  in explorer for the rest.
                 </p>
               )}
-              {gap && (
-                <p className="p-3 text-center text-xs text-ink-muted">
-                  Not every row logged between {when(gap.from, long)} and{" "}
-                  {when(gap.to, long)} UTC is shown. Open in explorer to read
-                  them.
-                </p>
-              )}
-              {dropped.fresh > 0 && (
-                <p className="p-3 text-center text-xs text-ink-muted">
-                  {pluralize(dropped.fresh, "older live line")}{" "}
-                  {dropped.fresh === 1 ? "was" : "were"} let go: the table keeps
-                  the newest {formatNumber(MAX_LIVE)}.
-                </p>
-              )}
-              {older === "loading" && (
+              {tail.olderState === "loading" && (
                 <p className="p-3 text-center text-xs text-ink-muted">
                   Loading older rows…
                 </p>
               )}
-              {older === "failed" && (
+              {tail.olderState === "failed" && (
                 <p className="p-3 text-center text-xs text-ink-muted">
                   Meridian couldn&apos;t load older rows.{" "}
                   <button
                     type="button"
                     className="text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
-                    onClick={() => void lines.loadOlder()}
+                    onClick={() => void tail.loadOlder()}
                   >
                     Try again
                   </button>
@@ -309,7 +280,7 @@ export const RuntimeLogs = ({
             </div>
             <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2.5 text-xs text-ink-muted">
               <span>
-                {`Showing the newest ${formatNumber(shown.length)}${total != null ? ` of ${formatNumber(total)}` : ""} rows.${before && !full ? " Scrolling to the end loads older rows." : ""}`}
+                {`Showing the newest ${formatNumber(shown.length)}${total != null ? ` of ${formatNumber(total)}` : ""} rows.${tail.more ? " Scrolling to the end loads older rows." : ""}`}
               </span>
               <span className="ms-auto">
                 {live
@@ -333,20 +304,4 @@ export const RuntimeLogs = ({
       )}
     </div>
   );
-};
-
-// Hands the live view's batches on; renders nothing.
-const LiveFeed = ({
-  view,
-  onBatch,
-  onConnect
-}: {
-  view: LogView;
-  onBatch: (data: unknown) => void;
-  onConnect: () => void;
-}) => {
-  useLive({ stream: view.stream, grant: view.grant }, onBatch, (status) => {
-    if (status === "connected") onConnect();
-  });
-  return null;
 };

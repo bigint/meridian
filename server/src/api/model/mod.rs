@@ -17,12 +17,7 @@ mod session;
 mod settings;
 mod tokens;
 
-use utoipa::OpenApi;
-
-use crate::live::frames::{
-    Batch as LogBatch, ContainerStats, Host as LiveHost, Line as LiveLine, Sourced,
-    Stats as LiveStats,
-};
+use ts_rs::{Config, TS};
 
 pub use board::{
     AttentionItem, Board, BoardCell, BoardPage, BoardServer, BoardService, GetBoardParams,
@@ -75,19 +70,65 @@ pub use session::{FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, Us
 pub use settings::{HubLocation, HubLocationRequest, Settings, UserSettingsRequest};
 pub use tokens::{JoinRole, JoinTokenCreated, JoinTokenInput};
 
-/// Schemas no route answers with: the live frames and the history and explorer error bodies.
-#[derive(OpenApi)]
-#[openapi(components(schemas(
-    LiveStats,
-    LiveHost,
-    ContainerStats,
-    LiveLine,
-    LogBatch,
-    Sourced<'static>,
-    HistoryError,
-    QueryError,
-)))]
-pub struct ModelDoc;
+/// The API's types as TypeScript, for the web app.
+pub fn typescript() -> String {
+    let cfg = Config::new().with_large_int("number");
+    let mut decls = decls(&cfg);
+    decls.sort();
+    let mut out = String::from("// Made by `meridian types`; do not edit.\n");
+    for decl in decls {
+        out.push_str("\nexport ");
+        out.push_str(&decl);
+        out.push('\n');
+    }
+    out
+}
+
+macro_rules! decls {
+    ($($t:ty),* $(,)?) => {
+        fn decls(cfg: &Config) -> Vec<String> {
+            vec![$(<$t as TS>::decl(cfg)),*]
+        }
+    };
+}
+
+decls! {
+    AttentionItem, Board, BoardCell, BoardPage, BoardServer, BoardService, GetBoardParams,
+    GettingStarted, ServerBoard,
+    Cloudflare, CloudflareDomain, CloudflareRemoved, CloudflareToken, CloudflareTunnel, DnsState,
+    Tone,
+    Created, NamedRef, StringMap,
+    ClickHouseHealth, ClickHouseTable, Database, DeleteHistoryInput, PostgresHealth,
+    RetentionInput,
+    BuildLog, Deployment, DeploymentList, ListRecentDeploymentsParams, RecentDeployment,
+    RecentDeploymentList,
+    QueryBucket, QueryError, QueryErrorCode, QueryHistogram, QueryLevel, QueryRequest, QueryResult,
+    QuerySource, QueryStatus, QueryStream,
+    GitHubApp, GitHubAppInput, GitHubBranchList, GitHubInstallation, GitHubInstallationList,
+    GitHubRepo, GitHubRepoList, GitHubStatus,
+    DeployMarker, HistoryError, HistoryErrorCode, HistoryLine, HistoryPoint, HistoryRange,
+    HistoryScope, HistorySeries, HistorySeriesParams, HistorySummary, HistorySummaryParams,
+    HistoryTile, HistoryTop, HistoryTopParams, HistoryTopRow, HistoryUnit, HistoryWarning,
+    history::HistoryWarningCode, SeriesBy, TileKey, TopBy,
+    JumpKind, JumpParams, JumpResult, JumpResults,
+    LogContainers, LogPlacement, LogSource, LogStream, LogView, PlacementLogView, TrafficView,
+    GetMapParams, MapHub, MapPath, MapSite, WorldMap,
+    LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList, ProjectUpdate,
+    ServiceLink,
+    LocationRequest, LogShipping, PlacementInfo, ServerDetail, ServerList, ServerSummary,
+    DomainInput, DraftInput, RegistryCredentials, RegistrySignIn, RestartPolicy, ServiceDetail,
+    ServiceInput, ServiceNodesInput, ServiceSummary, Variables,
+    FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User,
+    HubLocation, HubLocationRequest, Settings, UserSettingsRequest,
+    JoinRole, JoinTokenCreated, JoinTokenInput,
+    crate::deployments::Kind, crate::deployments::Status, crate::fleet::State,
+    crate::service::Restart, crate::service::Settings, crate::service::Source,
+    crate::service::SourceKind,
+    crate::live::frames::Batch, crate::live::frames::ContainerStats, crate::live::frames::Host,
+    crate::live::frames::Line, crate::live::frames::Sourced<'static>,
+    crate::live::frames::Stats,
+    serde_json::Value,
+}
 
 /// The last 8 hex digits: a v7 id leads with its time, so its tail is the random part.
 pub fn short_id(id: uuid::Uuid) -> String {

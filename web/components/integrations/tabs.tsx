@@ -13,14 +13,12 @@ import { Facts } from "@/components/ui/facts";
 import type { Tone } from "@/components/ui/tone";
 import { useAction } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { Cloudflare } from "@/lib/api/types";
 import { deleteCloudflareToken } from "@/views/shell/settings/changes";
 import { DomainsCard } from "./domains-card";
 import { KeyModal } from "./key-modal";
 import { Title } from "./parts";
 import { TunnelFacts } from "./tunnel";
-
-type Cloudflare = components["schemas"]["Cloudflare"];
 
 const looks: Record<NonNullable<Cloudflare["tone"]>, [Tone, IconName]> = {
   ok: ["ok", "in_sync"],

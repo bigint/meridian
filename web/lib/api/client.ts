@@ -1,14 +1,3 @@
-import createClient from "openapi-fetch";
-import type { paths } from "./schema";
-
-// A change sends an Origin header the API checks; redirects are never followed.
-export const api = createClient<paths>({
-  baseUrl: "",
-  headers: { Accept: "application/json" },
-  credentials: "same-origin",
-  redirect: "error"
-});
-
 export class ApiError extends Error {
   readonly said?: string;
 
@@ -54,17 +43,65 @@ const messageOf = (body: unknown): string | undefined => {
   return undefined;
 };
 
-type Answer<T> = { data?: T; error?: unknown; response: Response };
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
-export const data = async <T>(call: Promise<Answer<T>>): Promise<T> => {
-  const { data, error, response } = await call;
-  if (!response.ok || data === undefined) {
-    throw new ApiError(response.status, error);
+type Query = Record<string, string | number | boolean | null | undefined>;
+
+// Empty values are left out, as the API reads a missing parameter as none.
+const withQuery = (path: string, query?: Query): string => {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (value !== undefined && value !== null)
+      params.append(key, String(value));
   }
-  return data;
+  const search = params.toString();
+  return search === "" ? path : `${path}?${search}`;
 };
 
-export const done = async (call: Promise<Answer<unknown>>): Promise<void> => {
-  const { error, response } = await call;
-  if (!response.ok) throw new ApiError(response.status, error);
+const bodyOf = async (response: Response): Promise<unknown> => {
+  const text = await response.text();
+  if (text === "") return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
 };
+
+export const call = async <T>(
+  method: Method,
+  path: string,
+  { query, body }: { query?: Query; body?: unknown } = {}
+): Promise<{ data: T; status: number }> => {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  // A change sends an Origin header the API checks; redirects are never followed.
+  const response = await fetch(withQuery(path, query), {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: "same-origin",
+    redirect: "error"
+  });
+  const answer = await bodyOf(response);
+  if (!response.ok) throw new ApiError(response.status, answer);
+  return { data: answer as T, status: response.status };
+};
+
+const dataOf = async <T>(answer: Promise<{ data: T }>): Promise<T> =>
+  (await answer).data;
+
+export const get = <T>(path: string, query?: Query) =>
+  dataOf(call<T>("GET", path, { query }));
+
+export const post = <T = void>(path: string, body?: unknown) =>
+  dataOf(call<T>("POST", path, { body }));
+
+export const put = <T = void>(path: string, body?: unknown) =>
+  dataOf(call<T>("PUT", path, { body }));
+
+export const patch = <T = void>(path: string, body?: unknown) =>
+  dataOf(call<T>("PATCH", path, { body }));
+
+export const del = <T = void>(path: string, body?: unknown) =>
+  dataOf(call<T>("DELETE", path, { body }));

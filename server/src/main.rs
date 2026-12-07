@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use anyhow::Context as _;
 use clap::{CommandFactory as _, FromArgMatches as _, Parser, Subcommand};
 
-use crate::commands::{healthcheck, join_token, openapi, reset_password, setup_code};
+use crate::commands::{healthcheck, join_token, reset_password, setup_code, types};
 use crate::serve::serve_command;
 
 mod agents;
@@ -67,8 +67,8 @@ enum Command {
     },
     /// Set the user's password from stdin and sign out every session.
     ResetPassword,
-    /// Print the API's openapi.yaml.
-    Openapi,
+    /// Print the API's types as TypeScript.
+    Types,
     /// Exit 0 when this server's `/up` answers 200, else 1.
     Healthcheck,
 }
@@ -86,7 +86,7 @@ fn main() -> ExitCode {
         Command::SetupCode => setup_code(),
         Command::JoinToken { roles } => join_token(&roles),
         Command::ResetPassword => reset_password(),
-        Command::Openapi => openapi(),
+        Command::Types => types(),
         Command::Healthcheck => healthcheck(),
     }
 }

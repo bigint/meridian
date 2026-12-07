@@ -4,12 +4,10 @@ import type { Filters } from "@/components/explorer/filters";
 import { isLevel, type Level, levelOf } from "@/components/logs/levels";
 import type { Deployment } from "@/components/service/deployment";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { LogView } from "@/lib/api/types";
 import type { Batch } from "@/lib/logs/book";
 import { useTail } from "@/lib/logs/tail";
 import { lineIdentity, stamp } from "@/lib/logs/time";
-
-type LogView = components["schemas"]["LogView"];
 
 export type Span = "15m" | "1h" | "6h" | "24h" | "7d" | "30d";
 export const SPANS: [Span, string, number][] = [

@@ -12,9 +12,9 @@ import {
   useAction
 } from "@/lib/api/action";
 import { putRetention } from "@/lib/api/database";
-import type { components } from "@/lib/api/schema";
+import type { ClickHouseHealth } from "@/lib/api/types";
 
-type ClickHouse = components["schemas"]["ClickHouseHealth"];
+type ClickHouse = ClickHouseHealth;
 
 const days = (
   form: FormData,

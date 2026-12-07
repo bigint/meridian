@@ -5,9 +5,9 @@ import {
   lineOf
 } from "@/components/charts/history";
 import { fleetNow } from "@/components/overview/figures";
-import type { components } from "@/lib/api/schema";
+import type { ServerSummary } from "@/lib/api/types";
 
-type Server = components["schemas"]["ServerSummary"];
+type Server = ServerSummary;
 
 const valueAt = (line: HistoryLine | undefined, t: number): number | null => {
   return line?.points.find((p) => p[0] === t)?.[1] ?? null;

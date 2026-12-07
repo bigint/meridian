@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { problemsOf, useAction } from "@/lib/api/action";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { saveVariables } from "../changes";
 import { formOf, varsOf } from "./env";
 import { useVariableRows } from "./use-variable-rows";
 
 export const useVariablesEditor = (
-  service: components["schemas"]["ServiceDetail"],
+  service: ServiceDetail,
   vars: Record<string, string>,
   readAt: number
 ) => {

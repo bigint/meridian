@@ -1,11 +1,9 @@
 //! A container on another version than its deployment's isn't drift: the node redeploys it on its own.
 
 /// A cell's drift state.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, utoipa::ToSchema,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
-#[schema(as = DriftState)]
+#[ts(rename = "DriftState")]
 pub enum State {
     /// Runs as Meridian placed it.
     InSync,

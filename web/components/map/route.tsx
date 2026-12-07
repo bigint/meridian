@@ -3,7 +3,7 @@ import { useWidth } from "@/components/charts/use-width";
 import { Flag } from "@/components/flag";
 import { countryOf } from "@/components/fleet";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { ServerSummary } from "@/lib/api/types";
 import {
   cloudflareLocation,
   cloudflareName,
@@ -11,7 +11,7 @@ import {
 } from "@/lib/cloudflare-locations";
 import { countryName } from "@/lib/country";
 
-type Server = components["schemas"]["ServerSummary"];
+type Server = ServerSummary;
 
 // Same projection as /world.svg's land.
 const W = 1000;

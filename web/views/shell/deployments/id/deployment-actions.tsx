@@ -8,7 +8,7 @@ import {
 } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/lib/api/action";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { shortId } from "@/lib/uuid";
 import {
   cancelDeployment,
@@ -17,7 +17,7 @@ import {
   rollback
 } from "../../services/changes";
 
-type Service = components["schemas"]["ServiceDetail"];
+type Service = ServiceDetail;
 
 export const useDeploymentActions = (id: string) => {
   const cancel = useAction({

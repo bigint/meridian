@@ -1,8 +1,9 @@
-import type { components } from "@/lib/api/schema";
+import type { Deployment, ServiceDetail } from "@/lib/api/types";
 import { duration as span } from "@/lib/time";
 
-export type Deployment = components["schemas"]["Deployment"];
-type Service = components["schemas"]["ServiceDetail"];
+export type { Deployment };
+
+type Service = ServiceDetail;
 
 // An older one still reading active after a newer took over is superseded.
 type Shown = Deployment["status"] | "superseded";

@@ -5,13 +5,13 @@ import { Pending } from "@/components/pending";
 import type { Deployment } from "@/components/service/deployment";
 import { type PathTab, PathTabs } from "@/components/ui/path-tabs";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { useIdParam } from "@/lib/navigation";
 import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 import { PendingBanner } from "./pending-banner";
 import { ServiceHeader } from "./service-header";
 
-type Service = components["schemas"]["ServiceDetail"];
+type Service = ServiceDetail;
 
 const ServiceContext = createContext<{
   service: Service;

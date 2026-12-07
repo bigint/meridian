@@ -1,7 +1,7 @@
 import { Link } from "@/components/link";
-import type { components } from "@/lib/api/schema";
+import type { NamedRef } from "@/lib/api/types";
 
-type Node = components["schemas"]["NamedRef"];
+type Node = NamedRef;
 
 export const NodeLinks = ({
   nodes,

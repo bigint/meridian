@@ -7,13 +7,13 @@ import { Link } from "@/components/link";
 import { Badge } from "@/components/page";
 import { windowOf } from "@/components/service/window";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
-import type { components } from "@/lib/api/schema";
+import type { HistoryTop } from "@/lib/api/types";
 import { countryName } from "@/lib/country";
 import { asId } from "@/lib/uuid";
 import { Panel } from "./panel";
 import { statusTone } from "./requests";
 
-type Top = components["schemas"]["HistoryTop"];
+type Top = HistoryTop;
 type TopRead = UseQueryResult<Top>;
 
 const Share = ({ value, total }: { value: number; total: number }) => {

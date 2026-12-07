@@ -1,26 +1,28 @@
 import { field, Invalid } from "@/lib/api/action";
-import { api, data, done } from "@/lib/api/client";
-import type { components } from "@/lib/api/schema";
+import { del, patch, post } from "@/lib/api/client";
+import type {
+  Created,
+  ProjectInput,
+  ProjectUpdate,
+  ServiceInput
+} from "@/lib/api/types";
 
-type Input = components["schemas"]["ServiceInput"];
+type Input = ServiceInput;
 
 export const createProject = (form: FormData) => {
-  return data(
-    api.POST("/api/projects", { body: { name: field(form, "name").trim() } })
-  );
+  return post<Created>("/api/projects", {
+    name: field(form, "name").trim()
+  } satisfies ProjectInput);
 };
 
 export const renameProject = (id: string, form: FormData): Promise<void> => {
-  return done(
-    api.PATCH("/api/projects/{id}", {
-      params: { path: { id } },
-      body: { name: field(form, "name").trim() }
-    })
-  );
+  return patch(`/api/projects/${id}`, {
+    name: field(form, "name").trim()
+  } satisfies ProjectUpdate);
 };
 
 export const deleteProject = (id: string): Promise<void> => {
-  return done(api.DELETE("/api/projects/{id}", { params: { path: { id } } }));
+  return del(`/api/projects/${id}`);
 };
 
 const inputOf = (form: FormData): Input => {
@@ -50,11 +52,9 @@ const inputOf = (form: FormData): Input => {
 };
 
 const addService = (projectId: string, input: Input) => {
-  return data(
-    api.POST("/api/projects/{id}/services", {
-      params: { path: { id: projectId } },
-      body: input
-    })
+  return post<Created>(
+    `/api/projects/${projectId}/services`,
+    input satisfies ServiceInput
   );
 };
 
@@ -65,17 +65,13 @@ export const createService = (projectId: string, form: FormData) => {
 // If the service can't be made, the empty project is taken back so a retry can use the name.
 export const launchService = async (form: FormData) => {
   const input = inputOf(form);
-  const project = await data(
-    api.POST("/api/projects", { body: { name: input.name } })
-  );
+  const project = await post<Created>("/api/projects", {
+    name: input.name
+  } satisfies ProjectInput);
   try {
     return await addService(project.id, input);
   } catch (error) {
-    await done(
-      api.DELETE("/api/projects/{id}", {
-        params: { path: { id: project.id } }
-      })
-    ).catch(() => {});
+    await del(`/api/projects/${project.id}`).catch(() => {});
     throw error;
   }
 };

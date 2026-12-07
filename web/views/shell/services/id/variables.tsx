@@ -1,5 +1,5 @@
 import { UnsavedGuard } from "@/components/unsaved-guard";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { pluralize } from "@/lib/text";
 import { HowTheyReach } from "./how-they-reach";
 import { useVariablesEditor } from "./use-variables-editor";
@@ -7,7 +7,7 @@ import { VariablesAlerts } from "./variables-alerts";
 import { VariablesTable } from "./variables-table";
 import { VariablesToolbar } from "./variables-toolbar";
 
-type Service = components["schemas"]["ServiceDetail"];
+type Service = ServiceDetail;
 
 export const Variables = ({
   service,

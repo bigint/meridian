@@ -6,8 +6,7 @@ use meridian_proto::agent::line::{
     ServerMessage, StatsFrame,
 };
 use serde::Serialize;
-use utoipa::ToSchema;
-use utoipa::openapi::schema::{Object, ObjectBuilder, Type};
+use ts_rs::TS;
 use uuid::Uuid;
 
 const MAX_TIME: usize = 40;
@@ -20,72 +19,72 @@ pub fn is_container_id(id: &str) -> bool {
 }
 
 /// A host's figures; each is left out when the agent sent no good number.
-#[derive(Debug, Serialize, ToSchema)]
-#[schema(as = LiveHost)]
+#[derive(Debug, Serialize, TS)]
+#[ts(rename = "LiveHost")]
 pub struct Host {
     /// Cores busy
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     cpu_cores: Option<f64>,
     /// Cores the host has
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     cores: Option<f64>,
     /// Bytes
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     disk_total: Option<f64>,
     /// Bytes
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     disk_used: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     load1: Option<f64>,
     /// Bytes
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     memory_total: Option<f64>,
     /// Bytes
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     memory_used: Option<f64>,
 }
 
 /// One container's figures; rates are bytes a second.
-#[derive(Debug, Serialize, ToSchema)]
-#[schema(as = LiveContainerStats)]
+#[derive(Debug, Serialize, TS)]
+#[ts(rename = "LiveContainerStats")]
 pub struct ContainerStats {
     /// Cores busy
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     cpu_cores: Option<f64>,
     /// The container's full id
     id: String,
     /// Bytes
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     memory_limit: Option<f64>,
     /// Bytes
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     memory_used: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     net_rx: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     net_tx: Option<f64>,
 }
 
 /// A server's host and running containers, as its agent last sampled them.
-#[derive(Debug, Serialize, ToSchema)]
-#[schema(as = LiveStats)]
+#[derive(Debug, Serialize, TS)]
+#[ts(rename = "LiveStats")]
 pub struct Stats {
     containers: Vec<ContainerStats>,
     /// Left out until the agent has two samples of the host to compare
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     host: Option<Host>,
 }
 
@@ -130,55 +129,48 @@ fn bytes(n: u64) -> f64 {
 }
 
 /// One log line
-#[derive(Clone, Debug, Serialize, ToSchema)]
-#[schema(as = LiveLine)]
+#[derive(Clone, Debug, Serialize, TS)]
+#[ts(rename = "LiveLine")]
 pub struct Line {
     /// Docker's RFC 3339 timestamp, as Docker wrote it
     pub t: String,
-    #[schema(schema_with = line_stream)]
+    #[ts(type = "\"out\" | \"err\"")]
     pub s: LineStream,
     pub m: String,
 }
 
-/// The proto crate doesn't derive `LineStream`'s schema.
-fn line_stream() -> Object {
-    ObjectBuilder::new()
-        .schema_type(Type::String)
-        .description(Some("Which stream a line came from"))
-        .enum_values(Some(["out", "err"]))
-        .build()
-}
-
 /// A batch of one container's log lines, with what its tail says
-#[derive(Clone, Debug, Default, Serialize, ToSchema)]
-#[schema(as = LogBatch)]
+#[derive(Clone, Debug, Default, Serialize, TS)]
+#[ts(rename = "LogBatch")]
 pub struct Batch {
     /// The container's full id; not sent to the page, which knows it by its placement
     #[serde(skip)]
     pub container: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional = nullable)]
     pub lines: Vec<Line>,
     /// The lines are from before the page asked: what the agent kept; not sent to the page
     #[serde(skip)]
     pub backlog: bool,
     /// Lines the agent dropped since the last batch
     #[serde(skip_serializing_if = "is_zero")]
+    #[ts(optional = nullable)]
     pub dropped: u64,
     /// The container stopped
     #[serde(skip_serializing_if = "is_false")]
+    #[ts(optional = nullable)]
     pub ended: bool,
     /// Why the agent won't tail it
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     pub refused: Option<String>,
 }
 
 /// One container's batch and its placement
-#[derive(Serialize, ToSchema)]
-#[schema(as = LiveBatch)]
+#[derive(Serialize, TS)]
+#[ts(rename = "LiveBatch")]
 pub struct Sourced<'a> {
     #[serde(flatten)]
-    #[schema(value_type = Batch)]
     pub batch: &'a Batch,
     /// The placement's id
     pub source: Uuid,

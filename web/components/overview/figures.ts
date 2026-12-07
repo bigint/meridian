@@ -4,11 +4,11 @@ import {
   lineOf
 } from "@/components/charts/history";
 import { median, took, wentLive } from "@/components/service/deployment";
-import type { components } from "@/lib/api/schema";
+import type { RecentDeployment } from "@/lib/api/types";
 import { duration } from "@/lib/time";
 import { shortId } from "@/lib/uuid";
 
-export type RecentDeployment = components["schemas"]["RecentDeployment"];
+export type { RecentDeployment };
 
 const WEEK = 7 * 24 * 3600 * 1000;
 

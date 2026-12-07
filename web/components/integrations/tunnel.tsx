@@ -1,10 +1,10 @@
 import { TimeAgo } from "@/components/page";
 import { StatusBadge } from "@/components/ui/status";
-import type { components } from "@/lib/api/schema";
+import type { CloudflareTunnel } from "@/lib/api/types";
 import type { Look } from "@/lib/states";
 import { formatNumber, sentenceCase } from "@/lib/text";
 
-type Tunnel = components["schemas"]["CloudflareTunnel"];
+type Tunnel = CloudflareTunnel;
 
 const states: Record<string, Omit<Look, "label">> = {
   healthy: { tone: "ok", icon: "in_sync" },

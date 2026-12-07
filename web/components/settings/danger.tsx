@@ -9,11 +9,11 @@ import { Field } from "@/components/ui/field";
 import { Reveal } from "@/components/ui/reveal";
 import { problemsOf, useAction } from "@/lib/api/action";
 import { deleteHistory } from "@/lib/api/database";
-import type { components } from "@/lib/api/schema";
+import type { ClickHouseHealth } from "@/lib/api/types";
 import { useEscape } from "./escape";
 import { totalOf } from "./storage";
 
-type ClickHouse = components["schemas"]["ClickHouseHealth"];
+type ClickHouse = ClickHouseHealth;
 
 // The API wants this word typed before it empties the tables.
 const WORD = "meridian";

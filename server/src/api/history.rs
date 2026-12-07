@@ -1,13 +1,13 @@
 //! A parameter history can't read is 422 `E_PARAM`, where other routes answer 400.
 
 use axum::Json;
+use axum::Router;
 use axum::extract::{FromRequestParts, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
+use axum::routing::get;
 use serde::de::DeserializeOwned;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::model::{
@@ -18,11 +18,11 @@ use super::{ApiError, AppState, SignedIn};
 use crate::clickhouse::{ClickHouseError, Client};
 use crate::history::{self, ReadError, Scope, SeriesQuery};
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(history_series))
-        .routes(routes!(history_summary))
-        .routes(routes!(history_top))
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/history/series", get(history_series))
+        .route("/api/history/summary", get(history_summary))
+        .route("/api/history/top", get(history_top))
 }
 
 const MSG_UNAVAILABLE: &str = "History isn't available: ClickHouse isn't answering.";
@@ -110,15 +110,6 @@ fn scope(scope: super::model::HistoryScope, id: Option<Uuid>) -> Result<Scope, H
 }
 
 /// Stored metrics over a range, one line per metric (or per group with by)
-#[utoipa::path(
-    get,
-    path = "/api/history/series",
-    operation_id = "historySeries",
-    params(HistorySeriesParams),
-    responses(
-        (status = 200, description = "The series. Times are Unix seconds.", body = HistorySeries),
-    )
-)]
 async fn history_series(
     State(state): State<AppState>,
     _: SignedIn,
@@ -145,15 +136,6 @@ async fn history_series(
 }
 
 /// Headline tiles over a range, each with the range before; a deployment's also with a sparkline
-#[utoipa::path(
-    get,
-    path = "/api/history/summary",
-    operation_id = "historySummary",
-    params(HistorySummaryParams),
-    responses(
-        (status = 200, description = "The tiles. Times are Unix seconds.", body = HistorySummary),
-    )
-)]
 async fn history_summary(
     State(state): State<AppState>,
     _: SignedIn,
@@ -168,15 +150,6 @@ async fn history_summary(
 }
 
 /// The fleet's busiest services, countries, statuses or clients over a range
-#[utoipa::path(
-    get,
-    path = "/api/history/top",
-    operation_id = "historyTop",
-    params(HistoryTopParams),
-    responses(
-        (status = 200, description = "The rows, busiest first.", body = HistoryTop),
-    )
-)]
 async fn history_top(
     State(state): State<AppState>,
     _: SignedIn,

@@ -1,24 +1,16 @@
+use axum::Router;
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
+use axum::routing::get;
 
 use super::state::AppState;
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(get_up))
+pub fn routes() -> Router<AppState> {
+    Router::new().route("/up", get(get_up))
 }
 
 /// Health check
-#[utoipa::path(
-    get,
-    path = "/up",
-    operation_id = "getUp",
-    responses(
-        (status = 200, description = "The database answers.", body = String, content_type = "text/plain"),
-    )
-)]
 async fn get_up(State(state): State<AppState>) -> Response {
     let (status, body) = if state.store.ping().await.is_ok() {
         (StatusCode::OK, "ok")

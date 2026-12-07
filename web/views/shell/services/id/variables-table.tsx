@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { pluralize } from "@/lib/text";
 import type { Row } from "./env";
 import { MeridianRows, meridianVars } from "./meridian-rows";
@@ -19,7 +19,7 @@ export const VariablesTable = ({
   onRemove,
   onClearQuery
 }: {
-  service: components["schemas"]["ServiceDetail"];
+  service: ServiceDetail;
   rows: Row[];
   shown: ReadonlySet<number>;
   query: string;

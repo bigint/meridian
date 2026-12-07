@@ -1,21 +1,24 @@
 //! All five routes are public, so they take `Option<SignedIn>` where they look at the session.
 
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
+use axum::routing::get;
 use uuid::Uuid;
 
 use super::model::{FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User};
 use super::{ApiError, AppState, JsonBody, SignedIn};
 use crate::auth::{self, AuthError, FirstUser};
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(get_session, sign_in, sign_out))
-        .routes(routes!(get_first_run, create_first_user))
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/api/session",
+            get(get_session).post(sign_in).delete(sign_out),
+        )
+        .route("/api/setup", get(get_first_run).post(create_first_user))
 }
 
 pub fn user_json(user: &auth::User) -> User {
@@ -34,14 +37,6 @@ pub fn auth_failure(err: AuthError) -> ApiError {
 }
 
 /// The signed-in user
-#[utoipa::path(
-    get,
-    path = "/api/session",
-    operation_id = "getSession",
-    responses(
-        (status = 200, description = "Signed in.", body = SessionInfo),
-    )
-)]
 async fn get_session(
     State(state): State<AppState>,
     signed_in: Option<SignedIn>,
@@ -54,16 +49,6 @@ async fn get_session(
 }
 
 /// Sign in
-#[utoipa::path(
-    post,
-    path = "/api/session",
-    operation_id = "signIn",
-    request_body = SignInRequest,
-    responses(
-        (status = 204, description = "Signed in; the session cookie is set.",
-            headers(("Set-Cookie" = String))),
-    )
-)]
 async fn sign_in(
     State(state): State<AppState>,
     JsonBody(form): JsonBody<SignInRequest>,
@@ -86,15 +71,6 @@ async fn sign_in(
 }
 
 /// Sign out
-#[utoipa::path(
-    delete,
-    path = "/api/session",
-    operation_id = "signOut",
-    responses(
-        (status = 204, description = "Signed out; the session cookie is cleared.",
-            headers(("Set-Cookie" = String))),
-    )
-)]
 async fn sign_out(
     State(state): State<AppState>,
     signed_in: Option<SignedIn>,
@@ -116,14 +92,6 @@ async fn sign_out(
 }
 
 /// Whether first run is still open
-#[utoipa::path(
-    get,
-    path = "/api/setup",
-    operation_id = "getFirstRun",
-    responses(
-        (status = 200, description = "First run state.", body = FirstRunState),
-    )
-)]
 async fn get_first_run(State(state): State<AppState>) -> Result<Json<FirstRunState>, ApiError> {
     let has_user = state.auth.has_user().await.map_err(ApiError::internal)?;
     Ok(Json(FirstRunState {
@@ -133,16 +101,6 @@ async fn get_first_run(State(state): State<AppState>) -> Result<Json<FirstRunSta
 }
 
 /// Create the first user and sign in
-#[utoipa::path(
-    post,
-    path = "/api/setup",
-    operation_id = "createFirstUser",
-    request_body = FirstRunRequest,
-    responses(
-        (status = 201, description = "User created; the session cookie is set.",
-            headers(("Set-Cookie" = String))),
-    )
-)]
 async fn create_first_user(
     State(state): State<AppState>,
     JsonBody(form): JsonBody<FirstRunRequest>,

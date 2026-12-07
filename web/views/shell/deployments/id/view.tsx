@@ -19,7 +19,7 @@ import {
   wentLive
 } from "@/components/service/deployment";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { useIdParam } from "@/lib/navigation";
 import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 import { shortId } from "@/lib/uuid";
@@ -35,10 +35,7 @@ const before = (
   return deployments.find((x) => x.id < d.id && wentLive(x)) ?? null;
 };
 
-const useDeploymentCrumbs = (
-  id: string,
-  s: components["schemas"]["ServiceDetail"] | undefined
-) => {
+const useDeploymentCrumbs = (id: string, s: ServiceDetail | undefined) => {
   const crumbs: Crumb[] = [{ label: "Projects", href: "/projects" }];
   if (s) {
     crumbs.push({ label: s.project.name, href: `/projects/${s.project.id}` });

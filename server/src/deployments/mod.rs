@@ -24,10 +24,10 @@ pub use self::trim::trim;
 pub use self::variables::{pending_variables, set_variables, variables};
 
 /// Why a deployment was made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type, serde::Serialize, utoipa::ToSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type, serde::Serialize, ts_rs::TS)]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
-#[schema(as = DeploymentKind)]
+#[ts(rename = "DeploymentKind")]
 pub enum Kind {
     /// A new commit on the branch.
     Push,
@@ -38,10 +38,10 @@ pub enum Kind {
     Redeploy,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type, serde::Serialize, utoipa::ToSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type, serde::Serialize, ts_rs::TS)]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
-#[schema(as = DeploymentStatus)]
+#[ts(rename = "DeploymentStatus")]
 pub enum Status {
     /// Waiting for a builder.
     Queued,

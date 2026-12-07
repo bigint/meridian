@@ -188,17 +188,11 @@ fn stty(setting: &str) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-pub(crate) fn openapi() -> ExitCode {
-    match api::openapi().to_yaml() {
-        Ok(yaml) => match io::stdout().write_all(yaml.as_bytes()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(err) => {
-                eprintln!("meridian: write the document: {err}");
-                ExitCode::FAILURE
-            }
-        },
+pub(crate) fn types() -> ExitCode {
+    match io::stdout().write_all(api::model::typescript().as_bytes()) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("meridian: make the document: {err}");
+            eprintln!("meridian: write the types: {err}");
             ExitCode::FAILURE
         }
     }

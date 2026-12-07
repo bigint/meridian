@@ -1,5 +1,5 @@
-import type { components } from "@/lib/api/schema";
+import type { LiveBatch } from "@/lib/api/types";
 
 export type Notice = "refused" | "dropped" | "ended";
 
-export type Batch = components["schemas"]["LiveBatch"];
+export type Batch = LiveBatch;

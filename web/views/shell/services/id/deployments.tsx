@@ -14,10 +14,10 @@ import {
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { EmptyRow, Table } from "@/components/ui/table";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { DeploymentRow, useRowActions } from "./deployment-row";
 
-type Service = components["schemas"]["ServiceDetail"];
+type Service = ServiceDetail;
 
 type Filter = "all" | "failed" | "rollback";
 const filters: [Filter, string][] = [

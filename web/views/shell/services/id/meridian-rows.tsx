@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { IconButton } from "@/components/ui/icon-button";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 
-type Service = components["schemas"]["ServiceDetail"];
+type Service = ServiceDetail;
 
 // As the server sets them in service/variables.rs; they win over the user's.
 export const meridianVars = (service: Service): [string, string][] => {

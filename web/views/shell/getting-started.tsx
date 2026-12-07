@@ -1,7 +1,7 @@
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { Section, SectionHeader, SectionTitle } from "@/components/page";
-import type { components } from "@/lib/api/schema";
+import type { GettingStarted as Started } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 
 type Step = {
@@ -18,7 +18,7 @@ export const gettingStartedSteps = ({
 }: {
   github: boolean | undefined;
   cloudflare: boolean | undefined;
-  started: components["schemas"]["GettingStarted"];
+  started: Started;
 }): Step[] => [
   {
     title: "Connect GitHub",

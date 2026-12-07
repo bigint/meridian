@@ -11,16 +11,6 @@ use crate::form::FieldErrors;
 use crate::{service, store};
 
 /// Stage settings; nothing deploys until they are applied
-#[utoipa::path(
-    patch,
-    path = "/api/services/{id}/draft",
-    operation_id = "updateServiceDraft",
-    params(IdParams),
-    request_body = DraftInput,
-    responses(
-        (status = 204, description = "Staged."),
-    )
-)]
 pub(super) async fn update_service_draft(
     State(state): State<AppState>,
     Path(IdParams { id }): Path<IdParams>,
@@ -49,15 +39,6 @@ pub(super) async fn update_service_draft(
 }
 
 /// Drop the staged settings and nodes
-#[utoipa::path(
-    delete,
-    path = "/api/services/{id}/draft",
-    operation_id = "discardServiceDraft",
-    params(IdParams),
-    responses(
-        (status = 204, description = "Dropped."),
-    )
-)]
 pub(super) async fn discard_service_draft(
     State(state): State<AppState>,
     Path(IdParams { id }): Path<IdParams>,

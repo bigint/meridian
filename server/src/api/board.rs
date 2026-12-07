@@ -4,10 +4,10 @@ use std::collections::BTreeSet;
 use uuid::Uuid;
 
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
+use axum::routing::get;
 use sqlx::PgConnection;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 use super::model::{
     self, AttentionItem, BoardCell, BoardPage, BoardServer, BoardService, GetBoardParams,
@@ -18,20 +18,11 @@ use crate::fleet::{Board, Cell, Filters, Host, LABELS};
 use crate::servers::Labels;
 use crate::store;
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(get_board))
+pub fn routes() -> Router<AppState> {
+    Router::new().route("/api/board", get(get_board))
 }
 
 /// The services by servers grid; with no project, also what needs attention and the first steps
-#[utoipa::path(
-    get,
-    path = "/api/board",
-    operation_id = "getBoard",
-    params(GetBoardParams),
-    responses(
-        (status = 200, description = "The board.", body = BoardPage),
-    )
-)]
 async fn get_board(
     State(state): State<AppState>,
     Query(params): Query<GetBoardParams>,

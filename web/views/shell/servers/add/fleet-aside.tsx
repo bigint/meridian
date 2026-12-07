@@ -4,13 +4,9 @@ import { Badge } from "@/components/page";
 import { Card, CardHeader } from "@/components/ui/card";
 import { dotClass } from "@/components/ui/status";
 import { Truncate } from "@/components/ui/text";
-import type { components } from "@/lib/api/schema";
+import type { ServerSummary } from "@/lib/api/types";
 
-export const FleetAside = ({
-  list
-}: {
-  list: components["schemas"]["ServerSummary"][];
-}) => {
+export const FleetAside = ({ list }: { list: ServerSummary[] }) => {
   const reporting = list.filter((s) => s.reporting && !s.stale);
   const silent = list.filter((s) => s.stale);
   return (

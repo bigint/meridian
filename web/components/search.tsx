@@ -3,14 +3,14 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@/components/link";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { JumpResult } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { usePose } from "@/lib/motion";
 import { useRouter } from "@/lib/navigation";
 import { pluralize } from "@/lib/text";
 import { Icon, type IconName } from "./icon";
 
-type Result = components["schemas"]["JumpResult"];
+type Result = JumpResult;
 
 const KINDS: Record<
   Result["kind"],

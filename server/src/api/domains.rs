@@ -1,9 +1,9 @@
 //! A domain outside the token's zones is served with no record, for someone else to send to the tunnel.
 
+use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
+use axum::routing::{delete, post};
 
 use super::model::{DomainInput, IdParams, RemoveServiceDomainParams};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
@@ -13,10 +13,13 @@ use crate::{service, store};
 const MAX_NAME: usize = 253;
 const MAX_LABEL: usize = 63;
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(add_service_domain))
-        .routes(routes!(remove_service_domain))
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/services/{id}/domains", post(add_service_domain))
+        .route(
+            "/api/services/{id}/domains/{name}",
+            delete(remove_service_domain),
+        )
 }
 
 fn normal_domain(raw: &str) -> Option<String> {
@@ -43,16 +46,6 @@ fn refused(message: &str) -> ApiError {
 }
 
 /// Serve the service on a domain
-#[utoipa::path(
-    post,
-    path = "/api/services/{id}/domains",
-    operation_id = "addServiceDomain",
-    params(IdParams),
-    request_body = DomainInput,
-    responses(
-        (status = 204, description = "Added; in a zone the Cloudflare token sees, its record follows within a minute."),
-    )
-)]
 async fn add_service_domain(
     State(state): State<AppState>,
     _: SignedIn,
@@ -110,15 +103,6 @@ async fn add_service_domain(
 }
 
 /// Stop serving the service on one of its own domains
-#[utoipa::path(
-    delete,
-    path = "/api/services/{id}/domains/{name}",
-    operation_id = "removeServiceDomain",
-    params(RemoveServiceDomainParams),
-    responses(
-        (status = 204, description = "Removed; its record goes within a minute."),
-    )
-)]
 async fn remove_service_domain(
     State(state): State<AppState>,
     _: SignedIn,

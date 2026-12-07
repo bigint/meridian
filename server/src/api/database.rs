@@ -1,9 +1,9 @@
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::routing::{delete, get, put};
 use meridian_proto::runtime::report;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 use super::history::HistoryFailure;
 use super::model::{
@@ -17,11 +17,11 @@ use crate::{history, store};
 const RETENTION_DAYS: std::ops::RangeInclusive<i64> = 1..=365;
 const DELETE_CONFIRM: &str = "meridian";
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(get_database))
-        .routes(routes!(update_retention))
-        .routes(routes!(delete_history))
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/database", get(get_database))
+        .route("/api/database/retention", put(update_retention))
+        .route("/api/database/history", delete(delete_history))
 }
 
 /// A failure here is rare: the page says so rather than failing.
@@ -81,14 +81,6 @@ async fn clickhouse(state: &AppState) -> Result<ClickHouseHealth, ApiError> {
 }
 
 /// The health of Postgres and ClickHouse, ClickHouse's retention and its tables
-#[utoipa::path(
-    get,
-    path = "/api/database",
-    operation_id = "getDatabase",
-    responses(
-        (status = 200, description = "The state.", body = Database),
-    )
-)]
 async fn get_database(
     State(state): State<AppState>,
     _: SignedIn,
@@ -101,15 +93,6 @@ async fn get_database(
 }
 
 /// Save how long history keeps data; applied at once while ClickHouse answers
-#[utoipa::path(
-    put,
-    path = "/api/database/retention",
-    operation_id = "updateRetention",
-    request_body(content = RetentionInput, content_type = "application/json"),
-    responses(
-        (status = 204, description = "Saved."),
-    )
-)]
 async fn update_retention(
     State(state): State<AppState>,
     _: SignedIn,
@@ -150,15 +133,6 @@ async fn update_retention(
 }
 
 /// Empty every history table, keeping the schema
-#[utoipa::path(
-    delete,
-    path = "/api/database/history",
-    operation_id = "deleteHistory",
-    request_body(content = DeleteHistoryInput, content_type = "application/json"),
-    responses(
-        (status = 204, description = "Deleted."),
-    )
-)]
 async fn delete_history(
     State(state): State<AppState>,
     _: SignedIn,

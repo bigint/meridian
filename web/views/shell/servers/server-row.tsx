@@ -9,12 +9,12 @@ import { isBehind } from "@/components/servers/versions";
 import { IconButton } from "@/components/ui/icon-button";
 import { StatusDot } from "@/components/ui/status";
 import { NoValue } from "@/components/ui/text";
-import type { components } from "@/lib/api/schema";
+import type { ServerSummary } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { issuesOf } from "./issues";
 import { TOP_SERVERS } from "./use-fleet";
 
-type Server = components["schemas"]["ServerSummary"];
+type Server = ServerSummary;
 
 export const CAPPED = `Only the ${TOP_SERVERS} busiest servers have figures`;
 

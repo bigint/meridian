@@ -19,16 +19,6 @@ use crate::service::{self, Settings, SourceKind, valid_name};
 use crate::store;
 
 /// Make a service and queue its first deployment
-#[utoipa::path(
-    post,
-    path = "/api/projects/{id}/services",
-    operation_id = "createService",
-    params(IdParams),
-    request_body = ServiceInput,
-    responses(
-        (status = 201, description = "Made.", body = Created),
-    )
-)]
 pub(super) async fn create_service(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
@@ -121,15 +111,6 @@ async fn first(
 }
 
 /// A service's settings, its draft, and what runs
-#[utoipa::path(
-    get,
-    path = "/api/services/{id}",
-    operation_id = "getService",
-    params(IdParams),
-    responses(
-        (status = 200, description = "The service.", body = ServiceDetail),
-    )
-)]
 pub(super) async fn get_service(
     State(state): State<AppState>,
     Path(IdParams { id }): Path<IdParams>,
@@ -203,15 +184,6 @@ pub(super) async fn get_service(
 }
 
 /// Delete a service; its unit is removed from its nodes
-#[utoipa::path(
-    delete,
-    path = "/api/services/{id}",
-    operation_id = "deleteService",
-    params(IdParams),
-    responses(
-        (status = 204, description = "Deleted."),
-    )
-)]
 pub(super) async fn delete_service(
     State(state): State<AppState>,
     _: SignedIn,

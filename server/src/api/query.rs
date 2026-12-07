@@ -1,34 +1,25 @@
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
+use axum::routing::post;
 use uuid::Uuid;
 
 use super::error::ApiError;
 use super::extract::{JsonBody, Path};
 use super::history::HistoryFailure;
-use super::model::{IdParams, QueryRequest, QueryResult};
+use super::model::{IdParams, QueryRequest};
 use super::state::AppState;
 use crate::explore::{self, RunError};
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(run_fleet_query))
-        .routes(routes!(run_project_query))
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/query", post(run_fleet_query))
+        .route("/api/projects/{id}/query", post(run_project_query))
 }
 
 /// Read rows across the fleet: a page of rows and a histogram
-#[utoipa::path(
-    post,
-    path = "/api/query",
-    operation_id = "runFleetQuery",
-    request_body = QueryRequest,
-    responses(
-        (status = 200, description = "A page of rows, newest first, and the histogram of every row the filters keep.", body = QueryResult),
-    )
-)]
 async fn run_fleet_query(
     State(state): State<AppState>,
     JsonBody(body): JsonBody<QueryRequest>,
@@ -37,16 +28,6 @@ async fn run_fleet_query(
 }
 
 /// Read rows in a project: a page of rows and a histogram
-#[utoipa::path(
-    post,
-    path = "/api/projects/{id}/query",
-    operation_id = "runProjectQuery",
-    params(IdParams),
-    request_body = QueryRequest,
-    responses(
-        (status = 200, description = "A page of rows, newest first, and the histogram of every row the filters keep.", body = QueryResult),
-    )
-)]
 async fn run_project_query(
     State(state): State<AppState>,
     Path(IdParams { id }): Path<IdParams>,

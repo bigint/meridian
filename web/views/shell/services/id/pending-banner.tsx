@@ -6,14 +6,14 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { staged } from "@/lib/staged";
 import { pluralize, toSentence } from "@/lib/text";
 import { longDate } from "@/lib/time";
 import { shortId } from "@/lib/uuid";
 import { applyChanges, discardDraft, resumeAutoDeploy } from "../changes";
 
-type Service = components["schemas"]["ServiceDetail"];
+type Service = ServiceDetail;
 
 export const PendingBanner = ({
   service,

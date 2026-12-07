@@ -14,11 +14,9 @@ import { Field } from "@/components/ui/field";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { ApiError } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { GitHubApp } from "@/lib/api/types";
 import { deleteGitHubApp, saveGitHubApp } from "@/views/shell/settings/changes";
 import { FormProblems, noManager, Title } from "./parts";
-
-type GitHubApp = components["schemas"]["GitHubApp"];
 
 const external =
   "font-medium text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current";

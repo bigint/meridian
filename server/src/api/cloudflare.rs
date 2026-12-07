@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::routing::{get, put};
 use meridian_proto::runtime::report;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 use super::model::{
     Cloudflare, CloudflareDomain, CloudflareRemoved, CloudflareToken, CloudflareTunnel, DnsState,
@@ -16,21 +16,16 @@ use crate::cloudflare::rows::{self, TunnelRow};
 use crate::cloudflare::{self, CloudflareError, Status};
 use crate::form::FieldErrors;
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(get_cloudflare))
-        .routes(routes!(set_cloudflare_token, delete_cloudflare_token))
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/cloudflare", get(get_cloudflare))
+        .route(
+            "/api/cloudflare/token",
+            put(set_cloudflare_token).delete(delete_cloudflare_token),
+        )
 }
 
 /// The token, the tunnel, and every service's domain with its DNS record
-#[utoipa::path(
-    get,
-    path = "/api/cloudflare",
-    operation_id = "getCloudflare",
-    responses(
-        (status = 200, description = "The token, the tunnel and the domains.", body = Cloudflare),
-    )
-)]
 async fn get_cloudflare(
     State(state): State<AppState>,
     _: SignedIn,
@@ -145,15 +140,6 @@ fn value_error(message: impl Into<String>) -> ApiError {
 }
 
 /// Check the token with Cloudflare, then keep it sealed
-#[utoipa::path(
-    put,
-    path = "/api/cloudflare/token",
-    operation_id = "setCloudflareToken",
-    request_body(content = CloudflareToken, content_type = "application/json"),
-    responses(
-        (status = 204, description = "Checked and kept."),
-    )
-)]
 async fn set_cloudflare_token(
     State(state): State<AppState>,
     _: SignedIn,
@@ -198,14 +184,6 @@ fn refusal(err: &CloudflareError) -> Option<String> {
 }
 
 /// Forget the token, after deleting the tunnel and records Meridian made
-#[utoipa::path(
-    delete,
-    path = "/api/cloudflare/token",
-    operation_id = "deleteCloudflareToken",
-    responses(
-        (status = 200, description = "Forgotten; left lists what Cloudflare refused to delete.", body = CloudflareRemoved),
-    )
-)]
 async fn delete_cloudflare_token(
     State(state): State<AppState>,
     _: SignedIn,

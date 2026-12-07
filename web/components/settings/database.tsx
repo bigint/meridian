@@ -6,12 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
 import { NoValue } from "@/components/ui/text";
-import type { components } from "@/lib/api/schema";
+import type { ClickHouseHealth, PostgresHealth } from "@/lib/api/types";
 import { RetentionDialog } from "./retention";
 import { totalOf } from "./storage";
 
-type Postgres = components["schemas"]["PostgresHealth"];
-type ClickHouse = components["schemas"]["ClickHouseHealth"];
+type Postgres = PostgresHealth;
+type ClickHouse = ClickHouseHealth;
 
 const Health = ({ ready }: { ready: boolean }) => {
   if (!ready) {

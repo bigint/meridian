@@ -1,5 +1,10 @@
 import { field, Invalid } from "@/lib/api/action";
-import { api, data, done } from "@/lib/api/client";
+import { del, post, put } from "@/lib/api/client";
+import type {
+  JoinTokenCreated,
+  JoinTokenInput,
+  LocationRequest
+} from "@/lib/api/types";
 
 const coordinate = (value: string): number | null => {
   const text = value.trim();
@@ -18,12 +23,10 @@ export const locateServer = async (
   if (Number.isNaN(latitude)) errors.latitude = ["is not a number"];
   if (Number.isNaN(longitude)) errors.longitude = ["is not a number"];
   if (Object.keys(errors).length > 0) throw new Invalid(errors);
-  await done(
-    api.PUT("/api/servers/{id}/location", {
-      params: { path: { id } },
-      body: { latitude, longitude }
-    })
-  );
+  await put(`/api/servers/${id}/location`, {
+    latitude,
+    longitude
+  } satisfies LocationRequest);
 };
 
 // No control role: that server is set up with install.sh, never from here.
@@ -37,9 +40,11 @@ export const createJoinCommand = async (form: FormData) => {
   if (roles.length === 0) {
     throw new Invalid({ roles: ["pick at least one role"] });
   }
-  return data(api.POST("/api/join-tokens", { body: { roles } }));
+  return post<JoinTokenCreated>("/api/join-tokens", {
+    roles
+  } satisfies JoinTokenInput);
 };
 
 export const removeServer = (id: string): Promise<void> => {
-  return done(api.DELETE("/api/servers/{id}", { params: { path: { id } } }));
+  return del(`/api/servers/${id}`);
 };

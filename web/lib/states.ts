@@ -1,14 +1,12 @@
 import { type IconName, iconOf } from "@/components/icon";
 import { stateTone, type Tone } from "@/components/ui/tone";
-import type { components } from "@/lib/api/schema";
+import type { DeploymentStatus } from "@/lib/api/types";
 import { LABELS } from "@/lib/drift";
 import { sentenceCase } from "@/lib/text";
 
 export type Look = { tone: Tone; icon: IconName; label: string };
 
-export type DeploymentState =
-  | components["schemas"]["DeploymentStatus"]
-  | "superseded";
+export type DeploymentState = DeploymentStatus | "superseded";
 
 const DEPLOYMENT: Record<DeploymentState, Look> = {
   queued: { tone: "mute", icon: "queued", label: "Queued" },

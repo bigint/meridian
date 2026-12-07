@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Icon } from "@/components/icon";
 import { Badge } from "@/components/page";
-import type { components } from "@/lib/api/schema";
+import type { GitHubRepo } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 
-type Repo = components["schemas"]["GitHubRepo"];
+type Repo = GitHubRepo;
 
 export const RepoList = ({
   repos,

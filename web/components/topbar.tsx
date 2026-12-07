@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { Link } from "@/components/link";
 import { Button } from "@/components/ui/button";
-import { api, done } from "@/lib/api/client";
+import { del } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
 import { startOver } from "@/lib/api/query-client";
 import { usePathname } from "@/lib/navigation";
@@ -19,7 +19,7 @@ import { ThemeSwitch } from "./theme-switch";
 // Goes to sign-in even when the API can't be reached.
 const signOut = async () => {
   try {
-    await done(api.DELETE("/api/session"));
+    await del("/api/session");
   } catch {
     // The session stays valid on the API's side until it idles out.
   }

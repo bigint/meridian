@@ -1,11 +1,10 @@
 import { TimeAgo } from "@/components/page";
-import type { components } from "@/lib/api/schema";
+import type { LastDeploy, Project } from "@/lib/api/types";
 import { deploymentLook, isBusy, type Look } from "@/lib/states";
 import { shortId } from "@/lib/uuid";
 import type { ServiceSummary } from "./data";
 
-type Project = components["schemas"]["Project"];
-type Last = components["schemas"]["LastDeploy"];
+type Last = LastDeploy;
 
 export type ProjectRow = {
   project: Project;

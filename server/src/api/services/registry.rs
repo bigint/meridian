@@ -30,16 +30,6 @@ pub(super) fn credentials_in(input: RegistryCredentials) -> Result<RegistryAuth,
 }
 
 /// Keep the credentials the service's image registry takes; they apply at once
-#[utoipa::path(
-    put,
-    path = "/api/services/{id}/registry",
-    operation_id = "putServiceRegistry",
-    params(IdParams),
-    request_body = RegistryCredentials,
-    responses(
-        (status = 204, description = "Saved, for the registry of the service's image: the staged one when there is one."),
-    )
-)]
 pub(super) async fn put_service_registry(
     State(state): State<AppState>,
     _: SignedIn,
@@ -69,15 +59,6 @@ pub(super) async fn put_service_registry(
 }
 
 /// Forget the credentials the service's image registry takes; at once
-#[utoipa::path(
-    delete,
-    path = "/api/services/{id}/registry",
-    operation_id = "deleteServiceRegistry",
-    params(IdParams),
-    responses(
-        (status = 204, description = "Forgotten."),
-    )
-)]
 pub(super) async fn delete_service_registry(
     State(state): State<AppState>,
     _: SignedIn,

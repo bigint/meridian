@@ -5,7 +5,7 @@ mod watch;
 
 use meridian_proto::node;
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use ts_rs::TS;
 
 use crate::form::FieldErrors;
 
@@ -36,20 +36,20 @@ const MEMORY_MIB: std::ops::RangeInclusive<i64> = 6..=1 << 20;
 const CPU_MILLICORES: std::ops::RangeInclusive<i64> = 10..=1_000_000;
 
 /// A service's settings, as the UI edits them and a deployment keeps them.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[schema(as = ServiceSettings)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(rename = "ServiceSettings")]
 pub struct Settings {
     pub source: Source,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     pub build_command: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     pub start_command: Option<String>,
     pub port: i64,
     /// Path a new container must answer 2xx or 3xx at before it takes traffic; none waits for its port.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     pub health_path: Option<String>,
     /// Seconds a new container has to pass its health check: 1 to 600.
     pub health_timeout: i64,
@@ -57,7 +57,7 @@ pub struct Settings {
     pub auto_deploy: bool,
     /// Absolute mount path of the service's volume; with one it runs on one node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     pub volume_path: Option<String>,
     /// Memory limit per container, in MiB; 0 for none.
     pub memory_mib: i64,
@@ -65,33 +65,33 @@ pub struct Settings {
     pub cpu_millicores: i64,
     /// Gitignore-style patterns a push must change to deploy, `!` to exclude; empty is the whole root directory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional = nullable)]
     pub watch_paths: Vec<String>,
 }
 
 /// A GitHub branch Meridian builds, or an image built elsewhere; parts that don't apply are left out.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[schema(as = ServiceSource)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(rename = "ServiceSource")]
 pub struct Source {
-    #[schema(inline)]
     pub kind: SourceKind,
     /// `owner/name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     pub repo: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     pub branch: Option<String>,
     /// The directory to build in; none is the repository root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     pub root_dir: Option<String>,
     /// Relative to `root_dir`; none uses its `Dockerfile` if there is one, else Railpack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     pub dockerfile_path: Option<String>,
     /// A full image reference with a tag or a digest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[ts(optional)]
     pub image: Option<String>,
 }
 
@@ -114,7 +114,7 @@ impl Source {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum SourceKind {
     /// A GitHub branch, which Meridian builds.
@@ -124,10 +124,10 @@ pub enum SourceKind {
 }
 
 /// What Docker does when the service's container exits.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[schema(as = ServiceRestart)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(rename = "ServiceRestart")]
 pub struct Restart {
-    #[schema(value_type = crate::api::model::RestartPolicy, inline)]
+    #[ts(as = "crate::api::model::RestartPolicy")]
     pub policy: node::RestartPolicy,
     pub max_retries: i64,
 }

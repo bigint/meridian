@@ -1,8 +1,6 @@
 import { Alert } from "@/components/ui/alert";
 import { ApiError } from "@/lib/api/client";
-import type { components } from "@/lib/api/schema";
-
-type QueryError = components["schemas"]["QueryError"];
+import type { QueryError } from "@/lib/api/types";
 
 export const queryErrorOf = (error: unknown): QueryError | null => {
   if (!(error instanceof ApiError) || error.status !== 422) return null;

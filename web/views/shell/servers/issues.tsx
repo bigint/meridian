@@ -4,9 +4,9 @@ import { Badge, TimeAgo } from "@/components/page";
 import { isBehind } from "@/components/servers/versions";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import type { components } from "@/lib/api/schema";
+import type { ServerSummary } from "@/lib/api/types";
 
-type Server = components["schemas"]["ServerSummary"];
+type Server = ServerSummary;
 
 type Issue = {
   key: string;

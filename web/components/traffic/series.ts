@@ -1,6 +1,6 @@
-import type { components } from "@/lib/api/schema";
+import type { HistorySeries } from "@/lib/api/types";
 
-export type Series = components["schemas"]["HistorySeries"];
+export type Series = HistorySeries;
 type Points = Series["series"][number]["points"];
 
 export const divide = (

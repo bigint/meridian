@@ -10,7 +10,7 @@ import { buttonClass } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
 import { dotClass } from "@/components/ui/status";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { staged } from "@/lib/staged";
 import { pluralize, toSentence } from "@/lib/text";
 import { clockUtc, timeAgoInWords } from "@/lib/time";
@@ -18,7 +18,7 @@ import { shortId } from "@/lib/uuid";
 import { type Deployment, duration, kindWords, seconds } from "./deployment";
 import { NodeLinks } from "./node-links";
 
-type Service = components["schemas"]["ServiceDetail"];
+type Service = ServiceDetail;
 
 const rollbackLosses = (service: Service, to: string): string[] => {
   const lost: string[] = [];

@@ -1,29 +1,23 @@
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
+use axum::routing::get;
 
 use super::model::{IdParams, LogContainers, LogView, PlacementLogView, TrafficView};
 use super::{ApiError, AppState, Path, SignedIn};
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(service_logs))
-        .routes(routes!(service_log_containers))
-        .routes(routes!(placement_logs))
-        .routes(routes!(fleet_traffic))
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/services/{id}/logs", get(service_logs))
+        .route(
+            "/api/services/{id}/logs/containers",
+            get(service_log_containers),
+        )
+        .route("/api/placements/{id}/logs", get(placement_logs))
+        .route("/api/traffic", get(fleet_traffic))
 }
 
 /// A service's logs, merged across every server it runs on
-#[utoipa::path(
-    get,
-    path = "/api/services/{id}/logs",
-    operation_id = "serviceLogs",
-    params(IdParams),
-    responses(
-        (status = 200, description = "What the page streams, and the grant to stream it.", body = LogView),
-    )
-)]
 async fn service_logs(
     State(state): State<AppState>,
     signed_in: SignedIn,
@@ -39,15 +33,6 @@ async fn service_logs(
 }
 
 /// The containers a service's logs page streams now
-#[utoipa::path(
-    get,
-    path = "/api/services/{id}/logs/containers",
-    operation_id = "serviceLogContainers",
-    params(IdParams),
-    responses(
-        (status = 200, description = "The containers its view would name if read now.", body = LogContainers),
-    )
-)]
 async fn service_log_containers(
     State(state): State<AppState>,
     _: SignedIn,
@@ -63,15 +48,6 @@ async fn service_log_containers(
 }
 
 /// One container's logs
-#[utoipa::path(
-    get,
-    path = "/api/placements/{id}/logs",
-    operation_id = "placementLogs",
-    params(IdParams),
-    responses(
-        (status = 200, description = "What the page streams, and the grant to stream it.", body = PlacementLogView),
-    )
-)]
 async fn placement_logs(
     State(state): State<AppState>,
     signed_in: SignedIn,
@@ -87,14 +63,6 @@ async fn placement_logs(
 }
 
 /// Every service's requests at once
-#[utoipa::path(
-    get,
-    path = "/api/traffic",
-    operation_id = "fleetTraffic",
-    responses(
-        (status = 200, description = "What the page streams, and the grant to stream it.", body = TrafficView),
-    )
-)]
 async fn fleet_traffic(
     State(state): State<AppState>,
     signed_in: SignedIn,

@@ -1,5 +1,3 @@
-//! A handler's doc comment becomes its summary in `openapi.yaml`.
-
 pub mod board;
 pub mod cloudflare;
 pub mod database;
@@ -28,17 +26,14 @@ use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
-use utoipa::OpenApi as _;
-use utoipa::openapi::{InfoBuilder, OpenApi};
-use utoipa_axum::router::OpenApiRouter;
 
 pub use self::error::ApiError;
 use self::extract::{JsonBody, Path, Query, SignedIn};
 pub use self::state::AppState;
 use crate::{buildjobs, desired, ingest, join, live, telemetry, web};
 
-pub fn documented() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+fn routes() -> Router<AppState> {
+    Router::new()
         .merge(up::routes())
         .merge(session::routes())
         .merge(settings::routes())
@@ -56,10 +51,6 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .merge(domains::routes())
         .merge(cloudflare::routes())
         .merge(query::routes())
-}
-
-pub fn undocumented() -> Router<AppState> {
-    Router::new()
         .merge(live::routes())
         .merge(ingest::routes())
         .merge(join::routes())
@@ -69,17 +60,8 @@ pub fn undocumented() -> Router<AppState> {
         .merge(crate::github::routes())
 }
 
-pub fn openapi() -> OpenApi {
-    let (_, mut doc) = documented().split_for_parts();
-    doc.merge(model::ModelDoc::openapi());
-    doc.info = InfoBuilder::new().title("Meridian").version("1").build();
-    doc
-}
-
 pub fn router(state: &AppState) -> Router {
-    let (documented, _) = documented().split_for_parts();
-    let app = documented
-        .merge(undocumented())
+    let app = routes()
         // Both after every route is in: they apply to the routes so far.
         .method_not_allowed_fallback(wrong_method)
         .fallback(unrouted)

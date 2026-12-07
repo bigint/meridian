@@ -4,6 +4,6 @@
   "ignore": ["routeTree.gen.ts"],
   "ignoreDependencies": ["flagpack-core"],
   "ignoreIssues": {
-    "lib/api/schema.d.ts": ["exports", "types"]
+    "lib/api/types.ts": ["exports", "types"]
   }
 }

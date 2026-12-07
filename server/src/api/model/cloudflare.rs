@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use utoipa::ToSchema;
+use ts_rs::TS;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Tone {
     Ok,
@@ -11,7 +11,7 @@ pub enum Tone {
     Bad,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum DnsState {
     Ok,
@@ -20,43 +20,37 @@ pub enum DnsState {
     Outside,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct Cloudflare {
     pub token_set: bool,
     /// How it is doing, in a few words; null while the token isn't set.
-    #[schema(required)]
     pub status: Option<String>,
-    #[schema(required)]
     pub tone: Option<Tone>,
     pub problems: Vec<String>,
     /// The tunnel every node runs a connector of; null while Cloudflare isn't connected.
-    #[schema(required)]
     pub tunnel: Option<CloudflareTunnel>,
     /// The tunnel's <id>.cfargotunnel.com, every domain's CNAME content; null with no tunnel.
-    #[schema(required)]
     pub target: Option<String>,
     /// By name, with their DNS records as Meridian last made them.
     pub domains: Vec<CloudflareDomain>,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct CloudflareTunnel {
     /// The name Meridian gave it at Cloudflare.
     pub name: String,
     /// Such as inactive, healthy, degraded or down; null until checked.
-    #[schema(required)]
     pub status: Option<String>,
     /// How many connections the nodes' connectors hold open.
     pub connections: usize,
     /// Why the last check or make failed.
-    #[schema(required)]
     pub error: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
-    #[schema(required)]
+    #[ts(as = "Option<String>")]
     pub checked_at: Option<OffsetDateTime>,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct CloudflareDomain {
     pub name: String,
     pub service_id: Uuid,
@@ -64,23 +58,20 @@ pub struct CloudflareDomain {
     pub project_id: Uuid,
     pub project_name: String,
     /// ok, pending, problem (see dns_error), outside (no zone the token sees), or null while Cloudflare isn't connected.
-    #[schema(required)]
     pub dns: Option<DnsState>,
-    #[schema(required)]
     pub dns_error: Option<String>,
 }
 
 // No `Debug`: the value is a secret.
-#[derive(Clone, Deserialize, ToSchema)]
+#[derive(Clone, Deserialize, TS)]
 pub struct CloudflareToken {
     // A missing value is a blank one, so `{}` is refused as "can't be blank".
     #[serde(default)]
-    #[schema(required = true)]
     pub value: String,
 }
 
 // What Cloudflare refused to delete when its token was forgotten.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct CloudflareRemoved {
     pub left: Vec<String>,
 }

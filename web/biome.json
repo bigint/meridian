@@ -17,7 +17,7 @@
       "styles/**/*.css",
       "views/**/*.{ts,tsx}",
       "*.{json,ts,tsx}",
-      "!lib/api/schema.d.ts",
+      "!lib/api/types.ts",
       "!routeTree.gen.ts"
     ]
   },

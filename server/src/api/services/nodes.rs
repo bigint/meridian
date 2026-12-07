@@ -24,16 +24,6 @@ pub(super) async fn named(
 }
 
 /// Stage the nodes a service runs on; nothing moves until they are applied
-#[utoipa::path(
-    put,
-    path = "/api/services/{id}/nodes",
-    operation_id = "putServiceNodes",
-    params(IdParams),
-    request_body = ServiceNodesInput,
-    responses(
-        (status = 204, description = "Staged."),
-    )
-)]
 pub(super) async fn put_service_nodes(
     State(state): State<AppState>,
     _: SignedIn,

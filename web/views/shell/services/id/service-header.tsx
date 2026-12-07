@@ -8,11 +8,11 @@ import { NodeLinks } from "@/components/service/node-links";
 import { Button } from "@/components/ui/button";
 import { NoValue } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { pluralize } from "@/lib/text";
 import { deployLatest, redeploy } from "../changes";
 
-type Service = components["schemas"]["ServiceDetail"];
+type Service = ServiceDetail;
 
 const Origin = ({
   service,

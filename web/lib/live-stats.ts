@@ -1,14 +1,14 @@
 import { formatBytes } from "@/components/charts/format";
-import type { components } from "@/lib/api/schema";
+import type { LiveContainerStats, LiveHost, LiveStats } from "@/lib/api/types";
 import { pluralize } from "@/lib/text";
 
 export const WINDOW = 120;
 const PAUSED_AFTER = 5_000;
 export const HINT_AFTER = 15_000;
 
-export type Host = components["schemas"]["LiveHost"];
-type ContainerStats = components["schemas"]["LiveContainerStats"];
-export type Frame = components["schemas"]["LiveStats"];
+export type Host = LiveHost;
+type ContainerStats = LiveContainerStats;
+export type Frame = LiveStats;
 
 type Level = "warn" | "bad" | null;
 

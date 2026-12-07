@@ -11,7 +11,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status";
 import { NoValue } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { Deployment } from "@/lib/api/types";
 import { useIdParam } from "@/lib/navigation";
 import type { Look } from "@/lib/states";
 import { formatNumber, sentenceCase } from "@/lib/text";
@@ -38,8 +38,6 @@ const containerLook = (state: string | null): Look => {
     }
   );
 };
-
-type Deployment = components["schemas"]["Deployment"];
 
 // For containers from before Meridian recorded it: the one with its image, else the newest before it started.
 const guessBuilder = (

@@ -14,13 +14,13 @@ import {
   useAction
 } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail, ServiceSettings } from "@/lib/api/types";
 import { staged } from "@/lib/staged";
 import { pluralize, toSentence } from "@/lib/text";
 import { type Section, saveDraft } from "../../changes";
 
-type Service = components["schemas"]["ServiceDetail"];
-type Settings = components["schemas"]["ServiceSettings"];
+type Service = ServiceDetail;
+type Settings = ServiceSettings;
 
 const sectionNames: Record<Section, string[]> = {
   source: [

@@ -1,4 +1,4 @@
-import type { components } from "@/lib/api/schema";
+import type { LogSource } from "@/lib/api/types";
 import { PLAIN, parseAnsi, type Segment } from "@/lib/logs/ansi";
 import type { Batch, Notice } from "@/lib/logs/book";
 import { lowerOf } from "@/lib/logs/highlight";
@@ -10,8 +10,6 @@ import {
 import { lineIdentity, stamp } from "@/lib/logs/time";
 import { pluralize } from "@/lib/text";
 import { isLevel, type Level, levelOf } from "./levels";
-
-type LogSource = components["schemas"]["LogSource"];
 
 export type Origin = {
   key: string;

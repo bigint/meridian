@@ -1,28 +1,52 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { nearestCloudflareLocation } from "../cloudflare-locations";
-import { api, data } from "./client";
-import type { components, paths } from "./schema";
+import { get, post } from "./client";
+import type {
+  BoardPage,
+  BuildLog,
+  Cloudflare,
+  Database,
+  DeploymentList,
+  FirstRunState,
+  GetBoardParams,
+  GetMapParams,
+  GitHubBranchList,
+  GitHubInstallationList,
+  GitHubRepoList,
+  GitHubStatus,
+  HistorySeries,
+  HistorySeriesParams,
+  HistorySummary,
+  HistorySummaryParams,
+  HistoryTop,
+  HistoryTopParams,
+  JumpResults,
+  ListRecentDeploymentsParams,
+  LogContainers,
+  LogView,
+  PlacementLogView,
+  ProjectDetail,
+  ProjectLinks,
+  ProjectList,
+  QueryRequest,
+  QueryResult,
+  RecentDeploymentList,
+  ServerDetail,
+  ServerList,
+  ServiceDetail,
+  SessionInfo,
+  Settings,
+  TrafficView,
+  Variables,
+  WorldMap
+} from "./types";
 
-type QueryOf<P extends keyof paths> = paths[P] extends {
-  get: { parameters: { query?: infer Q } };
-}
-  ? NonNullable<Q>
-  : never;
+export type { QueryResult };
 
-type BoardQuery = QueryOf<"/api/board">;
-type MapQuery = QueryOf<"/api/map">;
-type HistorySeriesQuery = QueryOf<"/api/history/series">;
-type HistorySummaryQuery = QueryOf<"/api/history/summary">;
-type HistoryTopQuery = QueryOf<"/api/history/top">;
-type RecentDeploymentsQuery = QueryOf<"/api/deployments">;
-type QueryRequest = components["schemas"]["QueryRequest"];
 export type QueryFilters = Omit<
   QueryRequest,
   "from" | "to" | "before" | "limit" | "histogram"
 >;
-export type QueryResult = components["schemas"]["QueryResult"];
-type TrafficView = components["schemas"]["TrafficView"];
-type WorldMap = components["schemas"]["WorldMap"];
 
 // A place with no city or region label is named after the nearest city.
 const namePlaces = (map: WorldMap): WorldMap => ({
@@ -37,8 +61,6 @@ const namePlaces = (map: WorldMap): WorldMap => ({
         }
   )
 });
-
-const path = (id: string) => ({ params: { path: { id } } });
 
 // Refetching restarts the viewer with an empty book, so it is read once per page open and live refresh skips it.
 const stream = {
@@ -62,73 +84,71 @@ export const queries = {
   session: () =>
     queryOptions({
       queryKey: ["session"],
-      queryFn: () => data(api.GET("/api/session"))
+      queryFn: () => get<SessionInfo>("/api/session")
     }),
   // A miss isn't retried: the next key asks anew.
   jump: (q: string) =>
     queryOptions({
       queryKey: ["jump", q],
-      queryFn: () => data(api.GET("/api/jump", { params: { query: { q } } })),
+      queryFn: () => get<JumpResults>("/api/jump", { q }),
       retry: false,
       staleTime: 30_000
     }),
   firstRun: () =>
     queryOptions({
       queryKey: ["setup"],
-      queryFn: () => data(api.GET("/api/setup")),
+      queryFn: () => get<FirstRunState>("/api/setup"),
       staleTime: 0
     }),
-  board: (query: BoardQuery) =>
+  board: (query: GetBoardParams) =>
     queryOptions({
       queryKey: ["board", query],
       placeholderData: keepPreviousData,
-      queryFn: () => data(api.GET("/api/board", { params: { query } }))
+      queryFn: () => get<BoardPage>("/api/board", query)
     }),
-  map: (query: MapQuery) =>
+  map: (query: GetMapParams) =>
     queryOptions({
       queryKey: ["map", query],
       placeholderData: keepPreviousData,
-      queryFn: () =>
-        data(api.GET("/api/map", { params: { query } })).then(namePlaces)
+      queryFn: () => get<WorldMap>("/api/map", query).then(namePlaces)
     }),
   projects: () =>
     queryOptions({
       queryKey: ["projects"],
-      queryFn: () => data(api.GET("/api/projects"))
+      queryFn: () => get<ProjectList>("/api/projects")
     }),
   project: (id: string) =>
     queryOptions({
       queryKey: ["projects", id],
-      queryFn: () => data(api.GET("/api/projects/{id}", path(id)))
+      queryFn: () => get<ProjectDetail>(`/api/projects/${id}`)
     }),
   projectLinks: (id: string) =>
     queryOptions({
       queryKey: ["projects", id, "links"],
-      queryFn: () => data(api.GET("/api/projects/{id}/links", path(id)))
+      queryFn: () => get<ProjectLinks>(`/api/projects/${id}/links`)
     }),
   service: (id: string) =>
     queryOptions({
       queryKey: ["services", id],
-      queryFn: () => data(api.GET("/api/services/{id}", path(id)))
+      queryFn: () => get<ServiceDetail>(`/api/services/${id}`)
     }),
   deployments: (serviceId: string) =>
     queryOptions({
       queryKey: ["services", serviceId, "deployments"],
       queryFn: () =>
-        data(api.GET("/api/services/{id}/deployments", path(serviceId)))
+        get<DeploymentList>(`/api/services/${serviceId}/deployments`)
     }),
   // Each read decrypts every value, so live refresh skips it.
   variables: (serviceId: string) =>
     queryOptions({
       queryKey: ["services", serviceId, "variables"],
-      queryFn: () =>
-        data(api.GET("/api/services/{id}/variables", path(serviceId))),
+      queryFn: () => get<Variables>(`/api/services/${serviceId}/variables`),
       meta: { history: true }
     }),
   serviceLogs: (serviceId: string) =>
     queryOptions({
       queryKey: ["services", serviceId, "logs"],
-      queryFn: () => data(api.GET("/api/services/{id}/logs", path(serviceId))),
+      queryFn: () => get<LogView>(`/api/services/${serviceId}/logs`),
       ...stream
     }),
   // No grant, so live refresh keeps it current.
@@ -136,21 +156,21 @@ export const queries = {
     queryOptions({
       queryKey: ["services", serviceId, "log-containers"],
       queryFn: () =>
-        data(
-          api.GET("/api/services/{id}/logs/containers", path(serviceId))
-        ).then((r) => r.ids)
+        get<LogContainers>(`/api/services/${serviceId}/logs/containers`).then(
+          (r) => r.ids
+        )
     }),
   placementLogs: (id: string) =>
     queryOptions({
       queryKey: ["placements", id, "logs"],
-      queryFn: () => data(api.GET("/api/placements/{id}/logs", path(id))),
+      queryFn: () => get<PlacementLogView>(`/api/placements/${id}/logs`),
       ...stream
     }),
   // No read says which proxies run, so poll every 5 s until one reports.
   traffic: () =>
     queryOptions({
       queryKey: ["traffic"],
-      queryFn: () => data(api.GET("/api/traffic")),
+      queryFn: () => get<TrafficView>("/api/traffic"),
       ...stream,
       refetchInterval: (query: { state: { data?: TrafficView } }) =>
         query.state.data?.sources.length === 0 ? 5_000 : false
@@ -158,46 +178,45 @@ export const queries = {
   buildLog: (deploymentId: string) =>
     queryOptions({
       queryKey: ["deployments", deploymentId, "build-log"],
-      queryFn: () =>
-        data(api.GET("/api/deployments/{id}/build-log", path(deploymentId)))
+      queryFn: () => get<BuildLog>(`/api/deployments/${deploymentId}/build-log`)
     }),
   servers: () =>
     queryOptions({
       queryKey: ["servers"],
-      queryFn: () => data(api.GET("/api/servers"))
+      queryFn: () => get<ServerList>("/api/servers")
     }),
   server: (id: string) =>
     queryOptions({
       queryKey: ["servers", id],
-      queryFn: () => data(api.GET("/api/servers/{id}", path(id)))
+      queryFn: () => get<ServerDetail>(`/api/servers/${id}`)
     }),
   settings: () =>
     queryOptions({
       queryKey: ["settings"],
-      queryFn: () => data(api.GET("/api/settings"))
+      queryFn: () => get<Settings>("/api/settings")
     }),
   github: () =>
     queryOptions({
       queryKey: ["github"],
-      queryFn: () => data(api.GET("/api/github"))
+      queryFn: () => get<GitHubStatus>("/api/github")
     }),
   cloudflare: () =>
     queryOptions({
       queryKey: ["cloudflare"],
-      queryFn: () => data(api.GET("/api/cloudflare"))
+      queryFn: () => get<Cloudflare>("/api/cloudflare")
     }),
   // Its refusal is shown, not retried.
   githubInstallations: () =>
     queryOptions({
       queryKey: ["github", "installations"],
-      queryFn: () => data(api.GET("/api/github/installations")),
+      queryFn: () => get<GitHubInstallationList>("/api/github/installations"),
       retry: false
     }),
   // GitHub's refusal is shown, not retried.
   githubRepos: () =>
     queryOptions({
       queryKey: ["github", "repos"],
-      queryFn: () => data(api.GET("/api/github/repos")),
+      queryFn: () => get<GitHubRepoList>("/api/github/repos"),
       retry: false
     }),
   // The default branch is offered anyway, so a failure only shortens the list.
@@ -206,52 +225,48 @@ export const queries = {
       queryKey: ["github", "branches", repo],
       queryFn: async () => {
         const [owner = "", name = ""] = repo.split("/");
-        const { branches } = await data(
-          api.GET("/api/github/repos/{owner}/{repo}/branches", {
-            params: { path: { owner, repo: name } }
-          })
+        const { branches } = await get<GitHubBranchList>(
+          `/api/github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches`
         );
         return branches;
       },
       enabled: /^[^/]+\/[^/]+$/.test(repo),
       retry: false
     }),
-  historySeries: (query: HistorySeriesQuery) =>
+  historySeries: (query: HistorySeriesParams) =>
     queryOptions({
       queryKey: ["history", "series", query],
       placeholderData: keepPreviousData,
-      queryFn: () =>
-        data(api.GET("/api/history/series", { params: { query } })),
+      queryFn: () => get<HistorySeries>("/api/history/series", query),
       ...polled
     }),
-  historySummary: (query: HistorySummaryQuery) =>
+  historySummary: (query: HistorySummaryParams) =>
     queryOptions({
       queryKey: ["history", "summary", query],
       placeholderData: keepPreviousData,
-      queryFn: () =>
-        data(api.GET("/api/history/summary", { params: { query } })),
+      queryFn: () => get<HistorySummary>("/api/history/summary", query),
       ...polled
     }),
-  historyTop: (query: HistoryTopQuery) =>
+  historyTop: (query: HistoryTopParams) =>
     queryOptions({
       queryKey: ["history", "top", query],
       placeholderData: keepPreviousData,
-      queryFn: () => data(api.GET("/api/history/top", { params: { query } })),
+      queryFn: () => get<HistoryTop>("/api/history/top", query),
       ...polled
     }),
   // The table stats cost ClickHouse queries, so it polls every 15 s instead of live refresh.
   database: () =>
     queryOptions({
       queryKey: ["database"],
-      queryFn: () => data(api.GET("/api/database")),
+      queryFn: () => get<Database>("/api/database"),
       meta: { history: true },
       refetchInterval: 15_000
     }),
-  recentDeployments: (query: RecentDeploymentsQuery) =>
+  recentDeployments: (query: ListRecentDeploymentsParams) =>
     queryOptions({
       queryKey: ["deployments", query],
       placeholderData: keepPreviousData,
-      queryFn: () => data(api.GET("/api/deployments", { params: { query } }))
+      queryFn: () => get<RecentDeploymentList>("/api/deployments", query)
     }),
   // Never retried; 422 and 503 bodies stay in the ApiError.
   runQuery: (projectId: string | null, body: QueryRequest) =>
@@ -259,10 +274,11 @@ export const queries = {
       queryKey: ["history", "query", projectId, body],
       placeholderData: keepPreviousData,
       queryFn: () =>
-        data(
+        post<QueryResult>(
           projectId === null
-            ? api.POST("/api/query", { body })
-            : api.POST("/api/projects/{id}/query", { ...path(projectId), body })
+            ? "/api/query"
+            : `/api/projects/${projectId}/query`,
+          body
         ),
       ...history
     })

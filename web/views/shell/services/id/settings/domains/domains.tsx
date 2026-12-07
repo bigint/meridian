@@ -9,12 +9,12 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { CloudflareDomain, ServiceDetail } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { addDomain, removeDomain } from "../../../changes";
 
-type Service = components["schemas"]["ServiceDetail"];
-type Dns = components["schemas"]["CloudflareDomain"]["dns"];
+type Service = ServiceDetail;
+type Dns = CloudflareDomain["dns"];
 
 const DomainRow = ({
   serviceId,

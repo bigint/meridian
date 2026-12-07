@@ -1,12 +1,12 @@
-import { api, done } from "./client";
-import type { components } from "./schema";
+import { del, put } from "./client";
+import type { DeleteHistoryInput, RetentionInput } from "./types";
 
-type Retention = components["schemas"]["RetentionInput"];
+type Retention = RetentionInput;
 
 export const putRetention = (body: Retention): Promise<void> => {
-  return done(api.PUT("/api/database/retention", { body }));
+  return put("/api/database/retention", body satisfies RetentionInput);
 };
 
 export const deleteHistory = (confirm: string): Promise<void> => {
-  return done(api.DELETE("/api/database/history", { body: { confirm } }));
+  return del("/api/database/history", { confirm } satisfies DeleteHistoryInput);
 };

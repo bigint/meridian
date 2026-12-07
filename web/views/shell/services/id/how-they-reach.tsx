@@ -3,10 +3,10 @@ import { Link } from "@/components/link";
 import { Badge, TimeAgo } from "@/components/page";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { shortId } from "@/lib/uuid";
 
-type Service = components["schemas"]["ServiceDetail"];
+type Service = ServiceDetail;
 
 export const HowTheyReach = ({
   service,

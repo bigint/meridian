@@ -8,9 +8,9 @@ import { ChartGrid } from "@/components/charts/stat-tile";
 import { useFleetHour } from "@/components/overview/fleet-now";
 import { fleetHost, shortNames } from "@/components/servers/stats";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { ServerSummary } from "@/lib/api/types";
 
-type Server = components["schemas"]["ServerSummary"];
+type Server = ServerSummary;
 
 export const useFleetLoadRead = (range: Range) => {
   return useQuery(

@@ -10,15 +10,6 @@ use crate::service::{self, valid_variable_name};
 use crate::store;
 
 /// The service's variables, with their values
-#[utoipa::path(
-    get,
-    path = "/api/services/{id}/variables",
-    operation_id = "getServiceVariables",
-    params(IdParams),
-    responses(
-        (status = 200, description = "The variables.", body = Variables),
-    )
-)]
 pub(super) async fn get_service_variables(
     State(state): State<AppState>,
     Path(IdParams { id }): Path<IdParams>,
@@ -36,16 +27,6 @@ pub(super) async fn get_service_variables(
 }
 
 /// Replace the service's variables; they deploy with the next apply
-#[utoipa::path(
-    put,
-    path = "/api/services/{id}/variables",
-    operation_id = "putServiceVariables",
-    params(IdParams),
-    request_body = Variables,
-    responses(
-        (status = 204, description = "Saved."),
-    )
-)]
 pub(super) async fn put_service_variables(
     State(state): State<AppState>,
     _: SignedIn,

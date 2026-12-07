@@ -6,11 +6,11 @@ import { useFleetHourRead } from "@/components/overview/fleet-now";
 import { fleetHost } from "@/components/servers/stats";
 import { NoValue } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { ServerSummary } from "@/lib/api/types";
 import { pluralize } from "@/lib/text";
 import { useServersNow } from "./use-fleet";
 
-type Server = components["schemas"]["ServerSummary"];
+type Server = ServerSummary;
 
 type Agents = {
   release: string | null;

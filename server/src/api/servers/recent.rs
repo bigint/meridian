@@ -35,15 +35,6 @@ struct Row {
 }
 
 /// The newest deployments fleet-wide, with their service and project
-#[utoipa::path(
-    get,
-    path = "/api/deployments",
-    operation_id = "listRecentDeployments",
-    params(ListRecentDeploymentsParams),
-    responses(
-        (status = 200, description = "The deployments, newest first.", body = RecentDeploymentList),
-    )
-)]
 pub(super) async fn list_recent_deployments(
     State(state): State<AppState>,
     Query(params): Query<ListRecentDeploymentsParams>,

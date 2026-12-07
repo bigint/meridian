@@ -2,13 +2,13 @@ use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
 
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::routing::{get, put};
 use meridian_proto::agent::telemetry::{SourceHealth, Table};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 use super::board::server_board_json;
 use super::model::{
@@ -22,23 +22,15 @@ use crate::{join, servers, store};
 
 pub mod recent;
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(list_servers))
-        .routes(routes!(get_server))
-        .routes(routes!(update_server_location))
-        .routes(routes!(recent::list_recent_deployments))
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/servers", get(list_servers))
+        .route("/api/servers/{id}", get(get_server))
+        .route("/api/servers/{id}/location", put(update_server_location))
+        .route("/api/deployments", get(recent::list_recent_deployments))
 }
 
 /// Every server, by name
-#[utoipa::path(
-    get,
-    path = "/api/servers",
-    operation_id = "listServers",
-    responses(
-        (status = 200, description = "The servers.", body = ServerList),
-    )
-)]
 async fn list_servers(State(state): State<AppState>) -> Result<Json<ServerList>, ApiError> {
     let mut db = state.store.read().begin().await?;
     let fleet = Fleet::load(&mut db, store::now()).await?;
@@ -47,15 +39,6 @@ async fn list_servers(State(state): State<AppState>) -> Result<Json<ServerList>,
 }
 
 /// One server, what runs on it, and its cells
-#[utoipa::path(
-    get,
-    path = "/api/servers/{id}",
-    operation_id = "getServer",
-    params(IdParams),
-    responses(
-        (status = 200, description = "The server.", body = ServerDetail),
-    )
-)]
 async fn get_server(
     State(state): State<AppState>,
     Path(IdParams { id }): Path<IdParams>,
@@ -165,16 +148,6 @@ struct PlacementRow {
 }
 
 /// Place a server on the map; null latitude and longitude take it off
-#[utoipa::path(
-    put,
-    path = "/api/servers/{id}/location",
-    operation_id = "updateServerLocation",
-    params(IdParams),
-    request_body = LocationRequest,
-    responses(
-        (status = 204, description = "Saved."),
-    )
-)]
 async fn update_server_location(
     State(state): State<AppState>,
     _: SignedIn,

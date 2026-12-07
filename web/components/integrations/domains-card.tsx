@@ -5,9 +5,9 @@ import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { NoValue } from "@/components/ui/text";
 import type { Tone } from "@/components/ui/tone";
-import type { components } from "@/lib/api/schema";
+import type { CloudflareDomain } from "@/lib/api/types";
 
-type Domain = components["schemas"]["CloudflareDomain"];
+type Domain = CloudflareDomain;
 
 const dnsLook: Record<
   NonNullable<Domain["dns"]>,

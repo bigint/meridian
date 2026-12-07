@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { LivePill, type LiveTone } from "@/components/ui/live-pill";
 import { ApiError, isStatus } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { TrafficView } from "@/lib/api/types";
 import { MAX_ROWS } from "@/lib/logs/tail";
 import { clockSeconds } from "@/lib/time";
 import { shortId } from "@/lib/uuid";
@@ -16,8 +16,6 @@ import { type Class, classOf, type Request } from "./requests";
 import { RequestsTable } from "./requests-table";
 import { RequestsToolbar } from "./requests-toolbar";
 import { useRequests } from "./use-requests";
-
-type TrafficView = components["schemas"]["TrafficView"];
 
 const problemOf = (error: unknown): string | null => {
   return isStatus(error, 422) && error instanceof ApiError

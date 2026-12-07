@@ -5,10 +5,10 @@ import { Link } from "@/components/link";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { ServerSummary } from "@/lib/api/types";
 import { formatNumber } from "@/lib/text";
 
-type Server = components["schemas"]["ServerSummary"];
+type Server = ServerSummary;
 
 const NAMED = 3;
 

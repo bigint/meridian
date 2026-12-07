@@ -7,11 +7,11 @@ mod registry;
 mod service;
 mod variables;
 
+use axum::Router;
 use axum::http::StatusCode;
+use axum::routing::{get, patch, post, put};
 use meridian_proto::node::RegistryAuth;
 use meridian_proto::runtime::report;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::{ApiError, AppState};
@@ -21,32 +21,59 @@ use crate::placement;
 use crate::registry::{self as registries, RegistryError, RegistryErrorKind};
 use crate::service::{Source, credentials};
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(service::create_service))
-        .routes(routes!(service::get_service, service::delete_service))
-        .routes(routes!(
-            draft::update_service_draft,
-            draft::discard_service_draft
-        ))
-        .routes(routes!(deploy::apply_service))
-        .routes(routes!(deploy::redeploy_service))
-        .routes(routes!(deploy::deploy_latest_service))
-        .routes(routes!(
-            variables::get_service_variables,
-            variables::put_service_variables
-        ))
-        .routes(routes!(
-            registry::put_service_registry,
-            registry::delete_service_registry
-        ))
-        .routes(routes!(history::list_service_deployments))
-        .routes(routes!(deploy::set_service_auto_deploy))
-        .routes(routes!(nodes::put_service_nodes))
-        .routes(routes!(deploy::rollback_deployment))
-        .routes(routes!(deploy::cancel_deployment))
-        .routes(routes!(deploy::retry_deployment))
-        .routes(routes!(history::get_build_log))
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/projects/{id}/services", post(service::create_service))
+        .route(
+            "/api/services/{id}",
+            get(service::get_service).delete(service::delete_service),
+        )
+        .route(
+            "/api/services/{id}/draft",
+            patch(draft::update_service_draft).delete(draft::discard_service_draft),
+        )
+        .route("/api/services/{id}/apply", post(deploy::apply_service))
+        .route(
+            "/api/services/{id}/redeploy",
+            post(deploy::redeploy_service),
+        )
+        .route(
+            "/api/services/{id}/deploy-latest",
+            post(deploy::deploy_latest_service),
+        )
+        .route(
+            "/api/services/{id}/variables",
+            get(variables::get_service_variables).put(variables::put_service_variables),
+        )
+        .route(
+            "/api/services/{id}/registry",
+            put(registry::put_service_registry).delete(registry::delete_service_registry),
+        )
+        .route(
+            "/api/services/{id}/deployments",
+            get(history::list_service_deployments),
+        )
+        .route(
+            "/api/services/{id}/auto-deploy",
+            post(deploy::set_service_auto_deploy),
+        )
+        .route("/api/services/{id}/nodes", put(nodes::put_service_nodes))
+        .route(
+            "/api/deployments/{id}/rollback",
+            post(deploy::rollback_deployment),
+        )
+        .route(
+            "/api/deployments/{id}/cancel",
+            post(deploy::cancel_deployment),
+        )
+        .route(
+            "/api/deployments/{id}/retry",
+            post(deploy::retry_deployment),
+        )
+        .route(
+            "/api/deployments/{id}/build-log",
+            get(history::get_build_log),
+        )
 }
 
 pub(super) const MSG_BAD_NAME: &str =

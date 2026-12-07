@@ -5,16 +5,16 @@ import { badgeClass } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { CardHeader } from "@/components/ui/card";
 import type { Tone } from "@/components/ui/tone";
-import type { components } from "@/lib/api/schema";
+import type {
+  AttentionItem,
+  Board,
+  BoardServer,
+  BoardService
+} from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
 import { clockUtc } from "@/lib/time";
 import { shortId } from "@/lib/uuid";
-
-type Board = components["schemas"]["Board"];
-type BoardService = components["schemas"]["BoardService"];
-type BoardServer = components["schemas"]["BoardServer"];
-type AttentionItem = components["schemas"]["AttentionItem"];
 
 const silentFor = (from: Date, now: Date): string => {
   const s = Math.max(Math.round((now.getTime() - from.getTime()) / 1000), 0);

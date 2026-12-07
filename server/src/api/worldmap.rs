@@ -1,7 +1,7 @@
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
+use axum::routing::get;
 
 use super::board::{echo, label_filters};
 use super::model::{GetMapParams, MapHub, MapPath, MapSite, NamedRef, WorldMap};
@@ -11,20 +11,11 @@ use crate::store;
 
 const HUB_NAME: &str = "Meridian";
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(get_map))
+pub fn routes() -> Router<AppState> {
+    Router::new().route("/api/map", get(get_map))
 }
 
 /// Servers on a world map, from what Meridian already knows
-#[utoipa::path(
-    get,
-    path = "/api/map",
-    operation_id = "getMap",
-    params(GetMapParams),
-    responses(
-        (status = 200, description = "The map.", body = WorldMap),
-    )
-)]
 async fn get_map(
     State(state): State<AppState>,
     Query(params): Query<GetMapParams>,

@@ -8,7 +8,7 @@ import { Pending, settled } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { type PathTab, PathTabs } from "@/components/ui/path-tabs";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { ProjectDetail } from "@/lib/api/types";
 import { useIdParam } from "@/lib/navigation";
 import { pluralize } from "@/lib/text";
 import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
@@ -16,7 +16,7 @@ import { healthOf } from "./data";
 import { HealthBadge } from "./parts";
 import { placesOf, serversIn } from "./where";
 
-type Project = components["schemas"]["ProjectDetail"];
+type Project = ProjectDetail;
 
 const ProjectContext = createContext<Project | null>(null);
 

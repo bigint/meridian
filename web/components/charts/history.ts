@@ -1,4 +1,10 @@
-import type { components } from "@/lib/api/schema";
+import type {
+  HistoryLine,
+  HistoryPoint,
+  HistorySeries,
+  HistorySummary,
+  HistoryTile
+} from "@/lib/api/types";
 import type { ChartSeries } from "./chart";
 import {
   type Better,
@@ -8,11 +14,13 @@ import {
   type Unit
 } from "./format";
 
-export type HistorySeries = components["schemas"]["HistorySeries"];
-export type HistoryLine = components["schemas"]["HistoryLine"];
-export type HistorySummary = components["schemas"]["HistorySummary"];
-export type HistoryTile = components["schemas"]["HistoryTile"];
-export type HistoryPoint = components["schemas"]["HistoryPoint"];
+export type {
+  HistoryLine,
+  HistoryPoint,
+  HistorySeries,
+  HistorySummary,
+  HistoryTile
+};
 
 export const lineOf = (
   data: HistorySeries | undefined,
@@ -90,10 +98,10 @@ export const statusSeries = (data: HistorySeries): ChartSeries[] => {
   const e5 = lineOf(data, "errors_5xx");
   if (!all) return [];
   const at = (line: HistoryLine | undefined) =>
-    new Map((line?.points ?? []).map((p) => [p[0] ?? null, p[1] ?? 0]));
+    new Map((line?.points ?? []).map(([t, v]) => [t, v ?? 0]));
   const four = at(e4);
   const five = at(e5);
-  const rest: HistoryPoint[] = all.points.map(([t = null, v]) => [
+  const rest: HistoryPoint[] = all.points.map(([t, v]) => [
     t,
     v == null ? null : Math.max(0, v - (four.get(t) ?? 0) - (five.get(t) ?? 0))
   ]);

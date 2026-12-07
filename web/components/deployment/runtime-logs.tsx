@@ -6,7 +6,7 @@ import { Spinner, settled } from "@/components/pending";
 import type { Deployment } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
-import type { components } from "@/lib/api/schema";
+import type { LogView } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { formatNumber, pluralize } from "@/lib/text";
 import { shortId } from "@/lib/uuid";
@@ -14,8 +14,6 @@ import { RuntimeControls } from "./runtime-controls";
 import { RuntimeLevels } from "./runtime-levels";
 import { RuntimeRows } from "./runtime-rows";
 import { SPANS, useRuntimeLines } from "./use-runtime-lines";
-
-type LogView = components["schemas"]["LogView"];
 
 export const RuntimeLogs = ({
   d,

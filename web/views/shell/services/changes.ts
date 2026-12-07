@@ -1,11 +1,19 @@
 import { field, Invalid } from "@/lib/api/action";
-import { ApiError, api, data, done } from "@/lib/api/client";
-import type { components } from "@/lib/api/schema";
+import { call, del, get, patch, post, put } from "@/lib/api/client";
+import type {
+  Created,
+  DomainInput,
+  DraftInput,
+  RegistryCredentials,
+  ServiceDetail,
+  ServiceNodesInput,
+  ServiceRestart,
+  ServiceSettings,
+  Variables
+} from "@/lib/api/types";
 
-type Settings = components["schemas"]["ServiceSettings"];
-type Policy = components["schemas"]["ServiceRestart"]["policy"];
-
-const at = (id: string) => ({ params: { path: { id } } });
+type Settings = ServiceSettings;
+type Policy = ServiceRestart["policy"];
 
 // A section's form sends only its own fields, so saving one never undoes another's.
 const sections = ["source", "build", "networking", "deploy"] as const;
@@ -103,51 +111,44 @@ export const saveDraft = async (id: string, form: FormData): Promise<void> => {
   const raw = field(form, "section");
   const section = sections.find((s) => s === raw);
   if (!section) throw new Error(`No settings section ${raw}`);
-  const current = await data(api.GET("/api/services/{id}", at(id)));
+  const current = await get<ServiceDetail>(`/api/services/${id}`);
   const settings = edited(current.draft ?? current.settings, section, form);
   if (!("source" in settings)) throw new Invalid(settings);
-  await done(
-    api.PATCH("/api/services/{id}/draft", {
-      ...at(id),
-      body: { settings: settings as Settings }
-    })
-  );
+  await patch(`/api/services/${id}/draft`, {
+    settings: settings as Settings
+  } satisfies DraftInput);
 };
 
 export const discardDraft = (id: string): Promise<void> => {
-  return done(api.DELETE("/api/services/{id}/draft", at(id)));
+  return del(`/api/services/${id}/draft`);
 };
 
 export const applyChanges = (id: string) => {
-  return data(api.POST("/api/services/{id}/apply", at(id)));
+  return post<Created>(`/api/services/${id}/apply`);
 };
 
 export const redeploy = (id: string) => {
-  return data(api.POST("/api/services/{id}/redeploy", at(id)));
+  return post<Created>(`/api/services/${id}/redeploy`);
 };
 
 export const deployLatest = async (id: string) => {
-  const {
-    data: deployment,
-    error,
-    response
-  } = await api.POST("/api/services/{id}/deploy-latest", at(id));
-  if (!response.ok || deployment === undefined) {
-    throw new ApiError(response.status, error);
-  }
-  return { deployment, started: response.status === 201 };
+  const { data: deployment, status } = await call<Created>(
+    "POST",
+    `/api/services/${id}/deploy-latest`
+  );
+  return { deployment, started: status === 201 };
 };
 
 export const retryDeployment = (id: string) => {
-  return data(api.POST("/api/deployments/{id}/retry", at(id)));
+  return post<Created>(`/api/deployments/${id}/retry`);
 };
 
 export const rollback = (id: string) => {
-  return data(api.POST("/api/deployments/{id}/rollback", at(id)));
+  return post<Created>(`/api/deployments/${id}/rollback`);
 };
 
 export const cancelDeployment = (id: string): Promise<void> => {
-  return done(api.POST("/api/deployments/{id}/cancel", at(id)));
+  return post(`/api/deployments/${id}/cancel`);
 };
 
 export const setServiceNodes = (id: string, form: FormData): Promise<void> => {
@@ -155,16 +156,13 @@ export const setServiceNodes = (id: string, form: FormData): Promise<void> => {
   if (nodeIds.length === 0) {
     throw new Invalid({ node_ids: ["Pick at least one node."] });
   }
-  return done(
-    api.PUT("/api/services/{id}/nodes", {
-      ...at(id),
-      body: { node_ids: nodeIds }
-    })
-  );
+  return put(`/api/services/${id}/nodes`, {
+    node_ids: nodeIds
+  } satisfies ServiceNodesInput);
 };
 
 export const resumeAutoDeploy = (id: string): Promise<void> => {
-  return done(api.POST("/api/services/{id}/auto-deploy", at(id)));
+  return post(`/api/services/${id}/auto-deploy`);
 };
 
 export const saveVariables = (id: string, form: FormData): Promise<void> => {
@@ -176,9 +174,7 @@ export const saveVariables = (id: string, form: FormData): Promise<void> => {
     if (typeof name !== "string" || name.trim() === "") return;
     vars[name.trim()] = typeof value === "string" ? value : "";
   });
-  return done(
-    api.PUT("/api/services/{id}/variables", { ...at(id), body: { vars } })
-  );
+  return put(`/api/services/${id}/variables`, { vars } satisfies Variables);
 };
 
 export const saveRegistry = async (id: string, form: FormData) => {
@@ -188,37 +184,26 @@ export const saveRegistry = async (id: string, form: FormData) => {
   if (username === "") missing.username = ["is required"];
   if (password === "") missing.password = ["is required"];
   if (Object.keys(missing).length > 0) throw new Invalid(missing);
-  await done(
-    api.PUT("/api/services/{id}/registry", {
-      ...at(id),
-      body: { username, password }
-    })
-  );
+  await put(`/api/services/${id}/registry`, {
+    username,
+    password
+  } satisfies RegistryCredentials);
 };
 
 export const removeRegistry = (id: string): Promise<void> => {
-  return done(api.DELETE("/api/services/{id}/registry", at(id)));
+  return del(`/api/services/${id}/registry`);
 };
 
 export const deleteService = (id: string): Promise<void> => {
-  return done(api.DELETE("/api/services/{id}", at(id)));
+  return del(`/api/services/${id}`);
 };
 
 export const addDomain = async (id: string, form: FormData): Promise<void> => {
   const name = field(form, "name").trim();
   if (name === "") throw new Invalid({ name: ["can't be blank"] });
-  await done(
-    api.POST("/api/services/{id}/domains", {
-      params: { path: { id } },
-      body: { name }
-    })
-  );
+  await post(`/api/services/${id}/domains`, { name } satisfies DomainInput);
 };
 
 export const removeDomain = (id: string, name: string): Promise<void> => {
-  return done(
-    api.DELETE("/api/services/{id}/domains/{name}", {
-      params: { path: { id, name } }
-    })
-  );
+  return del(`/api/services/${id}/domains/${encodeURIComponent(name)}`);
 };

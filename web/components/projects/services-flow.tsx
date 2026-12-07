@@ -2,16 +2,14 @@ import { Flag } from "@/components/flag";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { Truncate } from "@/components/ui/text";
-import type { components } from "@/lib/api/schema";
+import type { BoardCell, Deployment, ServiceLink } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { deploymentLook, isBusy } from "@/lib/states";
 import type { ServiceSummary } from "./data";
 import { StateMark, serviceIcon } from "./service-parts";
 import { groupByPlace, type Place, troubled } from "./where";
 
-type ServiceLink = components["schemas"]["ServiceLink"];
-type Deployment = components["schemas"]["Deployment"];
-type Cell = components["schemas"]["BoardCell"];
+type Cell = BoardCell;
 
 export type ServiceRow = {
   service: ServiceSummary;

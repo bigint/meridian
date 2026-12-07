@@ -1,5 +1,5 @@
 import type { Tone } from "@/components/ui/tone";
-import type { components } from "@/lib/api/schema";
+import type { ServiceSummary } from "@/lib/api/types";
 import {
   type DeploymentState,
   isBusy,
@@ -8,7 +8,7 @@ import {
 } from "@/lib/states";
 import { pluralize } from "@/lib/text";
 
-export type ServiceSummary = components["schemas"]["ServiceSummary"];
+export type { ServiceSummary };
 
 export const healthOf = (
   services: readonly Pick<ServiceSummary, "name" | "status">[]

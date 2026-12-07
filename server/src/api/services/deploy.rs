@@ -19,15 +19,6 @@ fn made(d: &deployments::Deployment) -> Response {
 }
 
 /// Deploy the staged changes; a build when they need one
-#[utoipa::path(
-    post,
-    path = "/api/services/{id}/apply",
-    operation_id = "applyService",
-    params(IdParams),
-    responses(
-        (status = 201, description = "Deploying.", body = Created),
-    )
-)]
 pub(super) async fn apply_service(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
@@ -68,15 +59,6 @@ pub(super) async fn apply_service(
 }
 
 /// Deploy the service again as it is set
-#[utoipa::path(
-    post,
-    path = "/api/services/{id}/redeploy",
-    operation_id = "redeployService",
-    params(IdParams),
-    responses(
-        (status = 201, description = "Deploying.", body = Created),
-    )
-)]
 pub(super) async fn redeploy_service(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
@@ -105,16 +87,6 @@ pub(super) async fn redeploy_service(
 }
 
 /// Build the newest commit or pull the image's tag, even with auto-deploy off
-#[utoipa::path(
-    post,
-    path = "/api/services/{id}/deploy-latest",
-    operation_id = "deployLatest",
-    params(IdParams),
-    responses(
-        (status = 200, description = "The image is the one already running or deploying: that deployment.", body = Created),
-        (status = 201, description = "Building the newest commit, or deploying the new image.", body = Created),
-    )
-)]
 pub(super) async fn deploy_latest_service(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
@@ -194,15 +166,6 @@ async fn know_head(state: &AppState, id: Uuid) -> Result<(), KnowHeadError> {
 }
 
 /// Deploy this deployment's image, settings and variables again, and pause auto-deploy
-#[utoipa::path(
-    post,
-    path = "/api/deployments/{id}/rollback",
-    operation_id = "rollbackDeployment",
-    params(IdParams),
-    responses(
-        (status = 201, description = "Deploying.", body = Created),
-    )
-)]
 pub(super) async fn rollback_deployment(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
@@ -216,15 +179,6 @@ pub(super) async fn rollback_deployment(
 }
 
 /// Rebuild a failed or cancelled deployment's commit with current settings and variables
-#[utoipa::path(
-    post,
-    path = "/api/deployments/{id}/retry",
-    operation_id = "retryDeployment",
-    params(IdParams),
-    responses(
-        (status = 201, description = "Queued.", body = Created),
-    )
-)]
 pub(super) async fn retry_deployment(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
@@ -238,15 +192,6 @@ pub(super) async fn retry_deployment(
 }
 
 /// Cancel a queued or building deployment
-#[utoipa::path(
-    post,
-    path = "/api/deployments/{id}/cancel",
-    operation_id = "cancelDeployment",
-    params(IdParams),
-    responses(
-        (status = 204, description = "Cancelled."),
-    )
-)]
 pub(super) async fn cancel_deployment(
     State(state): State<AppState>,
     _: SignedIn,
@@ -262,15 +207,6 @@ pub(super) async fn cancel_deployment(
 }
 
 /// Resume deploying on push
-#[utoipa::path(
-    post,
-    path = "/api/services/{id}/auto-deploy",
-    operation_id = "setServiceAutoDeploy",
-    params(IdParams),
-    responses(
-        (status = 204, description = "Saved."),
-    )
-)]
 pub(super) async fn set_service_auto_deploy(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,

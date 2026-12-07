@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import type { Filters } from "@/components/explorer/filters";
-import type { components } from "@/lib/api/schema";
+import type { LogView as Log } from "@/lib/api/types";
 import { ContainerChips } from "./container-chips";
 import { LogPane } from "./log-pane";
 import { type Filter, rowsOf } from "./model";
@@ -8,10 +8,7 @@ import { drawRows, shownNoteOf } from "./stream-counts";
 import { Toolbar } from "./toolbar";
 import { type HistoryMode, PAGE, useStoredTail } from "./use-stored-tail";
 
-type LogView = Pick<
-  components["schemas"]["LogView"],
-  "stream" | "grant" | "sources"
->;
+type LogView = Pick<Log, "stream" | "grant" | "sources">;
 
 type Counts = {
   shown: number;

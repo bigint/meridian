@@ -14,13 +14,12 @@ import {
 import { Alert } from "@/components/ui/alert";
 import { Card, CardHeader } from "@/components/ui/card";
 import { NoValue } from "@/components/ui/text";
-import type { components } from "@/lib/api/schema";
+import type { LogSource, ServiceDetail } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { clockSeconds, duration, SHORT_WEEKDAYS, shortDate } from "@/lib/time";
 import { PinnedImage } from "./image";
 
-type Service = components["schemas"]["ServiceDetail"];
-type LogSource = components["schemas"]["LogSource"];
+type Service = ServiceDetail;
 
 const utcDay = (time: string): string => {
   return `${SHORT_WEEKDAYS[new Date(time).getUTCDay()]} ${shortDate(time)}, ${clockSeconds(time)} UTC`;

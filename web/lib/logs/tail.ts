@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import type { components } from "@/lib/api/schema";
+import type { LogView } from "@/lib/api/types";
 import { useLive } from "@/lib/use-live";
 import type { Batch } from "./book";
 
-type Live = Pick<components["schemas"]["LogView"], "stream" | "grant">;
+type Live = Pick<LogView, "stream" | "grant">;
 
 export type OlderState = "idle" | "loading" | "failed";
 

@@ -4,11 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { removeRegistry, saveRegistry } from "../../../changes";
 import { Pair } from "../section-form";
 
-type Service = components["schemas"]["ServiceDetail"];
+type Service = ServiceDetail;
 
 export const Registry = ({ service }: { service: Service }) => {
   const save = useAction({

@@ -2,14 +2,14 @@ import { Link } from "@/components/link";
 import { TimeAgo } from "@/components/page";
 import type { Deployment } from "@/components/service/deployment";
 import { Truncate } from "@/components/ui/text";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 
 export const DeploymentMeta = ({
   d,
   service
 }: {
   d: Deployment;
-  service: components["schemas"]["ServiceDetail"];
+  service: ServiceDetail;
 }) => {
   return (
     <>

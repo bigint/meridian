@@ -1,5 +1,12 @@
 import { field, Invalid } from "@/lib/api/action";
-import { api, data, done } from "@/lib/api/client";
+import { del, put } from "@/lib/api/client";
+import type {
+  CloudflareRemoved,
+  CloudflareToken,
+  GitHubAppInput,
+  HubLocationRequest,
+  UserSettingsRequest
+} from "@/lib/api/types";
 
 const coordinate = (value: string): number | null => {
   const text = value.trim();
@@ -17,15 +24,11 @@ export const saveLocation = async (form: FormData): Promise<void> => {
     errors.longitude = ["is not a number"];
   }
   if (Object.keys(errors).length > 0) throw new Invalid(errors);
-  await done(
-    api.PUT("/api/settings/location", {
-      body: {
-        location_name: field(form, "location_name"),
-        latitude,
-        longitude
-      }
-    })
-  );
+  await put("/api/settings/location", {
+    location_name: field(form, "location_name"),
+    latitude,
+    longitude
+  } satisfies HubLocationRequest);
 };
 
 // Passwords come from the inputs, never mutation variables (React Query keeps those).
@@ -35,33 +38,29 @@ export const saveUser = (user: {
   password: string;
   current_password: string;
 }): Promise<void> => {
-  return done(api.PUT("/api/settings/user", { body: user }));
+  return put("/api/settings/user", user satisfies UserSettingsRequest);
 };
 
 // The token comes from its input, never mutation variables; the API never sends it back.
 export const saveCloudflareToken = async (value: string): Promise<void> => {
   if (value.trim() === "") throw new Invalid({ value: ["can't be blank"] });
-  await done(
-    api.PUT("/api/cloudflare/token", { body: { value: value.trim() } })
-  );
+  await put("/api/cloudflare/token", {
+    value: value.trim()
+  } satisfies CloudflareToken);
 };
 
 export const deleteCloudflareToken = async (): Promise<string[]> => {
-  const { left } = await data(api.DELETE("/api/cloudflare/token"));
+  const { left } = await del<CloudflareRemoved>("/api/cloudflare/token");
   return left;
 };
 
 export const saveGitHubApp = (form: FormData): Promise<void> => {
-  return done(
-    api.PUT("/api/github/app", {
-      body: {
-        app_id: field(form, "app_id").trim(),
-        private_key: field(form, "private_key")
-      }
-    })
-  );
+  return put("/api/github/app", {
+    app_id: field(form, "app_id").trim(),
+    private_key: field(form, "private_key")
+  } satisfies GitHubAppInput);
 };
 
 export const deleteGitHubApp = (): Promise<void> => {
-  return done(api.DELETE("/api/github/app"));
+  return del("/api/github/app");
 };

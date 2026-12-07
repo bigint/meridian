@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { formatValue } from "@/components/charts/format";
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";
-import type { components } from "@/lib/api/schema";
+import type { LiveContainerStats, LiveStats } from "@/lib/api/types";
 import { useLive } from "@/lib/use-live";
 
-type Stats = components["schemas"]["LiveContainerStats"];
-type Frame = components["schemas"]["LiveStats"];
+type Stats = LiveContainerStats;
+type Frame = LiveStats;
 
 const percent = (part: number | undefined, whole: number | undefined) =>
   part != null && whole ? `${Math.round((part / whole) * 100)}%` : undefined;

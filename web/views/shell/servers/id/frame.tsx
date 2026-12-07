@@ -8,12 +8,12 @@ import { Pending } from "@/components/pending";
 import { type PathTab, PathTabs } from "@/components/ui/path-tabs";
 import { StatusBadge } from "@/components/ui/status";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { ServerDetail } from "@/lib/api/types";
 import { useIdParam } from "@/lib/navigation";
 import { driftLook } from "@/lib/states";
 import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 
-type Server = components["schemas"]["ServerDetail"];
+type Server = ServerDetail;
 
 const ServerContext = createContext<Server | null>(null);
 

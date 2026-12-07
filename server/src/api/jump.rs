@@ -2,9 +2,9 @@ use std::cmp::Reverse;
 use uuid::Uuid;
 
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
+use axum::routing::get;
 
 use super::model::{JumpKind, JumpParams, JumpResult, JumpResults};
 use super::{ApiError, AppState, Query};
@@ -12,20 +12,11 @@ use super::{ApiError, AppState, Query};
 const LIMIT: usize = 8;
 const MAX_QUERY: usize = 100;
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(jump))
+pub fn routes() -> Router<AppState> {
+    Router::new().route("/api/jump", get(jump))
 }
 
 /// Services, servers and projects whose names match, best first
-#[utoipa::path(
-    get,
-    path = "/api/jump",
-    operation_id = "jump",
-    params(JumpParams),
-    responses(
-        (status = 200, description = "Up to eight matches.", body = JumpResults),
-    )
-)]
 async fn jump(
     State(state): State<AppState>,
     Query(params): Query<JumpParams>,

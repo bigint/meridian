@@ -10,15 +10,13 @@ import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { NoValue } from "@/components/ui/text";
 import { ink } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { MapSite } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
 import { agentsLook, type WorldMap } from "./world";
 
 const north = (v: number) => `${Math.abs(v).toFixed(2)} ${v < 0 ? "S" : "N"}`;
 const east = (v: number) => `${Math.abs(v).toFixed(2)} ${v < 0 ? "W" : "E"}`;
-
-type MapSite = components["schemas"]["MapSite"];
 
 type Figures = {
   requests: number | null;

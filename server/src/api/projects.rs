@@ -2,13 +2,13 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use axum::routing::get;
 use sqlx::types::Json as Stored;
 use time::OffsetDateTime;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 use meridian_proto::node;
 
@@ -23,22 +23,19 @@ use crate::form::FieldErrors;
 use crate::service::{self, Settings, valid_name};
 use crate::store;
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(list_projects, create_project))
-        .routes(routes!(get_project, update_project, delete_project))
-        .routes(routes!(get_project_links))
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/projects", get(list_projects).post(create_project))
+        .route(
+            "/api/projects/{id}",
+            get(get_project)
+                .patch(update_project)
+                .delete(delete_project),
+        )
+        .route("/api/projects/{id}/links", get(get_project_links))
 }
 
 /// Every project, by name
-#[utoipa::path(
-    get,
-    path = "/api/projects",
-    operation_id = "listProjects",
-    responses(
-        (status = 200, description = "The projects.", body = ProjectList),
-    )
-)]
 async fn list_projects(State(state): State<AppState>) -> Result<Json<ProjectList>, ApiError> {
     let mut conn = state.store.read().acquire().await?;
     let projects =
@@ -86,15 +83,6 @@ async fn list_projects(State(state): State<AppState>) -> Result<Json<ProjectList
 }
 
 /// Make a project
-#[utoipa::path(
-    post,
-    path = "/api/projects",
-    operation_id = "createProject",
-    request_body = ProjectInput,
-    responses(
-        (status = 201, description = "Made.", body = Created),
-    )
-)]
 async fn create_project(
     State(state): State<AppState>,
     _: SignedIn,
@@ -125,15 +113,6 @@ async fn create_project(
 }
 
 /// A project and its services
-#[utoipa::path(
-    get,
-    path = "/api/projects/{id}",
-    operation_id = "getProject",
-    params(IdParams),
-    responses(
-        (status = 200, description = "The project.", body = ProjectDetail),
-    )
-)]
 async fn get_project(
     State(state): State<AppState>,
     Path(IdParams { id }): Path<IdParams>,
@@ -187,15 +166,6 @@ async fn get_project(
 }
 
 /// Which of a project's services reach which
-#[utoipa::path(
-    get,
-    path = "/api/projects/{id}/links",
-    operation_id = "getProjectLinks",
-    params(IdParams),
-    responses(
-        (status = 200, description = "The links.", body = ProjectLinks),
-    )
-)]
 async fn get_project_links(
     State(state): State<AppState>,
     Path(IdParams { id }): Path<IdParams>,
@@ -245,16 +215,6 @@ fn names_host(value: &str, host: &str) -> bool {
 }
 
 /// Rename a project
-#[utoipa::path(
-    patch,
-    path = "/api/projects/{id}",
-    operation_id = "updateProject",
-    params(IdParams),
-    request_body = ProjectUpdate,
-    responses(
-        (status = 204, description = "Saved."),
-    )
-)]
 async fn update_project(
     State(state): State<AppState>,
     _: SignedIn,
@@ -302,15 +262,6 @@ async fn rename(
 }
 
 /// Delete a project and its services; their units are removed from the nodes
-#[utoipa::path(
-    delete,
-    path = "/api/projects/{id}",
-    operation_id = "deleteProject",
-    params(IdParams),
-    responses(
-        (status = 204, description = "Deleted."),
-    )
-)]
 async fn delete_project(
     State(state): State<AppState>,
     _: SignedIn,

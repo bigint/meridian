@@ -6,14 +6,14 @@ import {
 import { hostNow } from "@/components/servers/stats";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { EmptyRow, Table } from "@/components/ui/table";
-import type { components } from "@/lib/api/schema";
+import type { ServerSummary } from "@/lib/api/types";
 import { usePathname, useRouter, useSearchParams } from "@/lib/navigation";
 import { pluralize } from "@/lib/text";
 import { ServerFilters } from "./server-filters";
 import { CAPPED, ServerRow } from "./server-row";
 import { TOP_SERVERS, useServersNow } from "./use-fleet";
 
-type Server = components["schemas"]["ServerSummary"];
+type Server = ServerSummary;
 
 export const labelValues = (servers: Server[], key: string): string[] => {
   return [

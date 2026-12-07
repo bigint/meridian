@@ -3,11 +3,11 @@ import { useCallback, useMemo } from "react";
 import { historyCode } from "@/components/charts/history-state";
 import type { Filters } from "@/components/explorer/filters";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { LogView } from "@/lib/api/types";
 import { useTail } from "@/lib/logs/tail";
 import type { Row, rowsOf } from "./model";
 
-type Live = Pick<components["schemas"]["LogView"], "stream" | "grant">;
+type Live = Pick<LogView, "stream" | "grant">;
 
 export type HistoryMode =
   | "none"

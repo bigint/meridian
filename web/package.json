@@ -13,7 +13,7 @@
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "knip": "knip",
-    "generate": "openapi-typescript ../server/api/openapi.yaml -o lib/api/schema.d.ts"
+    "generate": "cd .. && cargo run -q -p meridian-server -- types > web/lib/api/types.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",
@@ -22,7 +22,6 @@
     "flagpack-core": "2.1.0",
     "lucide-react": "^1.87.0",
     "motion": "^15.0.0",
-    "openapi-fetch": "^0.17.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sonner": "2.0.8"
@@ -36,7 +35,6 @@
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6.3.1",
     "knip": "^6.51.1",
-    "openapi-typescript": "^7.13.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "vite": "^8.4.1"

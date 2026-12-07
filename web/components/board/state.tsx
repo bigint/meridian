@@ -1,12 +1,9 @@
 import { Icon, iconOf } from "@/components/icon";
 import { StatusBadge } from "@/components/ui/status";
-import type { components } from "@/lib/api/schema";
+import type { BoardCell, BoardService } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { LABELS } from "@/lib/drift";
 import { driftLook } from "@/lib/states";
-
-type BoardService = components["schemas"]["BoardService"];
-type BoardCell = components["schemas"]["BoardCell"];
 
 export const StateBadge = ({ state }: { state: string }) => (
   <StatusBadge {...driftLook(state)} />

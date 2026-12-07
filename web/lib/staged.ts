@@ -1,6 +1,6 @@
-import type { components } from "@/lib/api/schema";
+import type { ServiceSettings } from "@/lib/api/types";
 
-type Settings = components["schemas"]["ServiceSettings"];
+type Settings = ServiceSettings;
 
 export const staged = (
   settings: Settings,

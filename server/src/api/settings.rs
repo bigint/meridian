@@ -1,10 +1,10 @@
 //! The `account` table holds the hub's location.
 
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
+use axum::routing::{get, put};
 
 use super::model::{Field, HubLocation, HubLocationRequest, Settings, UserSettingsRequest};
 use super::servers::check_coordinates;
@@ -16,22 +16,14 @@ use crate::store;
 
 const ACCOUNT_ID: i64 = 1;
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(get_settings))
-        .routes(routes!(update_hub_location))
-        .routes(routes!(update_user_settings))
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/settings", get(get_settings))
+        .route("/api/settings/location", put(update_hub_location))
+        .route("/api/settings/user", put(update_user_settings))
 }
 
 /// The hub's location
-#[utoipa::path(
-    get,
-    path = "/api/settings",
-    operation_id = "getSettings",
-    responses(
-        (status = 200, description = "The settings.", body = Settings),
-    )
-)]
 async fn get_settings(
     State(state): State<AppState>,
     _: SignedIn,
@@ -46,15 +38,6 @@ async fn get_settings(
 }
 
 /// Save the hub's location
-#[utoipa::path(
-    put,
-    path = "/api/settings/location",
-    operation_id = "updateHubLocation",
-    request_body = HubLocationRequest,
-    responses(
-        (status = 204, description = "Saved."),
-    )
-)]
 async fn update_hub_location(
     State(state): State<AppState>,
     _: SignedIn,
@@ -102,15 +85,6 @@ async fn update_hub_location(
 }
 
 /// Save the signed-in user's name, email address and password
-#[utoipa::path(
-    put,
-    path = "/api/settings/user",
-    operation_id = "updateUserSettings",
-    request_body = UserSettingsRequest,
-    responses(
-        (status = 204, description = "Saved. A new password signs out every other session."),
-    )
-)]
 async fn update_user_settings(
     State(state): State<AppState>,
     SignedIn { user, session }: SignedIn,

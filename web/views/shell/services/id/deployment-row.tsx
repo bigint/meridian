@@ -17,11 +17,11 @@ import {
 import { Button, buttonClass } from "@/components/ui/button";
 import { NoValue } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
-import type { components } from "@/lib/api/schema";
+import type { ServiceDetail } from "@/lib/api/types";
 import { shortId } from "@/lib/uuid";
 import { cancelDeployment, retryDeployment, rollback } from "../changes";
 
-type Service = components["schemas"]["ServiceDetail"];
+type Service = ServiceDetail;
 
 export const useRowActions = () => {
   const back = useAction({

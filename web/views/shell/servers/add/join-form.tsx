@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { announce } from "@/lib/announce";
 import { onSubmit, problemsOf } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { ServerSummary } from "@/lib/api/types";
 import { useRouter } from "@/lib/navigation";
 import { clockUtc } from "@/lib/time";
 import { createJoinCommand } from "../changes";
@@ -16,7 +16,7 @@ import { JoinCommand } from "./join-command";
 import { RoleChoices } from "./role-choices";
 import { Step } from "./step";
 
-type Server = components["schemas"]["ServerSummary"];
+type Server = ServerSummary;
 
 const useWaited = (made: { at: Date } | null) => {
   const [waited, setWaited] = useState(0);

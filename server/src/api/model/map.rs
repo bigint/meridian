@@ -2,11 +2,11 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
+use ts_rs::TS;
 
 use super::common::{NamedRef, StringMap};
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct MapSite {
     pub key: Uuid,
     pub lat: f64,
@@ -22,23 +22,22 @@ pub struct MapSite {
 }
 
 // A line from a site to the hub.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct MapPath {
     /// The site's key.
     pub site: Uuid,
     pub live: bool,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct MapHub {
     pub lat: f64,
     pub lng: f64,
     pub name: String,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct WorldMap {
-    #[schema(required)]
     pub hub: Option<MapHub>,
     pub sites: Vec<MapSite>,
     pub flows: Vec<MapPath>,
@@ -49,13 +48,15 @@ pub struct WorldMap {
 }
 
 // A blank or missing filter is no filter.
-#[derive(Debug, Clone, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
+#[derive(Debug, Clone, Deserialize, TS)]
 pub struct GetMapParams {
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub region: String,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub provider: String,
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub role: String,
 }

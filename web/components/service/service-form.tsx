@@ -10,7 +10,7 @@ import {
   useAction
 } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { GitHubRepo } from "@/lib/api/types";
 import { createService, launchService } from "@/views/shell/projects/changes";
 import {
   Layout,
@@ -22,7 +22,7 @@ import {
 } from "./service-form-parts";
 import { RepoList } from "./service-form-repos";
 
-type Repo = components["schemas"]["GitHubRepo"];
+type Repo = GitHubRepo;
 
 const useCreate = (projectId: string | undefined) => {
   return useAction({

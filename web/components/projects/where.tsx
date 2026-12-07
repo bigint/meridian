@@ -1,9 +1,8 @@
 import { countryOf } from "@/components/fleet";
-import type { components } from "@/lib/api/schema";
+import type { BoardCell, WorldMap } from "@/lib/api/types";
 import { pluralize } from "@/lib/text";
 
-type WorldMap = components["schemas"]["WorldMap"];
-type Cell = components["schemas"]["BoardCell"];
+type Cell = BoardCell;
 
 export type Place = { key: string; name: string; country: string };
 

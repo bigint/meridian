@@ -1,8 +1,8 @@
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
+use axum::routing::{get, put};
 
 use super::model::{
     GitHubApp, GitHubAppInput, GitHubBranchList, GitHubInstallation, GitHubInstallationList,
@@ -13,24 +13,22 @@ use crate::form::FieldErrors;
 use crate::githost::{AppKey, GitError, GitErrorKind};
 use crate::github::{self, app};
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(get_github))
-        .routes(routes!(save_github_app, delete_github_app))
-        .routes(routes!(list_github_installations))
-        .routes(routes!(list_github_repos))
-        .routes(routes!(list_github_branches))
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/github", get(get_github))
+        .route(
+            "/api/github/app",
+            put(save_github_app).delete(delete_github_app),
+        )
+        .route("/api/github/installations", get(list_github_installations))
+        .route("/api/github/repos", get(list_github_repos))
+        .route(
+            "/api/github/repos/{owner}/{repo}/branches",
+            get(list_github_branches),
+        )
 }
 
 /// The GitHub App, if Meridian has one
-#[utoipa::path(
-    get,
-    path = "/api/github",
-    operation_id = "getGitHub",
-    responses(
-        (status = 200, description = "The GitHub App.", body = GitHubStatus),
-    )
-)]
 async fn get_github(State(state): State<AppState>) -> Result<Json<GitHubStatus>, ApiError> {
     let app = app::load(state.store.read()).await?;
     Ok(Json(GitHubStatus {
@@ -54,15 +52,6 @@ pub(super) fn github_failure(err: GitError) -> ApiError {
 }
 
 /// Keep the GitHub App made on GitHub, and point its webhook at Meridian
-#[utoipa::path(
-    put,
-    path = "/api/github/app",
-    operation_id = "saveGitHubApp",
-    request_body(content = GitHubAppInput, content_type = "application/json"),
-    responses(
-        (status = 204, description = "Kept."),
-    )
-)]
 async fn save_github_app(
     State(state): State<AppState>,
     _: SignedIn,
@@ -114,14 +103,6 @@ async fn save_github_app(
 }
 
 /// Forget the GitHub App; it stays on GitHub until deleted there
-#[utoipa::path(
-    delete,
-    path = "/api/github/app",
-    operation_id = "deleteGitHubApp",
-    responses(
-        (status = 204, description = "Forgotten."),
-    )
-)]
 async fn delete_github_app(
     State(state): State<AppState>,
     _: SignedIn,
@@ -135,14 +116,6 @@ async fn delete_github_app(
 }
 
 /// The accounts the GitHub App is installed on
-#[utoipa::path(
-    get,
-    path = "/api/github/installations",
-    operation_id = "listGitHubInstallations",
-    responses(
-        (status = 200, description = "The installations, by account.", body = GitHubInstallationList),
-    )
-)]
 async fn list_github_installations(
     State(state): State<AppState>,
 ) -> Result<Json<GitHubInstallationList>, ApiError> {
@@ -163,14 +136,6 @@ async fn list_github_installations(
 }
 
 /// The repositories the GitHub App can read
-#[utoipa::path(
-    get,
-    path = "/api/github/repos",
-    operation_id = "listGitHubRepos",
-    responses(
-        (status = 200, description = "The repositories, by name.", body = GitHubRepoList),
-    )
-)]
 async fn list_github_repos(
     State(state): State<AppState>,
 ) -> Result<Json<GitHubRepoList>, ApiError> {
@@ -190,15 +155,6 @@ async fn list_github_repos(
 }
 
 /// A repository's branches, at most 1,000
-#[utoipa::path(
-    get,
-    path = "/api/github/repos/{owner}/{repo}/branches",
-    operation_id = "listGitHubBranches",
-    params(ListGitHubBranchesParams),
-    responses(
-        (status = 200, description = "The branches.", body = GitHubBranchList),
-    )
-)]
 async fn list_github_branches(
     State(state): State<AppState>,
     Path(ListGitHubBranchesParams { owner, repo }): Path<ListGitHubBranchesParams>,

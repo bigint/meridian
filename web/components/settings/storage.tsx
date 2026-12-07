@@ -2,9 +2,9 @@ import { formatValue } from "@/components/charts/format";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { NoValue } from "@/components/ui/text";
-import type { components } from "@/lib/api/schema";
+import type { ClickHouseHealth } from "@/lib/api/types";
 
-type ClickHouse = components["schemas"]["ClickHouseHealth"];
+type ClickHouse = ClickHouseHealth;
 
 const tables: Record<
   string,

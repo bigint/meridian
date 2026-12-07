@@ -1,11 +1,11 @@
 use serde::Serialize;
-use utoipa::ToSchema;
+use ts_rs::TS;
 use uuid::Uuid;
 
 use super::common::{NamedRef, StringMap};
 
 // A tone (0 to 7) stays the same while the set doesn't change.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct LogSource {
     pub id: Uuid,
     /// As its agent reported it; stored log rows keep its first 12 characters as replica.
@@ -17,31 +17,27 @@ pub struct LogSource {
     pub tone: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum LogStream {
     Logs,
     Traffic,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct LogPlacement {
     pub id: Uuid,
     /// From the meridian.deployment label; null when the container has none.
-    #[schema(required)]
     pub deployment_id: Option<Uuid>,
     pub name: String,
-    #[schema(required)]
     pub state: Option<String>,
     pub running: bool,
     pub server: NamedRef,
-    #[schema(required)]
     pub service: Option<NamedRef>,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct LogView {
-    #[schema(inline)]
     pub stream: LogStream,
     pub grant: String,
     pub sources: Vec<LogSource>,
@@ -51,9 +47,8 @@ pub struct LogView {
     pub log_days: i64,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct PlacementLogView {
-    #[schema(inline)]
     pub stream: LogStream,
     pub grant: String,
     pub sources: Vec<LogSource>,
@@ -62,9 +57,8 @@ pub struct PlacementLogView {
     pub placement: LogPlacement,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct TrafficView {
-    #[schema(inline)]
     pub stream: LogStream,
     pub grant: String,
     pub sources: Vec<LogSource>,
@@ -72,7 +66,7 @@ pub struct TrafficView {
 }
 
 // Hands out no grant, so the page's live refresh can read it freely.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct LogContainers {
     /// In the view's order.
     pub ids: Vec<Uuid>,

@@ -1,13 +1,13 @@
 import type { MouseEvent } from "react";
 import { useWidth } from "@/components/charts/use-width";
 import { Icon } from "@/components/icon";
-import type { components } from "@/lib/api/schema";
+import type { MapSite, WorldMap } from "@/lib/api/types";
 import { useRouter } from "@/lib/navigation";
 import { driftLook, type Look } from "@/lib/states";
 import { pluralize } from "@/lib/text";
 
-export type WorldMap = components["schemas"]["WorldMap"];
-type MapSite = components["schemas"]["MapSite"];
+export type { WorldMap };
+
 type GeoPoint = { lat: number; lng: number };
 
 // Same crop as /world.svg's land.

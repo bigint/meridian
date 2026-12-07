@@ -1,11 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
+import type { TrafficView } from "@/lib/api/types";
 import { useTail } from "@/lib/logs/tail";
 import { parseRequest, type Request, storedRequest } from "./requests";
-
-type TrafficView = components["schemas"]["TrafficView"];
 
 const PAGE = 100;
 

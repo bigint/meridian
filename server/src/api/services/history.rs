@@ -33,15 +33,6 @@ struct Row {
 }
 
 /// The service's last 50 deployments, newest first
-#[utoipa::path(
-    get,
-    path = "/api/services/{id}/deployments",
-    operation_id = "listServiceDeployments",
-    params(IdParams),
-    responses(
-        (status = 200, description = "The deployments.", body = DeploymentList),
-    )
-)]
 pub(super) async fn list_service_deployments(
     State(state): State<AppState>,
     Path(IdParams { id }): Path<IdParams>,
@@ -92,15 +83,6 @@ pub(super) async fn list_service_deployments(
 }
 
 /// A deployment and its build log, the log's last 1 MiB
-#[utoipa::path(
-    get,
-    path = "/api/deployments/{id}/build-log",
-    operation_id = "getBuildLog",
-    params(IdParams),
-    responses(
-        (status = 200, description = "The log.", body = BuildLog),
-    )
-)]
 pub(super) async fn get_build_log(
     State(state): State<AppState>,
     Path(IdParams { id }): Path<IdParams>,

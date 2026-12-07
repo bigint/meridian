@@ -1,8 +1,8 @@
 use axum::Json;
+use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
+use axum::routing::{delete, post};
 
 use super::model::{IdParams, JoinRole, JoinTokenCreated, JoinTokenInput};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
@@ -12,22 +12,13 @@ use crate::join::{self, JoinError};
 use crate::servers::Role;
 use crate::store;
 
-pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
-        .routes(routes!(create_join_token))
-        .routes(routes!(delete_server))
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/join-tokens", post(create_join_token))
+        .route("/api/servers/{id}", delete(delete_server))
 }
 
 /// A one-time token and the line that joins a server with it
-#[utoipa::path(
-    post,
-    path = "/api/join-tokens",
-    operation_id = "createJoinToken",
-    request_body = JoinTokenInput,
-    responses(
-        (status = 201, description = "Created; the command is shown once.", body = JoinTokenCreated),
-    )
-)]
 async fn create_join_token(
     State(state): State<AppState>,
     _: SignedIn,
@@ -91,15 +82,6 @@ fn join_line(config: &Config, roles: &[&str], token: &str) -> String {
 }
 
 /// Remove a server; its tokens stop working and it gives up its node index
-#[utoipa::path(
-    delete,
-    path = "/api/servers/{id}",
-    operation_id = "deleteServer",
-    params(IdParams),
-    responses(
-        (status = 204, description = "Removed."),
-    )
-)]
 async fn delete_server(
     State(state): State<AppState>,
     _: SignedIn,

@@ -1,6 +1,6 @@
-import type { components } from "@/lib/api/schema";
+import type { LogShipping } from "@/lib/api/types";
 
-type Shipping = components["schemas"]["LogShipping"];
+type Shipping = LogShipping;
 
 // Quiet isn't trouble: logs come only when something prints.
 export const sourceTrouble = (source: Shipping | null): boolean => {

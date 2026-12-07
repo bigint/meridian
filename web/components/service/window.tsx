@@ -1,5 +1,5 @@
 import { RANGE_MS, type Range } from "@/components/charts/format";
-import type { components } from "@/lib/api/schema";
+import type { HistoryPoint, HistoryWarning } from "@/lib/api/types";
 
 const TABLES: Record<string, string> = {
   http: "Requests",
@@ -29,7 +29,7 @@ export const windowOf = (
   range: Range,
   answer:
     | {
-        warnings: components["schemas"]["HistoryWarning"][];
+        warnings: HistoryWarning[];
         from?: number;
         to?: number;
       }
@@ -74,7 +74,7 @@ export const averagePerMinute = (
   return total == null ? null : total / Math.max(window.ms / 60_000, 1);
 };
 
-type Point = components["schemas"]["HistoryPoint"];
+type Point = HistoryPoint;
 
 // Only if that step ended recently (90 s at least, for late reports), so a stopped service adds nothing.
 export const nowOf = (

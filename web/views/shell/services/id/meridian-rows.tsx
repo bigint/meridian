@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
 
@@ -56,33 +56,30 @@ export const MeridianRows = ({
               <input
                 type="text"
                 aria-label="Name"
-                className="min-w-48 font-mono font-semibold"
+                className="min-w-60 font-mono"
                 disabled
                 value={name}
               />
             </td>
             <td>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="plain"
-                  size="small"
-                  aria-label={`${open ? "Hide" : "Show"} ${name}`}
-                  pressed={open}
-                  onClick={() => toggle(name)}
-                >
-                  {open ? "Hide" : "Show"}
-                </Button>
-                <input
-                  type={open ? "text" : "password"}
-                  aria-label={`Value of ${name}`}
-                  className="max-w-none min-w-0 flex-1 font-mono"
-                  disabled
-                  value={value}
-                />
-              </div>
+              <input
+                type={open ? "text" : "password"}
+                aria-label={`Value of ${name}`}
+                className="w-full max-w-none min-w-0 font-mono"
+                disabled
+                value={value}
+              />
             </td>
-            <td />
+            <td>
+              <span className="flex justify-end gap-1">
+                <IconButton
+                  icon={open ? "hide" : "show"}
+                  label={`${open ? "Hide" : "Show"} ${name}`}
+                  onClick={() => toggle(name)}
+                />
+                <span className="size-8 shrink-0" />
+              </span>
+            </td>
           </tr>
         );
       })}

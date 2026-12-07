@@ -20,6 +20,8 @@ import {
   Copy,
   Cpu,
   Database,
+  Eye,
+  EyeOff,
   FolderGit2,
   FolderPlus,
   Funnel,
@@ -126,7 +128,9 @@ const ICONS = {
   table: TableProperties,
   trash: Trash2,
   check: Check,
-  off: CircleMinus
+  off: CircleMinus,
+  show: Eye,
+  hide: EyeOff
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS | "logo";

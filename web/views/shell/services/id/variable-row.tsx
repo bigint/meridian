@@ -1,5 +1,5 @@
 import { FieldErrors } from "@/components/form-errors";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { cx } from "@/lib/cx";
 import type { Row } from "./env";
 
@@ -34,7 +34,7 @@ export const VariableRow = ({
         <input
           type="text"
           id={`name-${row.key}`}
-          className="min-w-48 font-mono font-semibold"
+          className="min-w-60 font-mono"
           placeholder="NAME"
           autoComplete="off"
           spellCheck={false}
@@ -50,33 +50,25 @@ export const VariableRow = ({
         />
       </td>
       <td>
-        <div className="flex items-center gap-1.5">
-          <Button
-            type="button"
-            variant="plain"
-            size="small"
-            aria-label={`${open ? "Hide" : "Show"} ${label}`}
-            pressed={open}
-            onClick={() => onToggle(row.key)}
-          >
-            {open ? "Hide" : "Show"}
-          </Button>
-          <label htmlFor={`value-${row.key}`} className="sr-only">
-            Value of {label}
-          </label>
-          <ValueField row={row} open={open} onChange={onChange} />
-        </div>
+        <label htmlFor={`value-${row.key}`} className="sr-only">
+          Value of {label}
+        </label>
+        <ValueField row={row} open={open} onChange={onChange} />
       </td>
-      <td className="text-end">
-        <Button
-          type="button"
-          variant="plain-danger"
-          size="small"
-          aria-label={`Remove ${label}`}
-          onClick={() => onRemove(row.key)}
-        >
-          Remove
-        </Button>
+      <td>
+        <span className="flex justify-end gap-1">
+          <IconButton
+            icon={open ? "hide" : "show"}
+            label={`${open ? "Hide" : "Show"} ${label}`}
+            onClick={() => onToggle(row.key)}
+          />
+          <IconButton
+            icon="trash"
+            label={`Remove ${label}`}
+            danger
+            onClick={() => onRemove(row.key)}
+          />
+        </span>
       </td>
     </tr>
   );
@@ -95,7 +87,7 @@ const ValueField = ({
     <input
       type={open ? "text" : "password"}
       id={`value-${row.key}`}
-      className="max-w-none min-w-0 flex-1 font-mono"
+      className="w-full max-w-none min-w-0 font-mono"
       autoComplete="off"
       spellCheck={false}
       value={row.value}
@@ -105,7 +97,7 @@ const ValueField = ({
     // A textarea keeps the line breaks an input would drop; up to 8 rows, then it scrolls.
     <textarea
       id={`value-${row.key}`}
-      className="max-h-48 max-w-none min-w-0 flex-1 resize-y font-mono"
+      className="max-h-48 w-full max-w-none min-w-0 resize-y font-mono"
       rows={Math.min(8, row.value.split("\n").length)}
       autoComplete="off"
       spellCheck={false}
@@ -117,7 +109,7 @@ const ValueField = ({
     <input
       type="password"
       id={`value-${row.key}`}
-      className="max-w-none min-w-0 flex-1 font-mono"
+      className="w-full max-w-none min-w-0 font-mono"
       data-tooltip="This value has several lines. Show it to edit it."
       readOnly
       value={row.value}

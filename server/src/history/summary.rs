@@ -79,8 +79,7 @@ async fn tile(
     retention: Retention,
 ) -> Result<(HistoryTile, Vec<HistoryWarning>), ReadError> {
     let span = window.to - window.from;
-    let (start, shortened) =
-        shorten_secs(&[read.table], window.from, now, span / STEPS, retention);
+    let (start, shortened) = shorten_secs(&[read.table], window.from, now, span / STEPS, retention);
     let value = single(clickhouse, read, start, window.to, true).await?;
     // Only when the table keeps all of it: a part would show a false change.
     let kept = now - kept_days(read.table, retention) * 86_400;

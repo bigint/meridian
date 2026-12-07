@@ -8,8 +8,8 @@ use uuid::Uuid;
 use super::convert::{deployment_out, deployment_with_actor};
 use super::{Target, deploy_error, deployed, head, pin};
 use crate::api::github::github_failure;
-use crate::api::model::{AutoDeployInput, Deployment, IdParams};
-use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
+use crate::api::model::{Deployment, IdParams};
+use crate::api::{ApiError, AppState, Path, SignedIn};
 use crate::auth::User;
 use crate::deployments::{self, DeployError, Head, Kind, Pulled};
 use crate::githost::GitError;
@@ -270,13 +270,12 @@ pub(super) async fn cancel_deployment(
     Ok(Json(deployment_with_actor(state.store.read(), &d).await?))
 }
 
-/// Pause or resume deploying on push
+/// Resume deploying on push
 #[utoipa::path(
     post,
     path = "/api/services/{id}/auto-deploy",
     operation_id = "setServiceAutoDeploy",
     params(IdParams),
-    request_body = AutoDeployInput,
     responses(
         (status = 204, description = "Saved."),
     )
@@ -285,7 +284,6 @@ pub(super) async fn set_service_auto_deploy(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
     Path(IdParams { id }): Path<IdParams>,
-    JsonBody(input): JsonBody<AutoDeployInput>,
 ) -> Result<StatusCode, ApiError> {
     let not_found = || ApiError::not_found("service");
     let svc = service::get(state.store.read(), id)
@@ -293,7 +291,7 @@ pub(super) async fn set_service_auto_deploy(
         .ok_or_else(not_found)?;
     let settings = &svc.settings;
     // Resuming also deploys what isn't running yet, so pushes made while paused deploy.
-    let resumes = !input.paused && svc.auto_deploy_paused_at.is_some() && settings.auto_deploy;
+    let resumes = svc.auto_deploy_paused_at.is_some() && settings.auto_deploy;
     let source = &settings.source;
     let catch_up_to = if !resumes {
         None
@@ -319,17 +317,11 @@ pub(super) async fn set_service_auto_deploy(
     let now = store::now();
     let mut tx = state.store.write().await?;
     service::get(&mut *tx, id).await?.ok_or_else(not_found)?;
-    if input.paused {
-        service::pause_auto_deploy(&mut *tx, id, now).await?;
-    } else {
-        sqlx::query(
-            "UPDATE services SET auto_deploy_paused_at = NULL, updated_at = $1 WHERE id = $2",
-        )
+    sqlx::query("UPDATE services SET auto_deploy_paused_at = NULL, updated_at = $1 WHERE id = $2")
         .bind(now)
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    }
     tx.commit().await?;
     if let Some(to) = catch_up_to {
         catch_up(&state, id, &to, user.id).await?;

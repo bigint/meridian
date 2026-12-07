@@ -6,7 +6,6 @@ import {
   type ChartKind,
   type ChartSeries,
   draw,
-  isUnit,
   NO_DEPLOYS,
   type Plot
 } from "./draw";
@@ -52,7 +51,7 @@ export const Chart = ({
   // Up to 4, or every one with focus; any past that are left out.
   series: readonly ChartSeries[];
   deploys?: readonly ChartDeploy[];
-  unit?: Unit;
+  unit: Unit;
   max?: number;
   limit?: { value: number; label: string };
   height?: number;
@@ -68,8 +67,6 @@ export const Chart = ({
   // Series are replicas: the one picked, or null for none.
   focus?: string | null;
 }) => {
-  const shownUnit: Unit =
-    unit ?? (isUnit(series[0]?.unit) ? series[0].unit : "count");
   const many = focus !== undefined;
   const plot = useMemo(
     () =>
@@ -77,7 +74,7 @@ export const Chart = ({
         kind,
         series,
         deploys,
-        unit: shownUnit,
+        unit,
         max,
         limit,
         height,
@@ -87,24 +84,12 @@ export const Chart = ({
         now: Date.now(),
         cap: many ? series.length : 4
       }),
-    [
-      kind,
-      series,
-      deploys,
-      shownUnit,
-      max,
-      limit,
-      height,
-      range,
-      from,
-      to,
-      many
-    ]
+    [kind, series, deploys, unit, max, limit, height, range, from, to, many]
   );
   const t = nearest(plot.times, useHoverSync().t);
   const read = readouts(plot, t, {
     kind,
-    unit: shownUnit,
+    unit,
     head,
     suffix,
     idle: { value, legend: idleLegend },

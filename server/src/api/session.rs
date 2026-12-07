@@ -20,7 +20,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
 
 pub fn user_json(user: &auth::User) -> User {
     User {
-        id: user.id,
         name: user.name.clone(),
         email_address: user.email_address.clone(),
         display_name: user.display_name().to_owned(),

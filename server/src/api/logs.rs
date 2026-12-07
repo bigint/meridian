@@ -11,8 +11,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(service_logs))
         .routes(routes!(service_log_containers))
         .routes(routes!(placement_logs))
-        .routes(routes!(project_logs))
-        .routes(routes!(project_log_containers))
         .routes(routes!(fleet_traffic))
 }
 
@@ -86,54 +84,6 @@ async fn placement_logs(
         .map_err(ApiError::internal)?
         .map(Json)
         .ok_or_else(|| ApiError::not_found("container"))
-}
-
-/// A project's logs, merged across every running container of its services
-#[utoipa::path(
-    get,
-    path = "/api/projects/{id}/logs",
-    operation_id = "projectLogs",
-    params(IdParams),
-    responses(
-        (status = 200, description = "What the page streams, and the grant to stream it.", body = LogView),
-    )
-)]
-async fn project_logs(
-    State(state): State<AppState>,
-    signed_in: SignedIn,
-    Path(IdParams { id }): Path<IdParams>,
-) -> Result<Json<LogView>, ApiError> {
-    state
-        .live
-        .project_logs(signed_in.user.id, id)
-        .await
-        .map_err(ApiError::internal)?
-        .map(Json)
-        .ok_or_else(|| ApiError::not_found("project"))
-}
-
-/// The containers a project's logs page streams now
-#[utoipa::path(
-    get,
-    path = "/api/projects/{id}/logs/containers",
-    operation_id = "projectLogContainers",
-    params(IdParams),
-    responses(
-        (status = 200, description = "The containers its view would name if read now.", body = LogContainers),
-    )
-)]
-async fn project_log_containers(
-    State(state): State<AppState>,
-    _: SignedIn,
-    Path(IdParams { id }): Path<IdParams>,
-) -> Result<Json<LogContainers>, ApiError> {
-    state
-        .live
-        .project_log_containers(id)
-        .await
-        .map_err(ApiError::internal)?
-        .map(|ids| Json(LogContainers { ids }))
-        .ok_or_else(|| ApiError::not_found("project"))
 }
 
 /// Every service's requests at once

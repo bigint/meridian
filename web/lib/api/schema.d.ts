@@ -297,40 +297,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{id}/logs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** A project's logs, merged across every running container of its services */
-        get: operations["projectLogs"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/projects/{id}/logs/containers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The containers a project's logs page streams now */
-        get: operations["projectLogContainers"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/traffic": {
         parameters: {
             query?: never;
@@ -389,7 +355,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The busiest services, countries, statuses or clients over a range */
+        /** The fleet's busiest services, countries, statuses or clients over a range */
         get: operations["historyTop"];
         put?: never;
         post?: never;
@@ -756,7 +722,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Pause or resume deploying on push */
+        /** Resume deploying on push */
         post: operations["setServiceAutoDeploy"];
         delete?: never;
         options?: never;
@@ -964,9 +930,6 @@ export interface components {
             server_id: string | null;
             count: number;
         };
-        AutoDeployInput: {
-            paused: boolean;
-        };
         Board: {
             attention: components["schemas"]["AttentionItem"][];
             cells: components["schemas"]["BoardCell"][];
@@ -990,10 +953,7 @@ export interface components {
             id: string;
             name: string;
             short_name: string;
-            hostname: string;
             labels: components["schemas"]["StringMap"];
-            reporting: boolean;
-            stale: boolean;
             /** Format: date-time */
             last_seen_at: string | null;
         };
@@ -1001,9 +961,6 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
-            /** Format: uuid */
-            project_id: string;
-            project_name: string;
         };
         BuildLog: {
             log: string;
@@ -1222,7 +1179,6 @@ export interface components {
             /** @description The group's key with by; "other" for the rest past the top 10 */
             group: string | null;
             label: string;
-            unit: components["schemas"]["HistoryUnit"];
             points: components["schemas"]["HistoryPoint"][];
         };
         /** @description [t, v]: t is Unix seconds and never null; v is the value, null where nothing was kept. */
@@ -1285,7 +1241,7 @@ export interface components {
             p95: number | null;
         };
         /** @enum {string} */
-        HistoryUnit: "cores" | "percent" | "bytes" | "bytes/s" | "load" | "req/min" | "ms" | "count";
+        HistoryUnit: "cores" | "percent" | "bytes" | "ms" | "count";
         /** @description What an answer left out: W_RANGE_SHORTENED or W_METRIC_UNAVAILABLE; message says it for people. */
         HistoryWarning: {
             /** @enum {string} */
@@ -1295,7 +1251,6 @@ export interface components {
             table?: string;
             /** Format: int64 */
             days?: number;
-            metric?: string;
         };
         HubLocation: {
             location_name: string | null;
@@ -1334,12 +1289,12 @@ export interface components {
         LastDeploy: {
             /** Format: uuid */
             id: string;
-            service: components["schemas"]["NamedRef"];
+            service_name: string;
             status: components["schemas"]["DeploymentStatus"];
             /** Format: date-time */
             created_at: string;
         };
-        /** @description One container's batch and its placement; a traffic batch carries no backlog. */
+        /** @description One container's batch and its placement */
         LiveBatch: components["schemas"]["LogBatch"] & {
             /**
              * Format: uuid
@@ -1432,11 +1387,7 @@ export interface components {
         };
         /** @description A batch of one container's log lines, with what its tail says */
         LogBatch: {
-            /** @description The container's full id */
-            container: string;
             lines?: components["schemas"]["LiveLine"][];
-            /** @description The lines are from before the page asked: what the agent kept */
-            backlog?: boolean;
             /**
              * Format: int64
              * @description Lines the agent dropped since the last batch
@@ -1481,8 +1432,6 @@ export interface components {
             server: string;
             /** @description Such as `web on edge-1`; the container's own name when it runs no service. */
             title: string;
-            /** Format: uuid */
-            service_id: string | null;
             tone: number;
         };
         LogView: {
@@ -1575,8 +1524,6 @@ export interface components {
             name: string;
             /** Format: int64 */
             services_count: number;
-            /** Format: date-time */
-            created_at: string;
             /** @description Of any service and status; absent when none, and on the made project's answer. */
             last_deploy?: components["schemas"]["LastDeploy"];
         };
@@ -1660,8 +1607,6 @@ export interface components {
             to: number;
             /** @description A cursor from an earlier page: the rows older than it */
             before?: string;
-            /** @description A cursor from an earlier page: newer rows, oldest first */
-            after?: string;
             /**
              * Format: int64
              * @description Rows a page; 100 when left out
@@ -1679,8 +1624,6 @@ export interface components {
             }[];
             /** @description The cursor for older rows; absent when this page reaches the start of the range */
             before?: string;
-            /** @description The cursor for newer rows (the newest row's) */
-            after?: string;
             /**
              * Format: int64
              * @description Unix seconds: the range's start, when this page reaches it
@@ -1824,8 +1767,6 @@ export interface components {
              * @description The service they name.
              */
             to: string;
-            /** @description The variables that name it. Never their values. */
-            variables: string[];
         };
         ServiceNodesInput: {
             /** @description Live nodes: at least one, and only one for a service with a volume. */
@@ -1891,11 +1832,6 @@ export interface components {
             status: components["schemas"]["DeploymentStatus"] | null;
             /** @description The first domain added. */
             domain: string | null;
-            /**
-             * Format: int64
-             * @description The port it listens on, at its private name too.
-             */
-            port: number;
             /** @description Whether it keeps a volume, and so runs on one node. */
             volume: boolean;
         };
@@ -1917,8 +1853,6 @@ export interface components {
         /** @enum {string} */
         Tone: "ok" | "warn" | "bad";
         User: {
-            /** Format: uuid */
-            id: string;
             name: string | null;
             email_address: string;
             display_name: string;
@@ -2411,50 +2345,6 @@ export interface operations {
             };
         };
     };
-    projectLogs: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description What the page streams, and the grant to stream it. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LogView"];
-                };
-            };
-        };
-    };
-    projectLogContainers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The containers its view would name if read now. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LogContainers"];
-                };
-            };
-        };
-    };
     fleetTraffic: {
         parameters: {
             query?: never;
@@ -2531,9 +2421,6 @@ export interface operations {
     historyTop: {
         parameters: {
             query: {
-                scope: "fleet" | "server" | "project" | "service" | "deployment";
-                /** @description The server, project, service or deployment; not for fleet. */
-                id?: string;
                 range?: "1h" | "6h" | "24h" | "7d" | "30d";
                 by: "service" | "country" | "status";
                 limit?: number;
@@ -3182,11 +3069,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AutoDeployInput"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Saved. */
             204: {

@@ -11,8 +11,6 @@ use crate::fleet::State;
 pub struct BoardService {
     pub id: Uuid,
     pub name: String,
-    pub project_id: Uuid,
-    pub project_name: String,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -20,10 +18,7 @@ pub struct BoardServer {
     pub id: Uuid,
     pub name: String,
     pub short_name: String,
-    pub hostname: String,
     pub labels: StringMap,
-    pub reporting: bool,
-    pub stale: bool,
     #[serde(with = "time::serde::rfc3339::option")]
     #[schema(required)]
     pub last_seen_at: Option<OffsetDateTime>,

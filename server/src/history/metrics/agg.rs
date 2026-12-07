@@ -10,8 +10,6 @@ impl Metric {
         );
         match Family::of(table) {
             Family::Http => self.http_agg(rollup),
-            Family::Host if !self.on_hosts() => None,
-            Family::Container if self.host_only() || self.is_http() => None,
             Family::Host | Family::Container => Some(self.metric_agg(rollup)),
         }
     }

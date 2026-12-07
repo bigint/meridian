@@ -11,7 +11,6 @@ export type ProjectRow = {
   project: Project;
   services: ServiceSummary[] | undefined;
   health: Look;
-  unread: boolean;
   newest: Last | undefined;
 };
 
@@ -31,7 +30,6 @@ export const lastDeploy = (d: Last | undefined) => {
   return {
     look,
     when,
-    label: `${d.service.name} #${shortId(d.id)}`,
-    id: d.id
+    label: `${d.service_name} #${shortId(d.id)}`
   } as const;
 };

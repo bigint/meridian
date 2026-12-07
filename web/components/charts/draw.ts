@@ -15,7 +15,6 @@ import { percent } from "./vars";
 export type ChartSeries = {
   key: string;
   label: string;
-  unit?: string;
   points: readonly (readonly (number | string | null)[])[];
   tone?: ChartTone;
   dash?: boolean;
@@ -30,18 +29,6 @@ export type ChartDeploy = {
 export type ChartKind = "area" | "line" | "bars";
 
 export const W = 600; // viewBox width
-const UNITS: Unit[] = [
-  "cores",
-  "percent",
-  "bytes",
-  "bytes/s",
-  "req/min",
-  "load",
-  "ms",
-  "count"
-];
-export const isUnit = (u: unknown): u is Unit =>
-  typeof u === "string" && (UNITS as string[]).includes(u);
 export const NO_DEPLOYS: readonly ChartDeploy[] = [];
 const MAX_SLOTS = 400;
 

@@ -59,7 +59,7 @@ pub async fn run(
     };
     let buckets = buckets(cells, from.unix_timestamp(), step, steps);
 
-    let page = Paged::of(&rows, &plan, &req.after, from.unix_timestamp());
+    let page = Paged::of(&rows, &plan, from.unix_timestamp());
     let mut names = Labeler::new(store.clone());
     let mut out = Vec::with_capacity(page.rows.len());
     for row in page.rows {
@@ -69,7 +69,6 @@ pub async fn run(
         source,
         rows: out,
         before: page.before,
-        after: page.after,
         oldest: page.oldest,
         from: from.unix_timestamp(),
         to: to.unix_timestamp(),
@@ -132,13 +131,12 @@ fn buckets(cells: Vec<Cell>, from: i64, step: i64, steps: i64) -> Vec<QueryBucke
 struct Paged<'a> {
     rows: Vec<&'a Row>,
     before: Option<String>,
-    after: Option<String>,
     oldest: Option<i64>,
 }
 
 impl<'a> Paged<'a> {
     // Drops the cursor's rows earlier pages returned, then the one past the limit.
-    fn of(rows: &'a [Row], plan: &Plan, asked_after: &str, from: i64) -> Self {
+    fn of(rows: &'a [Row], plan: &Plan, from: i64) -> Self {
         let page = plan.page();
         let mut rows = rows;
         if let Some(cur) = page.cursor {
@@ -155,28 +153,10 @@ impl<'a> Paged<'a> {
         if more {
             rows = &rows[..usize::from(page.limit)];
         }
-        let (first, last) = (!rows.is_empty())
-            .then(|| {
-                (
-                    cursor_at(rows, 0, page.cursor),
-                    cursor_at(rows, rows.len() - 1, page.cursor),
-                )
-            })
-            .unzip();
-        let mut rows: Vec<&Row> = rows.iter().collect();
-        let (before, after, oldest) = if page.after {
-            rows.reverse();
-            (first, last.or_else(|| Some(asked_after.to_owned())), None)
-        } else if more {
-            (last, first, None)
-        } else {
-            (None, first, Some(from))
-        };
         Self {
-            rows,
-            before,
-            after,
-            oldest,
+            rows: rows.iter().collect(),
+            before: more.then(|| cursor_at(rows, rows.len() - 1, page.cursor)),
+            oldest: (!more).then_some(from),
         }
     }
 }

@@ -27,8 +27,6 @@ pub struct ServiceSummary {
     /// The first domain added.
     #[schema(required)]
     pub domain: Option<String>,
-    /// The port it listens on, at its private name too.
-    pub port: i64,
     /// Whether it keeps a volume, and so runs on one node.
     pub volume: bool,
 }
@@ -118,11 +116,6 @@ pub struct DraftInput {
 #[derive(Clone, Serialize, Deserialize, ToSchema)]
 pub struct Variables {
     pub vars: StringMap,
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
-pub struct AutoDeployInput {
-    pub paused: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]

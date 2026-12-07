@@ -1,6 +1,6 @@
 mod agg;
 
-use crate::api::model::{HistoryUnit, HistoryWarning, SeriesBy};
+use crate::api::model::{HistoryWarning, SeriesBy};
 use crate::clickhouse::{
     TABLE_CONTAINER_METRICS, TABLE_CONTAINER_METRICS_1M, TABLE_HOST_METRICS, TABLE_HOST_METRICS_1M,
     TABLE_HTTP, TABLE_HTTP_1M,
@@ -167,21 +167,6 @@ impl Metric {
         }
     }
 
-    pub fn unit(self) -> HistoryUnit {
-        match self {
-            Self::Cpu => HistoryUnit::Cores,
-            Self::CpuPercent | Self::MemoryPercent | Self::ErrorRate => HistoryUnit::Percent,
-            Self::Memory | Self::DiskUsed | Self::Egress => HistoryUnit::Bytes,
-            Self::NetworkRx | Self::NetworkTx | Self::DiskRead | Self::DiskWrite => {
-                HistoryUnit::BytesPerSecond
-            }
-            Self::Load1 => HistoryUnit::Load,
-            Self::Requests | Self::Errors4xx | Self::Errors5xx => HistoryUnit::RequestsPerMinute,
-            Self::P50 | Self::P95 | Self::P99 => HistoryUnit::Milliseconds,
-            Self::RequestsCount => HistoryUnit::Count,
-        }
-    }
-
     /// A step with no rows is 0, not missing.
     pub fn counter(self) -> bool {
         matches!(
@@ -268,22 +253,19 @@ impl Metric {
         }
         let name = self.name();
         if self.host_only() {
-            return Err(HistoryWarning::metric_unavailable(
-                name,
-                if scope.per_host() {
-                    format!("{name} can't be split by {}", by.map_or("", by_name))
-                } else {
-                    format!("{name} is kept per server, not per {}", scope.name())
-                },
-            ));
+            return Err(HistoryWarning::metric_unavailable(if scope.per_host() {
+                format!("{name} can't be split by {}", by.map_or("", by_name))
+            } else {
+                format!("{name} is kept per server, not per {}", scope.name())
+            }));
         }
         if let Some(by) = by
             && group(TABLE_CONTAINER_METRICS, by).is_none()
         {
-            return Err(HistoryWarning::metric_unavailable(
-                name,
-                format!("{name} can't be split by {}", by_name(by)),
-            ));
+            return Err(HistoryWarning::metric_unavailable(format!(
+                "{name} can't be split by {}",
+                by_name(by)
+            )));
         }
         Ok(if rollup {
             TABLE_CONTAINER_METRICS_1M

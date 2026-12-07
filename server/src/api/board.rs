@@ -70,19 +70,13 @@ pub(super) fn label_filters(region: String, provider: String, role: String) -> L
         .collect()
 }
 
-pub(super) fn echo(filters: &Filters, extra: &[(&str, &str)]) -> StringMap {
-    let project = filters.project.map_or_default(|id| id.to_string());
-    let labels = filters
-        .labels
-        .iter()
-        .map(|(key, value)| (key.as_str(), value.as_str()));
+pub(super) fn echo(filters: &Filters) -> StringMap {
     StringMap(
-        [("project", project.as_str())]
-            .into_iter()
-            .chain(extra.iter().copied())
-            .chain(labels)
+        filters
+            .labels
+            .iter()
             .filter(|(_, value)| !value.is_empty())
-            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .map(|(key, value)| (key.clone(), value.clone()))
             .collect(),
     )
 }
@@ -128,8 +122,6 @@ pub(super) fn services_json(board: &Board, ids: &BTreeSet<Uuid>) -> Vec<BoardSer
         .map(|app| BoardService {
             id: app.id,
             name: app.service.clone(),
-            project_id: app.project_id,
-            project_name: app.project_name.clone(),
         })
         .collect();
     out.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
@@ -147,10 +139,7 @@ fn server_json(host: &Host) -> BoardServer {
         id: host.id(),
         name: host.server.name.clone(),
         short_name: host.server.short_name().to_owned(),
-        hostname: host.server.hostname.clone(),
         labels: StringMap(host.server.labels.0.clone()),
-        reporting: host.reporting,
-        stale: host.stale,
         last_seen_at: host.server.last_seen_at,
     }
 }

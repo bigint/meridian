@@ -20,7 +20,7 @@ import { queries } from "@/lib/api/queries";
 import { hostNow } from "./stats";
 
 const HOST =
-  "cpu_percent,cpu,memory_percent,memory,load1,disk_used,network_rx,network_tx,disk_read,disk_write,requests";
+  "cpu_percent,memory_percent,memory,load1,disk_used,network_rx,network_tx,disk_read,disk_write,requests";
 
 const useHost = (id: string, range: Range) => {
   return useQuery(

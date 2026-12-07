@@ -66,9 +66,9 @@ pub use servers::{
     LocationRequest, LogShipping, PlacementInfo, ServerDetail, ServerList, ServerSummary,
 };
 pub use services::{
-    AutoDeployInput, DomainInput, DraftInput, RegistryCredentials, RegistrySignIn,
-    RemoveServiceDomainParams, RestartPolicy, ServiceCreated, ServiceDetail, ServiceInput,
-    ServiceNodesInput, ServiceSummary, Variables,
+    DomainInput, DraftInput, RegistryCredentials, RegistrySignIn, RemoveServiceDomainParams,
+    RestartPolicy, ServiceCreated, ServiceDetail, ServiceInput, ServiceNodesInput, ServiceSummary,
+    Variables,
 };
 pub use session::{FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User};
 pub use settings::{HubLocation, HubLocationRequest, Settings, UserSettingsRequest};

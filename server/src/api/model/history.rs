@@ -50,11 +50,6 @@ pub enum HistoryUnit {
     Cores,
     Percent,
     Bytes,
-    #[serde(rename = "bytes/s")]
-    BytesPerSecond,
-    Load,
-    #[serde(rename = "req/min")]
-    RequestsPerMinute,
     #[serde(rename = "ms")]
     Milliseconds,
     Count,
@@ -69,7 +64,6 @@ pub struct HistoryLine {
     #[schema(required)]
     pub group: Option<String>,
     pub label: String,
-    pub unit: HistoryUnit,
     pub points: Vec<HistoryPoint>,
 }
 
@@ -102,9 +96,6 @@ pub struct HistoryWarning {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub days: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    pub metric: Option<String>,
 }
 
 impl HistoryWarning {
@@ -114,17 +105,15 @@ impl HistoryWarning {
             message: format!("{table} is kept for {days} days"),
             table: Some(table.to_owned()),
             days: Some(days),
-            metric: None,
         }
     }
 
-    pub fn metric_unavailable(metric: &str, message: String) -> Self {
+    pub fn metric_unavailable(message: String) -> Self {
         Self {
             code: HistoryWarningCode::MetricUnavailable,
             message,
             table: None,
             days: None,
-            metric: Some(metric.to_owned()),
         }
     }
 }
@@ -266,10 +255,6 @@ pub struct HistorySummaryParams {
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct HistoryTopParams {
-    #[param(inline)]
-    pub scope: HistoryScope,
-    /// The server, project, service or deployment; not for fleet.
-    pub id: Option<Uuid>,
     #[serde(default)]
     #[param(inline)]
     pub range: HistoryRange,

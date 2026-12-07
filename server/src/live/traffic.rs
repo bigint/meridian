@@ -24,7 +24,6 @@ impl Hub {
         }
         if batch.backlog {
             batch.lines.clear();
-            batch.backlog = false;
         } else {
             batch.lines.retain(|line| is_request(&line.m));
         }

@@ -100,7 +100,6 @@ const Compared = ({
       out.push({
         key: `was-${m.key}`,
         label: `#${shortId(previousId)}`,
-        unit: m.unit,
         points: before.points,
         tone: "faint",
         dash: true
@@ -109,7 +108,6 @@ const Compared = ({
       out.push({
         key: m.key,
         label: `#${shortId(d.id)}`,
-        unit: m.unit,
         points: line.points,
         tone: m.tone
       });

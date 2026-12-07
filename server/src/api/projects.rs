@@ -13,8 +13,8 @@ use utoipa_axum::routes;
 use meridian_proto::node;
 
 use super::model::{
-    IdParams, LastDeploy, NamedRef, Project, ProjectDetail, ProjectInput, ProjectLinks,
-    ProjectList, ProjectUpdate, ServiceLink, ServiceSummary,
+    IdParams, LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList,
+    ProjectUpdate, ServiceLink, ServiceSummary,
 };
 use super::services::{MSG_BAD_NAME, is_unique};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
@@ -41,11 +41,10 @@ pub fn routes() -> OpenApiRouter<AppState> {
 )]
 async fn list_projects(State(state): State<AppState>) -> Result<Json<ProjectList>, ApiError> {
     let mut conn = state.store.read().acquire().await?;
-    let projects = sqlx::query_as::<_, (Uuid, String, OffsetDateTime)>(
-        "SELECT id, name, created_at FROM projects ORDER BY name, id",
-    )
-    .fetch_all(&mut *conn)
-    .await?;
+    let projects =
+        sqlx::query_as::<_, (Uuid, String)>("SELECT id, name FROM projects ORDER BY name, id")
+            .fetch_all(&mut *conn)
+            .await?;
     let counts: HashMap<Uuid, i64> = sqlx::query_as::<_, (Uuid, i64)>(
         "SELECT project_id, COUNT(*) AS services FROM services GROUP BY project_id",
     )
@@ -55,38 +54,31 @@ async fn list_projects(State(state): State<AppState>) -> Result<Json<ProjectList
     .collect();
     // Deployment ids grow, so each project's largest is its newest.
     let mut lasts: HashMap<Uuid, LastDeploy> =
-        sqlx::query_as::<_, (Uuid, Uuid, Status, OffsetDateTime, String, Uuid)>(
-            "SELECT DISTINCT ON (services.project_id) deployments.id, deployments.service_id,
-                 deployments.status, deployments.created_at, services.name AS service_name,
-                 services.project_id
+        sqlx::query_as::<_, (Uuid, Status, OffsetDateTime, String, Uuid)>(
+            "SELECT DISTINCT ON (services.project_id) deployments.id, deployments.status,
+                 deployments.created_at, services.name AS service_name, services.project_id
                FROM deployments JOIN services ON services.id = deployments.service_id
                ORDER BY services.project_id, deployments.id DESC",
         )
         .fetch_all(&mut *conn)
         .await?
         .into_iter()
-        .map(
-            |(id, service_id, status, created_at, service_name, project_id)| {
-                let last = LastDeploy {
-                    id,
-                    service: NamedRef {
-                        id: service_id,
-                        name: service_name,
-                    },
-                    status,
-                    created_at,
-                };
-                (project_id, last)
-            },
-        )
+        .map(|(id, status, created_at, service_name, project_id)| {
+            let last = LastDeploy {
+                id,
+                service_name,
+                status,
+                created_at,
+            };
+            (project_id, last)
+        })
         .collect();
     let projects = projects
         .into_iter()
-        .map(|(id, name, created_at)| Project {
+        .map(|(id, name)| Project {
             id,
             name,
             services_count: counts.get(&id).copied().unwrap_or_default(),
-            created_at,
             last_deploy: lasts.remove(&id),
         })
         .collect();
@@ -133,7 +125,6 @@ async fn create_project(
         id,
         name: name.to_owned(),
         services_count: 0,
-        created_at: now,
         last_deploy: None,
     };
     Ok((StatusCode::CREATED, Json(project)).into_response())
@@ -187,7 +178,6 @@ async fn get_project(
         services.push(ServiceSummary {
             id,
             name,
-            port: settings.0.port,
             volume: settings.0.volume_path.is_some(),
             source: settings.0.source,
             status,
@@ -237,24 +227,12 @@ async fn get_project_links(
         let vars = deployments::variables(&mut conn, &state.vault, *from)
             .await
             .map_err(ApiError::internal)?;
-        let values: Vec<(&String, String)> = vars
-            .iter()
-            .map(|(name, value)| (name, value.to_lowercase()))
-            .collect();
+        let values: Vec<String> = vars.values().map(|value| value.to_lowercase()).collect();
         for (to, host) in &hosts {
-            if to == from {
-                continue;
-            }
-            let variables: Vec<String> = values
-                .iter()
-                .filter(|(_, value)| names_host(value, host))
-                .map(|(name, _)| (*name).clone())
-                .collect();
-            if !variables.is_empty() {
+            if to != from && values.iter().any(|value| names_host(value, host)) {
                 links.push(ServiceLink {
                     from: *from,
                     to: *to,
-                    variables,
                 });
             }
         }

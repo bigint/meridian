@@ -3,7 +3,6 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::common::NamedRef;
 use super::services::ServiceSummary;
 use crate::deployments::Status;
 
@@ -12,8 +11,6 @@ pub struct Project {
     pub id: Uuid,
     pub name: String,
     pub services_count: i64,
-    #[serde(with = "time::serde::rfc3339")]
-    pub created_at: OffsetDateTime,
     /// Of any service and status; absent when none, and on the made project's answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
@@ -23,7 +20,7 @@ pub struct Project {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct LastDeploy {
     pub id: Uuid,
-    pub service: NamedRef,
+    pub service_name: String,
     pub status: Status,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -66,8 +63,6 @@ pub struct ServiceLink {
     pub from: Uuid,
     /// The service they name.
     pub to: Uuid,
-    /// The variables that name it. Never their values.
-    pub variables: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

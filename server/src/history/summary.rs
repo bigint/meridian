@@ -4,7 +4,9 @@ use super::metrics::Metric;
 use super::ranges::{Scope, Window};
 use super::series::Read;
 use super::{Labeler, ReadError, kept_days, retention, shorten_secs};
-use crate::api::model::{HistoryRange, HistorySummary, HistoryTile, HistoryWarning, TileKey};
+use crate::api::model::{
+    HistoryRange, HistorySummary, HistoryTile, HistoryUnit, HistoryWarning, TileKey,
+};
 use crate::clickhouse::{Client, Retention};
 use crate::store::Store;
 
@@ -18,6 +20,16 @@ const TILES: [(TileKey, Metric); 6] = [
     (TileKey::Memory, Metric::Memory),
     (TileKey::Egress, Metric::Egress),
 ];
+
+fn unit(key: TileKey) -> HistoryUnit {
+    match key {
+        TileKey::Requests => HistoryUnit::Count,
+        TileKey::ErrorRate => HistoryUnit::Percent,
+        TileKey::P95 => HistoryUnit::Milliseconds,
+        TileKey::Cpu => HistoryUnit::Cores,
+        TileKey::Memory | TileKey::Egress => HistoryUnit::Bytes,
+    }
+}
 
 pub async fn summary(
     clickhouse: &Client,
@@ -94,7 +106,7 @@ async fn tile(
         key,
         value,
         previous,
-        unit: read.metric.unit(),
+        unit: unit(key),
         spark,
     };
     Ok((tile, shortened))

@@ -8,7 +8,7 @@ import { FleetTiles } from "@/components/overview/fleet-tiles";
 import { queries } from "@/lib/api/queries";
 
 const FLEET_METRICS =
-  "requests,errors_4xx,errors_5xx,p50,p95,p99,cpu_percent,memory,memory_percent";
+  "requests,errors_4xx,errors_5xx,p50,p95,p99,cpu_percent,memory";
 
 export const useFleetHistory = (range: Range) => {
   const summary = useQuery(queries.historySummary({ scope: "fleet", range }));

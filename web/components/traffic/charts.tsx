@@ -139,7 +139,6 @@ const BandwidthChart = ({ data, range }: { data: Series; range: Range }) => {
     () =>
       data.series.map((l) => ({
         ...l,
-        unit: "bytes/s",
         label: "Out",
         points: divide(l.points, data.step)
       })),

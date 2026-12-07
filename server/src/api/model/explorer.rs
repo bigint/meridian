@@ -43,9 +43,6 @@ pub struct QueryRequest {
     /// A cursor from an earlier page: the rows older than it
     #[serde(default)]
     pub before: String,
-    /// A cursor from an earlier page: newer rows, oldest first
-    #[serde(default)]
-    pub after: String,
     /// Rows a page; 100 when left out
     #[schema(nullable = false, minimum = 1, maximum = 1000)]
     pub limit: Option<i64>,
@@ -100,10 +97,6 @@ pub struct QueryResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub before: Option<String>,
-    /// The cursor for newer rows (the newest row's)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    pub after: Option<String>,
     /// Unix seconds: the range's start, when this page reaches it
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]

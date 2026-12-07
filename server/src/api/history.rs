@@ -167,7 +167,7 @@ async fn history_summary(
         .map_err(|err| HistoryFailure::read(&state.clickhouse, err))
 }
 
-/// The busiest services, countries, statuses or clients over a range
+/// The fleet's busiest services, countries, statuses or clients over a range
 #[utoipa::path(
     get,
     path = "/api/history/top",
@@ -183,11 +183,10 @@ async fn history_top(
     Params(params): Params<HistoryTopParams>,
 ) -> Result<Json<HistoryTop>, HistoryFailure> {
     HistoryFailure::check(&state.clickhouse)?;
-    let scope = scope(params.scope, params.id)?;
     history::top(
         &state.clickhouse,
         &state.store,
-        scope,
+        Scope::Fleet,
         params.range,
         params.by,
         params.limit,

@@ -75,7 +75,7 @@ async fn get_map(
             .map(|s| s.server.short_name().to_owned())
             .collect(),
         label_values,
-        filters: echo(&filters, &[]),
+        filters: echo(&filters),
     }))
 }
 

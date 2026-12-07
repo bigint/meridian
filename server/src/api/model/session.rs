@@ -1,11 +1,9 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 // `display_name` is the name, or the email address when they have none.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct User {
-    pub id: Uuid,
     #[schema(required)]
     pub name: Option<String>,
     pub email_address: String,

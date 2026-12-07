@@ -31,7 +31,6 @@ export const ProjectsList = () => {
         data: detail?.data,
         error: detail?.error
       }),
-      unread: !detail?.data && Boolean(detail?.error),
       newest: project.last_deploy
     };
   });

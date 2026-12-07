@@ -18,7 +18,7 @@ type RecentDeploymentsQuery = QueryOf<"/api/deployments">;
 type QueryRequest = components["schemas"]["QueryRequest"];
 export type QueryFilters = Omit<
   QueryRequest,
-  "from" | "to" | "before" | "after" | "limit" | "histogram"
+  "from" | "to" | "before" | "limit" | "histogram"
 >;
 export type QueryResult = components["schemas"]["QueryResult"];
 type LogView = components["schemas"]["LogView"];
@@ -145,20 +145,6 @@ export const queries = {
       queryKey: ["placements", id, "logs"],
       queryFn: () => data(api.GET("/api/placements/{id}/logs", path(id))),
       ...stream
-    }),
-  projectLogs: (id: string) =>
-    queryOptions({
-      queryKey: ["projects", id, "logs"],
-      queryFn: () => data(api.GET("/api/projects/{id}/logs", path(id))),
-      ...stream
-    }),
-  projectLogContainers: (id: string) =>
-    queryOptions({
-      queryKey: ["projects", id, "log-containers"],
-      queryFn: () =>
-        data(api.GET("/api/projects/{id}/logs/containers", path(id))).then(
-          (r) => r.ids
-        )
     }),
   // No read says which proxies run, so poll every 5 s until one reports.
   traffic: () =>

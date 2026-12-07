@@ -153,12 +153,13 @@ fn line_stream() -> Object {
 #[derive(Clone, Debug, Default, Serialize, ToSchema)]
 #[schema(as = LogBatch)]
 pub struct Batch {
-    /// The container's full id
+    /// The container's full id; not sent to the page, which knows it by its placement
+    #[serde(skip)]
     pub container: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<Line>,
-    /// The lines are from before the page asked: what the agent kept
-    #[serde(skip_serializing_if = "is_false")]
+    /// The lines are from before the page asked: what the agent kept; not sent to the page
+    #[serde(skip)]
     pub backlog: bool,
     /// Lines the agent dropped since the last batch
     #[serde(skip_serializing_if = "is_zero")]
@@ -172,7 +173,7 @@ pub struct Batch {
     pub refused: Option<String>,
 }
 
-/// One container's batch and its placement; a traffic batch carries no backlog.
+/// One container's batch and its placement
 #[derive(Serialize, ToSchema)]
 #[schema(as = LiveBatch)]
 pub struct Sourced<'a> {

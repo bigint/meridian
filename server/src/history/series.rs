@@ -6,9 +6,7 @@ use serde::Deserialize;
 use super::metrics::{Family, Metric, by_name, group};
 use super::ranges::{Scope, Window};
 use super::{Labeler, OTHER, ParamError, ReadError, deploys, fill_in, retention, shorten_secs};
-use crate::api::model::{
-    HistoryLine, HistoryPoint, HistoryRange, HistorySeries, HistoryWarning, SeriesBy,
-};
+use crate::api::model::{HistoryLine, HistoryPoint, HistoryRange, HistorySeries, SeriesBy};
 use crate::clickhouse::{
     Client, Params, TABLE_CONTAINER_METRICS, TABLE_CONTAINER_METRICS_1M, TABLE_HOST_METRICS,
     TABLE_HOST_METRICS_1M, set,
@@ -86,16 +84,6 @@ pub async fn series(
         }
         match metric.table(query.scope, query.by, window.rollup) {
             Err(warning) => warnings.push(warning),
-            Ok(table) if query.scope.filter(Family::of(table)).is_none() => {
-                warnings.push(HistoryWarning::metric_unavailable(
-                    metric.name(),
-                    format!(
-                        "{} is kept per server, not per {}",
-                        metric.name(),
-                        query.scope.name()
-                    ),
-                ));
-            }
             Ok(table) => plans.push((metric, table)),
         }
     }
@@ -183,7 +171,6 @@ impl Read {
                 metric: name.to_owned(),
                 group: None,
                 label: self.metric.label().to_owned(),
-                unit: self.metric.unit(),
                 points: fill(values.get(&key), window, self.metric.counter()),
             };
             if let Some(by) = self.by {

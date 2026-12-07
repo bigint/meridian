@@ -131,13 +131,13 @@ const Overview = ({
     queries.historySeries({ ...scope, range, metrics: "egress" })
   );
   const services = useQuery(
-    queries.historyTop({ ...scope, range, by: "service", limit: 8 })
+    queries.historyTop({ range, by: "service", limit: 8 })
   );
   const countries = useQuery(
-    queries.historyTop({ ...scope, range, by: "country", limit: 8 })
+    queries.historyTop({ range, by: "country", limit: 8 })
   );
   const statuses = useQuery(
-    queries.historyTop({ ...scope, range, by: "status", limit: 8 })
+    queries.historyTop({ range, by: "status", limit: 8 })
   );
 
   const total = tileOf(summary.data, "requests")?.value;

@@ -8,22 +8,9 @@ type Policy = components["schemas"]["ServiceRestart"]["policy"];
 const at = (id: string) => ({ params: { path: { id } } });
 
 // A section's form sends only its own fields, so saving one never undoes another's.
-const sections = {
-  source: ["branch", "root_dir", "watch_paths", "image", "auto_deploy"],
-  build: ["dockerfile_path", "build_command", "start_command"],
-  networking: ["port"],
-  deploy: [
-    "health_path",
-    "health_timeout",
-    "restart_policy",
-    "max_retries",
-    "volume_path",
-    "memory_mib",
-    "cpus"
-  ]
-} as const;
+const sections = ["source", "build", "networking", "deploy"] as const;
 
-export type Section = keyof typeof sections;
+export type Section = (typeof sections)[number];
 
 const whole = (value: string): number => {
   const text = value.trim();
@@ -114,13 +101,10 @@ const edited = (
 
 export const saveDraft = async (id: string, form: FormData): Promise<void> => {
   const raw = field(form, "section");
-  if (!(raw in sections)) throw new Error(`No settings section ${raw}`);
+  const section = sections.find((s) => s === raw);
+  if (!section) throw new Error(`No settings section ${raw}`);
   const current = await data(api.GET("/api/services/{id}", at(id)));
-  const settings = edited(
-    current.draft ?? current.settings,
-    raw as Section,
-    form
-  );
+  const settings = edited(current.draft ?? current.settings, section, form);
   if (!("source" in settings)) throw new Invalid(settings);
   await done(
     api.PATCH("/api/services/{id}/draft", {
@@ -180,12 +164,7 @@ export const setServiceNodes = (id: string, form: FormData): Promise<void> => {
 };
 
 export const resumeAutoDeploy = (id: string): Promise<void> => {
-  return done(
-    api.POST("/api/services/{id}/auto-deploy", {
-      ...at(id),
-      body: { paused: false }
-    })
-  );
+  return done(api.POST("/api/services/{id}/auto-deploy", at(id)));
 };
 
 export const saveVariables = (id: string, form: FormData): Promise<void> => {

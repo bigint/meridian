@@ -24,11 +24,11 @@ impl Cursor {
         B64.encode(b)
     }
 
-    pub fn decode(name: &str, s: &str) -> Result<Self, QueryError> {
+    pub fn decode(s: &str) -> Result<Self, QueryError> {
         let bad = || {
             QueryError::new(
                 QueryErrorCode::Page,
-                format!("{name} isn't a cursor from an earlier page"),
+                "before isn't a cursor from an earlier page",
             )
         };
         let b: [u8; 18] = B64

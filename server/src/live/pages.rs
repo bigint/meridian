@@ -97,18 +97,6 @@ impl Hub {
         Ok(Some(view))
     }
 
-    /// Every service gets one before any gets a second, so each is heard from.
-    pub async fn project_logs(
-        &self,
-        user: Uuid,
-        project: Uuid,
-    ) -> Result<Option<LogView>, PagesError> {
-        let Some(rows) = project_rows(self.store().read(), project).await? else {
-            return Ok(None);
-        };
-        Ok(Some(self.logs_view(user, &rows).await?))
-    }
-
     pub async fn service_log_containers(
         &self,
         service: Uuid,
@@ -124,14 +112,6 @@ impl Hub {
         }
         let rows = service_rows(db, service).await?;
         Ok(Some(rows.iter().map(|r| r.id).collect()))
-    }
-
-    pub async fn project_log_containers(
-        &self,
-        project: Uuid,
-    ) -> Result<Option<Vec<Uuid>>, PagesError> {
-        let rows = project_rows(self.store().read(), project).await?;
-        Ok(rows.map(|rows| rows.iter().map(|r| r.id).collect()))
     }
 
     pub async fn fleet_traffic(&self, user: Uuid) -> Result<LogView, PagesError> {
@@ -217,34 +197,6 @@ async fn service_rows(db: &PgPool, service: Uuid) -> Result<Vec<Row>, sqlx::Erro
     .await
 }
 
-async fn project_rows(db: &PgPool, project: Uuid) -> Result<Option<Vec<Row>>, sqlx::Error> {
-    if sqlx::query_scalar::<_, Uuid>("SELECT id FROM projects WHERE id = $1")
-        .bind(project)
-        .fetch_optional(db)
-        .await?
-        .is_none()
-    {
-        return Ok(None);
-    }
-    let rows = sqlx::query_as::<_, Row>(
-        "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-             p.deployment_id, p.service_id, sv.name AS service_name, s.name AS server_name,
-             COUNT(*) OVER () AS total
-           FROM placements p
-           JOIN servers s ON s.id = p.server_id
-           JOIN services sv ON sv.id = p.service_id
-           WHERE sv.project_id = $1 AND p.state = 'running'
-           ORDER BY row_number() OVER (PARTITION BY p.service_id ORDER BY p.id),
-             p.service_id, p.id
-           LIMIT $2",
-    )
-    .bind(project)
-    .bind(placements_limit())
-    .fetch_all(db)
-    .await?;
-    Ok(Some(rows))
-}
-
 /// A tone stays the same for the same container while the set doesn't change.
 fn sources(rows: &[Row]) -> Vec<LogSource> {
     let mut per_server: HashMap<Uuid, usize> = HashMap::new();
@@ -270,7 +222,6 @@ fn sources(rows: &[Row]) -> Vec<LogSource> {
                 container_id: row.container_id.clone(),
                 label,
                 server: row.server_name.clone(),
-                service_id: row.service_id,
                 title: format!("{} on {}", shown_name(row), row.server_name),
                 tone: tones.get(&row.id).copied().unwrap_or_default(),
             }

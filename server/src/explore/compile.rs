@@ -13,7 +13,6 @@ pub const MAX_LIMIT: u16 = 1000;
 pub(super) struct Checked {
     pub limit: u16,
     pub cursor: Option<Cursor>,
-    pub after: bool,
 }
 
 fn check(req: &QueryRequest) -> Result<Checked, QueryError> {
@@ -29,22 +28,12 @@ fn check(req: &QueryRequest) -> Result<Checked, QueryError> {
                 )
             })?,
     };
-    let (cursor, after) = match (req.before.is_empty(), req.after.is_empty()) {
-        (false, false) => {
-            return Err(QueryError::new(
-                QueryErrorCode::Page,
-                "send before or after, not both",
-            ));
-        }
-        (false, true) => (Some(Cursor::decode("before", &req.before)?), false),
-        (true, false) => (Some(Cursor::decode("after", &req.after)?), true),
-        (true, true) => (None, false),
+    let cursor = if req.before.is_empty() {
+        None
+    } else {
+        Some(Cursor::decode(&req.before)?)
     };
-    Ok(Checked {
-        limit,
-        cursor,
-        after,
-    })
+    Ok(Checked { limit, cursor })
 }
 
 #[derive(Clone, Debug)]
@@ -72,10 +61,9 @@ impl Plan {
             // Rows sharing the cursor's timestamp are told apart by hash, computed only for them.
             let ts = binds.int64(cur.ts);
             let hash = binds.uint64(cur.hash);
-            let (cmp, bound) = if page.after { (">=", ">") } else { ("<=", "<") };
             paged = format!(
-                "{paged}\n  AND ts {cmp} fromUnixTimestamp64Nano({ts})\
-                 \n  AND (ts {bound} fromUnixTimestamp64Nano({ts}) OR {} {cmp} {hash})",
+                "{paged}\n  AND ts <= fromUnixTimestamp64Nano({ts})\
+                 \n  AND (ts < fromUnixTimestamp64Nano({ts}) OR {} <= {hash})",
                 f.source.hash()
             );
         }
@@ -93,10 +81,6 @@ impl Plan {
         self.page
     }
 
-    fn dir(&self) -> &'static str {
-        if self.page.after { "ASC" } else { "DESC" }
-    }
-
     // The limit, one more to tell if there are more, and the cursor's rows earlier pages returned.
     fn want(&self) -> u32 {
         u32::from(self.page.limit) + 1 + self.page.cursor.map_or(0, |c| u32::from(c.dup))
@@ -106,10 +90,9 @@ impl Plan {
     pub fn cutoff_sql(&self) -> (String, Params) {
         let mut b = self.binds.clone();
         let sql = format!(
-            "SELECT toUnixTimestamp64Nano(ts) AS t\nFROM {}\nWHERE {}\nORDER BY ts {}\nLIMIT 1 OFFSET {}",
+            "SELECT toUnixTimestamp64Nano(ts) AS t\nFROM {}\nWHERE {}\nORDER BY ts DESC\nLIMIT 1 OFFSET {}",
             self.source.table(),
             self.paged,
-            self.dir(),
             b.uint32(self.want() - 1),
         );
         (sql, b.into_params())
@@ -119,16 +102,14 @@ impl Plan {
         let mut b = self.binds.clone();
         let mut cond = self.paged.clone();
         if let Some(t) = cutoff {
-            let cmp = if self.page.after { "<=" } else { ">=" };
             cond = format!(
-                "{cond}\n  AND ts {cmp} fromUnixTimestamp64Nano({})",
+                "{cond}\n  AND ts >= fromUnixTimestamp64Nano({})",
                 b.int64(t)
             );
         }
-        let dir = self.dir();
         let sql = format!(
             "SELECT toUnixTimestamp64Nano(ts) AS row_ts, {} AS row_hash, {}\nFROM {}\nWHERE {cond}\
-             \nORDER BY row_ts {dir}, row_hash {dir}\nLIMIT {}",
+             \nORDER BY row_ts DESC, row_hash DESC\nLIMIT {}",
             self.source.hash(),
             self.source.selects(),
             self.source.table(),

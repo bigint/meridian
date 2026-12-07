@@ -28,8 +28,6 @@ fn read(what: &'static str) -> impl FnOnce(sqlx::Error) -> FleetError {
 #[derive(Clone, Debug)]
 pub struct App {
     pub id: Uuid,
-    pub project_id: Uuid,
-    pub project_name: String,
     pub service: String,
 }
 
@@ -161,16 +159,11 @@ async fn apps(
         id: Uuid,
         project_id: Uuid,
         name: String,
-        project_name: String,
     }
-    let services = sqlx::query_as::<_, Row>(
-        "SELECT services.id, services.project_id, services.name, projects.name AS project_name
-         FROM services JOIN projects ON projects.id = services.project_id
-         ORDER BY projects.name, services.name, services.id",
-    )
-    .fetch_all(&mut *db)
-    .await
-    .map_err(read("services"))?;
+    let services = sqlx::query_as::<_, Row>("SELECT id, project_id, name FROM services")
+        .fetch_all(&mut *db)
+        .await
+        .map_err(read("services"))?;
     let targets = Targets::load(&mut *db).await.map_err(read("targets"))?;
     let mut apps = HashMap::new();
     for sv in services {
@@ -181,8 +174,6 @@ async fn apps(
             sv.id,
             App {
                 id: sv.id,
-                project_id: sv.project_id,
-                project_name: sv.project_name,
                 service: sv.name,
             },
         );

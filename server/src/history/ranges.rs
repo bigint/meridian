@@ -85,7 +85,7 @@ impl Scope {
         match self {
             Self::Fleet => {}
             Self::Server(id) | Self::Project(id) | Self::Service(id) => {
-                set(params, "id", id);
+                set(params, "id", id.to_string());
             }
         }
     }

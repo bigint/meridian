@@ -13,7 +13,7 @@ use crate::api::model::{
     HistoryWarning, QueryBucket, QueryError, QueryErrorCode, QueryHistogram, QueryRequest,
     QueryResult, QuerySource,
 };
-use crate::clickhouse::{self, ClickHouseError};
+use crate::clickhouse::{ClickHouseError, Client};
 use crate::history::{self, Labeler};
 use crate::store::Store;
 
@@ -31,7 +31,7 @@ pub enum RunError {
 }
 
 pub async fn run(
-    ch: &clickhouse::Client,
+    ch: &Client,
     store: &Store,
     project: Option<Uuid>,
     req: &QueryRequest,
@@ -51,7 +51,8 @@ pub async fn run(
         let (sql, params) = plan.histogram_sql(step);
         ch.query::<Cell>(&sql, &params).await
     };
-    let (rows, cells) = tokio::try_join!(read_page(ch, &plan), cells).map_err(read_error)?;
+    let (rows, cells) =
+        tokio::try_join!(read_page(ch, &plan, source), cells).map_err(read_error)?;
     let steps = if histogram {
         (span + step - 1) / step
     } else {
@@ -63,7 +64,7 @@ pub async fn run(
     let mut names = Labeler::new(store.clone());
     let mut out = Vec::with_capacity(page.rows.len());
     for row in page.rows {
-        out.push(row.to_json(source, &mut names).await?);
+        out.push(row.to_json(&mut names).await?);
     }
     Ok(QueryResult {
         source,
@@ -171,15 +172,26 @@ fn unix(secs: i64) -> OffsetDateTime {
     })
 }
 
-async fn read_page(ch: &clickhouse::Client, plan: &Plan) -> Result<Vec<Row>, ClickHouseError> {
-    #[derive(Deserialize)]
+async fn read_page(
+    ch: &Client,
+    plan: &Plan,
+    source: QuerySource,
+) -> Result<Vec<Row>, ClickHouseError> {
+    #[derive(clickhouse::Row, Deserialize)]
     struct Cut {
         t: i64,
     }
     let (sql, params) = plan.cutoff_sql();
     let cut = ch.query::<Cut>(&sql, &params).await?;
     let (sql, params) = plan.rows_sql(cut.first().map(|c| c.t));
-    ch.query::<Row>(&sql, &params).await
+    Ok(match source {
+        QuerySource::Logs => rows(ch.query::<LogRow>(&sql, &params).await?),
+        QuerySource::Http => rows(ch.query::<HttpRow>(&sql, &params).await?),
+    })
+}
+
+fn rows<T: Into<Row>>(read: Vec<T>) -> Vec<Row> {
+    read.into_iter().map(Into::into).collect()
 }
 
 fn cursor_at(rows: &[Row], i: usize, cur: Option<Cursor>) -> String {
@@ -210,28 +222,71 @@ fn read_error(err: ClickHouseError) -> RunError {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(clickhouse::Row, Deserialize)]
 struct Cell {
     b: i64,
     g: String,
     n: i64,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
+/// What logs and requests share; each source's own columns are in `fields`.
 struct Row {
-    #[serde(rename = "row_ts")]
     ts: i64,
-    #[serde(rename = "row_hash")]
     hash: u64,
     server_id: Uuid,
     service_id: Uuid,
+    deployment_id: Uuid,
+    replica: String,
+    fields: Vec<(&'static str, Json)>,
+}
+
+#[derive(clickhouse::Row, Deserialize)]
+struct LogRow {
+    row_ts: i64,
+    row_hash: u64,
+    #[serde(with = "clickhouse::serde::uuid")]
+    server_id: Uuid,
+    #[serde(with = "clickhouse::serde::uuid")]
+    service_id: Uuid,
+    #[serde(with = "clickhouse::serde::uuid")]
     deployment_id: Uuid,
     replica: String,
     stream: String,
     level: String,
     message: String,
     attributes: BTreeMap<String, String>,
+}
+
+impl From<LogRow> for Row {
+    fn from(r: LogRow) -> Self {
+        Self {
+            ts: r.row_ts,
+            hash: r.row_hash,
+            server_id: r.server_id,
+            service_id: r.service_id,
+            deployment_id: r.deployment_id,
+            replica: r.replica,
+            fields: vec![
+                ("level", json!(r.level)),
+                ("stream", json!(r.stream)),
+                ("message", json!(r.message)),
+                ("attributes", json!(r.attributes)),
+            ],
+        }
+    }
+}
+
+#[derive(clickhouse::Row, Deserialize)]
+struct HttpRow {
+    row_ts: i64,
+    row_hash: u64,
+    #[serde(with = "clickhouse::serde::uuid")]
+    server_id: Uuid,
+    #[serde(with = "clickhouse::serde::uuid")]
+    service_id: Uuid,
+    #[serde(with = "clickhouse::serde::uuid")]
+    deployment_id: Uuid,
+    replica: String,
     method: String,
     host: String,
     path: String,
@@ -248,12 +303,37 @@ struct Row {
     trace: String,
 }
 
+impl From<HttpRow> for Row {
+    fn from(r: HttpRow) -> Self {
+        Self {
+            ts: r.row_ts,
+            hash: r.row_hash,
+            server_id: r.server_id,
+            service_id: r.service_id,
+            deployment_id: r.deployment_id,
+            replica: r.replica,
+            fields: vec![
+                ("status", json!(r.status)),
+                ("method", json!(r.method)),
+                ("host", json!(r.host)),
+                ("path", json!(r.path)),
+                ("query", json!(r.query)),
+                ("duration_us", json!(r.duration_us)),
+                ("client_ip", json!(r.client_ip)),
+                ("country", json!(r.country)),
+                ("user_agent", json!(r.user_agent)),
+                ("proto", json!(r.proto)),
+                ("rx_bytes", json!(r.rx_bytes)),
+                ("tx_bytes", json!(r.tx_bytes)),
+                ("cf_ray", json!(r.cf_ray)),
+                ("trace", json!(r.trace)),
+            ],
+        }
+    }
+}
+
 impl Row {
-    async fn to_json(
-        &self,
-        source: QuerySource,
-        names: &mut Labeler,
-    ) -> Result<BTreeMap<String, Json>, sqlx::Error> {
+    async fn to_json(&self, names: &mut Labeler) -> Result<BTreeMap<String, Json>, sqlx::Error> {
         let ts = OffsetDateTime::from_unix_timestamp_nanos(i128::from(self.ts))
             .ok()
             .and_then(|t| t.format(&Rfc3339).ok())
@@ -280,29 +360,8 @@ impl Row {
         put("server", json!(names.server(self.server_id).await?));
         put("server_id", json!(self.server_id));
         put("replica", json!(self.replica));
-        match source {
-            QuerySource::Logs => {
-                put("level", json!(self.level));
-                put("stream", json!(self.stream));
-                put("message", json!(self.message));
-                put("attributes", json!(self.attributes));
-            }
-            QuerySource::Http => {
-                put("status", json!(self.status));
-                put("method", json!(self.method));
-                put("host", json!(self.host));
-                put("path", json!(self.path));
-                put("query", json!(self.query));
-                put("duration_us", json!(self.duration_us));
-                put("client_ip", json!(self.client_ip));
-                put("country", json!(self.country));
-                put("user_agent", json!(self.user_agent));
-                put("proto", json!(self.proto));
-                put("rx_bytes", json!(self.rx_bytes));
-                put("tx_bytes", json!(self.tx_bytes));
-                put("cf_ray", json!(self.cf_ray));
-                put("trace", json!(self.trace));
-            }
+        for (key, value) in &self.fields {
+            put(key, value.clone());
         }
         Ok(out)
     }

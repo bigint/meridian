@@ -121,7 +121,7 @@ impl Plan {
     pub fn histogram_sql(&self, step: i64) -> (String, Params) {
         let mut b = self.binds.clone();
         let sql = format!(
-            "SELECT intDiv(toInt64(toUnixTimestamp(ts)) - {}, {}) AS b, {} AS g, count() AS n\
+            "SELECT intDiv(toInt64(toUnixTimestamp(ts)) - {}, {}) AS b, {} AS g, toInt64(count()) AS n\
              \nFROM {}\nWHERE {}\nGROUP BY b, g ORDER BY b, g",
             b.int64(self.from),
             b.int64(step),

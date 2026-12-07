@@ -1,6 +1,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
 
+use clickhouse::Row;
 use serde::Deserialize;
 
 use super::metrics::{Family, Metric, by_name, group};
@@ -13,7 +14,7 @@ use crate::clickhouse::{
 };
 use crate::store::Store;
 
-const MINUTE_SERIES: &str = "SELECT t, is_top, g, avg(v1) AS v FROM (
+const MINUTE_SERIES: &str = "SELECT t, is_top, g, CAST(avg(v1) AS Nullable(Float64)) AS v FROM (
 SELECT t, is_top, g, m, $outer AS v1 FROM (
 SELECT {from:Int64} + intDiv(toInt64(toUnixTimestamp(ts)) - {from:Int64}, {step:Int64}) * {step:Int64} AS t,
   intDiv(toInt64(toUnixTimestamp(ts)), {sub:Int64}) AS m,
@@ -24,7 +25,7 @@ GROUP BY t, m, is_top, g, e)
 GROUP BY t, is_top, g, m)
 GROUP BY t, is_top, g ORDER BY t";
 
-const REQUEST_SERIES: &str = "SELECT t, is_top, g, $outer AS v FROM (
+const REQUEST_SERIES: &str = "SELECT t, is_top, g, CAST($outer AS Nullable(Float64)) AS v FROM (
 SELECT {from:Int64} + intDiv(toInt64(toUnixTimestamp(ts)) - {from:Int64}, {step:Int64}) * {step:Int64} AS t,
   $is_top AS is_top, if(is_top = 1, $group, '') AS g, $entity AS e, $inner
 FROM $table
@@ -115,7 +116,7 @@ pub async fn series(
     })
 }
 
-#[derive(Deserialize)]
+#[derive(Row, Deserialize)]
 pub(super) struct Cell {
     t: i64,
     is_top: u8,
@@ -249,7 +250,7 @@ impl Read {
         step: i64,
         now: i64,
     ) -> Result<Option<i64>, ReadError> {
-        #[derive(Deserialize)]
+        #[derive(Row, Deserialize)]
         struct Newest {
             w: i64,
         }

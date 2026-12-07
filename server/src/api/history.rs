@@ -46,7 +46,7 @@ impl HistoryFailure {
     /// A query that timed out doesn't mark ClickHouse down but can't be answered now either.
     pub fn of(clickhouse: &Client, err: ClickHouseError) -> Self {
         match err.root() {
-            ClickHouseError::Unavailable | ClickHouseError::Timeout(_) => Self::Unavailable,
+            ClickHouseError::Unavailable | ClickHouseError::Timeout => Self::Unavailable,
             root if root.is_down() => Self::Unavailable,
             _ if !clickhouse.ready() => Self::Unavailable,
             root => match root.limit() {

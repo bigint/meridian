@@ -9,7 +9,7 @@ use crate::store::Store;
 
 pub const MAX_TOP: i64 = 50;
 
-const TOP: &str = "SELECT $key AS key, count() AS requests$latency
+const TOP: &str = "SELECT $key AS key, toInt64(count()) AS requests, $latency AS p95
 FROM $table
 WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
 GROUP BY key ORDER BY requests DESC, key LIMIT {limit:UInt32}";
@@ -22,7 +22,7 @@ pub async fn top(
     by: TopBy,
     limit: Option<i64>,
 ) -> Result<HistoryTop, ReadError> {
-    #[derive(Deserialize)]
+    #[derive(clickhouse::Row, Deserialize)]
     struct Row {
         key: String,
         requests: i64,
@@ -40,8 +40,8 @@ pub async fn top(
     };
     // Only the status list shows a p95.
     let latency = match by {
-        TopBy::Status => ", quantile(0.95)(duration_us) / 1000 AS p95",
-        _ => "",
+        TopBy::Status => "toNullable(quantile(0.95)(duration_us) / 1000)",
+        _ => "CAST(NULL AS Nullable(Float64))",
     };
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let window = Window::new(range, now);

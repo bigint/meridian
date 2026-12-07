@@ -2,12 +2,13 @@
 
 use std::collections::HashSet;
 
+use clickhouse::Row;
 use meridian_proto::runtime::report;
 use serde::Deserialize;
 
 use super::{
-    ClickHouseError, Client, Conn, Params, Retention, TABLE_CONTAINER_METRICS, TABLE_HOST_METRICS,
-    TABLE_HTTP, TABLE_LOGS, TABLES, scrub, set,
+    ClickHouseError, Client, Params, Retention, TABLE_CONTAINER_METRICS, TABLE_HOST_METRICS,
+    TABLE_HTTP, TABLE_LOGS, TABLES, read, run, scrub, set,
 };
 
 struct Migration {
@@ -47,39 +48,40 @@ pub fn kept_days(table: &str, retention: Retention) -> i64 {
 }
 
 impl Client {
-    pub(super) async fn migrate(&self, conn: &Conn) -> Result<bool, ClickHouseError> {
-        #[derive(Deserialize)]
+    pub(super) async fn migrate(&self) -> Result<bool, ClickHouseError> {
+        #[derive(Row, Deserialize)]
         struct Applied {
             version: u32,
         }
+        let db = &self.inner.db;
         let none = Params::new();
-        self.run(
-            conn,
+        run(
+            db,
             "CREATE TABLE IF NOT EXISTS meridian_schema
              (version UInt32, applied_at DateTime) ENGINE = MergeTree ORDER BY version",
             &none,
         )
         .await
         .map_err(|e| e.within("create meridian_schema"))?;
-        let applied: HashSet<u32> = self
-            .read_rows::<Applied>(conn, "SELECT version FROM meridian_schema", &none)
-            .await
-            .map_err(|e| e.within("read meridian_schema"))?
-            .into_iter()
-            .map(|row| row.version)
-            .collect();
+        let applied: HashSet<u32> =
+            read::<Applied>(db, "SELECT version FROM meridian_schema", &none)
+                .await
+                .map_err(|e| e.within("read meridian_schema"))?
+                .into_iter()
+                .map(|row| row.version)
+                .collect();
         let mut migrated = false;
         for migration in MIGRATIONS.iter().filter(|m| !applied.contains(&m.version)) {
             migrated = true;
             let failed =
                 |e: ClickHouseError| ClickHouseError::Migration(migration.name, Box::new(e));
             for statement in migration.sql.split(";\n").filter(|s| !s.trim().is_empty()) {
-                self.run(conn, statement, &none).await.map_err(failed)?;
+                run(db, statement, &none).await.map_err(failed)?;
             }
             let mut version = Params::new();
             set(&mut version, "v", migration.version);
-            self.run(
-                conn,
+            run(
+                db,
                 "INSERT INTO meridian_schema (version, applied_at) VALUES ({v:UInt32}, now())",
                 &version,
             )
@@ -91,11 +93,7 @@ impl Client {
     }
 
     /// The TTL frees past days only on merge, so they are dropped to reclaim space now.
-    pub(super) async fn retain(
-        &self,
-        conn: &Conn,
-        retention: Retention,
-    ) -> Result<(), ClickHouseError> {
+    pub(super) async fn retain(&self, retention: Retention) -> Result<(), ClickHouseError> {
         if retention.event_days < 1 || retention.metrics_days < 1 {
             return Err(ClickHouseError::Retention);
         }
@@ -107,38 +105,39 @@ impl Client {
                 "ALTER TABLE {table} MODIFY TTL toDateTime(ts) + INTERVAL {{days:UInt32}} DAY \
                  SETTINGS materialize_ttl_after_modify = 0"
             );
-            self.run(conn, &sql, &params)
+            run(&self.inner.db, &sql, &params)
                 .await
                 .map_err(|e| ClickHouseError::Ttl(table, Box::new(e)))?;
-            self.drop_expired(conn, table, days).await;
+            self.drop_expired(table, days).await;
         }
         Ok(())
     }
 
     /// A part with a zero `max_time` has no known times, so its day is never dropped.
-    async fn drop_expired(&self, conn: &Conn, table: &'static str, days: i64) {
-        #[derive(Deserialize)]
+    async fn drop_expired(&self, table: &'static str, days: i64) {
+        #[derive(Row, Deserialize)]
         struct Day {
             id: String,
         }
         let mut params = Params::new();
         set(&mut params, "table", table);
         set(&mut params, "days", days);
-        let expired = match self
-            .read_rows::<Day>(
-                conn,
-                "SELECT partition_id AS id FROM system.parts
+        let db = &self.inner.db;
+        let password = &self.conn().password;
+        let expired = match read::<Day>(
+            db,
+            "SELECT partition_id AS id FROM system.parts
                  WHERE database = currentDatabase() AND table = {table:String} AND active
                  GROUP BY partition_id
                  HAVING min(max_time) > toDateTime(0)
                     AND max(max_time) < now() - INTERVAL {days:UInt32} DAY",
-                &params,
-            )
-            .await
+            &params,
+        )
+        .await
         {
             Ok(expired) => expired,
             Err(err) => {
-                let error = scrub(&report(&err), &conn.password);
+                let error = scrub(&report(&err), password);
                 tracing::warn!(table, error, "ClickHouse: find expired days");
                 return;
             }
@@ -146,15 +145,9 @@ impl Client {
         for day in expired {
             let mut id = Params::new();
             set(&mut id, "id", day.id.as_str());
-            if let Err(err) = self
-                .run(
-                    conn,
-                    &format!("ALTER TABLE {table} DROP PARTITION ID {{id:String}}"),
-                    &id,
-                )
-                .await
-            {
-                let error = scrub(&report(&err), &conn.password);
+            let drop = format!("ALTER TABLE {table} DROP PARTITION ID {{id:String}}");
+            if let Err(err) = run(db, &drop, &id).await {
+                let error = scrub(&report(&err), password);
                 tracing::warn!(
                     table,
                     partition = day.id.as_str(),

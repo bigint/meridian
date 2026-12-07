@@ -1,22 +1,22 @@
 //! Every value goes to ClickHouse as a query parameter, never as SQL text.
 
 mod keeper;
-mod params;
 mod schema;
 mod stats;
-mod transport;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
+use clickhouse::error::Error as Driver;
+use clickhouse::{RowOwned, RowRead};
 use meridian_proto::runtime::report;
-use serde::de::DeserializeOwned;
+use serde_json::Value as Json;
 use tokio::sync::Notify;
 
 pub use self::keeper::spawn;
-pub use self::params::{Params, ToParam, set};
 pub use self::schema::kept_days;
 use crate::config::ClickHouseConfig;
 
@@ -46,31 +46,40 @@ const RAW: [&str; 4] = [
     TABLE_HTTP,
 ];
 
+/// Past a limit is refused, not cut, so a chart never shows a part as the whole.
+const READ_SETTINGS: [(&str, &str); 6] = [
+    ("readonly", "2"),
+    ("max_execution_time", "15"),
+    ("max_memory_usage", "1073741824"),
+    ("max_result_rows", "100000"),
+    ("max_result_bytes", "67108864"),
+    ("result_overflow_mode", "throw"),
+];
+
+const TIMEOUT: Duration = Duration::from_mins(1);
+
+/// Query parameters, read in the SQL as `{name:Type}`.
+pub type Params = BTreeMap<String, Json>;
+
+pub fn set(params: &mut Params, name: &str, value: impl Into<Json>) {
+    params.insert(name.to_owned(), value.into());
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ClickHouseError {
     #[error("clickhouse unavailable")]
     Unavailable,
-    #[error("clickhouse: the answer is too large")]
-    TooLarge,
     #[error("can't reach ClickHouse")]
-    Unreachable(#[source] reqwest::Error),
+    Unreachable(#[source] Driver),
     /// One slow query: says nothing of whether ClickHouse is up.
     #[error("clickhouse: no answer in time")]
-    Timeout(#[source] reqwest::Error),
-    #[error("clickhouse isn't answering: status {0}")]
-    Gateway(u16),
-    #[error("clickhouse: status {status}: {message}")]
-    Refused { status: u16, message: String },
-    #[error("clickhouse: read the answer")]
-    Read(#[source] reqwest::Error),
-    #[error("clickhouse: decode the rows")]
-    Decode(#[source] serde_json::Error),
-    #[error("clickhouse: {0:?} isn't a URL")]
-    BadUrl(String),
+    Timeout,
+    #[error("clickhouse: {0}")]
+    Refused(String),
+    #[error("clickhouse")]
+    Other(#[source] Driver),
     #[error("clickhouse: {0:?} is not a table to insert into")]
     NotRaw(String),
-    #[error("clickhouse: the HTTP client couldn't be made")]
-    NoClient,
     #[error("retention must be at least a day")]
     Retention,
     #[error("{0}")]
@@ -81,6 +90,20 @@ pub enum ClickHouseError {
     Ttl(&'static str, #[source] Box<ClickHouseError>),
     #[error("truncate {0}")]
     Truncate(&'static str, #[source] Box<ClickHouseError>),
+}
+
+impl From<Driver> for ClickHouseError {
+    fn from(err: Driver) -> Self {
+        match err {
+            Driver::BadResponse(message) if message.contains("DB::Exception") => {
+                Self::Refused(message)
+            }
+            // Without ClickHouse's own exception, the answer came from a proxy in front of it.
+            Driver::Network(_) | Driver::BadResponse(_) => Self::Unreachable(err),
+            Driver::TimedOut => Self::Timeout,
+            err => Self::Other(err),
+        }
+    }
 }
 
 impl ClickHouseError {
@@ -95,43 +118,45 @@ impl ClickHouseError {
     }
 
     pub fn is_down(&self) -> bool {
-        matches!(self.root(), Self::Unreachable(_) | Self::Gateway(_))
+        matches!(self.root(), Self::Unreachable(_))
     }
 
     pub(crate) fn is_unavailable(&self) -> bool {
         matches!(self.root(), Self::Unavailable) || self.is_down()
     }
 
+    /// ClickHouse refused the rows themselves, so sending them again can't help.
     pub fn is_refused(&self) -> bool {
-        matches!(self.root(), Self::Refused { status: 400, .. })
+        self.says(&[
+            "CANNOT_PARSE",
+            "INCORRECT_DATA",
+            "TYPE_MISMATCH",
+            "OUT_OF_RANGE",
+        ])
     }
 
     pub fn limit(&self) -> Option<Limit> {
-        let message = match self.root() {
-            Self::TooLarge => return Some(Limit::Size),
-            Self::Refused { message, .. } => message,
-            _ => return None,
-        };
-        let has = |code: &str| message.contains(code);
-        if has("TIMEOUT_EXCEEDED") {
+        if self.says(&["TIMEOUT_EXCEEDED"]) {
             Some(Limit::Time)
-        } else if has("MEMORY_LIMIT_EXCEEDED") {
+        } else if self.says(&["MEMORY_LIMIT_EXCEEDED"]) {
             Some(Limit::Memory)
-        } else if [
+        } else if self.says(&[
             "TOO_MANY_ROWS",
             "TOO_MANY_BYTES",
             "QUERY_IS_TOO_LARGE",
             "TOO_DEEP",
             "TOO_BIG_AST",
             "TOO_LARGE",
-        ]
-        .into_iter()
-        .any(has)
-        {
+        ]) {
             Some(Limit::Size)
         } else {
             None
         }
+    }
+
+    /// ClickHouse's exception names its code, such as `(TIMEOUT_EXCEEDED)`.
+    fn says(&self, codes: &[&str]) -> bool {
+        matches!(self.root(), Self::Refused(message) if codes.iter().any(|code| message.contains(code)))
     }
 
     fn within(self, step: &'static str) -> Self {
@@ -208,8 +233,9 @@ pub struct Client {
 
 #[derive(Debug)]
 struct Inner {
-    /// No redirects: they would carry the login headers to another host.
-    http: Option<reqwest::Client>,
+    db: clickhouse::Client,
+    /// Names no database, for before it exists.
+    bare: clickhouse::Client,
     conn: Conn,
     health: Mutex<Health>,
     kick: Notify,
@@ -224,21 +250,23 @@ struct Health {
     prepared: bool,
 }
 
-const TIMEOUT: Duration = Duration::from_mins(1);
-
 impl Client {
+    /// Meridian sends times without a zone, so they are read and written as UTC.
     pub fn new(conn: Conn) -> Self {
-        let http = reqwest::Client::builder()
-            .timeout(TIMEOUT)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .inspect_err(|err| {
-                tracing::error!(error = report(err), "ClickHouse: make the HTTP client");
-            })
-            .ok();
+        let mut bare = clickhouse::Client::default()
+            .with_url(&conn.url)
+            .with_setting("session_timezone", "UTC");
+        if !conn.user.is_empty() {
+            bare = bare.with_user(&conn.user);
+        }
+        if !conn.password.is_empty() {
+            bare = bare.with_password(&conn.password);
+        }
+        let db = bare.clone().with_database(&conn.database);
         Self {
             inner: Arc::new(Inner {
-                http,
+                db,
+                bare,
                 conn,
                 health: Mutex::new(Health::default()),
                 kick: Notify::new(),
@@ -255,23 +283,24 @@ impl Client {
         &self.inner.conn
     }
 
-    pub async fn query<T: DeserializeOwned>(
+    pub async fn query<T: RowOwned + RowRead>(
         &self,
         sql: &str,
         params: &Params,
     ) -> Result<Vec<T>, ClickHouseError> {
         self.active()?;
-        let rows = self.read_rows(self.conn(), sql, params).await;
+        let rows = read(&self.inner.db, sql, params).await;
         self.note(rows)
     }
 
     pub async fn exec(&self, sql: &str, params: &Params) -> Result<(), ClickHouseError> {
         self.active()?;
-        let done = self.run(self.conn(), sql, params).await;
+        let done = run(&self.inner.db, sql, params).await;
         self.note(done)
     }
 
-    /// `token` makes a retry of the same batch a no-op.
+    /// `token` makes a retry of the same batch a no-op. Unknown fields are
+    /// skipped, so a newer agent doesn't break an older Meridian.
     pub async fn insert(
         &self,
         table: &str,
@@ -282,7 +311,19 @@ impl Client {
             return Err(ClickHouseError::NotRaw(table.to_owned()));
         }
         self.active()?;
-        let done = self.put_rows(self.conn(), table, token, rows).await;
+        let mut insert = self
+            .inner
+            .db
+            .insert_formatted_with(format!("INSERT INTO {table} FORMAT JSONEachRow"))
+            .with_setting("async_insert", "0")
+            .with_setting("deduplicate_blocks_in_dependent_materialized_views", "1")
+            .with_setting("insert_deduplication_token", token)
+            .with_setting("input_format_skip_unknown_fields", "1");
+        let done = timed(async {
+            insert.send(rows).await?;
+            insert.end().await
+        })
+        .await;
         self.note(done)
     }
 
@@ -297,7 +338,7 @@ impl Client {
         retention: Retention,
     ) -> Result<(), ClickHouseError> {
         let done = match self.active() {
-            Ok(()) => self.note(self.retain(self.conn(), retention).await),
+            Ok(()) => self.note(self.retain(retention).await),
             Err(err) => Err(err),
         };
         *pending = done.as_ref().is_err_and(ClickHouseError::is_unavailable);
@@ -348,6 +389,38 @@ impl Client {
             !std::mem::replace(&mut health.said_down, true)
         })
     }
+}
+
+fn prepared(ch: &clickhouse::Client, sql: &str, params: &Params) -> clickhouse::query::Query {
+    params
+        .iter()
+        .fold(ch.query_raw(sql), |query, (name, value)| {
+            query.param(name, value)
+        })
+}
+
+async fn read<T: RowOwned + RowRead>(
+    ch: &clickhouse::Client,
+    sql: &str,
+    params: &Params,
+) -> Result<Vec<T>, ClickHouseError> {
+    let query = READ_SETTINGS
+        .iter()
+        .fold(prepared(ch, sql, params), |query, (name, value)| {
+            query.with_setting(*name, *value)
+        });
+    timed(query.fetch_all()).await
+}
+
+async fn run(ch: &clickhouse::Client, sql: &str, params: &Params) -> Result<(), ClickHouseError> {
+    timed(prepared(ch, sql, params).execute()).await
+}
+
+async fn timed<T>(work: impl Future<Output = Result<T, Driver>>) -> Result<T, ClickHouseError> {
+    tokio::time::timeout(TIMEOUT, work)
+        .await
+        .map_err(|_| ClickHouseError::Timeout)?
+        .map_err(ClickHouseError::from)
 }
 
 pub(crate) fn first_line(err: &ClickHouseError, password: &str) -> String {

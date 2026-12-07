@@ -1,11 +1,11 @@
 use std::time::Duration;
 
+use clickhouse::Row;
 use meridian_proto::runtime::report;
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 use tokio_util::sync::CancellationToken;
 
-use super::{ClickHouseError, Client, Conn, Params, first_line, scrub, set};
+use super::{ClickHouseError, Client, Params, first_line, read, run, scrub, set, timed};
 use crate::api::AppState;
 use crate::history;
 use crate::store::Store;
@@ -52,7 +52,7 @@ impl Client {
                 () = tokio::time::sleep(wait) => {}
             }
             wait = RETRY_EVERY;
-            let Some(pinged) = cancel.run_until_cancelled(self.ping(conn)).await else {
+            let Some(pinged) = cancel.run_until_cancelled(self.ping()).await else {
                 return;
             };
             if let Err(err) = pinged {
@@ -66,8 +66,7 @@ impl Client {
             }
             if !self.ready() {
                 let again = self.health(|health| health.prepared);
-                let Some(prepared) = cancel.run_until_cancelled(self.prepare(conn, again)).await
-                else {
+                let Some(prepared) = cancel.run_until_cancelled(self.prepare(again)).await else {
                     return;
                 };
                 if let Err(err) = prepared {
@@ -112,17 +111,13 @@ impl Client {
     }
 
     /// Names no database: it may not exist yet.
-    async fn ping(&self, conn: &Conn) -> Result<(), ClickHouseError> {
-        self.read_rows::<IgnoredAny>(&bare(conn), "SELECT 1 AS one", &Params::new())
-            .await
-            .map(drop)
+    async fn ping(&self) -> Result<(), ClickHouseError> {
+        timed(self.inner.bare.query("SELECT 1").execute()).await
     }
 
-    async fn prepare(&self, conn: &Conn, again: bool) -> Result<(), PrepareError> {
-        self.make_database(conn)
-            .await
-            .map_err(PrepareError::Database)?;
-        let migrated = self.migrate(conn).await.map_err(PrepareError::Migrate)?;
+    async fn prepare(&self, again: bool) -> Result<(), PrepareError> {
+        self.make_database().await.map_err(PrepareError::Database)?;
+        let migrated = self.migrate().await.map_err(PrepareError::Migrate)?;
         if !again || migrated {
             *self.inner.retention_pending.lock().await = true;
         }
@@ -130,35 +125,24 @@ impl Client {
     }
 
     /// A login that can't create one is fine when it already exists.
-    async fn make_database(&self, conn: &Conn) -> Result<(), ClickHouseError> {
-        #[derive(Deserialize)]
+    async fn make_database(&self) -> Result<(), ClickHouseError> {
+        #[derive(Row, Deserialize)]
         struct Count {
             n: u64,
         }
-        let bare = bare(conn);
+        let bare = &self.inner.bare;
         let mut db = Params::new();
-        set(&mut db, "db", conn.database.as_str());
-        let Err(err) = self
-            .run(&bare, "CREATE DATABASE IF NOT EXISTS {db:Identifier}", &db)
-            .await
-        else {
+        set(&mut db, "db", self.conn().database.as_str());
+        let Err(err) = run(bare, "CREATE DATABASE IF NOT EXISTS {db:Identifier}", &db).await else {
             return Ok(());
         };
-        let there = self
-            .read_rows::<Count>(
-                &bare,
-                "SELECT count() AS n FROM system.databases WHERE name = {db:String}",
-                &db,
-            )
-            .await
-            .is_ok_and(|rows| rows.first().is_some_and(|c| c.n > 0));
+        let there = read::<Count>(
+            bare,
+            "SELECT count() AS n FROM system.databases WHERE name = {db:String}",
+            &db,
+        )
+        .await
+        .is_ok_and(|rows| rows.first().is_some_and(|c| c.n > 0));
         if there { Ok(()) } else { Err(err) }
-    }
-}
-
-fn bare(conn: &Conn) -> Conn {
-    Conn {
-        database: String::new(),
-        ..conn.clone()
     }
 }

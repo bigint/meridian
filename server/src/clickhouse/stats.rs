@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use clickhouse::Row;
 use serde::Deserialize;
 
 use super::{ClickHouseError, Client, Params, TABLES, set};
@@ -14,13 +15,13 @@ pub struct TableStats {
 impl Client {
     /// Reads active parts, so rows not yet merged away may still count.
     pub async fn stats(&self) -> Result<(Vec<TableStats>, String), ClickHouseError> {
-        #[derive(Deserialize)]
+        #[derive(Row, Deserialize)]
         struct Part {
             table: String,
             rows: u64,
             bytes: u64,
         }
-        #[derive(Deserialize)]
+        #[derive(Row, Deserialize)]
         struct Version {
             version: String,
         }

@@ -173,7 +173,7 @@ export const JoinForm = () => {
                 servers reach it, at its tailnet name, so no port needs opening
                 or forwarding on any router. A node advertises its container
                 subnet as a Tailscale route: approve it, or let your tailnet
-                policy approve 10.211.0.0/16.
+                policy approve 10.0.0.0/8.
               </p>
               <Alert
                 tone="warn"

@@ -77,7 +77,7 @@ pub struct Server {
     pub tailnet_name: Option<String>,
     /// Its tailnet IPv4 address, as its last report said.
     pub tailnet_ip: Option<String>,
-    /// Its container subnet 10.211.k.0/24 when it is a node.
+    /// Its container subnet, a /22 of 10.0.0.0/8, when it is a node.
     pub node_index: Option<i64>,
     /// The Tailscale node it joined from: its stable node ID.
     pub tailscale_id: Option<String>,

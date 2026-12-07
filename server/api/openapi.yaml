@@ -2973,7 +2973,7 @@ components:
             type:
             - string
             - 'null'
-            description: Its container subnet, such as 10.211.2.0/24, when it is a node; null otherwise.
+            description: Its container subnet, such as 10.0.8.0/22, when it is a node; null otherwise.
           log_shipping:
             oneOf:
             - $ref: '#/components/schemas/LogShipping'

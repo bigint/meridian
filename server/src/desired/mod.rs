@@ -72,7 +72,7 @@ pub const NODE_SEEN_EVERY: Duration = Duration::from_secs(15);
 
 /// Every node's container subnet lies in this range: the addresses
 /// [`meridian_proto::node::Desired::internal`] may name.
-const CONTAINERS: &str = "10.211.0.0/16";
+const CONTAINERS: &str = "10.0.0.0/8";
 
 /// A service's unit key: replica 0 is the only one for now.
 pub fn key(service_id: Uuid) -> String {
@@ -291,7 +291,7 @@ fn failed(what: &'static str, err: &(dyn std::error::Error + 'static)) -> Respon
     refuse(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong.")
 }
 
-/// Whether the IPv4 prefix `subnet`, such as `10.211.2.0/24`, holds `ip`.
+/// Whether the IPv4 prefix `subnet`, such as `10.0.8.0/22`, holds `ip`.
 fn contains(subnet: &str, ip: IpAddr) -> bool {
     let IpAddr::V4(ip) = ip else { return false };
     let Some((network, bits)) = subnet.split_once('/') else {

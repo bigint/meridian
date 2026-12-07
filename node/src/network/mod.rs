@@ -1,6 +1,6 @@
 //! Meridian's part of the host's network. Every server is on the tailnet,
 //! where the others reach it at its MagicDNS name, and each node's
-//! containers have its subnet, `10.211.<node>.0/24`, which the installer has
+//! containers have its subnet, a `/22` of `10.0.0.0/8`, which the installer has
 //! Tailscale advertise as a subnet route without masquerading, so a
 //! container keeps its own address on another node. What meridian-node
 //! keeps here is the firewall around that, [`Firewall`], with the routing
@@ -32,7 +32,7 @@ pub use self::routing::RoutingError;
 pub const INTERFACE: &str = "tailscale0";
 /// Holds every node's container subnet.
 #[cfg(target_os = "linux")]
-pub const CONTAINER_RANGE: &str = "10.211.0.0/16";
+pub const CONTAINER_RANGE: &str = "10.0.0.0/8";
 /// Holds every tailnet address: Tailscale's share of the CGNAT range, where
 /// every server, and every other device on the tailnet, is reached.
 #[cfg(target_os = "linux")]

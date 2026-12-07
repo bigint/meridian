@@ -1772,7 +1772,7 @@ export interface components {
             tailnet_name: string | null;
             /** @description Its tailnet IPv4 address, as its last report said; null until one said. */
             tailnet_ip: string | null;
-            /** @description Its container subnet, such as 10.211.2.0/24, when it is a node; null otherwise. */
+            /** @description Its container subnet, such as 10.0.8.0/22, when it is a node; null otherwise. */
             subnet: string | null;
             log_shipping: components["schemas"]["LogShipping"] | null;
         };

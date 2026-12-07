@@ -113,7 +113,7 @@ pub struct Desired {
     /// The server it is for. One deleted and joined again is a new server
     /// to Meridian, which has none of what the old one reported.
     pub server: Uuid,
-    /// This node's container subnet, `10.211.3.0/24`, which it advertises
+    /// This node's container subnet, `10.0.12.0/22`, which it advertises
     /// to the tailnet as a subnet route; empty on a server that runs no
     /// units.
     #[serde(default, skip_serializing_if = "Option::is_none")]

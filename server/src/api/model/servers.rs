@@ -89,7 +89,7 @@ pub struct ServerDetail {
     /// Its tailnet IPv4 address, as its last report said; null until one said.
     #[schema(required)]
     pub tailnet_ip: Option<String>,
-    /// Its container subnet, such as 10.211.2.0/24, when it is a node; null otherwise.
+    /// Its container subnet, such as 10.0.8.0/22, when it is a node; null otherwise.
     #[schema(required)]
     pub subnet: Option<String>,
     /// How its logs are shipping to history, as its agent last reported; null before it has said.

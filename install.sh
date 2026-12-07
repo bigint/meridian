@@ -14,12 +14,13 @@
 # Every server is on your tailnet before it installs: Tailscale running and
 # logged in, with MagicDNS on. Meridian, and the servers among themselves,
 # reach each server at its tailnet name, so no router forwards a port to any
-# server. Each node's containers have a subnet of its own, 10.211.<k>.0/24,
-# which its Tailscale advertises as a subnet route: approve it in the admin
-# console, or let your tailnet policy approve 10.211.0.0/16 on its own
-# (autoApprovers). Every node accepts the routes, and sends only the
-# tailnet's own addresses and the container subnets over the tailnet. A
-# server that isn't a node never connects to a container, so it doesn't.
+# server. Each node's containers have a subnet of its own, a /22 of
+# 10.0.0.0/8, which its Tailscale advertises as a subnet route: approve it
+# in the admin console, or let your tailnet policy approve 10.0.0.0/8 on its
+# own (autoApprovers). Keep 10.0.0.0/8 off the servers' own networks.
+# Every node accepts the routes, and sends only the tailnet's own addresses
+# and the container subnets over the tailnet. A server that isn't a node
+# never connects to a container, so it doesn't.
 #
 # Meridian speaks plain HTTP, on the control server's 127.0.0.1:80. A
 # control server puts it on the internet with Tailscale Funnel, at
@@ -328,10 +329,10 @@ tailnet() {
 # Tailscale advertises the subnet without masquerading, so a container keeps
 # its own address on another node, where the proxies and the private DNS
 # know it by that. The other routes this server advertises stay, an exit
-# node too; an older container subnet of its own goes.
+# node too; the container subnet it had before this run, old_subnet, goes.
 subnet_route() {
   prefs="$(tailscale debug prefs 2>/dev/null)" || die "can't read Tailscale's settings: tailscale debug prefs"
-  advertised="$(printf '%s' "$prefs" | jq -r --arg s "$subnet" '[(.AdvertiseRoutes // [])[] | select((startswith("10.211.") or . == "0.0.0.0/0" or . == "::/0") | not)] + (if $s == "" then [] else [$s] end) | join(",")')"
+  advertised="$(printf '%s' "$prefs" | jq -r --arg s "$subnet" --arg old "$old_subnet" '[(.AdvertiseRoutes // [])[] | select((. == $s or . == $old or . == "0.0.0.0/0" or . == "::/0") | not)] + (if $s == "" then [] else [$s] end) | join(",")')"
   set -- --advertise-routes="$advertised"
   if printf '%s' "$prefs" | jq -e '(.AdvertiseRoutes // []) | index("0.0.0.0/0")' >/dev/null; then
     set -- "$@" --advertise-exit-node
@@ -346,7 +347,7 @@ subnet_route() {
   until tailscale status --json | jq -e --arg s "$subnet" '(.Self.PrimaryRoutes // []) | index($s)' >/dev/null; do
     i=$((i + 1))
     if [ $i -ge 30 ]; then
-      say "The tailnet doesn't route $subnet here yet, so no other node reaches this one's apps: approve the route in Tailscale's admin console (Machines, $tailnet_name, Edit route settings), or have your tailnet policy approve it: \"autoApprovers\": {\"routes\": {\"10.211.0.0/16\": [\"tag:<this server's tag>\"]}}."
+      say "The tailnet doesn't route $subnet here yet, so no other node reaches this one's apps: approve the route in Tailscale's admin console (Machines, $tailnet_name, Edit route settings), or have your tailnet policy approve it: \"autoApprovers\": {\"routes\": {\"10.0.0.0/8\": [\"tag:<this server's tag>\"]}}."
       return 0
     fi
     sleep 1
@@ -641,6 +642,18 @@ identity() {
   fi
 }
 
+# fresh_subnet: saves the container subnet Meridian has for this server
+# now over the one it joined with, since a release may number the subnets
+# anew; replace_network then moves the units' network to it. Kept while
+# Meridian doesn't answer. The token reaches curl on stdin, never in its
+# arguments.
+fresh_subnet() {
+  desired="$(printf 'header = "Authorization: Bearer %s"\n' "$(setting MERIDIAN_TOKEN)" |
+    curl -sS --fail --max-time 15 -K - "$(setting MERIDIAN_URL)/agent/desired" 2>/dev/null)" || return 0
+  fresh="$(printf '%s' "$desired" | jq -r '.subnet // ""')" || return 0
+  if [ -n "$fresh" ]; then save MERIDIAN_SUBNET "$fresh"; else forget MERIDIAN_SUBNET; fi
+}
+
 join() {
   step "Joining $join_url"
   if [ "$rejoin" = yes ]; then
@@ -648,6 +661,7 @@ join() {
   elif joined; then
     say "Already joined as server $(setting MERIDIAN_SERVER_ID); keeping that identity."
     save MERIDIAN_ROLES "$role_set"
+    fresh_subnet
     return
   fi
   [ -n "$join_url" ] && [ -n "$token" ] || die "--join and MERIDIAN_JOIN_TOKEN are required to join"
@@ -903,6 +917,8 @@ main() {
   check_lxc_docker
   check_ports
   if has_role control; then control; fi
+  # The container subnet this server had, whose route goes if it changes.
+  old_subnet="$(setting MERIDIAN_SUBNET)"
   join
   run_on_every_server
   if has_role builder; then builder; else no_builder; fi

@@ -2,8 +2,8 @@
 //! `meridian join-token` or the Servers page) is traded at
 //! `POST /agent/join` for the server's row, its node index when it is a node
 //! (the lowest free one), and an agent token of its own. Servers reach each
-//! other at their tailnet names; each node's containers have
-//! `10.211.<node>.0/24`, which the node advertises to the tailnet as a
+//! other at their tailnet names; each node's containers have a `/22` of
+//! `10.0.0.0/8`, [`subnet`], which the node advertises to the tailnet as a
 //! subnet route.
 
 mod admit;
@@ -29,8 +29,9 @@ use crate::store::Store;
 
 /// How long a join token works.
 pub const TOKEN_TTL: Duration = Duration::from_hours(1);
-/// How many container subnets 10.211.0.0/16 holds: 1 to 254.
-pub const MAX_NODES: i64 = 254;
+/// How many container subnets 10.0.0.0/8 holds past its first: 1 to 16383,
+/// each a `/22` of 1022 containers.
+pub const MAX_NODES: i64 = 16383;
 /// Starts every join token, after which come 40 base58 characters.
 pub const TOKEN_PREFIX: &str = "meridian_join_";
 /// The error, and the build log's last line, of a build whose builder was
@@ -76,9 +77,10 @@ pub enum RoleError {
     NotHere(String),
 }
 
-/// Node index `k`'s container subnet: `10.211.<k>.0/24`.
+/// Node index `k`'s container subnet: the `k`th `/22` of `10.0.0.0/8`, so
+/// node 1 has `10.0.4.0/22` and node 64 `10.1.0.0/22`.
 pub fn subnet(k: i64) -> String {
-    format!("10.211.{k}.0/24")
+    format!("10.{}.{}.0/22", k >> 6, (k & 63) << 2)
 }
 
 /// The roles `words` name: at least one, each of control, builder or node,

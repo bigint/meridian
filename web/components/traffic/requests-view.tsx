@@ -41,7 +41,7 @@ export const RequestsView = ({
   // Why reading the stream's grant failed, and asking again.
   error?: unknown;
   onRetry?: () => void;
-  // Service names by id, to say "web" for the proxy's "svc-<id>-web".
+  // Service names by id, to say "web" for the proxy's "svc-<id>".
   names: ReadonlyMap<string, string>;
 }) => {
   const { rows, first, refused, tail } = useRequests({ view });

@@ -18,7 +18,7 @@ export type Request = {
   path: string;
   status: number;
   took: number; // ms
-  // The proxy's name live ("svc-<id>-web"), the service's name stored.
+  // The proxy's name live ("svc-<id>"), the service's name stored.
   service: string;
   serviceId: string | null;
   ray: string;
@@ -39,8 +39,8 @@ export const statusTone = (status: number): Tone => {
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
 
-// The proxy names a service "svc-<id>-…": its id.
-const SERVICE = new RegExp(`^svc-(${UUID_SOURCE})-`, "i");
+// The proxy names a service "svc-<id>", once with "-<name>" after: its id.
+const SERVICE = new RegExp(`^svc-(${UUID_SOURCE})(?:-|$)`, "i");
 const serviceId = (name: string): string | null =>
   asId(SERVICE.exec(name)?.[1]) ?? null;
 

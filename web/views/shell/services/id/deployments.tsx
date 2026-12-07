@@ -1,10 +1,6 @@
 import { useState } from "react";
-import { Spinner, settled } from "@/components/pending";
 import { ActiveDeployment } from "@/components/service/active-deployment";
-import {
-  DeployTrends,
-  useDeployTrendsReads
-} from "@/components/service/deploy-trends";
+import { DeployTrends } from "@/components/service/deploy-trends";
 import {
   type Deployment,
   rollbackTarget,
@@ -50,9 +46,6 @@ export const Deployments = ({
   // A replaced deployment's own time isn't known: it ran until it went live.
   const length = (d: Deployment) => took(d) ?? toLive(d, deployments);
   const longest = Math.max(60, ...deployments.map((d) => length(d) ?? 0));
-  const trends = useDeployTrendsReads(deployments, active, previous);
-
-  if (!settled([...trends])) return <Spinner />;
 
   return (
     <>
@@ -65,11 +58,7 @@ export const Deployments = ({
           rollingBack={back.isPending || back.isSuccess}
         />
       )}
-      <DeployTrends
-        deployments={deployments}
-        active={active}
-        previous={previous}
-      />
+      <DeployTrends deployments={deployments} active={active} />
       <Card as="section" aria-labelledby="section-deployments">
         <CardHeader title="Deployments" id="section-deployments">
           <div className="flex flex-wrap items-center gap-2">

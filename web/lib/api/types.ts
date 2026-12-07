@@ -236,7 +236,7 @@ export type HistoryPoint = [number, number | null];
 
 export type HistoryRange = "1h" | "6h" | "24h" | "7d" | "30d";
 
-export type HistoryScope = "fleet" | "server" | "project" | "service" | "deployment";
+export type HistoryScope = "fleet" | "server" | "project" | "service";
 
 export type HistorySeries = { 
 /**
@@ -254,7 +254,7 @@ step: number, series: Array<HistoryLine>, deploys: Array<DeployMarker>, warnings
 
 export type HistorySeriesParams = { scope: HistoryScope, 
 /**
- * The server, project, service or deployment; not for fleet.
+ * The server, project or service; not for fleet.
  */
 id?: string | null, 
 /**
@@ -266,7 +266,7 @@ export type HistorySummary = { from: number, to: number, tiles: Array<HistoryTil
 
 export type HistorySummaryParams = { scope: HistoryScope, 
 /**
- * The server, project, service or deployment; not for fleet.
+ * The server, project or service; not for fleet.
  */
 id?: string | null, range?: HistoryRange, };
 
@@ -274,11 +274,7 @@ export type HistoryTile = { key: TileKey, value: number | null,
 /**
  * Null where the range before is older than retention keeps
  */
-previous: number | null, unit: HistoryUnit, 
-/**
- * Empty but for a deployment
- */
-spark: Array<HistoryPoint>, };
+previous: number | null, unit: HistoryUnit, };
 
 export type HistoryTop = { rows: Array<HistoryTopRow>, warnings: Array<HistoryWarning>, };
 

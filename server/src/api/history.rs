@@ -135,7 +135,7 @@ async fn history_series(
         .map_err(|err| HistoryFailure::read(&state.clickhouse, err))
 }
 
-/// Headline tiles over a range, each with the range before; a deployment's also with a sparkline
+/// Headline tiles over a range, each with the range before
 async fn history_summary(
     State(state): State<AppState>,
     _: SignedIn,

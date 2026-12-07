@@ -12,7 +12,6 @@ import {
   took,
   wentLive
 } from "./deployment";
-import { SinceDeploy, useSinceDeployReads } from "./since-deploy";
 
 const DAY = 86_400_000;
 
@@ -144,32 +143,12 @@ const DurationChart = ({
   );
 };
 
-const previousLiveOf = (
-  previous: Deployment | null,
-  deployments: Deployment[]
-): string | null =>
-  previous ? (liveAt(previous, deployments) ?? previous.created_at) : null;
-
-export const useDeployTrendsReads = (
-  deployments: Deployment[],
-  active: Deployment | null,
-  previous: Deployment | null
-) => {
-  return useSinceDeployReads(
-    active,
-    previous,
-    previousLiveOf(previous, deployments)
-  );
-};
-
 export const DeployTrends = ({
   deployments,
-  active,
-  previous
+  active
 }: {
   deployments: Deployment[];
   active: Deployment | null;
-  previous: Deployment | null;
 }) => {
   return (
     <section
@@ -178,13 +157,6 @@ export const DeployTrends = ({
     >
       <DeploysChart deployments={deployments} />
       <DurationChart deployments={deployments} active={active} />
-      {active && (
-        <SinceDeploy
-          active={active}
-          previous={previous}
-          previousLive={previousLiveOf(previous, deployments)}
-        />
-      )}
     </section>
   );
 };

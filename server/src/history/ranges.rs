@@ -42,7 +42,6 @@ pub enum Scope {
     Server(Uuid),
     Project(Uuid),
     Service(Uuid),
-    Deployment(Uuid),
 }
 
 impl Scope {
@@ -56,7 +55,6 @@ impl Scope {
             HistoryScope::Server => named(Self::Server, "server"),
             HistoryScope::Project => named(Self::Project, "project"),
             HistoryScope::Service => named(Self::Service, "service"),
-            HistoryScope::Deployment => named(Self::Deployment, "deployment"),
         }
     }
 
@@ -66,7 +64,6 @@ impl Scope {
             Self::Server(_) => "server",
             Self::Project(_) => "project",
             Self::Service(_) => "service",
-            Self::Deployment(_) => "deployment",
         }
     }
 
@@ -81,14 +78,13 @@ impl Scope {
             (_, Family::Host) => None,
             (Self::Project(_), _) => Some("project_id = {id:UUID}"),
             (Self::Service(_), _) => Some("service_id = {id:UUID}"),
-            (Self::Deployment(_), _) => Some("deployment_id = {id:UUID}"),
         }
     }
 
     pub fn bind(self, params: &mut Params) {
         match self {
             Self::Fleet => {}
-            Self::Server(id) | Self::Project(id) | Self::Service(id) | Self::Deployment(id) => {
+            Self::Server(id) | Self::Project(id) | Self::Service(id) => {
                 set(params, "id", id);
             }
         }

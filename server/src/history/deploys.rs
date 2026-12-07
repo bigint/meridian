@@ -38,9 +38,7 @@ pub(super) async fn deploys(
     to: i64,
 ) -> Result<Vec<DeployMarker>, sqlx::Error> {
     let service = match scope {
-        Scope::Fleet | Scope::Server(_) | Scope::Project(_) | Scope::Deployment(_) => {
-            return Ok(Vec::new());
-        }
+        Scope::Fleet | Scope::Server(_) | Scope::Project(_) => return Ok(Vec::new()),
         Scope::Service(id) => id,
     };
     let rows: Vec<Live> = sqlx::query_as::<_, Row>(

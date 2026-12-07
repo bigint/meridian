@@ -122,8 +122,6 @@ pub struct HistoryTile {
     /// Null where the range before is older than retention keeps
     pub previous: Option<f64>,
     pub unit: HistoryUnit,
-    /// Empty but for a deployment
-    pub spark: Vec<HistoryPoint>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -162,7 +160,6 @@ pub enum HistoryScope {
     Server,
     Project,
     Service,
-    Deployment,
 }
 
 // An hour when left out.
@@ -201,7 +198,7 @@ pub enum TopBy {
 #[derive(Debug, Clone, Deserialize, TS)]
 pub struct HistorySeriesParams {
     pub scope: HistoryScope,
-    /// The server, project, service or deployment; not for fleet.
+    /// The server, project or service; not for fleet.
     #[ts(optional = nullable)]
     pub id: Option<Uuid>,
     /// Comma list: cpu, cpu_percent, memory, memory_percent, network_rx, network_tx, disk_read, disk_write, load1, disk_used, requests, errors_4xx, errors_5xx, error_rate, p50, p95, p99, egress
@@ -216,7 +213,7 @@ pub struct HistorySeriesParams {
 #[derive(Debug, Clone, Deserialize, TS)]
 pub struct HistorySummaryParams {
     pub scope: HistoryScope,
-    /// The server, project, service or deployment; not for fleet.
+    /// The server, project or service; not for fleet.
     #[ts(optional = nullable)]
     pub id: Option<Uuid>,
     #[serde(default)]

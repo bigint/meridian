@@ -3,14 +3,15 @@ use futures_util::future::try_join_all;
 use super::metrics::Metric;
 use super::ranges::{Scope, Window};
 use super::series::Read;
-use super::{Labeler, ReadError, kept_days, retention, shorten_secs};
+use super::{ReadError, kept_days, retention, shorten_secs};
 use crate::api::model::{
     HistoryRange, HistorySummary, HistoryTile, HistoryUnit, HistoryWarning, TileKey,
 };
 use crate::clickhouse::{Client, Retention};
 use crate::store::Store;
 
-const SPARK_POINTS: i64 = 30;
+// A shortened range starts on a whole 30th of it.
+const STEPS: i64 = 30;
 
 const TILES: [(TileKey, Metric); 6] = [
     (TileKey::Requests, Metric::RequestsCount),
@@ -49,7 +50,7 @@ pub async fn summary(
             table,
             by: None,
         };
-        Some(tile(clickhouse, store, key, read, window, now, retention))
+        Some(tile(clickhouse, key, read, window, now, retention))
     });
     let mut tiles = Vec::with_capacity(TILES.len());
     let mut warnings: Vec<HistoryWarning> = Vec::new();
@@ -71,7 +72,6 @@ pub async fn summary(
 
 async fn tile(
     clickhouse: &Client,
-    store: &Store,
     key: TileKey,
     read: Read,
     window: Window,
@@ -79,8 +79,8 @@ async fn tile(
     retention: Retention,
 ) -> Result<(HistoryTile, Vec<HistoryWarning>), ReadError> {
     let span = window.to - window.from;
-    let spark = span / SPARK_POINTS;
-    let (start, shortened) = shorten_secs(&[read.table], window.from, now, spark, retention);
+    let (start, shortened) =
+        shorten_secs(&[read.table], window.from, now, span / STEPS, retention);
     let value = single(clickhouse, read, start, window.to, true).await?;
     // Only when the table keeps all of it: a part would show a false change.
     let kept = now - kept_days(read.table, retention) * 86_400;
@@ -89,29 +89,11 @@ async fn tile(
     } else {
         None
     };
-    // Only a deployment's tiles draw a sparkline; other scopes get none.
-    let spark = if matches!(read.scope, Scope::Deployment(_)) {
-        let spark_window = Window {
-            from: start,
-            step: spark,
-            ..window
-        };
-        // An ungrouped line has no group to name, so the labeler reads nothing.
-        let mut names = Labeler::new(store.clone());
-        read.lines(clickhouse, &mut names, spark_window, now)
-            .await?
-            .into_iter()
-            .next()
-            .map_or_else(Vec::new, |line| line.points)
-    } else {
-        Vec::new()
-    };
     let tile = HistoryTile {
         key,
         value,
         previous,
         unit: unit(key),
-        spark,
     };
     Ok((tile, shortened))
 }

@@ -204,15 +204,13 @@ fn condition(
     if let Some(deployment) = id(f.deployment) {
         parts.push(format!("deployment_id = {}", b.uuid(deployment)));
     }
-    let logs = matches!(f.source, QuerySource::Logs | QuerySource::BuildLogs);
-    if f.source != QuerySource::BuildLogs {
-        if let Some(server) = id(f.server) {
-            parts.push(format!("server_id = {}", b.uuid(server)));
-        }
-        let replica = f.replica.trim();
-        if !replica.is_empty() {
-            parts.push(format!("startsWith(replica, {})", b.string(replica)));
-        }
+    let logs = f.source == QuerySource::Logs;
+    if let Some(server) = id(f.server) {
+        parts.push(format!("server_id = {}", b.uuid(server)));
+    }
+    let replica = f.replica.trim();
+    if !replica.is_empty() {
+        parts.push(format!("startsWith(replica, {})", b.string(replica)));
     }
     if logs && !f.levels.is_empty() {
         let levels: Vec<&str> = f.levels.iter().map(|l| l.as_str()).collect();

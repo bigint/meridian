@@ -9,8 +9,8 @@ use meridian_proto::runtime::report;
 use serde::Deserialize;
 
 use super::{
-    ClickHouseError, Client, Conn, Params, Retention, TABLE_BUILD_LOGS, TABLE_CONTAINER_METRICS,
-    TABLE_HOST_METRICS, TABLE_HTTP, TABLE_LOGS, TABLES, scrub, set,
+    ClickHouseError, Client, Conn, Params, Retention, TABLE_CONTAINER_METRICS, TABLE_HOST_METRICS,
+    TABLE_HTTP, TABLE_LOGS, TABLES, scrub, set,
 };
 
 /// One file of the schema.
@@ -21,7 +21,7 @@ struct Migration {
 }
 
 /// The schema, oldest first.
-const MIGRATIONS: [Migration; 2] = [
+const MIGRATIONS: [Migration; 3] = [
     Migration {
         version: 1,
         name: "0001_tables.sql",
@@ -31,6 +31,11 @@ const MIGRATIONS: [Migration; 2] = [
         version: 2,
         name: "0002_http_trace.sql",
         sql: include_str!("migrations/0002_http_trace.sql"),
+    },
+    Migration {
+        version: 3,
+        name: "0003_drop_build_logs.sql",
+        sql: include_str!("migrations/0003_drop_build_logs.sql"),
     },
 ];
 
@@ -43,7 +48,7 @@ const RAW_METRICS_DAYS: i64 = 7;
 /// the metrics days.
 pub fn kept_days(table: &str, retention: Retention) -> i64 {
     match table {
-        TABLE_LOGS | TABLE_BUILD_LOGS | TABLE_HTTP => retention.event_days,
+        TABLE_LOGS | TABLE_HTTP => retention.event_days,
         TABLE_HOST_METRICS | TABLE_CONTAINER_METRICS => {
             retention.metrics_days.min(RAW_METRICS_DAYS)
         }

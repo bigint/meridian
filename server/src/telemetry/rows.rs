@@ -314,38 +314,6 @@ impl Output {
     }
 }
 
-/// A row of `build_logs`.
-#[derive(Debug, Serialize)]
-pub struct BuildLogRow {
-    pub ts: String,
-    pub project_id: Uuid,
-    pub service_id: Uuid,
-    pub deployment_id: Uuid,
-    pub level: &'static str,
-    pub message: String,
-}
-
-impl BuildLogRow {
-    pub fn new(
-        at: OffsetDateTime,
-        project: Uuid,
-        service: Uuid,
-        deployment: Uuid,
-        text: &str,
-    ) -> Self {
-        let message = clip(text, MAX_MESSAGE);
-        let (level, _) = level(message, "stdout");
-        Self {
-            ts: format(at.to_offset(time::UtcOffset::UTC), NANOS),
-            project_id: project,
-            service_id: service,
-            deployment_id: deployment,
-            level,
-            message: message.to_owned(),
-        }
-    }
-}
-
 #[derive(Serialize)]
 struct HostOut {
     ts: String,

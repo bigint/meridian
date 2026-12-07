@@ -115,7 +115,6 @@ pub(super) async fn finish(
         Outcome::Failed => state.live.changed(),
         Outcome::Replaced => {
             state.live.build_log(d.id, REPLACED_LINE);
-            state.build_logs.append(d.id, REPLACED_LINE.as_bytes());
             state.live.changed();
         }
         Outcome::Deploying => {

@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { SpacerRow, useVirtualRows } from "@/components/ui/virtual";
 import { cx } from "@/lib/cx";
 import { selecting } from "@/lib/selecting";
-import { shortId } from "@/lib/uuid";
 import type { Source } from "./filters";
 import {
   groupOf,
@@ -209,7 +208,6 @@ export const ResultTable = ({
     if (!selecting()) latest.current.onPick(on ? null : id);
   }, []);
 
-  const build = source === "build_logs";
   return (
     <div className="relative min-w-0 flex-[2_1_560px]">
       <section
@@ -224,7 +222,7 @@ export const ResultTable = ({
                 Timestamp (UTC)
               </th>
               <th scope="col" className="w-26">
-                {build ? "Deployment" : "Service"}
+                Service
               </th>
               <th scope="col" className="pe-4!">
                 {source === "http" ? "Request" : "Message"}
@@ -354,14 +352,11 @@ const ResultRow = memo(
     onToggle: (id: string, on: boolean) => void;
   }) => {
     const id = String(row.id);
-    const build = source === "build_logs";
     const group = groupOf(row, source);
     const look = lookOf(group);
     const at = stamp(text(row, "ts"));
     const said = source === "http" ? text(row, "status") : group;
-    const service = build
-      ? `deployment ${shortId(text(row, "deployment"))} of ${text(row, "service")}`
-      : text(row, "service");
+    const service = text(row, "service");
     const line = lineOf(row, source);
     return (
       <tr
@@ -387,15 +382,8 @@ const ResultRow = memo(
               serviceTone(row.service_id)
             )}
           >
-            {build
-              ? `#${shortId(text(row, "deployment"))}`
-              : text(row, "service")}
+            {service}
           </span>
-          {build && (
-            <span className="ms-1.5 text-xs text-ink-muted">
-              {text(row, "service")}
-            </span>
-          )}
         </td>
         <td className="overflow-hidden pe-4 ps-3">
           <div className="flex min-w-0 items-center gap-2">

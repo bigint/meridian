@@ -282,7 +282,6 @@ export const DeploymentView = () => {
         log={read.data.log}
         truncated={read.data.truncated}
         building={cancellable(d.status) || logBehind}
-        projectId={service.project.id}
       />
       <RuntimeLogs
         d={d}

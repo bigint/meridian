@@ -67,22 +67,6 @@ ORDER BY (project_id, service_id, ts)
 TTL toDateTime(ts) + INTERVAL 14 DAY
 SETTINGS non_replicated_deduplication_window = 1000;
 
-CREATE TABLE IF NOT EXISTS build_logs
-(
-    ts DateTime64(9) CODEC(Delta, ZSTD(1)),
-    project_id UUID,
-    service_id UUID,
-    deployment_id UUID,
-    level LowCardinality(String),
-    message String CODEC(ZSTD(3)),
-    INDEX message_ngrams lowerUTF8(message) TYPE ngrambf_v1(3, 32768, 3, 0) GRANULARITY 1
-)
-ENGINE = MergeTree
-PARTITION BY toDate(ts)
-ORDER BY (project_id, service_id, ts)
-TTL toDateTime(ts) + INTERVAL 14 DAY
-SETTINGS non_replicated_deduplication_window = 1000;
-
 CREATE TABLE IF NOT EXISTS http
 (
     ts DateTime64(3) CODEC(Delta, ZSTD(1)),

@@ -19,7 +19,6 @@ import { writeView } from "./use-view";
 
 const SOURCE_LABEL: Record<Source, string> = {
   logs: "Logs",
-  build_logs: "Build logs",
   http: "HTTP"
 };
 

@@ -327,11 +327,6 @@ impl Row {
         let mut put = |key: &str, value: Json| {
             out.insert(key.to_owned(), value);
         };
-        if source == QuerySource::BuildLogs {
-            put("level", json!(self.level));
-            put("message", json!(self.message));
-            return Ok(out);
-        }
         put("server", json!(names.server(self.server_id).await?));
         put("server_id", json!(self.server_id));
         put("replica", json!(self.replica));
@@ -358,7 +353,6 @@ impl Row {
                 put("cf_ray", json!(self.cf_ray));
                 put("trace", json!(self.trace));
             }
-            QuerySource::BuildLogs => {}
         }
         Ok(out)
     }

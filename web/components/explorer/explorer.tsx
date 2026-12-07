@@ -47,7 +47,6 @@ const usePageHidden = () =>
 
 const TITLE: Record<Source, string> = {
   logs: "Runtime log lines",
-  build_logs: "Build log lines",
   http: "HTTP requests"
 };
 

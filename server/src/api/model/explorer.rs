@@ -26,7 +26,7 @@ pub struct QueryRequest {
     /// logs and http only: the start of a container id
     #[serde(default)]
     pub replica: String,
-    /// logs and build_logs: any of these levels; every level when empty or left out
+    /// logs: any of these levels; every level when empty or left out
     #[serde(default)]
     pub levels: Vec<QueryLevel>,
     // logs only
@@ -36,7 +36,7 @@ pub struct QueryRequest {
     /// http only: any of these classes; every status when empty or left out
     #[serde(default)]
     pub status: Vec<QueryStatus>,
-    /// Text the message (logs, build_logs) or path (http) holds, any case
+    /// Text the message (logs) or path (http) holds, any case
     #[serde(default)]
     pub search: String,
     /// Unix seconds
@@ -61,7 +61,6 @@ pub struct QueryRequest {
 #[serde(rename_all = "snake_case")]
 pub enum QuerySource {
     Logs,
-    BuildLogs,
     Http,
 }
 
@@ -98,7 +97,7 @@ pub enum QueryStatus {
 pub struct QueryResult {
     #[schema(inline)]
     pub source: QuerySource,
-    /// Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now, or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica, stream, message and attributes; build_logs rows add level and message; http rows add status, method, host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto, rx_bytes, tx_bytes, cf_ray and trace (X-Meridian-Trace: the Cloudflare location, each node's region, then the ray, `cf-lhr::edge-blr-01::<ray>`).
+    /// Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now, or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica, stream, message and attributes; http rows add status, method, host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto, rx_bytes, tx_bytes, cf_ray and trace (X-Meridian-Trace: the Cloudflare location, each node's region, then the ray, `cf-lhr::edge-blr-01::<ray>`).
     pub rows: Vec<BTreeMap<String, serde_json::Value>>,
     /// The cursor for older rows; absent when this page reaches the start of the range
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -120,7 +119,7 @@ pub struct QueryResult {
     pub warnings: Vec<HistoryWarning>,
 }
 
-/// Every row the filters keep in the range, about 60 steps, by level (logs, build_logs) or status class (http).
+/// Every row the filters keep in the range, about 60 steps, by level (logs) or status class (http).
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct QueryHistogram {
     /// Seconds

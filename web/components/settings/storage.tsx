@@ -21,7 +21,6 @@ const tables: Record<
     kept: "metrics"
   },
   logs: { holds: "Runtime log lines", kept: "events" },
-  build_logs: { holds: "Build log lines", kept: "events" },
   http: { holds: "HTTP requests", kept: "events" },
   http_1m: { holds: "Request counts and latency per minute", kept: "metrics" }
 };

@@ -31,18 +31,16 @@ use crate::config::ClickHouseConfig;
 pub const TABLE_HOST_METRICS: &str = "host_metrics";
 pub const TABLE_CONTAINER_METRICS: &str = "container_metrics";
 pub const TABLE_LOGS: &str = "logs";
-pub const TABLE_BUILD_LOGS: &str = "build_logs";
 pub const TABLE_HTTP: &str = "http";
 pub const TABLE_HOST_METRICS_1M: &str = "host_metrics_1m";
 pub const TABLE_CONTAINER_METRICS_1M: &str = "container_metrics_1m";
 pub const TABLE_HTTP_1M: &str = "http_1m";
 
 /// Every table, raw first.
-pub const TABLES: [&str; 8] = [
+pub const TABLES: [&str; 7] = [
     TABLE_HOST_METRICS,
     TABLE_CONTAINER_METRICS,
     TABLE_LOGS,
-    TABLE_BUILD_LOGS,
     TABLE_HTTP,
     TABLE_HOST_METRICS_1M,
     TABLE_CONTAINER_METRICS_1M,
@@ -51,11 +49,10 @@ pub const TABLES: [&str; 8] = [
 
 /// The tables rows are inserted into. The `_1m` tables are filled by
 /// materialized views from these.
-const RAW: [&str; 5] = [
+const RAW: [&str; 4] = [
     TABLE_HOST_METRICS,
     TABLE_CONTAINER_METRICS,
     TABLE_LOGS,
-    TABLE_BUILD_LOGS,
     TABLE_HTTP,
 ];
 

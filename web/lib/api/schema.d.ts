@@ -1647,7 +1647,7 @@ export interface components {
             code: "E_RANGE" | "E_PAGE" | "E_LIMIT";
             message: string;
         };
-        /** @description Every row the filters keep in the range, about 60 steps, by level (logs, build_logs) or status class (http). */
+        /** @description Every row the filters keep in the range, about 60 steps, by level (logs) or status class (http). */
         QueryHistogram: {
             /**
              * Format: int64
@@ -1660,7 +1660,7 @@ export interface components {
         QueryLevel: "debug" | "info" | "warn" | "error";
         QueryRequest: {
             /** @enum {string} */
-            source: "logs" | "build_logs" | "http";
+            source: "logs" | "http";
             /** Format: uuid */
             service?: string;
             /**
@@ -1672,12 +1672,12 @@ export interface components {
             deployment?: string;
             /** @description logs and http only: the start of a container id */
             replica?: string;
-            /** @description logs and build_logs: any of these levels; every level when empty or left out */
+            /** @description logs: any of these levels; every level when empty or left out */
             levels?: components["schemas"]["QueryLevel"][];
             stream?: components["schemas"]["QueryStream"];
             /** @description http only: any of these classes; every status when empty or left out */
             status?: components["schemas"]["QueryStatus"][];
-            /** @description Text the message (logs, build_logs) or path (http) holds, any case */
+            /** @description Text the message (logs) or path (http) holds, any case */
             search?: string;
             /**
              * Format: int64
@@ -1703,8 +1703,8 @@ export interface components {
         };
         QueryResult: {
             /** @enum {string} */
-            source: "logs" | "build_logs" | "http";
-            /** @description Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now, or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica, stream, message and attributes; build_logs rows add level and message; http rows add status, method, host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto, rx_bytes, tx_bytes, cf_ray and trace (X-Meridian-Trace: the Cloudflare location, each node's region, then the ray, `cf-lhr::edge-blr-01::<ray>`). */
+            source: "logs" | "http";
+            /** @description Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now, or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica, stream, message and attributes; http rows add status, method, host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto, rx_bytes, tx_bytes, cf_ray and trace (X-Meridian-Trace: the Cloudflare location, each node's region, then the ray, `cf-lhr::edge-blr-01::<ray>`). */
             rows: {
                 [key: string]: unknown;
             }[];

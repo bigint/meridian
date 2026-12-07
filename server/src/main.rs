@@ -407,7 +407,6 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     ingest::spawn(&state, &mut tasks);
     cloudflare::spawn(&state, &mut tasks);
     clickhouse::spawn(&state, &mut tasks);
-    telemetry::spawn(&state, &mut tasks);
 
     let mut interrupt = signal(SignalKind::interrupt()).context("listen for SIGINT")?;
     let mut terminate = signal(SignalKind::terminate()).context("listen for SIGTERM")?;

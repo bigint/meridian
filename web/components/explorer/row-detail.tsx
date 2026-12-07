@@ -89,23 +89,21 @@ const fieldsOf = (row: Row, source: Source): Field[] => {
       shown: shortId(deployment),
       filter: { deployment }
     });
-  if (source !== "build_logs") {
-    const replica = text(row, "replica");
-    if (replica)
-      out.push({
-        name: "replica",
-        shown: `${text(row, "server")} · ${replica.slice(0, 12)}`,
-        filter: { replica: replica.slice(0, 12) }
-      });
-    const server = text(row, "server");
-    const serverId = asId(text(row, "server_id"));
-    if (server)
-      out.push({
-        name: "server",
-        shown: server,
-        filter: serverId ? { server: serverId } : undefined
-      });
-  }
+  const replica = text(row, "replica");
+  if (replica)
+    out.push({
+      name: "replica",
+      shown: `${text(row, "server")} · ${replica.slice(0, 12)}`,
+      filter: { replica: replica.slice(0, 12) }
+    });
+  const server = text(row, "server");
+  const serverId = asId(text(row, "server_id"));
+  if (server)
+    out.push({
+      name: "server",
+      shown: server,
+      filter: serverId ? { server: serverId } : undefined
+    });
   if (source === "http") {
     for (const name of [
       "client_ip",

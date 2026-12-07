@@ -41,12 +41,10 @@ export const rangeOf = (key: RangeKey) =>
 // order they stack from the bottom.
 export const GROUPS: Record<Source, string[]> = {
   logs: ["info", "warn", "error", "debug"],
-  build_logs: ["info", "warn", "error", "debug"],
   http: ["2xx", "3xx", "4xx", "5xx"]
 };
 export const STACK: Record<Source, string[]> = {
   logs: ["error", "warn", "info", "debug"],
-  build_logs: ["error", "warn", "info", "debug"],
   http: ["5xx", "4xx", "3xx", "2xx"]
 };
 

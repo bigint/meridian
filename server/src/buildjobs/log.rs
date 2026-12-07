@@ -120,7 +120,6 @@ pub(super) async fn log(
     }
     tx.commit().await?;
     state.live.build_log(d.id, &text);
-    state.build_logs.append(d.id, text.as_bytes());
     Ok(StatusCode::OK.into_response())
 }
 

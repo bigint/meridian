@@ -3,7 +3,7 @@
 //! SQL text.
 
 use crate::api::model::{QueryLevel, QuerySource, QueryStatus, QueryStream};
-use crate::clickhouse::{TABLE_BUILD_LOGS, TABLE_HTTP, TABLE_LOGS};
+use crate::clickhouse::{TABLE_HTTP, TABLE_LOGS};
 
 impl QueryLevel {
     pub(super) fn as_str(self) -> &'static str {
@@ -41,7 +41,6 @@ impl QuerySource {
     pub(super) fn table(self) -> &'static str {
         match self {
             Self::Logs => TABLE_LOGS,
-            Self::BuildLogs => TABLE_BUILD_LOGS,
             Self::Http => TABLE_HTTP,
         }
     }
@@ -50,7 +49,7 @@ impl QuerySource {
     /// lowercased text in the schema, which the search's SQL is shaped for.
     pub(super) fn search_col(self) -> &'static str {
         match self {
-            Self::Logs | Self::BuildLogs => "message",
+            Self::Logs => "message",
             Self::Http => "path",
         }
     }
@@ -58,7 +57,7 @@ impl QuerySource {
     /// What the histogram stacks by: the level, or the status class.
     pub(super) fn group(self) -> &'static str {
         match self {
-            Self::Logs | Self::BuildLogs => "level",
+            Self::Logs => "level",
             Self::Http => "concat(toString(intDiv(status, 100)), 'xx')",
         }
     }
@@ -69,7 +68,6 @@ impl QuerySource {
             Self::Logs => {
                 "server_id, service_id, deployment_id, replica, stream, level, message, attributes"
             }
-            Self::BuildLogs => "service_id, deployment_id, level, message",
             Self::Http => {
                 "server_id, service_id, deployment_id, replica, method, host, path, query, status, duration_us, \
                  rx_bytes, tx_bytes, client_ip, country, user_agent, proto, cf_ray, trace"
@@ -85,7 +83,6 @@ impl QuerySource {
                 "cityHash64(server_id, project_id, service_id, deployment_id, replica, stream, level, message, \
                  mapKeys(attributes), mapValues(attributes))"
             }
-            Self::BuildLogs => "cityHash64(project_id, service_id, deployment_id, level, message)",
             Self::Http => {
                 "cityHash64(server_id, project_id, service_id, deployment_id, replica, method, host, path, query, \
                  status, duration_us, rx_bytes, tx_bytes, client_ip, country, user_agent, proto, cf_ray)"

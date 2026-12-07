@@ -14,7 +14,6 @@ use crate::githost::GitHub;
 use crate::ingest;
 use crate::live::Hub;
 use crate::store::Store;
-use crate::telemetry::BuildLogs;
 use crate::vault::Vault;
 use crate::web::Files;
 
@@ -47,8 +46,6 @@ pub struct AppState {
     pub clickhouse: clickhouse::Client,
     /// The process's GitHub client.
     pub git: GitHub,
-    /// Builds' log lines on their way to ClickHouse.
-    pub build_logs: BuildLogs,
     /// The built web app, when `MERIDIAN_WEB_DIR` names one.
     pub web: Option<Files>,
     /// When this process started serving, its store migrated: no node
@@ -76,7 +73,6 @@ impl AppState {
         let cloudflare = Reconciler::new(store.clone(), vault.clone(), http.clone());
         let clickhouse = clickhouse::Client::new(clickhouse::Conn::from(&config.clickhouse));
         let git = GitHub::new().map_err(StateError::Http)?;
-        let build_logs = BuildLogs::new(clickhouse.clone());
         let web = config.web_dir.as_deref().map(Files::new);
         Ok(Self {
             config: Arc::new(config),
@@ -89,7 +85,6 @@ impl AppState {
             cloudflare,
             clickhouse,
             git,
-            build_logs,
             web,
             started,
         })

@@ -37,6 +37,9 @@ const ShortSha = ({ sha }: { sha: string }) => {
   );
 };
 
+// How many servers a card names before it counts the rest.
+const SHOWN = 3;
+
 export type Spark = Record<
   "cpu" | "memory" | "requests",
   HistoryLine | undefined
@@ -118,15 +121,25 @@ export const ServiceCard = ({
             {runsOn.length === 0 ? (
               <span className="text-ink-muted">Nowhere yet</span>
             ) : (
-              runsOn.map((c) => (
-                <Link
-                  key={c.server_id}
-                  href={`/servers/${c.server_id}`}
-                  className="me-2"
-                >
-                  {name(c.server_id) ?? `server #${shortId(c.server_id)}`}
-                </Link>
-              ))
+              <>
+                {runsOn.slice(0, SHOWN).map((c) => (
+                  <Link
+                    key={c.server_id}
+                    href={`/servers/${c.server_id}`}
+                    className="me-2"
+                  >
+                    {name(c.server_id) ?? `server #${shortId(c.server_id)}`}
+                  </Link>
+                ))}
+                {runsOn.length > SHOWN && (
+                  <Link
+                    href={`/services/${service.id}/settings/deploy`}
+                    className="text-ink-muted"
+                  >
+                    +{runsOn.length - SHOWN} more
+                  </Link>
+                )}
+              </>
             )}
           </dd>
         </Facts>

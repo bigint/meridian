@@ -1,9 +1,8 @@
-import { FieldErrors } from "@/components/form-errors";
 import { Button } from "@/components/ui/button";
 import { EmptyRow, Table } from "@/components/ui/table";
-import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
 import type { Row } from "./env";
+import { VariableRow } from "./variable-row";
 
 // Rows the filter hides stay in the page, so what was typed in them stays too.
 export const VariablesTable = ({
@@ -49,107 +48,20 @@ export const VariablesTable = ({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, i) => {
-              const open = showAll || shown.has(row.key);
-              const label = row.name || `variable ${i + 1}`;
-              const errorKey = `vars.${row.name.trim()}`;
-              const failing = Boolean(errors?.[errorKey]?.length);
-              return (
-                <tr key={row.key} className={cx(!matches(row) && "hidden")}>
-                  <td>
-                    <label htmlFor={`name-${row.key}`} className="sr-only">
-                      Name {i + 1}
-                    </label>
-                    <input
-                      type="text"
-                      id={`name-${row.key}`}
-                      className="min-w-48 font-mono font-semibold"
-                      placeholder="NAME"
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={row.name}
-                      aria-invalid={failing || undefined}
-                      aria-describedby={
-                        failing ? `name-${row.key}-error` : undefined
-                      }
-                      onChange={(e) =>
-                        onChange(row.key, { name: e.target.value })
-                      }
-                    />
-                    <FieldErrors
-                      errors={errors}
-                      name={errorKey}
-                      id={`name-${row.key}-error`}
-                    />
-                  </td>
-                  <td>
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        type="button"
-                        variant="plain"
-                        size="small"
-                        aria-label={`${open ? "Hide" : "Show"} ${label}`}
-                        pressed={open}
-                        disabled={showAll}
-                        onClick={() => onToggle(row.key)}
-                      >
-                        {open ? "Hide" : "Show"}
-                      </Button>
-                      <label htmlFor={`value-${row.key}`} className="sr-only">
-                        Value of {label}
-                      </label>
-                      {!(row.tall || row.value.includes("\n")) ? (
-                        <input
-                          type={open ? "text" : "password"}
-                          id={`value-${row.key}`}
-                          className="max-w-none min-w-0 flex-1 font-mono"
-                          autoComplete="off"
-                          spellCheck={false}
-                          value={row.value}
-                          onChange={(e) =>
-                            onChange(row.key, { value: e.target.value })
-                          }
-                        />
-                      ) : open ? (
-                        // A textarea keeps the line breaks an input would drop; up to 8 rows, then it scrolls.
-                        <textarea
-                          id={`value-${row.key}`}
-                          className="max-h-48 max-w-none min-w-0 flex-1 resize-y font-mono"
-                          rows={Math.min(8, row.value.split("\n").length)}
-                          autoComplete="off"
-                          spellCheck={false}
-                          value={row.value}
-                          onChange={(e) =>
-                            onChange(row.key, { value: e.target.value })
-                          }
-                        />
-                      ) : (
-                        // Masked and read-only while hidden: a one-line field would drop its line breaks.
-                        <input
-                          type="password"
-                          id={`value-${row.key}`}
-                          className="max-w-none min-w-0 flex-1 font-mono"
-                          data-tooltip="This value has several lines. Show it to edit it."
-                          readOnly
-                          value={row.value}
-                        />
-                      )}
-                    </div>
-                  </td>
-                  <td className="text-end">
-                    <Button
-                      type="button"
-                      variant="plain-danger"
-                      size="small"
-                      aria-label={`Remove ${label}`}
-                      onClick={() => onRemove(row.key)}
-                    >
-                      Remove
-                    </Button>
-                  </td>
-                </tr>
-              );
-            })}
+            {rows.map((row, i) => (
+              <VariableRow
+                key={row.key}
+                row={row}
+                i={i}
+                open={showAll || shown.has(row.key)}
+                hidden={!matches(row)}
+                showAll={showAll}
+                errors={errors}
+                onToggle={onToggle}
+                onChange={onChange}
+                onRemove={onRemove}
+              />
+            ))}
             {needle !== "" && !rows.some(matches) && (
               <EmptyRow columns={3}>
                 <span className="inline-flex flex-wrap items-center justify-center gap-2">

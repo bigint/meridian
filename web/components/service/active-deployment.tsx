@@ -73,6 +73,109 @@ export const RollbackButton = ({
   );
 };
 
+const Summary = ({
+  active,
+  branch
+}: {
+  active: Deployment;
+  branch: string | null | undefined;
+}) => (
+  <div className="flex min-w-0 flex-1 basis-96 flex-col gap-2">
+    <div className="flex flex-wrap items-center gap-2.5">
+      <Link
+        href={`/deployments/${active.id}`}
+        className="text-lg/6 font-semibold"
+      >
+        #{shortId(active.id)}
+      </Link>
+      <Badge>{kindWords[active.kind]}</Badge>
+      {active.commit_sha && <Badge mono>{active.commit_sha.slice(0, 7)}</Badge>}
+    </div>
+    <p className="text-base/6 font-semibold wrap-anywhere">
+      {active.commit_message ||
+        (active.image && shortImage(active.image)) ||
+        "No commit"}
+    </p>
+    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-ink-muted">
+      <span className="inline-flex items-center gap-1.5">
+        <Avatar
+          name={active.actor ?? "Meridian"}
+          email={active.actor_email ?? undefined}
+          small
+        />
+        {active.actor ?? "Meridian"} via {kindWords[active.kind]}
+      </span>
+      {branch && (
+        <span className="inline-flex items-center gap-1">
+          <Icon name="repo" size={14} />
+          <span className="font-mono">{branch}</span>
+        </span>
+      )}
+      <span>
+        made <TimeAgo time={active.created_at} />, {clockUtc(active.created_at)}
+      </span>
+    </div>
+  </div>
+);
+
+const Phases = ({
+  active,
+  healthPath
+}: {
+  active: Deployment;
+  healthPath: Service["settings"]["health_path"];
+}) => {
+  const queued = seconds(active.created_at, active.started_at);
+  const rest = seconds(active.started_at, active.finished_at);
+  const total = seconds(active.created_at, active.finished_at);
+  if (total == null) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap justify-between gap-3 text-xs text-ink-muted">
+        <span className="font-medium">From asked to live</span>
+        <span>
+          Total <b className="text-ink">{duration(total)}</b>
+        </span>
+      </div>
+      {queued == null ? (
+        <p className="text-xs text-ink-muted">
+          Phases not recorded for this deploy.
+        </p>
+      ) : (
+        <>
+          <StackBar
+            parts={[
+              { label: "Queued", value: queued, tone: "line" },
+              { label: "Build and start", value: rest ?? 0, tone: "1" }
+            ]}
+            label={`Queued ${duration(queued)}, build and start ${duration(rest)}; ${duration(total)} in all`}
+          />
+          <Legend
+            items={[
+              { label: `Queued ${duration(queued)}`, tone: "line" },
+              {
+                label: (
+                  <>
+                    Build and start {duration(rest)}
+                    {healthPath && (
+                      <>
+                        {" "}
+                        · healthy on{" "}
+                        <span className="font-mono">GET {healthPath}</span>
+                      </>
+                    )}
+                  </>
+                ),
+                tone: "1"
+              }
+            ]}
+          />
+        </>
+      )}
+    </div>
+  );
+};
+
 export const ActiveDeployment = ({
   service,
   active,
@@ -86,9 +189,6 @@ export const ActiveDeployment = ({
   onRollback: (id: string) => void;
   rollingBack: boolean;
 }) => {
-  const queued = seconds(active.created_at, active.started_at);
-  const rest = seconds(active.started_at, active.finished_at);
-  const total = seconds(active.created_at, active.finished_at);
   const branch =
     service.settings.source.kind === "repo"
       ? service.settings.source.branch
@@ -112,45 +212,7 @@ export const ActiveDeployment = ({
       </CardHeader>
       <div className="flex flex-col gap-5 p-4">
         <div className="flex flex-wrap items-start gap-6">
-          <div className="flex min-w-0 flex-1 basis-96 flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Link
-                href={`/deployments/${active.id}`}
-                className="text-lg/6 font-semibold"
-              >
-                #{shortId(active.id)}
-              </Link>
-              <Badge>{kindWords[active.kind]}</Badge>
-              {active.commit_sha && (
-                <Badge mono>{active.commit_sha.slice(0, 7)}</Badge>
-              )}
-            </div>
-            <p className="text-base/6 font-semibold wrap-anywhere">
-              {active.commit_message ||
-                (active.image && shortImage(active.image)) ||
-                "No commit"}
-            </p>
-            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-ink-muted">
-              <span className="inline-flex items-center gap-1.5">
-                <Avatar
-                  name={active.actor ?? "Meridian"}
-                  email={active.actor_email ?? undefined}
-                  small
-                />
-                {active.actor ?? "Meridian"} via {kindWords[active.kind]}
-              </span>
-              {branch && (
-                <span className="inline-flex items-center gap-1">
-                  <Icon name="repo" size={14} />
-                  <span className="font-mono">{branch}</span>
-                </span>
-              )}
-              <span>
-                made <TimeAgo time={active.created_at} />,{" "}
-                {clockUtc(active.created_at)}
-              </span>
-            </div>
-          </div>
+          <Summary active={active} branch={branch} />
           <Facts className="min-w-0 flex-1 basis-80">
             {active.image && (
               <>
@@ -181,53 +243,7 @@ export const ActiveDeployment = ({
             )}
           </Facts>
         </div>
-        {total != null && (
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap justify-between gap-3 text-xs text-ink-muted">
-              <span className="font-medium">From asked to live</span>
-              <span>
-                Total <b className="text-ink">{duration(total)}</b>
-              </span>
-            </div>
-            {queued == null ? (
-              <p className="text-xs text-ink-muted">
-                Phases not recorded for this deploy.
-              </p>
-            ) : (
-              <>
-                <StackBar
-                  parts={[
-                    { label: "Queued", value: queued, tone: "line" },
-                    { label: "Build and start", value: rest ?? 0, tone: "1" }
-                  ]}
-                  label={`Queued ${duration(queued)}, build and start ${duration(rest)}; ${duration(total)} in all`}
-                />
-                <Legend
-                  items={[
-                    { label: `Queued ${duration(queued)}`, tone: "line" },
-                    {
-                      label: (
-                        <>
-                          Build and start {duration(rest)}
-                          {service.settings.health_path && (
-                            <>
-                              {" "}
-                              · healthy on{" "}
-                              <span className="font-mono">
-                                GET {service.settings.health_path}
-                              </span>
-                            </>
-                          )}
-                        </>
-                      ),
-                      tone: "1"
-                    }
-                  ]}
-                />
-              </>
-            )}
-          </div>
-        )}
+        <Phases active={active} healthPath={service.settings.health_path} />
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-2.5 text-xs text-ink-muted">
         <span className="flex-1">

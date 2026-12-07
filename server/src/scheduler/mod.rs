@@ -70,6 +70,10 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
         }
     });
 
+    sweep_builds(state, group);
+}
+
+fn sweep_builds(state: &AppState, group: &Group) {
     // Requeue builds claimed before a restart before the sweep can fail them.
     let requeued = {
         let store = state.store.clone();

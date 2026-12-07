@@ -9,15 +9,54 @@ import {
   isUnit,
   layTags,
   NO_DEPLOYS,
-  W
+  type Plot
 } from "./draw";
-import { RANGE_WORDS, type Range, toneText, type Unit } from "./format";
+import type { Range, Unit } from "./format";
 import { HoverLayer } from "./hover-layer";
+import { PlotSvg } from "./plot-svg";
 import { Legend } from "./stack-bar";
 import { useWidth } from "./use-width";
 import { useVars } from "./vars";
 
 export type { ChartDeploy, ChartSeries } from "./draw";
+
+const ChartHead = ({
+  title,
+  value,
+  sub,
+  plot,
+  bare
+}: {
+  title: string;
+  value?: React.ReactNode;
+  sub?: React.ReactNode;
+  plot: Plot;
+  bare: boolean;
+}) => (
+  <div
+    className={cx(
+      "flex flex-wrap items-start justify-between gap-3",
+      !bare && "px-4 pt-3.5"
+    )}
+  >
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-xs font-medium text-ink-muted">{title}</span>
+      {value != null && (
+        <span className="text-lg/6 font-semibold">{value}</span>
+      )}
+      {sub != null && <span className="text-xs text-ink-muted">{sub}</span>}
+    </div>
+    {plot.drawn.length > 1 && (
+      <Legend
+        items={plot.drawn.map((s) => ({
+          label: s.label,
+          tone: s.tone,
+          dash: s.dash
+        }))}
+      />
+    )}
+  </div>
+);
 
 export const Chart = ({
   title,
@@ -86,80 +125,17 @@ export const Chart = ({
         !bare && "rounded-card border border-line bg-canvas"
       )}
     >
-      <div
-        className={cx(
-          "flex flex-wrap items-start justify-between gap-3",
-          !bare && "px-4 pt-3.5"
-        )}
-      >
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-xs font-medium text-ink-muted">{title}</span>
-          {value != null && (
-            <span className="text-lg/6 font-semibold">{value}</span>
-          )}
-          {sub != null && <span className="text-xs text-ink-muted">{sub}</span>}
-        </div>
-        {plot.drawn.length > 1 && (
-          <Legend
-            items={plot.drawn.map((s) => ({
-              label: s.label,
-              tone: s.tone,
-              dash: s.dash
-            }))}
-          />
-        )}
-      </div>
+      <ChartHead
+        title={title}
+        value={value}
+        sub={sub}
+        plot={plot}
+        bare={bare}
+      />
       <div className={bare ? "pt-3" : "px-4 pt-4 pb-3.5"}>
         <div ref={frame} className="relative pr-14.5">
           <div ref={area} className="relative">
-            <svg
-              className="block w-full overflow-visible"
-              viewBox={`0 0 ${W} ${H}`}
-              height={H}
-              preserveAspectRatio="none"
-              role="img"
-              aria-label={`${title}, ${RANGE_WORDS[range]}. ${plot.latest}`}
-            >
-              <path data-chart="grid" d={plot.grid} />
-              {plot.drawn.map(
-                (s) =>
-                  s.area && (
-                    <path
-                      key={`area-${s.key}`}
-                      data-chart="area"
-                      data-tone={s.tone}
-                      className={toneText[s.tone]}
-                      d={s.area}
-                    />
-                  )
-              )}
-              {plot.drawn.map(
-                (s) =>
-                  s.bars && (
-                    <path
-                      key={`bars-${s.key}`}
-                      data-chart="bars"
-                      className={toneText[s.tone]}
-                      d={s.bars}
-                    />
-                  )
-              )}
-              {plot.drawn.map(
-                (s) =>
-                  s.line && (
-                    <path
-                      key={`line-${s.key}`}
-                      data-chart="line"
-                      data-dash={s.dash ? "" : undefined}
-                      className={toneText[s.tone]}
-                      d={s.line}
-                    />
-                  )
-              )}
-              {plot.limitD && <path data-chart="limit" d={plot.limitD} />}
-              {plot.deployD && <path data-chart="deploy" d={plot.deployD} />}
-              <path data-chart="base" d={plot.base} />
-            </svg>
+            <PlotSvg plot={plot} height={H} title={title} range={range} />
             <HoverLayer
               plot={plot}
               height={H}

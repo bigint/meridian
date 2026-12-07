@@ -300,6 +300,17 @@ async fn redeploy_tx(
         };
         return enqueue(conn, vault, &request, branch_head, now).await;
     };
+    deploy_built(conn, vault, svc, (kind, actor), running, now).await
+}
+
+async fn deploy_built(
+    conn: &mut PgConnection,
+    vault: &Vault,
+    svc: &Service,
+    (kind, actor): (Kind, Uuid),
+    running: &Deployment,
+    now: OffsetDateTime,
+) -> Result<Deployment, DeployError> {
     let variables = snapshot(conn, vault, svc.id).await?;
     row::cancel_queued(&mut *conn, svc.id, None, now).await?;
     let deployment = row::create(

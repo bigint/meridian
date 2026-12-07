@@ -71,33 +71,13 @@ impl Node {
     // A refused post is resent one unit at a time, so one bad status never holds back the rest.
     pub(super) async fn flush(&mut self) -> Result<(), StateError> {
         self.note_tailscale().await;
-        let tailnet_ip = self
-            .tailscale
-            .as_ref()
-            .and_then(|status| status.ip)
-            .map(|ip| ip.to_string());
+        let tailnet_ip = self.tailnet_ip();
         let mut connectors = self.note_connectors().await;
-        let connectors_due = connectors.as_ref().is_some_and(|running| {
-            self.connectors_sent
-                .as_ref()
-                .is_none_or(|(sent, at)| sent != running || at.elapsed() >= CONNECTORS_EVERY)
-        });
-        let pending = !self.state.unsent.is_empty()
-            || (!self.state.proxy_sent && self.state.proxy.is_some())
-            || connectors_due;
-        if !pending || self.reports_held {
+        if !self.pending(connectors.as_deref()) || self.reports_held {
             return self.store.save(&self.state).await;
         }
 
-        let keys: Vec<String> = self.state.unsent.keys().cloned().collect();
-        let mut batches: VecDeque<Vec<String>> = keys
-            .chunks(MAX_REPORT_UNITS)
-            .map(<[String]>::to_vec)
-            .collect();
-        if batches.is_empty() {
-            // An empty post still carries the proxy's listener and the connectors.
-            batches.push_back(Vec::new());
-        }
+        let mut batches = self.batches();
         let mut first = true;
         while let Some(batch) = batches.pop_front() {
             // Looked at again before each later post, so its connectors are never stale.
@@ -143,20 +123,55 @@ impl Node {
                     break;
                 }
             }
-            for unit in &sent.units {
-                // A newer status recorded meanwhile stays to be sent.
-                if self.state.unsent.get(&unit.key) == Some(unit) {
-                    self.state.unsent.remove(&unit.key);
-                }
-            }
-            if sent.proxy == self.state.proxy {
-                self.state.proxy_sent = true;
-            }
-            if took && let Some(connectors) = sent.connectors {
-                self.connectors_sent = Some((connectors, tokio::time::Instant::now()));
-            }
+            self.sent(sent, took);
         }
         self.store.save(&self.state).await
+    }
+
+    fn tailnet_ip(&self) -> Option<String> {
+        self.tailscale
+            .as_ref()
+            .and_then(|status| status.ip)
+            .map(|ip| ip.to_string())
+    }
+
+    fn pending(&self, connectors: Option<&[Connector]>) -> bool {
+        let connectors_due = connectors.is_some_and(|running| {
+            self.connectors_sent
+                .as_ref()
+                .is_none_or(|(sent, at)| sent != running || at.elapsed() >= CONNECTORS_EVERY)
+        });
+        !self.state.unsent.is_empty()
+            || (!self.state.proxy_sent && self.state.proxy.is_some())
+            || connectors_due
+    }
+
+    fn batches(&self) -> VecDeque<Vec<String>> {
+        let keys: Vec<String> = self.state.unsent.keys().cloned().collect();
+        let mut batches: VecDeque<Vec<String>> = keys
+            .chunks(MAX_REPORT_UNITS)
+            .map(<[String]>::to_vec)
+            .collect();
+        if batches.is_empty() {
+            // An empty post still carries the proxy's listener and the connectors.
+            batches.push_back(Vec::new());
+        }
+        batches
+    }
+
+    fn sent(&mut self, sent: Report, took: bool) {
+        for unit in &sent.units {
+            // A newer status recorded meanwhile stays to be sent.
+            if self.state.unsent.get(&unit.key) == Some(unit) {
+                self.state.unsent.remove(&unit.key);
+            }
+        }
+        if sent.proxy == self.state.proxy {
+            self.state.proxy_sent = true;
+        }
+        if took && let Some(connectors) = sent.connectors {
+            self.connectors_sent = Some((connectors, tokio::time::Instant::now()));
+        }
     }
 }
 

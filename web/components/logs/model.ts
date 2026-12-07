@@ -56,10 +56,7 @@ const fieldsOf = (object: JSONObject): [string, string][] => {
   return out;
 };
 
-export const rowsOf = (
-  sources: readonly LogSource[],
-  targets: Record<string, string>
-) => {
+const originsOf = (sources: readonly LogSource[]) => {
   const origins = new Map<string, Origin>();
   const byId = new Map<string, Origin>();
   const byReplica = new Map<string, Origin>();
@@ -77,6 +74,45 @@ export const rowsOf = (
     byReplica.set(s.container_id.slice(0, 12), origin);
     if (!byServer.has(s.server)) byServer.set(s.server, origin);
   }
+  return { origins, byId, byReplica, byServer };
+};
+
+const record = (fields: Omit<Row, "lower">): Row => {
+  const plain = fields.segments.map((segment) => segment.text).join("");
+  const lower = lowerOf(fields.hidden ? `${plain}\n${fields.hidden}` : plain);
+  return { ...fields, lower };
+};
+
+type LineFields = {
+  id: string;
+  cursor?: string;
+  origin: Origin;
+  ts: string;
+  key: number;
+  stream: "out" | "err";
+  level?: Level;
+  stored: boolean;
+  message: string;
+};
+
+const lineRow = (fields: LineFields, targets: Record<string, string>): Row => {
+  const { message, level, ...rest } = fields;
+  const object = jsonObjectOf(message);
+  const structured = object && parseStructured(object, targets);
+  return record({
+    ...rest,
+    level: level ?? levelOf(message, rest.stream, object),
+    segments: structured?.segments ?? parseAnsi(message),
+    hidden: structured?.hidden,
+    fields: object && structured ? fieldsOf(object) : undefined
+  });
+};
+
+export const rowsOf = (
+  sources: readonly LogSource[],
+  targets: Record<string, string>
+) => {
+  const { origins, byId, byReplica, byServer } = originsOf(sources);
   let notices = 0;
 
   const storedOrigin = (server: string, replica: string): Origin => {
@@ -94,34 +130,7 @@ export const rowsOf = (
     return origin;
   };
 
-  const record = (fields: Omit<Row, "lower">): Row => {
-    const plain = fields.segments.map((segment) => segment.text).join("");
-    const lower = lowerOf(fields.hidden ? `${plain}\n${fields.hidden}` : plain);
-    return { ...fields, lower };
-  };
-
-  const line = (fields: {
-    id: string;
-    cursor?: string;
-    origin: Origin;
-    ts: string;
-    key: number;
-    stream: "out" | "err";
-    level?: Level;
-    stored: boolean;
-    message: string;
-  }): Row => {
-    const { message, level, ...rest } = fields;
-    const object = jsonObjectOf(message);
-    const structured = object && parseStructured(object, targets);
-    return record({
-      ...rest,
-      level: level ?? levelOf(message, rest.stream, object),
-      segments: structured?.segments ?? parseAnsi(message),
-      hidden: structured?.hidden,
-      fields: object && structured ? fieldsOf(object) : undefined
-    });
-  };
+  const line = (fields: LineFields): Row => lineRow(fields, targets);
 
   // A refusal's id is the same each time, so it shows once.
   const notice = (

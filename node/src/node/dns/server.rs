@@ -43,54 +43,14 @@ pub async fn run(shutdown: CancellationToken) {
     let mut failing: Option<String> = None;
     let mut marked = false;
     loop {
-        let id = file_id().await;
-        if id.is_some() && id != seen {
-            match load().await {
-                Ok(loaded) => {
-                    wanted = loaded;
-                    seen = id;
-                }
-                Err(err) => warn_once(&mut failing, format!("read {TABLE}: {}", report(&err))),
-            }
-        }
-
-        let place = wanted
-            .gateway
-            .zip(wanted.subnet.as_deref().and_then(Subnet::parse));
-        let here = listening
-            .as_ref()
-            .map(|listening| (listening.gateway, listening.clients));
-        if place != here {
-            // The old address goes first: the new one may be the same.
-            listening = None;
-            if let Some((gateway, clients)) = place {
-                match listen(gateway, clients, &table, &shutdown) {
-                    Ok(listens) => {
-                        listening = Some(listens);
-                        failing = None;
-                        tracing::info!("private DNS on {gateway}:{PORT}");
-                    }
-                    Err(err) => warn_once(&mut failing, report(&err)),
-                }
-            }
-        }
+        reload(&mut wanted, &mut seen, &mut failing).await;
+        relisten(&wanted, &mut listening, &table, &shutdown, &mut failing);
 
         if upstreams_at.is_none_or(|at| at.elapsed() >= UPSTREAMS_EVERY) {
             upstreams = read_upstreams(wanted.gateway).await;
             upstreams_at = Some(tokio::time::Instant::now());
         }
-        let next = Table {
-            names: wanted.names.clone(),
-            callers: wanted.callers.clone(),
-            upstreams: upstreams.clone(),
-        };
-        table.send_if_modified(|current| {
-            if **current == next {
-                return false;
-            }
-            *current = Arc::new(next);
-            true
-        });
+        publish(&table, &wanted, &upstreams);
 
         if !marked
             && listening.is_some()
@@ -110,6 +70,67 @@ pub async fn run(shutdown: CancellationToken) {
             return;
         }
     }
+}
+
+async fn reload(
+    wanted: &mut Wanted,
+    seen: &mut Option<(u64, u64, i64, i64)>,
+    failing: &mut Option<String>,
+) {
+    let id = file_id().await;
+    if id.is_some() && id != *seen {
+        match load().await {
+            Ok(loaded) => {
+                *wanted = loaded;
+                *seen = id;
+            }
+            Err(err) => warn_once(failing, format!("read {TABLE}: {}", report(&err))),
+        }
+    }
+}
+
+fn relisten(
+    wanted: &Wanted,
+    listening: &mut Option<Listening>,
+    table: &watch::Sender<Arc<Table>>,
+    shutdown: &CancellationToken,
+    failing: &mut Option<String>,
+) {
+    let place = wanted
+        .gateway
+        .zip(wanted.subnet.as_deref().and_then(Subnet::parse));
+    let here = listening
+        .as_ref()
+        .map(|listening| (listening.gateway, listening.clients));
+    if place != here {
+        // The old address goes first: the new one may be the same.
+        *listening = None;
+        if let Some((gateway, clients)) = place {
+            match listen(gateway, clients, table, shutdown) {
+                Ok(listens) => {
+                    *listening = Some(listens);
+                    *failing = None;
+                    tracing::info!("private DNS on {gateway}:{PORT}");
+                }
+                Err(err) => warn_once(failing, report(&err)),
+            }
+        }
+    }
+}
+
+fn publish(table: &watch::Sender<Arc<Table>>, wanted: &Wanted, upstreams: &[SocketAddr]) {
+    let next = Table {
+        names: wanted.names.clone(),
+        callers: wanted.callers.clone(),
+        upstreams: upstreams.to_vec(),
+    };
+    table.send_if_modified(|current| {
+        if **current == next {
+            return false;
+        }
+        *current = Arc::new(next);
+        true
+    });
 }
 
 fn warn_once(failing: &mut Option<String>, error: String) {

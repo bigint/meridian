@@ -2,7 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { Draft } from "@/components/projects/service-summary";
 import { Field, Fields } from "@/components/ui/field";
-import { field, onSubmit, problemsOf, useAction } from "@/lib/api/action";
+import {
+  field,
+  onSubmit,
+  type Problems,
+  problemsOf,
+  useAction
+} from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { createService, launchService } from "@/views/shell/projects/changes";
@@ -34,6 +40,123 @@ const useCreate = (projectId: string | undefined) => {
   });
 };
 
+const RepoField = ({
+  launching,
+  repos,
+  repo,
+  choice,
+  pick,
+  usedBy,
+  errors
+}: {
+  launching: boolean;
+  repos: [Repo, ...Repo[]];
+  repo: Repo;
+  choice: string;
+  pick: (next: Repo) => void;
+  usedBy: Map<string, string[]>;
+  errors: Problems["errors"];
+}) => {
+  const others = (usedBy.get(repo.full_name) ?? []).length;
+  return launching ? (
+    <Field label="Repository" name="repo" htmlFor="repo-search" errors={errors}>
+      <input type="hidden" id="repo" name="repo" value={choice} />
+      <RepoList repos={repos} value={choice} onPick={pick} usedBy={usedBy} />
+    </Field>
+  ) : (
+    <Field
+      label="Repository"
+      name="repo"
+      errors={errors}
+      hint={`${repo.private ? "Private" : "Public"} · default branch ${repo.default_branch}.${others > 0 ? " Other services here already build from it." : ""}`}
+    >
+      <select
+        id="repo"
+        name="repo"
+        value={choice}
+        onChange={(e) => {
+          const next = repos.find((r) => r.full_name === e.target.value);
+          if (next) pick(next);
+        }}
+      >
+        {repos.map((r) => (
+          <option key={r.full_name} value={r.full_name}>
+            {r.full_name}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+};
+
+const SourceFields = ({
+  branch,
+  setBranch,
+  offered,
+  root,
+  setRoot,
+  errors
+}: {
+  branch: string;
+  setBranch: (branch: string) => void;
+  offered: string[];
+  root: string;
+  setRoot: (root: string) => void;
+  errors: Problems["errors"];
+}) => (
+  <Fields layout="columns">
+    <Field
+      label="Branch"
+      hint={`Pushes to ${branch} deploy automatically.`}
+      name="branch"
+      errors={errors}
+    >
+      <select
+        id="branch"
+        name="branch"
+        value={branch}
+        onChange={(e) => setBranch(e.target.value)}
+      >
+        {offered.map((b) => (
+          <option key={b} value={b}>
+            {b}
+          </option>
+        ))}
+      </select>
+    </Field>
+    <Field
+      label="Root directory"
+      hint="Where the service's code lives in the repository. Blank is its root."
+      name="root_dir"
+      errors={errors}
+    >
+      <input
+        type="text"
+        id="root_dir"
+        name="root_dir"
+        placeholder="apps/web"
+        value={root}
+        onChange={(e) => setRoot(e.target.value)}
+      />
+    </Field>
+    <Field
+      label="Dockerfile path"
+      hint="From the root directory. Blank uses its Dockerfile, else Railpack."
+      name="dockerfile_path"
+      errors={errors}
+    >
+      <input
+        type="text"
+        id="dockerfile_path"
+        name="dockerfile_path"
+        maxLength={PATH_MAX}
+        className="font-mono"
+        placeholder="apps/web/Dockerfile"
+      />
+    </Field>
+  </Fields>
+);
+
 export const RepoForm = ({
   projectId,
   repos,
@@ -63,7 +186,6 @@ export const RepoForm = ({
     setName(nameFor(next.full_name));
     setBranch(next.default_branch);
   };
-  const others = (usedBy.get(repo.full_name) ?? []).length;
 
   return (
     <form onSubmit={onSubmit((fields) => create.mutate(fields))}>
@@ -93,96 +215,23 @@ export const RepoForm = ({
         }
       >
         <ProblemsOf problems={problems} />
-        {launching ? (
-          <Field
-            label="Repository"
-            name="repo"
-            htmlFor="repo-search"
-            errors={problems.errors}
-          >
-            <input type="hidden" id="repo" name="repo" value={choice} />
-            <RepoList
-              repos={repos}
-              value={choice}
-              onPick={pick}
-              usedBy={usedBy}
-            />
-          </Field>
-        ) : (
-          <Field
-            label="Repository"
-            name="repo"
-            errors={problems.errors}
-            hint={`${repo.private ? "Private" : "Public"} · default branch ${repo.default_branch}.${others > 0 ? " Other services here already build from it." : ""}`}
-          >
-            <select
-              id="repo"
-              name="repo"
-              value={choice}
-              onChange={(e) => {
-                const next = repos.find((r) => r.full_name === e.target.value);
-                if (next) pick(next);
-              }}
-            >
-              {repos.map((r) => (
-                <option key={r.full_name} value={r.full_name}>
-                  {r.full_name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
-        <Fields layout="columns">
-          <Field
-            label="Branch"
-            hint={`Pushes to ${branch} deploy automatically.`}
-            name="branch"
-            errors={problems.errors}
-          >
-            <select
-              id="branch"
-              name="branch"
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-            >
-              {offered.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field
-            label="Root directory"
-            hint="Where the service's code lives in the repository. Blank is its root."
-            name="root_dir"
-            errors={problems.errors}
-          >
-            <input
-              type="text"
-              id="root_dir"
-              name="root_dir"
-              placeholder="apps/web"
-              value={root}
-              onChange={(e) => setRoot(e.target.value)}
-            />
-          </Field>
-          <Field
-            label="Dockerfile path"
-            hint="From the root directory. Blank uses its Dockerfile, else Railpack."
-            name="dockerfile_path"
-            errors={problems.errors}
-          >
-            <input
-              type="text"
-              id="dockerfile_path"
-              name="dockerfile_path"
-              maxLength={PATH_MAX}
-              className="font-mono"
-              placeholder="apps/web/Dockerfile"
-            />
-          </Field>
-        </Fields>
+        <RepoField
+          launching={launching}
+          repos={repos}
+          repo={repo}
+          choice={choice}
+          pick={pick}
+          usedBy={usedBy}
+          errors={problems.errors}
+        />
+        <SourceFields
+          branch={branch}
+          setBranch={setBranch}
+          offered={offered}
+          root={root}
+          setRoot={setRoot}
+          errors={problems.errors}
+        />
         <NameField
           errors={problems.errors}
           value={name}

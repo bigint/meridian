@@ -25,28 +25,7 @@ const problemOf = (error: unknown): string | null => {
     : null;
 };
 
-export const RequestsView = ({
-  view,
-  error,
-  onRetry,
-  names
-}: {
-  view: LogView | undefined;
-  error?: unknown;
-  onRetry?: () => void;
-  names: ReadonlyMap<string, string>;
-}) => {
-  const { rows, first, refused, tail } = useRequests({ view });
-  const live = tail.status;
-  const [paused, setPaused] = useState<number | null>(null);
-  const pause = () => {
-    setPaused(Date.now());
-    tail.pause();
-  };
-  const resume = () => {
-    setPaused(null);
-    tail.resume();
-  };
+const useRowFilter = (rows: readonly Request[]) => {
   const [only, setOnly] = useState<Class>("all");
   const [query, setQuery] = useState("");
   // Typing stays quick: the table catches up after.
@@ -69,9 +48,24 @@ export const RequestsView = ({
       ),
     [rows, only, needle]
   );
+  return { only, setOnly, query, setQuery, counts, shown };
+};
 
-  const n = view?.sources.length ?? 0;
-  const failed = !view && error != null;
+const liveStatus = ({
+  failed,
+  paused,
+  view,
+  n,
+  live,
+  error
+}: {
+  failed: boolean;
+  paused: number | null;
+  view: LogView | undefined;
+  n: number;
+  live: ReturnType<typeof useRequests>["tail"]["status"];
+  error: unknown;
+}) => {
   const tone: LiveTone = failed
     ? "stopped"
     : paused != null || !view
@@ -98,6 +92,53 @@ export const RequestsView = ({
               : live === "rejected"
                 ? "Stopped: reload the page to keep reading"
                 : "Not streaming";
+  return { tone, said };
+};
+
+const useServerCountry = () => {
+  const servers = useQuery(queries.servers());
+  const countries = useMemo(
+    () =>
+      new Map(
+        (servers.data?.servers ?? []).map(
+          (s) => [s.name, countryOf(s)] as const
+        )
+      ),
+    [servers.data]
+  );
+  return useCallback(
+    (server: string) => countries.get(server) ?? "",
+    [countries]
+  );
+};
+
+export const RequestsView = ({
+  view,
+  error,
+  onRetry,
+  names
+}: {
+  view: LogView | undefined;
+  error?: unknown;
+  onRetry?: () => void;
+  names: ReadonlyMap<string, string>;
+}) => {
+  const { rows, first, refused, tail } = useRequests({ view });
+  const live = tail.status;
+  const [paused, setPaused] = useState<number | null>(null);
+  const pause = () => {
+    setPaused(Date.now());
+    tail.pause();
+  };
+  const resume = () => {
+    setPaused(null);
+    tail.resume();
+  };
+  const { only, setOnly, query, setQuery, counts, shown } = useRowFilter(rows);
+
+  const n = view?.sources.length ?? 0;
+  const failed = !view && error != null;
+  const { tone, said } = liveStatus({ failed, paused, view, n, live, error });
 
   const code = historyCode(first.error);
   const problem = problemOf(first.error);
@@ -113,20 +154,7 @@ export const RequestsView = ({
     [names]
   );
 
-  const servers = useQuery(queries.servers());
-  const countries = useMemo(
-    () =>
-      new Map(
-        (servers.data?.servers ?? []).map(
-          (s) => [s.name, countryOf(s)] as const
-        )
-      ),
-    [servers.data]
-  );
-  const serverCountry = useCallback(
-    (server: string) => countries.get(server) ?? "",
-    [countries]
-  );
+  const serverCountry = useServerCountry();
 
   return (
     <Section aria-labelledby="traffic-requests">

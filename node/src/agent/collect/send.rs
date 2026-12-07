@@ -1,5 +1,6 @@
 use std::fmt::Write as _;
 use std::io::Write as _;
+use std::ops::ControlFlow;
 use std::time::Duration;
 
 use flate2::Compression;
@@ -74,25 +75,9 @@ impl Sender {
         abort: &CancellationToken,
     ) -> Outcome {
         let rows = batch.len() as u64;
-        let compressed = tokio::task::spawn_blocking(move || {
-            let body = gzip(&batch);
-            (batch, body)
-        })
-        .await;
-        let (batch, body) = match compressed {
-            Ok((batch, Ok(body))) => (batch, body),
-            Ok((_, Err(err))) => {
-                return Outcome::Refused {
-                    error: format!("cannot compress a batch: {err}"),
-                    rows,
-                };
-            }
-            Err(err) => {
-                return Outcome::Refused {
-                    error: format!("cannot compress a batch: {err}"),
-                    rows,
-                };
-            }
+        let (batch, body) = match compress(batch, rows).await {
+            Ok(compressed) => compressed,
+            Err(outcome) => return outcome,
         };
         let id = batch_id();
         let mut backoff = BACKOFF_MIN;
@@ -103,49 +88,10 @@ impl Sender {
                 attempt = self.post(table, &id, body.clone()) => attempt,
                 () = abort.cancelled() => return Outcome::Aborted,
             };
-            let advance = || {
-                for row in &batch {
-                    if let Some((container, at)) = &row.position {
-                        positions.advance(container, *at);
-                    }
-                }
+            let (error, after) = match judge(table, rows, attempt, &batch, positions) {
+                ControlFlow::Continue(retry) => retry,
+                ControlFlow::Break(outcome) => return outcome,
             };
-            let error = match attempt {
-                Ok(answer) if answer.status.is_success() => {
-                    advance();
-                    return Outcome::Taken {
-                        skipped: answer.skipped,
-                    };
-                }
-                Ok(answer) if retries(answer.status, answer.code) => {
-                    let error = format!(
-                        "Meridian answered {}{}",
-                        answer.status.as_u16(),
-                        answer.detail()
-                    );
-                    (error, answer.after)
-                }
-                Ok(answer) => {
-                    tracing::warn!(
-                        table = %table,
-                        rows,
-                        status = answer.status.as_u16(),
-                        code = answer.code.map_or("", TelemetryCode::as_str),
-                        "telemetry: batch dropped"
-                    );
-                    advance();
-                    return Outcome::Refused {
-                        error: format!(
-                            "Meridian refused a batch: {}{}",
-                            answer.status.as_u16(),
-                            answer.detail()
-                        ),
-                        rows,
-                    };
-                }
-                Err(err) => (format!("post telemetry: {}", report(&err)), Duration::ZERO),
-            };
-            let (error, after) = error;
             let wait = if after.is_zero() {
                 jittered(backoff, unit())
             } else {
@@ -200,6 +146,78 @@ impl Sender {
             skipped,
             code,
         })
+    }
+}
+
+async fn compress(batch: Vec<Queued>, rows: u64) -> Result<(Vec<Queued>, Vec<u8>), Outcome> {
+    let compressed = tokio::task::spawn_blocking(move || {
+        let body = gzip(&batch);
+        (batch, body)
+    })
+    .await;
+    match compressed {
+        Ok((batch, Ok(body))) => Ok((batch, body)),
+        Ok((_, Err(err))) => Err(Outcome::Refused {
+            error: format!("cannot compress a batch: {err}"),
+            rows,
+        }),
+        Err(err) => Err(Outcome::Refused {
+            error: format!("cannot compress a batch: {err}"),
+            rows,
+        }),
+    }
+}
+
+fn judge(
+    table: Table,
+    rows: u64,
+    attempt: Result<Answer, reqwest::Error>,
+    batch: &[Queued],
+    positions: &Positions,
+) -> ControlFlow<Outcome, (String, Duration)> {
+    let advance = || {
+        for row in batch {
+            if let Some((container, at)) = &row.position {
+                positions.advance(container, *at);
+            }
+        }
+    };
+    match attempt {
+        Ok(answer) if answer.status.is_success() => {
+            advance();
+            ControlFlow::Break(Outcome::Taken {
+                skipped: answer.skipped,
+            })
+        }
+        Ok(answer) if retries(answer.status, answer.code) => {
+            let error = format!(
+                "Meridian answered {}{}",
+                answer.status.as_u16(),
+                answer.detail()
+            );
+            ControlFlow::Continue((error, answer.after))
+        }
+        Ok(answer) => {
+            tracing::warn!(
+                table = %table,
+                rows,
+                status = answer.status.as_u16(),
+                code = answer.code.map_or("", TelemetryCode::as_str),
+                "telemetry: batch dropped"
+            );
+            advance();
+            ControlFlow::Break(Outcome::Refused {
+                error: format!(
+                    "Meridian refused a batch: {}{}",
+                    answer.status.as_u16(),
+                    answer.detail()
+                ),
+                rows,
+            })
+        }
+        Err(err) => {
+            ControlFlow::Continue((format!("post telemetry: {}", report(&err)), Duration::ZERO))
+        }
     }
 }
 

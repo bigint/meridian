@@ -39,22 +39,7 @@ pub async fn desired_for(
     let targets = Targets::load(&mut conn).await?;
     // Only a node serves: a builder runs no connector.
     if server.is_live_node() {
-        desired.tunnel = cloudflare::tunnel_token(&mut *conn, vault)
-            .await?
-            .map(|token| Tunnel { token });
-        let elsewhere = elsewhere(&mut conn, &targets, server.id, store::now(), started).await?;
-        desired.routes = elsewhere.routes;
-        desired.internal = elsewhere.internal;
-        desired.proxy_peers = proxy_peers(&mut conn, server.id).await?;
-        desired.region = Some(region(server));
-        desired.drop_volumes = service::deleted_with_volume(&mut *conn, store::now()).await?;
-        for (service, m) in targets.moving_from(server.id) {
-            desired.exports.push(Export {
-                service,
-                deployment: m.deployment,
-                upload: !volumes::ready(m.deployment).await,
-            });
-        }
+        serve(&mut conn, vault, &targets, server, started, &mut desired).await?;
     }
     let mut placed = HashSet::new();
     for svc in service::with_ids(&mut *conn, &targets.on(server.id)).await? {
@@ -88,19 +73,54 @@ pub async fn desired_for(
     for service in targets.held_on(server.id) {
         placed.insert(key(service));
     }
+    desired.remove = removals(&mut conn, server.id, &placed).await?;
+    desired.revision = desired.compute_revision();
+    Ok(Some(desired))
+}
+
+async fn serve(
+    conn: &mut PgConnection,
+    vault: &Vault,
+    targets: &Targets,
+    server: &Server,
+    started: Started,
+    desired: &mut Desired,
+) -> Result<(), DesiredError> {
+    desired.tunnel = cloudflare::tunnel_token(&mut *conn, vault)
+        .await?
+        .map(|token| Tunnel { token });
+    let elsewhere = elsewhere(conn, targets, server.id, store::now(), started).await?;
+    desired.routes = elsewhere.routes;
+    desired.internal = elsewhere.internal;
+    desired.proxy_peers = proxy_peers(conn, server.id).await?;
+    desired.region = Some(region(server));
+    desired.drop_volumes = service::deleted_with_volume(&mut *conn, store::now()).await?;
+    for (service, m) in targets.moving_from(server.id) {
+        desired.exports.push(Export {
+            service,
+            deployment: m.deployment,
+            upload: !volumes::ready(m.deployment).await,
+        });
+    }
+    Ok(())
+}
+
+async fn removals(
+    conn: &mut PgConnection,
+    server_id: Uuid,
+    placed: &HashSet<String>,
+) -> Result<Vec<String>, sqlx::Error> {
     let reported = sqlx::query_as::<_, UnitReported>(
         "SELECT unit_key, status FROM unit_reports WHERE server_id = $1 ORDER BY unit_key",
     )
-    .bind(server.id)
+    .bind(server_id)
     .fetch_all(&mut *conn)
     .await?;
-    desired.remove = reported
+    Ok(reported
         .into_iter()
         .filter(|r| !placed.contains(&r.unit_key) && r.status != UnitStatus::Removed)
         .map(|r| r.unit_key)
-        .collect();
-    desired.revision = desired.compute_revision();
-    Ok(Some(desired))
+        .collect())
 }
 
 #[derive(sqlx::FromRow)]
@@ -174,51 +194,13 @@ async fn elsewhere(
         routes: BTreeMap::new(),
         internal: BTreeMap::new(),
     };
-    let reported = sqlx::query_as::<_, Reported>(
-        "SELECT unit_reports.unit_key, unit_reports.server_id, unit_reports.address,
-             servers.proxy_address, servers.last_seen_at, servers.interval_seconds,
-             servers.node_seen_at
-           FROM unit_reports JOIN servers ON servers.id = unit_reports.server_id
-           WHERE unit_reports.status <> 'removed' AND unit_reports.address IS NOT NULL
-             AND unit_reports.server_id <> $1
-             AND servers.deleted_at IS NULL AND servers.node_index IS NOT NULL
-           ORDER BY unit_reports.server_id",
-    )
-    .bind(server_id)
-    .fetch_all(&mut *conn)
-    .await?;
+    let reported = reported_elsewhere(&mut *conn, server_id).await?;
     let mut proxies: BTreeMap<Uuid, BTreeSet<String>> = BTreeMap::new();
     let mut addresses: BTreeMap<Uuid, BTreeSet<IpAddr>> = BTreeMap::new();
     for r in reported {
-        let Some(service) = service_of(&r.unit_key) else {
+        let Some((service, ip)) = serving(&r, targets, now, started) else {
             continue;
         };
-        if !targets.runs(service, r.server_id)
-            && !targets.holds(service, r.server_id)
-            && targets.has_volume(service)
-        {
-            continue;
-        }
-        let Some(ip) = r
-            .address
-            .parse::<IpAddr>()
-            .ok()
-            .filter(|ip| contains(CONTAINERS, *ip))
-        else {
-            continue;
-        };
-        let snapshots_stale = ingest::stale_at(
-            heard_since(
-                r.last_seen_at,
-                started,
-                ingest::stale_after(r.interval_seconds),
-            ),
-            r.interval_seconds,
-            now,
-        );
-        if snapshots_stale && !node_heard(r.node_seen_at, now, started) {
-            continue;
-        }
         if let Some(proxy) = r.proxy_address {
             proxies.entry(service).or_default().insert(proxy);
         }
@@ -255,6 +237,58 @@ async fn elsewhere(
         }
     }
     Ok(out)
+}
+
+async fn reported_elsewhere(
+    conn: &mut PgConnection,
+    server_id: Uuid,
+) -> Result<Vec<Reported>, sqlx::Error> {
+    sqlx::query_as::<_, Reported>(
+        "SELECT unit_reports.unit_key, unit_reports.server_id, unit_reports.address,
+             servers.proxy_address, servers.last_seen_at, servers.interval_seconds,
+             servers.node_seen_at
+           FROM unit_reports JOIN servers ON servers.id = unit_reports.server_id
+           WHERE unit_reports.status <> 'removed' AND unit_reports.address IS NOT NULL
+             AND unit_reports.server_id <> $1
+             AND servers.deleted_at IS NULL AND servers.node_index IS NOT NULL
+           ORDER BY unit_reports.server_id",
+    )
+    .bind(server_id)
+    .fetch_all(&mut *conn)
+    .await
+}
+
+fn serving(
+    r: &Reported,
+    targets: &Targets,
+    now: OffsetDateTime,
+    started: Started,
+) -> Option<(Uuid, IpAddr)> {
+    let service = service_of(&r.unit_key)?;
+    if !targets.runs(service, r.server_id)
+        && !targets.holds(service, r.server_id)
+        && targets.has_volume(service)
+    {
+        return None;
+    }
+    let ip = r
+        .address
+        .parse::<IpAddr>()
+        .ok()
+        .filter(|ip| contains(CONTAINERS, *ip))?;
+    let snapshots_stale = ingest::stale_at(
+        heard_since(
+            r.last_seen_at,
+            started,
+            ingest::stale_after(r.interval_seconds),
+        ),
+        r.interval_seconds,
+        now,
+    );
+    if snapshots_stale && !node_heard(r.node_seen_at, now, started) {
+        return None;
+    }
+    Some((service, ip))
 }
 
 async fn unit(

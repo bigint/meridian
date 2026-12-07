@@ -10,12 +10,15 @@ import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { NoValue } from "@/components/ui/text";
 import { ink } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
+import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
 import { agentsLook, type WorldMap } from "./world";
 
 const north = (v: number) => `${Math.abs(v).toFixed(2)} ${v < 0 ? "S" : "N"}`;
 const east = (v: number) => `${Math.abs(v).toFixed(2)} ${v < 0 ? "W" : "E"}`;
+
+type MapSite = components["schemas"]["MapSite"];
 
 type Figures = {
   requests: number | null;
@@ -70,6 +73,86 @@ const figures = (ids: string[], last: Map<string, number>): Figures => {
   };
 };
 
+const PlaceRow = ({
+  site,
+  at,
+  f,
+  hint
+}: {
+  site: MapSite;
+  at: { latitude: number | null; longitude: number | null } | undefined;
+  f: Figures;
+  hint: string | undefined;
+}) => {
+  const look = agentsLook(site);
+  return (
+    <tr>
+      <th scope="row">
+        <Link href={site.href} className="inline-flex items-center gap-2">
+          <span className={cx("contents", ink[look.tone])}>
+            <Icon name={look.icon} />
+          </span>
+          <span className="sr-only">{look.label}: </span>
+          {site.name}
+        </Link>
+        <span className="block text-xs font-normal text-ink-muted">
+          {pluralize(site.servers.length, "server")}
+        </span>
+        {at?.latitude != null && at.longitude != null && (
+          <span className="block font-mono text-xs font-normal text-ink-muted">
+            {north(at.latitude)}, {east(at.longitude)}
+          </span>
+        )}
+      </th>
+      <td className="font-mono text-xs whitespace-nowrap">
+        {site.regions || <NoValue />}
+      </td>
+      <td className="whitespace-nowrap">
+        {site.servers.map((server, i) => (
+          <span key={server.id}>
+            {i > 0 && ", "}
+            <Link href={`/servers/${server.id}`} className="font-mono text-xs">
+              {server.name}
+            </Link>
+          </span>
+        ))}
+      </td>
+      <td className="whitespace-nowrap">
+        <StatusBadge {...look} />
+      </td>
+      <td className="text-end whitespace-nowrap" data-tooltip={hint}>
+        {site.stale && f.requests == null && !hint ? (
+          <span className="text-ink-muted">no data</span>
+        ) : (
+          formatValue(f.requests, "req/min")
+        )}
+      </td>
+      <td className="text-end whitespace-nowrap" data-tooltip={hint}>
+        {site.stale && f.p95 == null && !hint ? (
+          <span className="text-ink-muted">no data</span>
+        ) : (
+          formatValue(f.p95, "ms")
+        )}
+      </td>
+      <td data-tooltip={hint}>
+        <div className="flex items-center gap-2">
+          <Meter
+            value={f.cpu}
+            max={100}
+            tone="level"
+            className="min-w-16 flex-1"
+          />
+          <span className="text-xs text-ink-muted">
+            {formatValue(f.cpu, "percent")}
+          </span>
+        </div>
+      </td>
+    </tr>
+  );
+};
+
+const FIGURES_HINT = "Only the 10 busiest servers have figures";
+
 export const Places = ({ map }: { map: WorldMap }) => {
   const all = useQuery(queries.servers());
   const where = new Map((all.data?.servers ?? []).map((s) => [s.id, s]));
@@ -93,7 +176,6 @@ export const Places = ({ map }: { map: WorldMap }) => {
         .filter((l) => l.group && l.group !== "other")
         .map((l) => l.group)
     ).size >= 10;
-  const FIGURES_HINT = "Only the 10 busiest servers have figures";
   const missing = (ids: string[], f: Figures) =>
     capped &&
     ids.length > 0 &&
@@ -132,87 +214,19 @@ export const Places = ({ map }: { map: WorldMap }) => {
           <tbody>
             {map.sites.map((site) => {
               const ids = site.servers.map((s) => s.id);
-              const look = agentsLook(site);
               const at = ids
                 .map((id) => where.get(id))
                 .find((s) => s?.latitude != null && s?.longitude != null);
               const f = figures(ids, last);
               const hint = missing(ids, f) ? FIGURES_HINT : undefined;
               return (
-                <tr key={site.key}>
-                  <th scope="row">
-                    <Link
-                      href={site.href}
-                      className="inline-flex items-center gap-2"
-                    >
-                      <span className={cx("contents", ink[look.tone])}>
-                        <Icon name={look.icon} />
-                      </span>
-                      <span className="sr-only">{look.label}: </span>
-                      {site.name}
-                    </Link>
-                    <span className="block text-xs font-normal text-ink-muted">
-                      {pluralize(site.servers.length, "server")}
-                    </span>
-                    {at?.latitude != null && at.longitude != null && (
-                      <span className="block font-mono text-xs font-normal text-ink-muted">
-                        {north(at.latitude)}, {east(at.longitude)}
-                      </span>
-                    )}
-                  </th>
-                  <td className="font-mono text-xs whitespace-nowrap">
-                    {site.regions || <NoValue />}
-                  </td>
-                  <td className="whitespace-nowrap">
-                    {site.servers.map((server, i) => (
-                      <span key={server.id}>
-                        {i > 0 && ", "}
-                        <Link
-                          href={`/servers/${server.id}`}
-                          className="font-mono text-xs"
-                        >
-                          {server.name}
-                        </Link>
-                      </span>
-                    ))}
-                  </td>
-                  <td className="whitespace-nowrap">
-                    <StatusBadge {...look} />
-                  </td>
-                  <td
-                    className="text-end whitespace-nowrap"
-                    data-tooltip={hint}
-                  >
-                    {site.stale && f.requests == null && !hint ? (
-                      <span className="text-ink-muted">no data</span>
-                    ) : (
-                      formatValue(f.requests, "req/min")
-                    )}
-                  </td>
-                  <td
-                    className="text-end whitespace-nowrap"
-                    data-tooltip={hint}
-                  >
-                    {site.stale && f.p95 == null && !hint ? (
-                      <span className="text-ink-muted">no data</span>
-                    ) : (
-                      formatValue(f.p95, "ms")
-                    )}
-                  </td>
-                  <td data-tooltip={hint}>
-                    <div className="flex items-center gap-2">
-                      <Meter
-                        value={f.cpu}
-                        max={100}
-                        tone="level"
-                        className="min-w-16 flex-1"
-                      />
-                      <span className="text-xs text-ink-muted">
-                        {formatValue(f.cpu, "percent")}
-                      </span>
-                    </div>
-                  </td>
-                </tr>
+                <PlaceRow
+                  key={site.key}
+                  site={site}
+                  at={at}
+                  f={f}
+                  hint={hint}
+                />
               );
             })}
             {map.sites.length === 0 && (

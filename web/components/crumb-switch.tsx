@@ -60,6 +60,64 @@ const useServiceChoices = (open: boolean, project: string) => {
   return { read, choices };
 };
 
+const ChoiceList = ({
+  shown,
+  failed,
+  noun,
+  selected,
+  hrefFor,
+  close
+}: {
+  shown: Choice[] | undefined;
+  failed: boolean;
+  noun: string;
+  selected: string;
+  hrefFor: (id: string) => string;
+  close: () => void;
+}) =>
+  shown ? (
+    shown.length > 0 ? (
+      <ul className="max-h-72 overflow-y-auto">
+        {shown.map((c) => {
+          const current = c.id === selected;
+          return (
+            <li key={c.id}>
+              <Link
+                href={hrefFor(c.id)}
+                aria-current={current ? "page" : undefined}
+                onClick={() => close()}
+                className={cx(
+                  "flex h-9 items-center gap-2 rounded-md px-2 text-ink hover:bg-raised",
+                  current && "bg-raised font-medium"
+                )}
+              >
+                <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                <span className="flex shrink-0 items-center gap-1.5 text-xs font-normal text-ink-muted">
+                  {c.meta}
+                </span>
+                <Icon
+                  name="check"
+                  className={cx(
+                    "size-3.5 shrink-0 text-accent",
+                    !current && "invisible"
+                  )}
+                />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    ) : (
+      <p className="px-2 py-2 text-ink-muted">No {noun} is called that.</p>
+    )
+  ) : failed ? (
+    <p className="px-2 py-2 text-ink-muted">Couldn't read the {noun}s.</p>
+  ) : (
+    <div className="flex justify-center py-3 text-ink-muted">
+      <Icon name="spinner" className="motion-safe:animate-spin" />
+    </div>
+  );
+
 export const CrumbSwitch = ({
   of,
   anchor
@@ -156,50 +214,14 @@ export const CrumbSwitch = ({
             className="h-auto min-w-0 max-w-none flex-1 rounded-none border-0 bg-transparent p-0 text-ink shadow-none outline-none placeholder:text-ink-faint focus:shadow-none focus:outline-none"
           />
         </label>
-        {shown ? (
-          shown.length > 0 ? (
-            <ul className="max-h-72 overflow-y-auto">
-              {shown.map((c) => {
-                const current = c.id === of.id;
-                return (
-                  <li key={c.id}>
-                    <Link
-                      href={samePlace(pathname, base, of.id, c.id)}
-                      aria-current={current ? "page" : undefined}
-                      onClick={() => close()}
-                      className={cx(
-                        "flex h-9 items-center gap-2 rounded-md px-2 text-ink hover:bg-raised",
-                        current && "bg-raised font-medium"
-                      )}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                      <span className="flex shrink-0 items-center gap-1.5 text-xs font-normal text-ink-muted">
-                        {c.meta}
-                      </span>
-                      <Icon
-                        name="check"
-                        className={cx(
-                          "size-3.5 shrink-0 text-accent",
-                          !current && "invisible"
-                        )}
-                      />
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="px-2 py-2 text-ink-muted">
-              No {noun} is called that.
-            </p>
-          )
-        ) : read.isError ? (
-          <p className="px-2 py-2 text-ink-muted">Couldn't read the {noun}s.</p>
-        ) : (
-          <div className="flex justify-center py-3 text-ink-muted">
-            <Icon name="spinner" className="motion-safe:animate-spin" />
-          </div>
-        )}
+        <ChoiceList
+          shown={shown}
+          failed={read.isError}
+          noun={noun}
+          selected={of.id}
+          hrefFor={(to) => samePlace(pathname, base, of.id, to)}
+          close={close}
+        />
         <div className="mt-1 border-t border-line pt-1">
           <Link
             href={newHref}

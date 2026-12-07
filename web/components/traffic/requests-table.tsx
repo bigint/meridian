@@ -83,6 +83,114 @@ const RequestRow = memo(
 );
 RequestRow.displayName = "RequestRow";
 
+const RequestsHead = () => (
+  <thead className="sticky top-0 z-10">
+    <tr>
+      <th scope="col" className="w-28">
+        Time (UTC)
+      </th>
+      <th scope="col" className="w-18 text-end">
+        Code
+      </th>
+      <th scope="col" className="w-22">
+        Method
+      </th>
+      <th scope="col">Host and path</th>
+      <th scope="col" className="w-24 text-end">
+        Took
+      </th>
+      <th scope="col" className="w-36">
+        Service
+      </th>
+      <th scope="col" className="w-44">
+        Served by
+      </th>
+      <th scope="col" className="w-24">
+        Cloudflare
+      </th>
+    </tr>
+  </thead>
+);
+
+type Older = {
+  more: boolean;
+  cut: boolean;
+  state: OlderState;
+  load: () => void;
+};
+
+const TailRows = ({
+  loading,
+  older,
+  failed,
+  problem
+}: {
+  loading: boolean;
+  older: Older;
+  failed: boolean;
+  problem: string | null;
+}) => (
+  <>
+    {(loading || older.state === "loading") && (
+      <tr>
+        <td colSpan={COLUMNS} className="text-center">
+          <span
+            className="inline-flex items-center gap-2 py-1 text-ink-faint"
+            role="status"
+          >
+            <Icon name="spinner" className="motion-safe:animate-spin" />
+            Loading older requests
+          </span>
+        </td>
+      </tr>
+    )}
+    {older.more && older.state === "idle" && (
+      <tr>
+        <td colSpan={COLUMNS} className="text-center">
+          <Button type="button" size="small" onClick={older.load}>
+            Load older
+          </Button>
+        </td>
+      </tr>
+    )}
+    {older.cut && (
+      <tr>
+        <td colSpan={COLUMNS} className="text-center text-ink-faint">
+          Holding the most this view keeps. Read older requests in the explorer.
+        </td>
+      </tr>
+    )}
+    {!loading && !older.more && !older.cut && !failed && !problem && (
+      <tr>
+        <td colSpan={COLUMNS} className="text-center text-ink-faint">
+          The oldest stored request: nothing older is kept.
+        </td>
+      </tr>
+    )}
+    {problem && (
+      <tr>
+        <td colSpan={COLUMNS} className="text-bad" role="alert">
+          {problem}
+        </td>
+      </tr>
+    )}
+    {(failed || older.state === "failed") && (
+      <tr>
+        <td colSpan={COLUMNS} className="text-center">
+          <span className="text-bad">
+            Meridian couldn&apos;t read stored requests.
+          </span>{" "}
+          {older.state === "failed" && (
+            <Button type="button" size="small" onClick={older.load}>
+              Try again
+            </Button>
+          )}
+        </td>
+      </tr>
+    )}
+  </>
+);
+
 export const RequestsTable = ({
   shown,
   any,
@@ -98,7 +206,7 @@ export const RequestsTable = ({
   nameOf: (r: Request) => string;
   countryOf: (server: string) => string;
   loading: boolean;
-  older: { more: boolean; cut: boolean; state: OlderState; load: () => void };
+  older: Older;
   failed: boolean;
   problem: string | null;
 }) => {
@@ -120,32 +228,7 @@ export const RequestsTable = ({
           className="w-full min-w-240 table-fixed"
           aria-label="Requests, newest first"
         >
-          <thead className="sticky top-0 z-10">
-            <tr>
-              <th scope="col" className="w-28">
-                Time (UTC)
-              </th>
-              <th scope="col" className="w-18 text-end">
-                Code
-              </th>
-              <th scope="col" className="w-22">
-                Method
-              </th>
-              <th scope="col">Host and path</th>
-              <th scope="col" className="w-24 text-end">
-                Took
-              </th>
-              <th scope="col" className="w-36">
-                Service
-              </th>
-              <th scope="col" className="w-44">
-                Served by
-              </th>
-              <th scope="col" className="w-24">
-                Cloudflare
-              </th>
-            </tr>
-          </thead>
+          <RequestsHead />
           <tbody className="font-mono text-xs">
             {shown.length === 0 && !loading && (
               <EmptyRow columns={COLUMNS}>
@@ -174,64 +257,12 @@ export const RequestsTable = ({
               );
             })}
             <SpacerRow height={list.after} columns={COLUMNS} />
-            {(loading || older.state === "loading") && (
-              <tr>
-                <td colSpan={COLUMNS} className="text-center">
-                  <span
-                    className="inline-flex items-center gap-2 py-1 text-ink-faint"
-                    role="status"
-                  >
-                    <Icon name="spinner" className="motion-safe:animate-spin" />
-                    Loading older requests
-                  </span>
-                </td>
-              </tr>
-            )}
-            {older.more && older.state === "idle" && (
-              <tr>
-                <td colSpan={COLUMNS} className="text-center">
-                  <Button type="button" size="small" onClick={older.load}>
-                    Load older
-                  </Button>
-                </td>
-              </tr>
-            )}
-            {older.cut && (
-              <tr>
-                <td colSpan={COLUMNS} className="text-center text-ink-faint">
-                  Holding the most this view keeps. Read older requests in the
-                  explorer.
-                </td>
-              </tr>
-            )}
-            {!loading && !older.more && !older.cut && !failed && !problem && (
-              <tr>
-                <td colSpan={COLUMNS} className="text-center text-ink-faint">
-                  The oldest stored request: nothing older is kept.
-                </td>
-              </tr>
-            )}
-            {problem && (
-              <tr>
-                <td colSpan={COLUMNS} className="text-bad" role="alert">
-                  {problem}
-                </td>
-              </tr>
-            )}
-            {(failed || older.state === "failed") && (
-              <tr>
-                <td colSpan={COLUMNS} className="text-center">
-                  <span className="text-bad">
-                    Meridian couldn&apos;t read stored requests.
-                  </span>{" "}
-                  {older.state === "failed" && (
-                    <Button type="button" size="small" onClick={older.load}>
-                      Try again
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            )}
+            <TailRows
+              loading={loading}
+              older={older}
+              failed={failed}
+              problem={problem}
+            />
           </tbody>
         </Table>
       </div>

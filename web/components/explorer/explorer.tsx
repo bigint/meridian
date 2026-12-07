@@ -1,47 +1,63 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore
-} from "react";
+import { useCallback, useState } from "react";
 import { HistoryState, historyCode } from "@/components/charts/history-state";
-import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
-import { Button } from "@/components/ui/button";
-import { LivePill } from "@/components/ui/live-pill";
-import { cx } from "@/lib/cx";
-import { pluralize } from "@/lib/text";
+import type { QueryResult } from "@/lib/api/queries";
 import { shortDate } from "@/lib/time";
-import { useCopy } from "@/lib/use-copy";
 import { FilterBar } from "./filter-bar";
-import {
-  type Filters,
-  filtersKey,
-  type Level,
-  type Source,
-  type Status
-} from "./filters";
-import { Histogram } from "./histogram";
-import { moment, type RangeKey, rangeOf, span } from "./model";
+import { type Filters, filtersKey, type Source } from "./filters";
+import { type RangeKey, span } from "./model";
 import { QueryErrorBox, queryErrorOf } from "./query-error";
-import { ResultTable } from "./result-table";
-import { DETAIL_ID, RowDetail } from "./row-detail";
+import { ResultHead } from "./result-head";
+import { ResultRows } from "./result-rows";
+import { ResultWarnings } from "./result-warnings";
+import { useLive } from "./use-live";
 import { type Run, useResults } from "./use-results";
+import { useRun } from "./use-run";
 import { useView, writeView } from "./use-view";
 
-const LIVE_EVERY = 10_000;
-
-const onVisibility = (changed: () => void) => {
-  document.addEventListener("visibilitychange", changed);
-  return () => document.removeEventListener("visibilitychange", changed);
-};
-const usePageHidden = () =>
-  useSyncExternalStore(
-    onVisibility,
-    () => document.visibilityState === "hidden",
-    () => false
+const summarize = (answer: QueryResult | undefined, run: Run | null) => {
+  const total = answer
+    ? answer.histogram.buckets.reduce(
+        (sum, b) => sum + Object.values(b.counts).reduce((a, n) => a + n, 0),
+        0
+      )
+    : null;
+  const shortened = answer?.warnings.find(
+    (w) => w.code === "W_RANGE_SHORTENED"
   );
+  const otherWarnings =
+    answer?.warnings.filter((w) => w.code !== "W_RANGE_SHORTENED") ?? [];
+  const spanText = answer
+    ? `${span(answer.from, answer.to)} UTC${shortened && run ? `, shortened from ${shortDate(run.from * 1000)}` : ""}`
+    : run
+      ? `${span(run.from, run.to)} UTC`
+      : "";
+  return { total, shortened, otherWarnings, spanText };
+};
+
+const ResultMissing = ({
+  first,
+  unavailable
+}: {
+  first: ReturnType<typeof useResults>["first"];
+  unavailable: boolean;
+}) => (
+  <div className="flex flex-col gap-1.5 p-4">
+    <HistoryState query={first}>{null}</HistoryState>
+    {unavailable && (
+      <p className="text-xs text-ink-muted">
+        See{" "}
+        <Link
+          href="/settings/database"
+          className="text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
+        >
+          Settings → Database
+        </Link>
+        .
+      </p>
+    )}
+  </div>
+);
 
 const TITLE: Record<Source, string> = {
   logs: "Runtime log lines",
@@ -57,35 +73,7 @@ export const Explorer = ({
 }) => {
   const view = useView();
   const { filters, range } = view;
-  const fkey = filtersKey(filters);
-  const viewKey = `${fkey}\n${range}\n${view.from}\n${view.to}`;
-
-  // Null until in the browser, so the server and first client render agree.
-  const [ran, setRan] = useState<{ key: string; at: number } | null>(null);
-  useEffect(() => {
-    setRan((r) => (r?.key === viewKey ? r : { key: viewKey, at: Date.now() }));
-  }, [viewKey]);
-  const asked = ran?.key === viewKey ? ran.at : null;
-  const at = asked === null ? null : Math.floor(asked / 1000);
-  const preset = rangeOf(range);
-  const run: Run | null =
-    at === null || asked === null
-      ? null
-      : range === "custom" && view.from !== null && view.to !== null
-        ? {
-            filters,
-            from: view.from,
-            to: view.to,
-            relative: null,
-            at: asked
-          }
-        : {
-            filters,
-            from: at - preset.seconds,
-            to: at,
-            relative: preset.seconds,
-            at: asked
-          };
+  const { fkey, viewKey, setRan, preset, run } = useRun(view);
 
   const results = useResults(projectId, run);
   const { first, answer } = results;
@@ -96,7 +84,7 @@ export const Explorer = ({
       if (filtersKey(next) !== fkey) writeView({ filters: next }, true);
       else setRan({ key: viewKey, at: Date.now() });
     },
-    [fkey, viewKey]
+    [fkey, viewKey, setRan]
   );
   const setRange = (key: RangeKey) => {
     if (key === "custom") {
@@ -115,43 +103,20 @@ export const Explorer = ({
   const picked = pick?.key === results.key ? pick.id : null;
   const pickedRow = results.rows.find((r) => r.id === picked) ?? null;
 
-  const [live, setLive] = useState(true);
-  const hidden = usePageHidden();
-  const following = live && run?.relative != null;
-  const scroller = useRef<HTMLElement>(null);
   const ready = results.current !== undefined;
-  useEffect(() => {
-    if (!following || hidden || !ready) return;
-    const timer = setTimeout(() => {
-      if ((scroller.current?.scrollTop ?? 0) <= 4)
-        setRan({ key: viewKey, at: Date.now() });
-    }, LIVE_EVERY);
-    return () => clearTimeout(timer);
-  }, [following, hidden, ready, viewKey]);
+  const { following, setLive, scroller } = useLive({
+    relative: run?.relative,
+    ready,
+    viewKey,
+    setRan
+  });
 
   const rerun = () => {
     setRan({ key: viewKey, at: Date.now() });
     scroller.current?.scrollTo({ top: 0 });
   };
 
-  const { copied: linkCopied, copy } = useCopy(2000);
-
-  const total = answer
-    ? answer.histogram.buckets.reduce(
-        (sum, b) => sum + Object.values(b.counts).reduce((a, n) => a + n, 0),
-        0
-      )
-    : null;
-  const shortened = answer?.warnings.find(
-    (w) => w.code === "W_RANGE_SHORTENED"
-  );
-  const otherWarnings =
-    answer?.warnings.filter((w) => w.code !== "W_RANGE_SHORTENED") ?? [];
-  const spanText = answer
-    ? `${span(answer.from, answer.to)} UTC${shortened && run ? `, shortened from ${shortDate(run.from * 1000)}` : ""}`
-    : run
-      ? `${span(run.from, run.to)} UTC`
-      : "";
+  const { total, shortened, otherWarnings, spanText } = summarize(answer, run);
   const rangeLabel = range === "custom" ? "custom range" : preset.label;
   const unavailable = historyCode(first.error) === "unavailable";
 
@@ -179,156 +144,40 @@ export const Explorer = ({
         className="flex flex-col rounded-card border border-line bg-canvas"
         aria-labelledby="result-h"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-          <span className="inline-flex items-baseline gap-2.5">
-            <h2 id="result-h" className="text-sm font-semibold">
-              {TITLE[source]}
-            </h2>
-            <span className="text-xs text-ink-muted">
-              {unavailable
-                ? "history unavailable"
-                : problem
-                  ? "no rows"
-                  : total === null
-                    ? ""
-                    : pluralize(total, "row")}
-            </span>
-            {(results.stale || first.isFetching) && answer && (
-              <Icon
-                name="spinner"
-                size={14}
-                className="self-center text-ink-subtle motion-safe:animate-spin"
-              />
-            )}
-          </span>
-          <span className="inline-flex items-center gap-2">
-            {following && (
-              <LivePill tone="live">
-                Live · read again every {LIVE_EVERY / 1000} s
-              </LivePill>
-            )}
-            <Button
-              type="button"
-              variant="plain"
-              size="small"
-              onClick={() => copy(window.location.href)}
-            >
-              <Icon name="link" size={14} />
-              {linkCopied ? "Link copied" : "Copy link"}
-            </Button>
-            <span role="status" className="sr-only">
-              {linkCopied ? "Link copied" : ""}
-            </span>
-          </span>
-        </div>
+        <ResultHead
+          title={TITLE[source]}
+          unavailable={unavailable}
+          problem={problem !== null}
+          total={total}
+          spinning={(results.stale || first.isFetching) && !!answer}
+          following={following}
+        />
 
         {problem ? (
           <QueryErrorBox problem={problem} />
         ) : !answer || first.error ? (
-          <div className="flex flex-col gap-1.5 p-4">
-            <HistoryState query={first}>{null}</HistoryState>
-            {unavailable && (
-              <p className="text-xs text-ink-muted">
-                See{" "}
-                <Link
-                  href="/settings/database"
-                  className="text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
-                >
-                  Settings → Database
-                </Link>
-                .
-              </p>
-            )}
-          </div>
+          <ResultMissing first={first} unavailable={unavailable} />
         ) : (
-          <>
-            <Histogram
-              histogram={answer.histogram}
-              source={answer.source}
-              from={answer.from}
-              to={answer.to}
-              rangeLabel={rangeLabel}
-              onTerm={(group) =>
-                narrow(
-                  answer.source === "http"
-                    ? { status: [group as Status] }
-                    : { levels: [group as Level] }
-                )
-              }
-            />
-            <div
-              className={cx(
-                "flex flex-wrap items-stretch",
-                results.stale && "opacity-60"
-              )}
-            >
-              <ResultTable
-                rows={results.rows}
-                source={answer.source}
-                words={filters.search ? [filters.search] : []}
-                picked={picked}
-                onPick={(id) =>
-                  setPick(id === null ? null : { key: results.key, id })
-                }
-                onOpen={() =>
-                  requestAnimationFrame(() =>
-                    document.getElementById(DETAIL_ID)?.focus()
-                  )
-                }
-                scroller={scroller}
-                onNewer={rerun}
-                older={{
-                  more: results.more,
-                  state: results.olderState,
-                  load: results.loadOlder
-                }}
-                oldest={
-                  results.current && !results.more
-                    ? moment(results.oldest ?? answer.from)
-                    : null
-                }
-                empty={`No ${answer.source === "http" ? "requests" : "lines"} match these filters between ${span(answer.from, answer.to)} UTC.`}
-              />
-              <RowDetail
-                row={pickedRow}
-                source={answer.source}
-                onFilter={narrow}
-                onClose={() => {
-                  if (picked)
-                    scroller.current
-                      ?.querySelector<HTMLButtonElement>(
-                        `[data-row="${CSS.escape(picked)}"]`
-                      )
-                      ?.focus();
-                  setPick(null);
-                }}
-              />
-            </div>
-          </>
+          <ResultRows
+            answer={answer}
+            results={results}
+            search={filters.search}
+            rangeLabel={rangeLabel}
+            narrow={narrow}
+            picked={picked}
+            pickedRow={pickedRow}
+            setPick={setPick}
+            scroller={scroller}
+            rerun={rerun}
+          />
         )}
 
         {!problem && answer && (shortened || otherWarnings.length > 0) && (
-          <div
-            className="flex flex-col gap-1 border-t border-line px-4 py-2.5 text-xs"
-            role="status"
-          >
-            {shortened && (
-              <span className="flex items-center gap-2">
-                <Icon name="warn" size={14} className="text-warn" />
-                <span className="font-mono text-warn">W_RANGE_SHORTENED</span>
-                <span>
-                  {shortened.message}, so this reads from{" "}
-                  {shortDate(answer.from * 1000)}.
-                </span>
-              </span>
-            )}
-            {otherWarnings.map((w) => (
-              <span key={w.message} className="flex items-center gap-2">
-                <Icon name="warn" size={14} className="text-warn" />
-                <span>{w.message}</span>
-              </span>
-            ))}
-          </div>
+          <ResultWarnings
+            shortened={shortened}
+            others={otherWarnings}
+            from={answer.from}
+          />
         )}
       </section>
     </div>

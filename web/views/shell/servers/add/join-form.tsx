@@ -1,38 +1,35 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { CodeBlock } from "@/components/code-block";
 import { useCrumbs } from "@/components/crumbs";
-import { FieldErrors } from "@/components/form-errors";
-import { Icon } from "@/components/icon";
-import { Link } from "@/components/link";
-import { Badge } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader } from "@/components/ui/card";
-import { dotClass } from "@/components/ui/status";
-import { Truncate } from "@/components/ui/text";
+import { Card } from "@/components/ui/card";
 import { announce } from "@/lib/announce";
 import { onSubmit, problemsOf } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { useRouter } from "@/lib/navigation";
-import { clockUtc, pad } from "@/lib/time";
+import { clockUtc } from "@/lib/time";
 import { createJoinCommand } from "../changes";
+import { FleetAside } from "./fleet-aside";
+import { JoinCommand } from "./join-command";
+import { RoleChoices } from "./role-choices";
+import { Step } from "./step";
 
 type Server = components["schemas"]["ServerSummary"];
 
-const roles = [
-  {
-    value: "node",
-    name: "Node",
-    detail: "Runs your services' containers."
-  },
-  {
-    value: "builder",
-    name: "Builder",
-    detail: "Builds your repositories into images with Railpack."
-  }
-] as const;
+const useWaited = (made: { at: Date } | null) => {
+  const [waited, setWaited] = useState(0);
+  useEffect(() => {
+    if (!made) return;
+    const timer = setInterval(
+      () => setWaited(Math.round((Date.now() - made.at.getTime()) / 1000)),
+      1000
+    );
+    return () => clearInterval(timer);
+  }, [made]);
+  return waited;
+};
 
 // The command lives only in this page's memory, never in the query cache.
 export const JoinForm = () => {
@@ -67,19 +64,9 @@ export const JoinForm = () => {
     router.push(`/servers/${arrived.id}`);
   }, [arrived, router]);
 
-  const [waited, setWaited] = useState(0);
-  useEffect(() => {
-    if (!made) return;
-    const timer = setInterval(
-      () => setWaited(Math.round((Date.now() - made.at.getTime()) / 1000)),
-      1000
-    );
-    return () => clearInterval(timer);
-  }, [made]);
+  const waited = useWaited(made);
 
   const list = servers.data?.servers ?? [];
-  const reporting = list.filter((s) => s.reporting && !s.stale);
-  const silent = list.filter((s) => s.stale);
 
   return (
     <div className="flex flex-wrap items-start gap-4">
@@ -94,32 +81,7 @@ export const JoinForm = () => {
         >
           <Step n={1} title="Choose roles" last={false}>
             <p className="text-xs text-ink-muted">What this server is for.</p>
-            <fieldset className="flex flex-col gap-1">
-              <legend className="sr-only">Roles</legend>
-              <div className="grid grid-cols-auto-sm gap-2.5">
-                {roles.map((role) => (
-                  <label
-                    key={role.value}
-                    className="flex cursor-pointer gap-2.5 rounded-card border border-line px-3.5 py-3 has-checked:border-accent/50 has-checked:bg-accent-soft"
-                  >
-                    <input
-                      type="checkbox"
-                      name="role"
-                      value={role.value}
-                      defaultChecked={role.value === "node"}
-                      className="mt-1"
-                    />
-                    <span className="flex flex-col gap-0.5">
-                      <span className="font-medium">{role.name}</span>
-                      <span className="text-xs text-ink-muted">
-                        {role.detail}
-                      </span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-              <FieldErrors errors={errors} name="roles" />
-            </fieldset>
+            <RoleChoices errors={errors} />
           </Step>
 
           <Step n={2} title="Make the join command" last={false}>
@@ -158,50 +120,7 @@ export const JoinForm = () => {
 
         <Step n={3} title="Run it on the server" last>
           {create.data ? (
-            <>
-              <p className="text-xs text-ink-muted">As root.</p>
-              <CodeBlock code={create.data.command} label="Join command" />
-              <p className="text-xs text-ink-muted">
-                Put the server on your tailnet first: Tailscale running and
-                logged in, with MagicDNS on. It reaches Meridian, and the other
-                servers reach it, at its tailnet name, so no port needs opening
-                or forwarding on any router. A node advertises its container
-                subnet as a Tailscale route: approve it, or let your tailnet
-                policy approve 10.0.0.0/8.
-              </p>
-              <Alert
-                tone="warn"
-                live={false}
-                title={`Works once, for an hour (until ${clockUtc(create.data.expires_at)}).`}
-              >
-                <p>
-                  Meridian can&apos;t show it again. After that, make a new
-                  command. Anyone with it can join a server, so share it only
-                  over a channel you trust.
-                </p>
-              </Alert>
-              <div className="flex items-center gap-3 rounded-card border border-line bg-surface px-3.5 py-3">
-                <span
-                  className="size-2 shrink-0 rounded-full bg-info"
-                  aria-hidden="true"
-                />
-                <div className="min-w-0 flex-1" role="status">
-                  <div className="font-medium">
-                    Waiting for the server to report…
-                  </div>
-                  <div className="text-xs text-ink-muted">
-                    This page moves to the new server as soon as its agent
-                    checks in.
-                  </div>
-                </div>
-                <span
-                  className="font-mono text-xs text-ink-muted"
-                  aria-hidden="true"
-                >
-                  waiting {Math.floor(waited / 60)}:{pad(waited % 60)}
-                </span>
-              </div>
-            </>
+            <JoinCommand join={create.data} waited={waited} />
           ) : (
             <p className="text-xs text-ink-muted">
               The command shows here once you make it.
@@ -210,96 +129,7 @@ export const JoinForm = () => {
         </Step>
       </Card>
 
-      <aside
-        className="flex min-w-0 grow basis-75 flex-col gap-4"
-        aria-label="Fleet"
-      >
-        <Card>
-          <CardHeader title="Fleet today">
-            <Link href="/servers" className="text-xs font-normal">
-              All servers
-            </Link>
-          </CardHeader>
-          <ul>
-            <FleetRow
-              tone="ok"
-              label={`${reporting.length} reporting`}
-              names={reporting.map((s) => s.short_name).join(", ")}
-            />
-            <FleetRow
-              tone="warn"
-              label={`${silent.length} silent`}
-              names={silent.map((s) => s.short_name).join(", ")}
-            />
-          </ul>
-        </Card>
-        {list.some((s) => s.agent_version) && (
-          <Card>
-            <CardHeader title="Agent versions" />
-            <div className="flex flex-wrap gap-1.5 p-4">
-              {[...new Set(list.map((s) => s.agent_version).filter(Boolean))]
-                .sort()
-                .map((v) => (
-                  <Badge key={v} mono>
-                    <Icon name="servers" />
-                    {v}
-                  </Badge>
-                ))}
-            </div>
-          </Card>
-        )}
-      </aside>
+      <FleetAside list={list} />
     </div>
-  );
-};
-
-const Step = ({
-  n,
-  title,
-  last,
-  children
-}: {
-  n: number;
-  title: string;
-  last: boolean;
-  children: React.ReactNode;
-}) => {
-  return (
-    <div
-      className={`flex gap-4 px-5 pt-5 pb-6 ${last ? "" : "border-b border-line"}`}
-    >
-      <span
-        className="grid size-8 shrink-0 place-items-center rounded-full bg-raised text-sm font-semibold"
-        aria-hidden="true"
-      >
-        {n}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {children}
-      </div>
-    </div>
-  );
-};
-
-const FleetRow = ({
-  tone,
-  label,
-  names
-}: {
-  tone: "ok" | "warn";
-  label: string;
-  names: string;
-}) => {
-  return (
-    <li className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0">
-      <span className={dotClass(tone)} aria-hidden="true" />
-      <span className="whitespace-nowrap">{label}</span>
-      {names && (
-        <span className="min-w-0 flex-1 text-end text-xs text-ink-muted">
-          <Truncate text={names} />
-        </span>
-      )}
-    </li>
   );
 };

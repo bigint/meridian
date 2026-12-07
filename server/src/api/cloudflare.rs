@@ -13,7 +13,7 @@ use super::model::{
 };
 use super::{ApiError, AppState, JsonBody, SignedIn};
 use crate::cloudflare::rows::{self, TunnelRow};
-use crate::cloudflare::{self, CloudflareError};
+use crate::cloudflare::{self, CloudflareError, Status};
 use crate::form::FieldErrors;
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -54,17 +54,7 @@ async fn get_cloudflare(
         .await?
         .into_iter()
         .map(|d| {
-            let (dns, dns_error) = if !token_set {
-                (None, None)
-            } else if let Some(problem) = last.domains.get(&d.name) {
-                (Some(DnsState::Problem), Some(problem.clone()))
-            } else if last.outside.contains(&d.name) {
-                (Some(DnsState::Outside), None)
-            } else if target.is_some() && made.get(&d.name) == target.as_ref() {
-                (Some(DnsState::Ok), None)
-            } else {
-                (Some(DnsState::Pending), None)
-            };
+            let (dns, dns_error) = dns_state(token_set, &last, target.as_ref(), &made, &d.name);
             CloudflareDomain {
                 name: d.name,
                 service_id: d.service_id,
@@ -77,28 +67,7 @@ async fn get_cloudflare(
             }
         })
         .collect();
-    let (mut status, mut tone, mut problems) = (None, None, Vec::new());
-    if token_set {
-        match &tunnel {
-            Some(t) if t.tunnel_id.is_some() => {
-                status = Some(tunnel_status(t));
-                tone = Some(if t.status.as_deref() == Some("healthy") {
-                    Tone::Ok
-                } else {
-                    Tone::Warn
-                });
-                problems.extend(t.error.clone());
-            }
-            _ => {
-                status = Some("Making the tunnel".to_owned());
-                tone = Some(Tone::Warn);
-            }
-        }
-        problems.extend(last.problems);
-        if !problems.is_empty() {
-            tone = Some(Tone::Bad);
-        }
-    }
+    let (status, tone, problems) = overall(token_set, tunnel.as_ref(), last.problems);
     Ok(Json(Cloudflare {
         token_set,
         status,
@@ -113,6 +82,56 @@ async fn get_cloudflare(
         }),
         domains,
     }))
+}
+
+fn dns_state(
+    token_set: bool,
+    last: &Status,
+    target: Option<&String>,
+    made: &BTreeMap<String, String>,
+    name: &str,
+) -> (Option<DnsState>, Option<String>) {
+    if !token_set {
+        (None, None)
+    } else if let Some(problem) = last.domains.get(name) {
+        (Some(DnsState::Problem), Some(problem.clone()))
+    } else if last.outside.contains(name) {
+        (Some(DnsState::Outside), None)
+    } else if target.is_some() && made.get(name) == target {
+        (Some(DnsState::Ok), None)
+    } else {
+        (Some(DnsState::Pending), None)
+    }
+}
+
+fn overall(
+    token_set: bool,
+    tunnel: Option<&TunnelRow>,
+    last_problems: Vec<String>,
+) -> (Option<String>, Option<Tone>, Vec<String>) {
+    let (mut status, mut tone, mut problems) = (None, None, Vec::new());
+    if token_set {
+        match tunnel {
+            Some(t) if t.tunnel_id.is_some() => {
+                status = Some(tunnel_status(t));
+                tone = Some(if t.status.as_deref() == Some("healthy") {
+                    Tone::Ok
+                } else {
+                    Tone::Warn
+                });
+                problems.extend(t.error.clone());
+            }
+            _ => {
+                status = Some("Making the tunnel".to_owned());
+                tone = Some(Tone::Warn);
+            }
+        }
+        problems.extend(last_problems);
+        if !problems.is_empty() {
+            tone = Some(Tone::Bad);
+        }
+    }
+    (status, tone, problems)
 }
 
 fn tunnel_status(t: &TunnelRow) -> String {

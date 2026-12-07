@@ -193,52 +193,14 @@ async fn deploy(
     }
     let health_timeout = duration(req.health_timeout_ms).unwrap_or(DEFAULT_HEALTH_TIMEOUT);
     let wait = duration(req.wait_ms);
-    // No path checks only a connect; a path is asked by the first host, as a visitor would.
-    let probe = match req.health_path.as_deref() {
-        None | Some("") => Probe::Connect(req.target.clone()),
-        Some(path) => {
-            let slash = if path.starts_with('/') { "" } else { "/" };
-            let url = format!("http://{}{slash}{path}", req.target);
-            let uri = url.parse().map_err(|err| {
-                ApiError::bad_request(format!("invalid health URL {url:?}: {err}"))
-            })?;
-            let host = req
-                .hosts
-                .iter()
-                .map(|host| normalize_host(host))
-                .find(|host| !host.is_empty())
-                .unwrap_or_default();
-            Probe::Get { uri, host }
-        }
-    };
+    let probe = health_probe(&req)?;
     let service = Service {
         name,
         target: req.target,
         hosts: req.hosts,
     };
 
-    // Bounds the queue and health check together; once past, the caller discards this container.
-    let not_switched =
-        || ApiError::new(StatusCode::GATEWAY_TIMEOUT, "not switched: the wait passed");
-    let deadline = wait.and_then(|wait| Instant::now().checked_add(wait));
-    let ready = async {
-        let in_order = ctx.services.lock(&service.name).await;
-        wait_healthy(&ctx.health, &probe, HEALTH_INTERVAL, health_timeout).await?;
-        Ok((in_order, ctx.lock().await))
-    };
-    let ready = match deadline {
-        Some(deadline) => tokio::time::timeout_at(deadline, ready)
-            .await
-            .map_err(|_| not_switched())?,
-        None => ready.await,
-    };
-    let (in_order, guard) = ready.map_err(|err: HealthError| {
-        ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, err.to_string())
-    })?;
-    // The deadline may pass between the last health check and here.
-    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-        return Err(not_switched());
-    }
+    let (in_order, guard) = wait_ready(&ctx, &service.name, &probe, health_timeout, wait).await?;
 
     let name = service.name.clone();
     let old = ctx.table.swap(service);
@@ -256,6 +218,60 @@ async fn deploy(
         )
     })?;
     Ok(Json(json!({ "status": "ok" })))
+}
+
+/// No path checks only a connect; a path is asked by the first host, as a visitor would.
+fn health_probe(req: &DeployRequest) -> ApiResult<Probe> {
+    let probe = match req.health_path.as_deref() {
+        None | Some("") => Probe::Connect(req.target.clone()),
+        Some(path) => {
+            let slash = if path.starts_with('/') { "" } else { "/" };
+            let url = format!("http://{}{slash}{path}", req.target);
+            let uri = url.parse().map_err(|err| {
+                ApiError::bad_request(format!("invalid health URL {url:?}: {err}"))
+            })?;
+            let host = req
+                .hosts
+                .iter()
+                .map(|host| normalize_host(host))
+                .find(|host| !host.is_empty())
+                .unwrap_or_default();
+            Probe::Get { uri, host }
+        }
+    };
+    Ok(probe)
+}
+
+/// Bounds the queue and health check together; once past, the caller discards this container.
+async fn wait_ready(
+    ctx: &ControlState,
+    name: &str,
+    probe: &Probe,
+    health_timeout: Duration,
+    wait: Option<Duration>,
+) -> ApiResult<(ServiceGuard, OwnedMutexGuard<()>)> {
+    let not_switched =
+        || ApiError::new(StatusCode::GATEWAY_TIMEOUT, "not switched: the wait passed");
+    let deadline = wait.and_then(|wait| Instant::now().checked_add(wait));
+    let ready = async {
+        let in_order = ctx.services.lock(name).await;
+        wait_healthy(&ctx.health, probe, HEALTH_INTERVAL, health_timeout).await?;
+        Ok((in_order, ctx.lock().await))
+    };
+    let ready = match deadline {
+        Some(deadline) => tokio::time::timeout_at(deadline, ready)
+            .await
+            .map_err(|_| not_switched())?,
+        None => ready.await,
+    };
+    let (in_order, guard) = ready.map_err(|err: HealthError| {
+        ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, err.to_string())
+    })?;
+    // The deadline may pass between the last health check and here.
+    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        return Err(not_switched());
+    }
+    Ok((in_order, guard))
 }
 
 async fn remove(

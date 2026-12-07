@@ -26,7 +26,7 @@ use crate::access_log::AccessLog;
 use crate::control::server::{ControlState, router};
 use crate::health::HealthClient;
 use crate::limits::{Budget, Slotted, out_of_fds};
-use crate::proxy::{Peer, Proxy, upstream_client};
+use crate::proxy::{Peer, Proxy, UpstreamClient, upstream_client};
 use crate::remote::Remote;
 use crate::state::{self, StateError};
 use crate::table::Table;
@@ -63,16 +63,7 @@ pub enum ServeError {
 
 /// If the control server stops first, it shuts down the same way and fails, so its supervisor restarts it.
 pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), ServeError> {
-    // Restored without health checks: the containers may still be starting.
-    let table = Arc::new(Table::new());
-    for service in state::load_services().await? {
-        table.swap(service);
-    }
-    let mesh = state::load_mesh().await?;
-    let remote = Arc::new(Remote::new());
-    remote.set(mesh.routes);
-    let peers = Arc::new(MeshPeers::new(mesh.peers));
-    let region = Arc::new(Region::new(mesh.region.as_deref()));
+    let loaded = load().await?;
 
     let budget = Budget::raise();
     let tunnel = bind(TUNNEL)?;
@@ -83,34 +74,9 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
     let backends = Arc::new(Semaphore::new(budget.backends));
     let client = upstream_client(backends);
     let listening = Listening::new(budget, shutdown.child_token());
-    let tunnel_proxy = Arc::new(
-        Proxy::new(
-            Arc::clone(&table),
-            Arc::clone(&region),
-            client.clone(),
-            log.clone(),
-            Trust::Connector(Connector::default()),
-        )
-        .with_remote(Arc::clone(&remote)),
-    );
-    let mesh_proxy = Arc::new(Proxy::new(
-        Arc::clone(&table),
-        Arc::clone(&region),
-        client,
-        log,
-        Trust::Mesh(Arc::clone(&peers)),
-    ));
+    let (tunnel_proxy, mesh_proxy) = loaded.proxies(client, log);
 
-    let control_state = ControlState {
-        table,
-        remote,
-        peers,
-        region,
-        health: HealthClient::new(),
-        changes: Arc::default(),
-        services: Arc::default(),
-        instance: std::env::var(INSTANCE_ENV).unwrap_or_default().into(),
-    };
+    let control_state = loaded.control_state();
     let mut control = tokio::spawn(
         axum::serve(control, router(control_state))
             .with_graceful_shutdown(shutdown.clone().cancelled_owned())
@@ -148,6 +114,68 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
         return Err(ServeError::ControlStopped);
     }
     Ok(())
+}
+
+struct Loaded {
+    table: Arc<Table>,
+    remote: Arc<Remote>,
+    peers: Arc<MeshPeers>,
+    region: Arc<Region>,
+}
+
+async fn load() -> Result<Loaded, ServeError> {
+    // Restored without health checks: the containers may still be starting.
+    let table = Arc::new(Table::new());
+    for service in state::load_services().await? {
+        table.swap(service);
+    }
+    let mesh = state::load_mesh().await?;
+    let remote = Arc::new(Remote::new());
+    remote.set(mesh.routes);
+    let peers = Arc::new(MeshPeers::new(mesh.peers));
+    let region = Arc::new(Region::new(mesh.region.as_deref()));
+    Ok(Loaded {
+        table,
+        remote,
+        peers,
+        region,
+    })
+}
+
+impl Loaded {
+    fn proxies(&self, client: UpstreamClient, log: AccessLog) -> (Arc<Proxy>, Arc<Proxy>) {
+        let tunnel_proxy = Arc::new(
+            Proxy::new(
+                Arc::clone(&self.table),
+                Arc::clone(&self.region),
+                client.clone(),
+                log.clone(),
+                Trust::Connector(Connector::default()),
+            )
+            .with_remote(Arc::clone(&self.remote)),
+        );
+        let mesh_proxy = Arc::new(Proxy::new(
+            Arc::clone(&self.table),
+            Arc::clone(&self.region),
+            client,
+            log,
+            Trust::Mesh(Arc::clone(&self.peers)),
+        ));
+        (tunnel_proxy, mesh_proxy)
+    }
+
+    fn control_state(self) -> ControlState {
+        ControlState {
+            table: self.table,
+            remote: self.remote,
+            peers: self.peers,
+            region: self.region,
+            health: HealthClient::new(),
+            changes: Arc::default(),
+            services: Arc::default(),
+            instance: std::env::var(INSTANCE_ENV).unwrap_or_default().into(),
+        }
+    }
 }
 
 async fn close(

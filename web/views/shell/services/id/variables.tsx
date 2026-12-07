@@ -1,31 +1,14 @@
-import { useState } from "react";
-import { ConfirmButton } from "@/components/confirm-button";
-import { Icon } from "@/components/icon";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { UnsavedGuard } from "@/components/unsaved-guard";
-import { problemsOf, useAction } from "@/lib/api/action";
 import type { components } from "@/lib/api/schema";
-import { cx } from "@/lib/cx";
-import { pluralize, toSentence } from "@/lib/text";
-import { saveVariables } from "../changes";
-import {
-  formOf,
-  fromEnv,
-  problemsIn,
-  type Row,
-  rowsOf,
-  sameVars,
-  toEnv,
-  varsOf
-} from "./env";
+import { pluralize } from "@/lib/text";
 import { HowTheyReach } from "./how-they-reach";
 import { RawEditor } from "./raw-editor";
+import { useVariablesEditor } from "./use-variables-editor";
+import { VariablesAlerts } from "./variables-alerts";
 import { VariablesTable } from "./variables-table";
+import { VariablesToolbar } from "./variables-toolbar";
 
 type Service = components["schemas"]["ServiceDetail"];
-type Mode = "table" | "raw";
 
 export const Variables = ({
   service,
@@ -37,103 +20,33 @@ export const Variables = ({
   // A newer read re-seeds an untouched editor, or over edits says they changed.
   readAt: number;
 }) => {
-  const save = useAction({
-    run: (form: FormData) => saveVariables(service.id, form),
-    done: () => ({
-      notice: "Variables saved. Deploy the changes to apply them."
-    })
-  });
-  const state = problemsOf(save.error);
-  const [showAll, setShowAll] = useState(false);
-  const [shown, setShown] = useState<Set<number>>(() => new Set());
-  const [mode, setMode] = useState<Mode>("table");
-  const [raw, setRaw] = useState("");
-  const [before, setBefore] = useState<Row[] | null>(null);
-  const [query, setQuery] = useState("");
-  const [rawErrors, setRawErrors] = useState<string[]>([]);
-  const [rows, setRows] = useState<Row[]>(() => rowsOf(vars));
-  const [base, setBase] = useState(vars);
-  const [seenAt, setSeenAt] = useState(readAt);
-  const [elsewhere, setElsewhere] = useState(false);
-  if (readAt !== seenAt) {
-    setSeenAt(readAt);
-    const mine = varsOf(rows);
-    if (sameVars(mine, vars)) {
-      setBase(vars);
-      setElsewhere(false);
-    } else if (mode === "table" && sameVars(mine, base)) {
-      setRows(rowsOf(vars));
-      setShown(new Set());
-      setBase(vars);
-    } else if (!sameVars(vars, base)) {
-      setElsewhere(true);
-    }
-  }
-  const nextKey = () => Math.max(-1, ...rows.map((r) => r.key)) + 1;
-  const update = (key: number, change: Partial<Row>) =>
-    setRows(
-      rows.map((r) =>
-        r.key === key
-          ? {
-              ...r,
-              ...change,
-              tall: r.tall || r.value.includes("\n") || undefined
-            }
-          : r
-      )
-    );
-  const changed = service.variables_changed;
-  // The raw editor has no rows, so name errors are listed above it.
-  const listed = Object.entries(state.errors ?? {}).filter(
-    ([key]) => mode === "raw" || !key.startsWith("vars.")
-  );
-
-  const takeRaw = (): Row[] | null => {
-    const parsed = fromEnv(raw);
-    const wrong = problemsIn(parsed);
-    if (wrong.length > 0) {
-      setRawErrors(wrong);
-      return null;
-    }
-    setRawErrors([]);
-    setShown(new Set());
-    setRows(
-      parsed.rows.length > 0 ? parsed.rows : [{ key: 0, name: "", value: "" }]
-    );
-    return parsed.rows;
-  };
-  const pickMode = (next: Mode) => {
-    if (next === mode) return;
-    if (next === "raw") {
-      setRaw(toEnv(rows));
-      setBefore(rows);
-    } else if (showAll && takeRaw() == null) return;
-    setMode(next);
-  };
-  const dirty =
-    mode === "raw" &&
-    before != null &&
-    (showAll ? raw : toEnv(rows)) !== toEnv(before);
-  const mine = varsOf(mode === "raw" && showAll ? fromEnv(raw).rows : rows);
-  const unsaved = [
-    ...new Set([...Object.keys(mine), ...Object.keys(base)])
-  ].filter((name) => mine[name] !== base[name]).length;
-  const cancelRaw = () => {
-    if (before) setRows(before);
-    setShown(new Set());
-    setRawErrors([]);
-    setBefore(null);
-    setMode("table");
-  };
-  const submit = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const list = mode === "raw" && showAll ? takeRaw() : rows;
-    if (list == null) return;
-    // After a save, Cancel no longer puts back the values from before it.
-    save.mutate(formOf(list), {
-      onSuccess: () => setBefore((was) => (was == null ? was : list))
-    });
-  };
+  const {
+    save,
+    state,
+    showAll,
+    shown,
+    setShown,
+    mode,
+    raw,
+    setRaw,
+    query,
+    setQuery,
+    rawErrors,
+    setRawErrors,
+    rows,
+    setRows,
+    elsewhere,
+    update,
+    changed,
+    listed,
+    pickMode,
+    dirty,
+    unsaved,
+    cancelRaw,
+    submit,
+    toggleShowAll,
+    addRow
+  } = useVariablesEditor(service, vars, readAt);
 
   return (
     <div className="flex flex-wrap items-start gap-6">
@@ -149,137 +62,26 @@ export const Variables = ({
         onSubmit={submit}
         className="flex min-w-0 flex-[999_1_600px] flex-col gap-3"
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            className={cx(
-              "relative max-w-80 flex-[1_1_220px]",
-              mode === "raw" && "hidden"
-            )}
-          >
-            <label htmlFor="var-search" className="sr-only">
-              Filter by name
-            </label>
-            <Icon
-              name="search"
-              className="pointer-events-none absolute top-2 left-2.5 text-ink-muted"
-            />
-            <input
-              id="var-search"
-              type="search"
-              placeholder="Filter by name"
-              autoComplete="off"
-              className="ps-8"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-          <Button
-            type="button"
-            size="small"
-            pressed={showAll}
-            onClick={() => {
-              if (mode === "raw") {
-                if (showAll) {
-                  if (takeRaw() == null) return;
-                } else setRaw(toEnv(rows));
-              }
-              setShowAll(!showAll);
-            }}
-          >
-            Show values
-          </Button>
-          <Segmented role="group" aria-label="Editor">
-            {(
-              [
-                ["table", "Table"],
-                ["raw", "Raw .env"]
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={mode === value}
-                onClick={() => pickMode(value)}
-                className={segmentClass()}
-              >
-                {label}
-              </button>
-            ))}
-          </Segmented>
-          <span className="ms-auto inline-flex gap-2">
-            {mode === "table" && (
-              <Button
-                type="button"
-                onClick={() =>
-                  setRows([...rows, { key: nextKey(), name: "", value: "" }])
-                }
-              >
-                <Icon name="plus" />
-                Add variable
-              </Button>
-            )}
-            {mode === "raw" &&
-              (dirty ? (
-                <ConfirmButton
-                  message="Drop the raw .env changes?"
-                  detail="The table comes back as it was before these edits."
-                  confirmLabel="Drop changes"
-                  onConfirm={cancelRaw}
-                >
-                  Cancel
-                </ConfirmButton>
-              ) : (
-                <Button type="button" onClick={cancelRaw}>
-                  Cancel
-                </Button>
-              ))}
-            <Button type="submit" variant="primary" disabled={save.isPending}>
-              Save variables
-            </Button>
-          </span>
-        </div>
+        <VariablesToolbar
+          mode={mode}
+          query={query}
+          onQuery={setQuery}
+          showAll={showAll}
+          onShowAll={toggleShowAll}
+          onPickMode={pickMode}
+          onAdd={addRow}
+          dirty={dirty}
+          onCancelRaw={cancelRaw}
+          saving={save.isPending}
+        />
 
-        {state.error && (
-          <Alert tone="bad">
-            <p>{state.error}</p>
-          </Alert>
-        )}
-        {rawErrors.length > 0 && (
-          <Alert tone="bad" title="Meridian didn't read the variables">
-            <ul>
-              {rawErrors.map((message) => (
-                <li key={message}>{message}</li>
-              ))}
-            </ul>
-            <p className="flex flex-wrap items-center gap-2">
-              Write each variable as NAME=value, or go back to the table as it
-              was before these edits.
-              <Button type="button" size="small" onClick={cancelRaw}>
-                Back to the table
-              </Button>
-            </p>
-          </Alert>
-        )}
-        {listed.length > 0 && (
-          <Alert tone="bad" title="Meridian didn't save the variables">
-            <ul>
-              {listed.map(([key, messages]) => (
-                <li key={key}>
-                  {key.replace(/^vars\./, "")} {toSentence(messages)}
-                </li>
-              ))}
-            </ul>
-          </Alert>
-        )}
-
-        {elsewhere && (
-          <Alert tone="warn" title="Changed elsewhere">
-            <p>
-              The saved variables changed since this page read them. Saving
-              replaces them with what is here.
-            </p>
-          </Alert>
-        )}
+        <VariablesAlerts
+          error={state.error}
+          rawErrors={rawErrors}
+          listed={listed}
+          elsewhere={elsewhere}
+          onCancelRaw={cancelRaw}
+        />
 
         {mode === "table" ? (
           <VariablesTable

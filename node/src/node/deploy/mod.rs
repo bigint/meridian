@@ -2,10 +2,13 @@
 
 mod plan;
 mod remove;
+mod rollback;
 mod spec;
+mod start;
+mod switch;
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::IpAddr;
 use std::time::Duration;
 
 use meridian_proto::container::{PROJECT_ID_LABEL, SERVICE_ID_LABEL};
@@ -14,11 +17,12 @@ use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
+use self::plan::Plan;
 pub use self::remove::remove;
 pub use self::spec::Target;
 use super::dns::Dns;
-use super::docker::{DockerError, Engine, Health, Restart, State, Summary, short};
-use super::proxy::{NETWORK, Proxy, ProxyError, STOP_TIMEOUT, SwitchError};
+use super::docker::{DockerError, Engine, Health, Restart, Spec, State, Summary};
+use super::proxy::{Proxy, ProxyError, STOP_TIMEOUT, SwitchError};
 
 const SETTLE: Duration = Duration::from_secs(5);
 const HEALTH_INTERVAL: Duration = Duration::from_secs(1);
@@ -89,6 +93,13 @@ struct Previous {
     restart: Restart,
 }
 
+#[derive(Debug)]
+struct Launched {
+    id: String,
+    previous: Option<Previous>,
+    vacated: bool,
+}
+
 impl Deployer<'_> {
     async fn prepare(&self, unit: &Unit, target: &Target<'_>) -> Result<String, DeployError> {
         let engine = self.engine;
@@ -133,57 +144,99 @@ impl Deployer<'_> {
             .list(&[(meridian_proto::container::APP_LABEL, &target.app)])
             .await?;
         let all = target.has_volume().then(|| existing.clone());
-        let plan = plan::plan(&name, &image_id, &hash, existing);
+        let mut plan = plan::plan(&name, &image_id, &hash, existing);
 
         let kept = plan.keep.is_some();
         let mut vacated = false;
         let mut previous = None;
-        let id = if let Some(id) = plan.keep {
+        let id = if let Some(id) = plan.keep.take() {
             id
         } else {
-            if let Some(old) = &plan.rename {
-                let now = OffsetDateTime::now_utc().unix_timestamp();
-                engine
-                    .rename(&old.id, &format!("{name}_replaced_{now}"))
-                    .await?;
-            }
-            if let Some(all) = &all {
-                previous = self.vacate(unit, all).await?;
-                vacated = true;
-            }
-            let id = match engine.create(&name, spec).await {
-                Ok(id) => id,
-                Err(err) => {
-                    self.restore(previous.as_ref()).await;
-                    return Err(err.into());
-                }
-            };
-            if let Err(err) = self.start(&id, &name, &target).await {
-                self.discard(&id).await;
-                self.restore(previous.as_ref()).await;
-                return Err(err);
-            }
-            tracing::info!(unit = %unit.key, "started {name}");
-            id
+            let launched = self
+                .launch(&target, &name, spec, plan.rename.as_ref(), all.as_deref())
+                .await?;
+            vacated = launched.vacated;
+            previous = launched.previous;
+            launched.id
         };
 
-        let routed = if target.routed() {
-            self.switch(&id, &name, &target, !kept).await
-        } else {
-            // A unit with no domains left must not keep routing to old containers about to stop.
-            self.proxy
-                .remove(&target.app)
-                .await
-                .map_err(DeployError::from)
-        };
-        if let Err(err) = routed {
+        if let Err(err) = self.route(&id, &name, &target, kept).await {
             if !kept && !err.is_live() {
                 self.discard(&id).await;
                 self.restore(previous.as_ref()).await;
             }
             return Err(err);
         }
+        self.clear_old(&plan, vacated, &image_id).await
+    }
 
+    async fn launch(
+        &self,
+        target: &Target<'_>,
+        name: &str,
+        spec: Spec,
+        rename: Option<&Summary>,
+        all: Option<&[Summary]>,
+    ) -> Result<Launched, DeployError> {
+        let engine = self.engine;
+        let unit = target.unit;
+        let mut vacated = false;
+        let mut previous = None;
+        if let Some(old) = rename {
+            let now = OffsetDateTime::now_utc().unix_timestamp();
+            engine
+                .rename(&old.id, &format!("{name}_replaced_{now}"))
+                .await?;
+        }
+        if let Some(all) = all {
+            previous = self.vacate(unit, all).await?;
+            vacated = true;
+        }
+        let id = match engine.create(name, spec).await {
+            Ok(id) => id,
+            Err(err) => {
+                self.restore(previous.as_ref()).await;
+                return Err(err.into());
+            }
+        };
+        if let Err(err) = self.start(&id, name, target).await {
+            self.discard(&id).await;
+            self.restore(previous.as_ref()).await;
+            return Err(err);
+        }
+        tracing::info!(unit = %unit.key, "started {name}");
+        Ok(Launched {
+            id,
+            previous,
+            vacated,
+        })
+    }
+
+    async fn route(
+        &self,
+        id: &str,
+        name: &str,
+        target: &Target<'_>,
+        kept: bool,
+    ) -> Result<(), DeployError> {
+        if target.routed() {
+            self.switch(id, name, target, !kept).await
+        } else {
+            // A unit with no domains left must not keep routing to old containers about to stop.
+            self.proxy
+                .remove(&target.app)
+                .await
+                .map_err(DeployError::from)
+        }
+    }
+
+    async fn clear_old(
+        &self,
+        plan: &Plan,
+        vacated: bool,
+        image_id: &str,
+    ) -> Result<(), DeployError> {
+        let engine = self.engine;
         // Whatever still routes to the old containers stops first.
         let old: Vec<&str> = plan
             .stop
@@ -204,239 +257,8 @@ impl Deployer<'_> {
         for old in &plan.prune {
             engine.remove(&old.id).await?;
         }
-        remove_images(engine, &plan.prune, &image_id).await;
+        remove_images(engine, &plan.prune, image_id).await;
         Ok(())
-    }
-
-    // Restart policies go off first so none comes back beside the new one on a reboot.
-    async fn vacate(&self, unit: &Unit, all: &[Summary]) -> Result<Option<Previous>, DeployError> {
-        let engine = self.engine;
-        let up = |state: State| matches!(state, State::Running | State::Restarting | State::Paused);
-        let serving = all
-            .iter()
-            .filter(|container| up(container.state))
-            .max_by(|a, b| a.created.cmp(&b.created).then_with(|| a.name.cmp(&b.name)));
-        let previous = match serving {
-            Some(container) => engine
-                .inspect(&container.id)
-                .await?
-                .map(|details| Previous {
-                    id: container.id.clone(),
-                    restart: details.restart,
-                }),
-            None => None,
-        };
-        for container in all {
-            let stopped = if up(container.state) {
-                engine.retire(&container.id, STOP_TIMEOUT).await
-            } else {
-                engine.no_restart(&container.id).await
-            };
-            if let Err(err) = stopped {
-                self.restore(previous.as_ref()).await;
-                return Err(err.into());
-            }
-        }
-        if let Some(previous) = &previous {
-            tracing::info!(
-                unit = %unit.key,
-                "stopped {} before starting the new version: it has a volume",
-                short(&previous.id)
-            );
-        }
-        Ok(previous)
-    }
-
-    async fn restore(&self, previous: Option<&Previous>) {
-        let Some(previous) = previous else {
-            return;
-        };
-        let id = short(&previous.id);
-        let restore = async {
-            self.engine
-                .set_restart(&previous.id, previous.restart)
-                .await?;
-            self.engine.start(&previous.id).await
-        };
-        match tokio::time::timeout(DISCARD_TIMEOUT, restore).await {
-            Ok(Ok(())) => tracing::info!("started {id} again"),
-            Ok(Err(err)) => tracing::warn!("start {id} again: {}", report(&err)),
-            Err(_) => tracing::warn!(
-                "start {id} again: gave up after {}s",
-                DISCARD_TIMEOUT.as_secs()
-            ),
-        }
-    }
-
-    async fn start(&self, id: &str, name: &str, target: &Target<'_>) -> Result<(), DeployError> {
-        self.engine.start(id).await?;
-        self.admit(id, target).await;
-        if target.routed() {
-            return Ok(());
-        }
-        self.sleep(SETTLE, name).await?;
-        let timeout = target.health_timeout();
-        let deadline = tokio::time::Instant::now() + timeout;
-        loop {
-            let name = || name.to_owned();
-            let container = self
-                .engine
-                .inspect(id)
-                .await?
-                .ok_or_else(|| DeployError::Gone { name: name() })?;
-            if container.state != State::Running {
-                return Err(DeployError::Exited {
-                    name: name(),
-                    state: container.state,
-                });
-            }
-            match container.health {
-                None | Some(Health::Healthy) => return Ok(()),
-                Some(Health::Unhealthy) => return Err(DeployError::Unhealthy { name: name() }),
-                Some(health @ Health::Starting) if tokio::time::Instant::now() > deadline => {
-                    return Err(DeployError::NotHealthy {
-                        name: name(),
-                        timeout,
-                        health,
-                    });
-                }
-                Some(Health::Starting) => self.sleep(HEALTH_INTERVAL, &name()).await?,
-            }
-        }
-    }
-
-    // So its project's names resolve while it is health-checked.
-    async fn admit(&self, id: &str, target: &Target<'_>) {
-        let Some(resolver) = self.resolver else {
-            return;
-        };
-        match self.engine.inspect(id).await {
-            Ok(Some(details)) => {
-                if let Some(address) = details
-                    .addresses
-                    .get(NETWORK)
-                    .and_then(|address| address.parse::<Ipv4Addr>().ok())
-                {
-                    resolver.admit(address, target.unit.project).await;
-                }
-            }
-            Ok(None) => {}
-            Err(err) => tracing::warn!(unit = %target.unit.key, "{}", report(&err)),
-        }
-    }
-
-    // A fresh container is watched, so a crash fails the switch at once, not after the whole health timeout.
-    async fn switch(
-        &self,
-        id: &str,
-        name: &str,
-        target: &Target<'_>,
-        fresh: bool,
-    ) -> Result<(), DeployError> {
-        let service = &target.app;
-        let to = format!("{}:{}", short(id), target.unit.port);
-        let switch = super::proxy::Switch {
-            service,
-            target: &to,
-            hosts: &target.unit.domains,
-            health_path: target.health_path(),
-            health_timeout: target.health_timeout(),
-        };
-        let deploy = self.proxy.deploy(&switch, self.shutdown);
-        let mut stopped = false;
-        let failed = if fresh {
-            tokio::select! {
-                switched = deploy => switched.err().map(DeployError::from),
-                down = self.down(id, name) => {
-                    if let Err(err) = self.engine.stop(id, STOP_TIMEOUT).await {
-                        tracing::warn!("stop {}: {}", short(id), report(&err));
-                    }
-                    stopped = true;
-                    Some(down)
-                }
-            }
-        } else {
-            deploy.await.err().map(DeployError::from)
-        };
-        let Some(err) = failed else {
-            tracing::info!(unit = %target.unit.key, "switched {service} to {to}");
-            return Ok(());
-        };
-        match self.proxy.target(service).await {
-            Err(list) => Err(DeployError::OutcomeUnknown {
-                switch: report(&err),
-                list: report(&list),
-                name: name.to_owned(),
-                target: to,
-            }),
-            Ok(Some(current)) if current == to => {
-                // It passed a check just before going down, so the proxy routes to it: start it again.
-                if stopped && let Err(err) = self.engine.start(id).await {
-                    tracing::warn!("start {} again: {}", short(id), report(&err));
-                }
-                Err(DeployError::SwitchedNotFinished {
-                    service: service.clone(),
-                    target: to,
-                })
-            }
-            Ok(_) => Err(err),
-        }
-    }
-
-    async fn down(&self, id: &str, name: &str) -> DeployError {
-        let name = || name.to_owned();
-        loop {
-            let container = match self.engine.inspect(id).await {
-                Ok(Some(container)) => container,
-                Ok(None) => return DeployError::Gone { name: name() },
-                Err(err) => return err.into(),
-            };
-            if container.state != State::Running {
-                return DeployError::Exited {
-                    name: name(),
-                    state: container.state,
-                };
-            }
-            if matches!(container.health, Some(Health::Unhealthy)) {
-                return DeployError::Unhealthy { name: name() };
-            }
-            // A crashing container may restart between looks: only the restart count tells.
-            if container.restarts > 0 {
-                return DeployError::Restarted { name: name() };
-            }
-            tokio::time::sleep(HEALTH_INTERVAL).await;
-        }
-    }
-
-    async fn sleep(&self, duration: Duration, name: &str) -> Result<(), DeployError> {
-        self.shutdown
-            .run_until_cancelled(tokio::time::sleep(duration))
-            .await
-            .ok_or_else(|| DeployError::Cancelled {
-                name: name.to_owned(),
-            })
-    }
-
-    // The image stays, so a retry pulls nothing.
-    async fn discard(&self, id: &str) {
-        let discard = async {
-            if let Err(err) = self.engine.stop(id, STOP_TIMEOUT).await {
-                tracing::warn!("discard {}: {}", short(id), report(&err));
-            }
-            if let Err(err) = self.engine.remove(id).await {
-                tracing::warn!("discard {}: {}", short(id), report(&err));
-            }
-        };
-        if tokio::time::timeout(DISCARD_TIMEOUT, discard)
-            .await
-            .is_err()
-        {
-            tracing::warn!(
-                "discard {}: gave up after {}s",
-                short(id),
-                DISCARD_TIMEOUT.as_secs()
-            );
-        }
     }
 }
 

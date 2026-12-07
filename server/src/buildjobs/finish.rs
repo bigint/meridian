@@ -65,17 +65,29 @@ pub(super) async fn finish(
         BuildResult::Failed { error } => Err(error.as_str()),
     }
     .map_err(|error| without_nul(Cow::Borrowed(truncate(error, MAX_ERROR_BYTES))));
+    let outcome = settle(&mut tx, &current, &landed, now).await?;
+    tx.commit().await?;
+    Ok(answer(&state, &d, outcome).await)
+}
+
+async fn settle(
+    tx: &mut store::Tx,
+    current: &deployments::Deployment,
+    landed: &Result<String, Cow<'_, str>>,
+    now: time::OffsetDateTime,
+) -> Result<Outcome, sqlx::Error> {
     let outcome = if current.status == Status::Building {
-        match &landed {
-            Ok(image) => land(&mut tx, &current, image, now).await?,
+        match landed {
+            Ok(image) => land(tx, current, image, now).await?,
             Err(error) => {
-                deployments::set_status(&mut *tx, d.id, Status::Failed, Some(error), now).await?;
+                deployments::set_status(&mut **tx, current.id, Status::Failed, Some(error), now)
+                    .await?;
                 Outcome::Failed
             }
         }
     } else {
         // Only a finish sets an image or a builder's error, so either one recorded came from an earlier try.
-        let repeated = match &landed {
+        let repeated = match landed {
             Ok(image) => current.image.as_ref() == Some(image),
             Err(error) => {
                 current.status == Status::Failed && current.error.as_deref() == Some(&**error)
@@ -87,15 +99,14 @@ pub(super) async fn finish(
             Outcome::Was(current.status)
         }
     };
-    tx.commit().await?;
+    Ok(outcome)
+}
 
+async fn answer(state: &AppState, d: &deployments::Deployment, outcome: Outcome) -> Response {
     match outcome {
         Outcome::Repeated => {}
         Outcome::Was(status) => {
-            return Ok(refuse(
-                StatusCode::CONFLICT,
-                &format!("This build was {status}."),
-            ));
+            return refuse(StatusCode::CONFLICT, &format!("This build was {status}."));
         }
         Outcome::Failed => state.live.changed(),
         Outcome::Replaced => {
@@ -113,7 +124,7 @@ pub(super) async fn finish(
             state.changed();
         }
     }
-    Ok(StatusCode::OK.into_response())
+    StatusCode::OK.into_response()
 }
 
 async fn land(

@@ -39,15 +39,15 @@ type Metric = {
 };
 
 const METRICS: Metric[] = [
-  { key: "p95", title: "p95 latency", unit: "ms", tone: "1", lower: true },
+  { key: "p95", title: "p95 latency", unit: "ms", tone: "green", lower: true },
   {
     key: "error_rate",
     title: "Error rate",
     unit: "percent",
-    tone: "4",
+    tone: "green",
     lower: true
   },
-  { key: "memory", title: "Memory", unit: "bytes", tone: "3", lower: false }
+  { key: "memory", title: "Memory", unit: "bytes", tone: "green", lower: false }
 ];
 
 const change = (
@@ -122,13 +122,6 @@ const Compared = ({
       <Chart
         title={m.title}
         value={formatValue(after, m.unit)}
-        sub={
-          previous && earlier != null
-            ? `was ${formatValue(earlier, m.unit)} on #${shortId(previous.id)}`
-            : previous
-              ? `nothing kept for #${shortId(previous.id)}`
-              : "no deployment before it"
-        }
         kind={m.key === "p95" ? "line" : "area"}
         unit={m.unit}
         series={lines}

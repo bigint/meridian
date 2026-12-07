@@ -56,65 +56,9 @@ type Drawn = {
   bars: string;
 };
 
-export type Mark = { key: string; label: string; href?: string; at: number };
+export type Mark = { key: string; label: string; t: number; at: number };
 
-export type Tag = {
-  key: string;
-  marks: Mark[];
-  at: number; // 0–1 across the plot
-  lifted: boolean;
-  align: "start" | "middle" | "end";
-};
-
-export const tagText = (marks: Mark[]) =>
-  marks.length === 1 ? (marks[0]?.label ?? "") : `${marks.length} deploys`;
-// text-2xs is about 6.5 px a character, plus padding.
-const tagWidth = (text: string) => text.length * 6.5 + 12;
-const TAG_GAP = 6;
-const TAG_INSET = 6; // px a start or end tag reaches past its line
-
-// Tags that would touch drop a row; with no room in either row they merge ("2 deploys").
-export const layTags = (marks: readonly Mark[], px: number): Tag[] => {
-  const groups = marks.map((m) => [m]);
-  for (;;) {
-    const tags: Tag[] = [];
-    const right = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
-    let clash = -1;
-    for (const [i, group] of groups.entries()) {
-      const first = group[0];
-      const lastMark = group[group.length - 1];
-      if (!first || !lastMark) continue;
-      const at = (first.at + lastMark.at) / 2;
-      const align = at > 0.9 ? "end" : at < 0.1 ? "start" : "middle";
-      const w = tagWidth(tagText(group));
-      const x = at * px;
-      const left =
-        align === "start"
-          ? x - TAG_INSET
-          : align === "end"
-            ? x + TAG_INSET - w
-            : x - w / 2;
-      const row = right.findIndex((r) => left >= r + TAG_GAP);
-      if (row < 0) {
-        clash = i;
-        break;
-      }
-      right[row] = left + w;
-      tags.push({
-        key: group.map((m) => m.key).join(","),
-        marks: group,
-        at,
-        lifted: row === 1,
-        align
-      });
-    }
-    if (clash <= 0) return tags;
-    const [moved] = groups.splice(clash, 1);
-    groups[clash - 1]?.push(...(moved ?? []));
-  }
-};
-
-export const f1 = (n: number) => n.toFixed(1);
+const f1 = (n: number) => n.toFixed(1);
 
 const readSeries = (shown: readonly ChartSeries[]) => {
   const read = shown.map((s) => {
@@ -243,7 +187,7 @@ const drawSeries = (
     bars = barsPath(values, sc);
   } else {
     ({ line, area } = linePaths(values, sc));
-    const shaded = sc.kind === "area" && !dash && /^[1-4]$/.test(tone);
+    const shaded = sc.kind === "area" && !dash && /^([1-4]|green)$/.test(tone);
     if (!shaded) area = "";
   }
   return { key: s.key, label: s.label, tone, dash, values, line, area, bars };
@@ -265,7 +209,7 @@ const deployMarks = (
     .map(({ d, i, t }) => ({
       key: `${d.deployment_id ?? d.label}-${i}`,
       label: d.label,
-      href: d.deployment_id ? `/deployments/${d.deployment_id}` : undefined,
+      t,
       at: x(t) / W
     }));
 
@@ -290,7 +234,8 @@ export const draw = ({
   range,
   from,
   to,
-  now
+  now,
+  cap = 4
 }: {
   kind: ChartKind;
   series: readonly ChartSeries[];
@@ -303,8 +248,9 @@ export const draw = ({
   from?: number | string;
   to?: number | string;
   now: number;
+  cap?: number;
 }) => {
-  const shown = series.slice(0, 4);
+  const shown = series.slice(0, cap);
   const { read, times } = readSeries(shown);
 
   const end = times[times.length - 1] ?? toMs(to) ?? now;
@@ -330,6 +276,7 @@ export const draw = ({
   const latest = latestOf(drawn, times, unit);
   return {
     x,
+    y,
     times,
     drawn,
     marks,

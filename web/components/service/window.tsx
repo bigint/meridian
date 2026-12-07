@@ -1,4 +1,4 @@
-import { formatValue, RANGE_MS, type Range } from "@/components/charts/format";
+import { RANGE_MS, type Range } from "@/components/charts/format";
 import type { components } from "@/lib/api/schema";
 
 const TABLES: Record<string, string> = {
@@ -72,13 +72,6 @@ export const averagePerMinute = (
   window: Pick<Window, "ms">
 ): number | null => {
   return total == null ? null : total / Math.max(window.ms / 60_000, 1);
-};
-
-export const avgNote = (
-  total: number | null | undefined,
-  window: Pick<Window, "label">
-): string => {
-  return `avg/min · ${formatValue(total, "count")} in the ${window.label}`;
 };
 
 type Point = components["schemas"]["HistoryPoint"];

@@ -64,17 +64,13 @@ export const FleetLoad = ({
       <HistoryState query={trend}>
         <ChartGrid label="Fleet load charts">
           <Chart
-            title="CPU by server"
+            title="CPU"
             value={
               used != null && cores
                 ? `${formatValue((used / cores) * 100, "percent")} now`
                 : undefined
             }
-            sub={
-              used != null && cores
-                ? `${used.toFixed(1)} of ≈${cores} cores busy`
-                : undefined
-            }
+            peers
             kind="line"
             unit="percent"
             max={100}
@@ -82,17 +78,13 @@ export const FleetLoad = ({
             {...shared}
           />
           <Chart
-            title="Memory by server"
+            title="Memory"
             value={
               fleet.memory != null
                 ? `${formatValue(fleet.memory, "bytes")} used`
                 : undefined
             }
-            sub={
-              fleet.memoryTotal != null
-                ? `of ≈${formatValue(fleet.memoryTotal, "bytes")}`
-                : undefined
-            }
+            peers
             kind="line"
             unit="percent"
             max={100}

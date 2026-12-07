@@ -6,25 +6,21 @@ import { countOf, mean } from "@/components/charts/history";
 import { HistoryState } from "@/components/charts/history-state";
 import { ChartGrid } from "@/components/charts/stat-tile";
 import { averagePerMinute, windowOf } from "@/components/service/window";
-import { NoValue } from "@/components/ui/text";
 import { divide, type Series } from "./series";
 
 type Read = UseQueryResult<Series>;
 
 const STATUS_TONE: Record<string, ChartSeries["tone"]> = {
-  "2xx": "ok",
-  "3xx": "faint",
+  "2xx": "green",
+  "3xx": "blue",
   "4xx": "warn",
   "5xx": "bad"
 };
 
-const LATENCY_TONE: Record<
-  string,
-  { tone: ChartSeries["tone"]; dash?: boolean }
-> = {
-  p50: { tone: "2" },
-  p95: { tone: "1" },
-  p99: { tone: "3", dash: true }
+const LATENCY_TONE: Record<string, ChartSeries["tone"]> = {
+  p50: "green",
+  p95: "warn",
+  p99: "bad"
 };
 
 const StatusChart = ({ data, range }: { data: Series; range: Range }) => {
@@ -49,9 +45,14 @@ const StatusChart = ({ data, range }: { data: Series; range: Range }) => {
   );
   return (
     <Chart
-      title="Requests by status"
+      title="Requests"
       value={`${formatValue(rate, "req/min")} avg`}
-      sub="2xx, 3xx, 4xx and 5xx per minute"
+      legend={Object.fromEntries(
+        data.series.map((l) => [
+          l.key,
+          formatValue(countOf(l.points, data.step), "count")
+        ])
+      )}
       kind="bars"
       unit="req/min"
       range={range}
@@ -75,7 +76,7 @@ const LatencyChart = ({
     (): ChartSeries[] =>
       data.series.map((l) => ({
         ...l,
-        ...(LATENCY_TONE[l.metric] ?? { tone: "mute" })
+        tone: LATENCY_TONE[l.metric] ?? "mute"
       })),
     [data]
   );
@@ -83,7 +84,8 @@ const LatencyChart = ({
     <Chart
       title="Response time"
       value={`${formatValue(p95, "ms")} p95`}
-      sub="p50, p95 and p99 per step"
+      head={data.series.find((l) => l.metric === "p95")?.key}
+      suffix=" p95"
       kind="line"
       unit="ms"
       range={range}
@@ -110,23 +112,18 @@ const ServiceChart = ({ data, range }: { data: Series; range: Range }) => {
     [data, range]
   );
   const series = useMemo(() => data.series.slice(0, 4), [data]);
-  const top = ranked[0];
+  const total = ranked.length
+    ? ranked.reduce((n, r) => n + (r.rate ?? 0), 0)
+    : null;
+  const legend = Object.fromEntries(
+    ranked.map((r) => [r.l.key, `${formatValue(r.rate, "req/min")} avg`])
+  );
   return (
     <Chart
       title="Requests by service"
-      value={
-        top ? (
-          `${top.l.label} ${formatValue(top.rate, "req/min")} avg`
-        ) : (
-          <NoValue />
-        )
-      }
-      sub={
-        ranked
-          .slice(1, 4)
-          .map((r) => `${r.l.label} ${formatValue(r.rate, "req/min")}`)
-          .join(" · ") || undefined
-      }
+      value={total != null ? `${formatValue(total, "req/min")} avg` : undefined}
+      legend={legend}
+      peers
       kind="line"
       unit="req/min"
       range={range}
@@ -151,8 +148,7 @@ const BandwidthChart = ({ data, range }: { data: Series; range: Range }) => {
   return (
     <Chart
       title="Bandwidth"
-      value={`${formatValue(lines[0] ? mean(lines[0].points) : null, "bytes/s")} out`}
-      sub="bytes the proxy sent to clients, per second"
+      value={`${formatValue(lines[0] ? mean(lines[0].points) : null, "bytes/s")} avg`}
       kind="area"
       unit="bytes/s"
       range={range}

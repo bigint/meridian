@@ -56,16 +56,14 @@ export type ChartTone =
   | "2"
   | "3"
   | "4"
+  | "green"
+  | "blue"
   | "ok"
   | "warn"
   | "bad"
   | "mute"
   | "faint"
   | "line";
-
-// Same thresholds as the Errors badges.
-export const errorTone = (rate: number | null | undefined): ChartTone =>
-  rate == null || rate < 1 ? "mute" : rate < 2 ? "warn" : "bad";
 
 export const toneAt = (index: number): ChartTone =>
   (["1", "2", "3", "4"] as const)[index % 4] ?? "1";
@@ -75,6 +73,8 @@ export const toneText: Record<ChartTone, string> = {
   "2": "text-chart-2",
   "3": "text-chart-3",
   "4": "text-chart-4",
+  green: "text-chart-green",
+  blue: "text-chart-blue",
   ok: "text-ok",
   warn: "text-warn",
   bad: "text-bad",
@@ -88,6 +88,8 @@ export const toneBg: Record<ChartTone, string> = {
   "2": "bg-chart-2",
   "3": "bg-chart-3",
   "4": "bg-chart-4",
+  green: "bg-chart-green",
+  blue: "bg-chart-blue",
   ok: "bg-ok",
   warn: "bg-warn",
   bad: "bg-bad",

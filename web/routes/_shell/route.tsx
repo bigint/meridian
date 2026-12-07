@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { HoverSyncProvider } from "@/components/charts/hover-sync";
 import { CrumbsProvider } from "@/components/crumbs";
 import { ErrorPage } from "@/components/route-states";
 import { Sidebar } from "@/components/sidebar";
@@ -32,7 +33,9 @@ const ShellLayout = () => {
             tabIndex={-1}
             className="mx-auto flex w-full max-w-310 min-w-0 flex-col gap-5 px-4 py-5 has-data-wide:mx-0 has-data-wide:max-w-none outline-none lg:px-8"
           >
-            <Outlet />
+            <HoverSyncProvider>
+              <Outlet />
+            </HoverSyncProvider>
           </main>
         </div>
       </div>

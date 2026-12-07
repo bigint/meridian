@@ -49,12 +49,7 @@ export const FleetHistory = ({
       </div>
       <HistoryState query={summary}>
         {(data) => (
-          <FleetTiles
-            range={range}
-            summary={data}
-            series={series.data}
-            deployments={deployments}
-          />
+          <FleetTiles range={range} summary={data} deployments={deployments} />
         )}
       </HistoryState>
       <HistoryState query={series}>

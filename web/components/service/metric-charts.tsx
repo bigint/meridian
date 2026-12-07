@@ -1,221 +1,135 @@
 import { useMemo } from "react";
-import { Chart, type ChartSeries } from "@/components/charts/chart";
-import { formatValue, type Range } from "@/components/charts/format";
+import { Chart } from "@/components/charts/chart";
+import type { Range } from "@/components/charts/format";
 import {
   as,
   type HistorySeries,
-  type HistorySummary,
   latencySeries,
-  latest,
   lineOf,
-  mean,
-  peak,
-  statusSeries,
-  tileOf
+  statusSeries
 } from "@/components/charts/history";
-import { ChartGrid } from "@/components/charts/stat-tile";
-import { marks } from "./metric-series";
-import { averagePerMinute, WindowNote, windowOf } from "./window";
+import { byReplica, counts, marks } from "./metric-series";
 
+// focus is undefined for the summed view, null in the replica view with none picked.
 export const MetricCharts = ({
   data,
-  summary,
+  replicas,
+  focus,
   range
 }: {
   data: HistorySeries;
-  summary: HistorySummary | undefined;
+  replicas: HistorySeries | undefined;
+  focus: string | null | undefined;
   range: Range;
 }) => {
   const deploys = useMemo(() => marks(data), [data]);
-  const requests = useMemo(() => statusSeries(data), [data]);
-  const latency = useMemo(() => latencySeries(data), [data]);
-  const cpu = useMemo(() => as(lineOf(data, "cpu"), "CPU", "1"), [data]);
-  const memory = useMemo(
-    () => as(lineOf(data, "memory"), "Memory", "3"),
+  const sets = useMemo(
+    () => ({
+      cpu: as(lineOf(data, "cpu"), "CPU", "green"),
+      memory: as(lineOf(data, "memory"), "Memory", "green"),
+      network: [
+        ...as(lineOf(data, "network_tx"), "Out", "green"),
+        ...as(lineOf(data, "network_rx"), "In", "blue")
+      ],
+      requests: statusSeries(data),
+      errors: as(lineOf(data, "error_rate"), "5xx", "bad"),
+      latency: latencySeries(data)
+    }),
     [data]
   );
-  const network = useMemo(
-    () => [
-      ...as(lineOf(data, "network_tx"), "Out", "1"),
-      ...as(lineOf(data, "network_rx"), "In", "2")
-    ],
-    [data]
+  const each = useMemo(
+    () =>
+      replicas && {
+        cpu: byReplica(replicas, "cpu"),
+        memory: byReplica(replicas, "memory"),
+        network: byReplica(replicas, "network_tx")
+      },
+    [replicas]
   );
-  const errors = useMemo(
-    () => as(lineOf(data, "error_rate"), "5xx", "4"),
-    [data]
-  );
-  const points = (key: string) => lineOf(data, key)?.points;
-  const window = windowOf(range, data);
-  const perMin = summary
-    ? averagePerMinute(
-        tileOf(summary, "requests")?.value,
-        windowOf(range, summary)
-      )
-    : null;
-  const common = { range, deploys, from: data.from, to: data.to };
+  const common = { deploys, range, from: data.from, to: data.to };
+  const split = focus !== undefined && each && replicas;
+  const many = split ? { focus, from: replicas.from, to: replicas.to } : null;
+  const requestsIdle = useMemo(() => counts(data), [data]);
+
   return (
-    <div className="flex flex-col gap-2">
-      <ChartGrid label="Charts">
-        <Chart
-          title="Requests"
-          value={`${formatValue(perMin, "req/min")} avg`}
-          sub={`Responses a minute, by status · avg over the ${window.label}`}
-          kind="bars"
-          unit="req/min"
-          series={requests}
-          {...common}
-        />
-        <Chart
-          title="Response time"
-          value={`${formatValue(tileOf(summary, "p95")?.value, "ms")} p95`}
-          sub={`p50 ${formatValue(mean(points("p50")), "ms")} · p99 ${formatValue(mean(points("p99")), "ms")}, averaged over the steps`}
-          kind="line"
-          unit="ms"
-          series={latency}
-          {...common}
-        />
-        <Chart
-          title="CPU"
-          value={formatValue(latest(points("cpu")), "cores")}
-          sub={`avg ${formatValue(mean(points("cpu")), "cores")} · peak ${formatValue(peak(points("cpu")), "cores")}, replicas added up`}
-          kind="area"
-          unit="cores"
-          series={cpu}
-          {...common}
-        />
-        <Chart
-          title="Memory"
-          value={formatValue(latest(points("memory")), "bytes")}
-          sub={`peak ${formatValue(peak(points("memory")), "bytes")}, replicas added up`}
-          kind="area"
-          unit="bytes"
-          series={memory}
-          {...common}
-        />
-        <Chart
-          title="Network"
-          value={`${formatValue(latest(points("network_tx")), "bytes/s")} out`}
-          sub={`${formatValue(latest(points("network_rx")), "bytes/s")} in`}
-          kind="line"
-          unit="bytes/s"
-          series={network}
-          {...common}
-        />
-        <Chart
-          title="Error rate"
-          value={formatValue(tileOf(summary, "error_rate")?.value, "percent")}
-          sub="5xx as a share of requests"
-          kind="area"
-          unit="percent"
-          series={errors}
-          {...common}
-        />
-      </ChartGrid>
-      <WindowNote window={window} />
+    <div className="grid grid-cols-charts gap-4">
+      {many && each ? (
+        <>
+          <Chart
+            title="CPU"
+            kind="line"
+            unit="cores"
+            series={each.cpu}
+            {...common}
+            {...many}
+          />
+          <Chart
+            title="Memory"
+            kind="line"
+            unit="bytes"
+            series={each.memory}
+            {...common}
+            {...many}
+          />
+          <Chart
+            title="Network out"
+            kind="line"
+            unit="bytes/s"
+            series={each.network}
+            {...common}
+            {...many}
+          />
+        </>
+      ) : (
+        <>
+          <Chart
+            title="CPU"
+            kind="area"
+            unit="cores"
+            series={sets.cpu}
+            {...common}
+          />
+          <Chart
+            title="Memory"
+            kind="area"
+            unit="bytes"
+            series={sets.memory}
+            {...common}
+          />
+          <Chart
+            title="Network"
+            kind="line"
+            unit="bytes/s"
+            series={sets.network}
+            {...common}
+          />
+        </>
+      )}
+      <Chart
+        title="Requests"
+        kind="bars"
+        unit="req/min"
+        series={sets.requests}
+        value={requestsIdle.value}
+        legend={requestsIdle.legend}
+        {...common}
+      />
+      <Chart
+        title="Error rate"
+        kind="area"
+        unit="percent"
+        series={sets.errors}
+        {...common}
+      />
+      <Chart
+        title="Response time"
+        kind="line"
+        unit="ms"
+        series={sets.latency}
+        head="p95"
+        suffix=" p95"
+        {...common}
+      />
     </div>
-  );
-};
-
-export const DiskChart = ({
-  data,
-  range
-}: {
-  data: HistorySeries;
-  range: Range;
-}) => {
-  const deploys = useMemo(() => marks(data), [data]);
-  const disk = useMemo(
-    () => [
-      ...as(lineOf(data, "disk_write"), "Write", "1"),
-      ...as(lineOf(data, "disk_read"), "Read", "2")
-    ],
-    [data]
-  );
-  const points = (key: string) => lineOf(data, key)?.points;
-  return (
-    <Chart
-      title="Disk"
-      value={`${formatValue(latest(points("disk_write")), "bytes/s")} written`}
-      sub={`${formatValue(latest(points("disk_read")), "bytes/s")} read`}
-      kind="line"
-      unit="bytes/s"
-      series={disk}
-      range={range}
-      deploys={deploys}
-      from={data.from}
-      to={data.to}
-    />
-  );
-};
-
-const TONES = ["1", "2", "3", "4"] as const;
-
-export const ReplicaCharts = ({
-  data,
-  range
-}: {
-  data: HistorySeries;
-  range: Range;
-}) => {
-  const deploys = useMemo(() => marks(data), [data]);
-  const groups = useMemo(() => {
-    const order: string[] = [];
-    for (const s of data.series) {
-      if (s.group && s.group !== "other" && !order.includes(s.group)) {
-        order.push(s.group);
-      }
-    }
-    return order;
-  }, [data]);
-  const [cpu, memory, network] = useMemo(() => {
-    const shown = groups.slice(0, 4);
-    const pick = (metric: string): ChartSeries[] =>
-      shown.flatMap((group, i) => {
-        const s = lineOf(data, `${metric}:${group}`);
-        return as(s, s?.label ?? "", TONES[i] ?? "1");
-      });
-    return [pick("cpu"), pick("memory"), pick("network_tx")];
-  }, [data, groups]);
-  const count = groups.length;
-  const hasOther = data.series.some((s) => s.group === "other");
-  // Every container seen counts, old ones too, so this is containers, not replicas.
-  const value = `${count}${hasOther ? "+" : ""} ${count === 1 && !hasOther ? "container" : "containers"}`;
-  const more =
-    count > 4 || hasOther
-      ? ` · the busiest 4 by CPU of ${count}${hasOther ? "+" : ""}`
-      : "";
-  const sub = `each container's average a step, in the ${range}${more}`;
-  const common = { range, deploys, from: data.from, to: data.to };
-  return (
-    <>
-      <Chart
-        title="CPU by replica"
-        value={value}
-        sub={sub}
-        kind="line"
-        unit="cores"
-        series={cpu}
-        {...common}
-      />
-      <Chart
-        title="Memory by replica"
-        value={value}
-        sub={sub}
-        kind="line"
-        unit="bytes"
-        series={memory}
-        {...common}
-      />
-      <Chart
-        title="Network out by replica"
-        value={value}
-        sub={sub}
-        kind="line"
-        unit="bytes/s"
-        series={network}
-        {...common}
-      />
-    </>
   );
 };

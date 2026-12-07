@@ -18,7 +18,7 @@ const DAY = 86_400_000;
 
 // Read from the deployment list, so it counts at most the newest 50.
 const DeploysChart = ({ deployments }: { deployments: Deployment[] }) => {
-  const { series, total, ok, failed, cancelled, from, to } = useMemo(() => {
+  const { series, total, ok, failed, from, to } = useMemo(() => {
     const now = Date.now();
     const today = Math.floor(now / DAY) * DAY;
     const start = today - 29 * DAY;
@@ -27,7 +27,6 @@ const DeploysChart = ({ deployments }: { deployments: Deployment[] }) => {
     let total = 0;
     let okCount = 0;
     let failedCount = 0;
-    let cancelledCount = 0;
     for (const d of deployments) {
       const at = Date.parse(d.created_at);
       if (!(at >= start)) continue;
@@ -39,8 +38,6 @@ const DeploysChart = ({ deployments }: { deployments: Deployment[] }) => {
       } else if (d.status === "failed") {
         failedCount++;
         failed.set(day, (failed.get(day) ?? 0) + 1);
-      } else if (d.status === "cancelled") {
-        cancelledCount++;
       }
     }
     const days = Array.from({ length: 30 }, (_, i) => start + i * DAY);
@@ -48,7 +45,7 @@ const DeploysChart = ({ deployments }: { deployments: Deployment[] }) => {
       {
         key: "ok",
         label: "Went live",
-        tone: "ok",
+        tone: "green",
         points: days.map((t) => [t, ok.get(t) ?? 0])
       },
       {
@@ -63,7 +60,6 @@ const DeploysChart = ({ deployments }: { deployments: Deployment[] }) => {
       total,
       ok: okCount,
       failed: failedCount,
-      cancelled: cancelledCount,
       from: start,
       to: today + DAY
     };
@@ -71,8 +67,8 @@ const DeploysChart = ({ deployments }: { deployments: Deployment[] }) => {
   return (
     <Chart
       title="Deploys"
-      value={`${total} in 30 days`}
-      sub={`${ok} went live · ${failed} failed · ${cancelled} cancelled`}
+      value={`${total} deploys`}
+      legend={{ ok: String(ok), failed: String(failed) }}
       kind="bars"
       unit="count"
       series={series}
@@ -109,7 +105,7 @@ const DurationChart = ({
       return [at, s == null ? null : s * 1000];
     });
     const series: ChartSeries[] = [
-      { key: "total", label: "Asked to live", tone: "1", points: total },
+      { key: "total", label: "Asked to live", tone: "green", points: total },
       { key: "queued", label: "Queued", tone: "2", points: queued }
     ];
     return {
@@ -135,7 +131,9 @@ const DurationChart = ({
     <Chart
       title="Deploy duration"
       value={duration(active ? took(active) : null)}
-      sub={`asked to live${typical != null ? ` · median ${duration(typical)}` : ""}`}
+      legend={
+        typical != null ? { total: `${duration(typical)} median` } : undefined
+      }
       kind="line"
       unit="ms"
       series={series}

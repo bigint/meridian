@@ -103,8 +103,8 @@ export const ProjectMetrics = () => {
                         key={c.metric}
                         title={c.title}
                         value={formatValue(nowTotal(c.metric), c.unit)}
-                        sub="now, all services"
-                        kind={c.metric === "memory" ? "area" : "line"}
+                        peers
+                        kind="line"
                         unit={c.unit}
                         series={byMetric[c.metric] ?? []}
                         range={range}

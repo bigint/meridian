@@ -1,9 +1,7 @@
 import { formatValue, type Range } from "@/components/charts/format";
 import {
   change,
-  type HistorySeries,
   type HistorySummary,
-  lineOf,
   tileOf
 } from "@/components/charts/history";
 import { StatTile } from "@/components/charts/stat-tile";
@@ -15,16 +13,13 @@ import { useFleetHour } from "./fleet-now";
 export const FleetTiles = ({
   range,
   summary,
-  series,
   deployments
 }: {
   range: Range;
   summary: HistorySummary;
-  series: HistorySeries | undefined;
   deployments: RecentDeployment[] | undefined;
 }) => {
   const fleet = fleetNow(useFleetHour());
-  const memory = fleet?.memory;
   const deploys = deployments && week(deployments, Date.now());
 
   return (
@@ -38,21 +33,12 @@ export const FleetTiles = ({
         <StatTile
           label="Deploys, 7 days"
           value={String(deploys.perDay.reduce((a, b) => a + b, 0))}
-          spark={deploys.perDay}
-          tone="3"
         />
       )}
       <StatTile
-        label="Fleet CPU / memory"
+        label="Fleet CPU"
         value={formatValue(fleet?.cpu, "percent")}
         delta={change(tileOf(summary, "cpu"))}
-        note={
-          memory
-            ? `${formatValue(memory.used, "bytes")} of ${formatValue(memory.total, "bytes")} memory in use`
-            : undefined
-        }
-        spark={lineOf(series, "cpu_percent")?.points}
-        tone="1"
       />
     </SummaryTiles>
   );

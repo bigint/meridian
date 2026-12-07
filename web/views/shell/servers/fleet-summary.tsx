@@ -21,10 +21,7 @@ export const useFleetSummaryReads = (range: Range) => {
   const now = useServersNow();
   const hour = useFleetHourRead();
   const summary = useQuery(queries.historySummary({ scope: "fleet", range }));
-  const total = useQuery(
-    queries.historySeries({ scope: "fleet", metrics: "disk_used", range })
-  );
-  return { now, hour, summary, total };
+  return { now, hour, summary };
 };
 
 export const FleetSummary = ({
@@ -36,7 +33,7 @@ export const FleetSummary = ({
   agents: Agents;
   range: Range;
 }) => {
-  const { now, hour, summary, total } = useFleetSummaryReads(range);
+  const { now, hour, summary } = useFleetSummaryReads(range);
   const fleet = fleetHost(hour.data);
 
   const silent = servers.filter((s) => s.stale);
@@ -84,7 +81,6 @@ export const FleetSummary = ({
               </>
             }
             delta={change(cpu)}
-            spark={cpu?.spark}
           />
           <StatTile
             label="Memory"
@@ -103,8 +99,6 @@ export const FleetSummary = ({
               </>
             }
             delta={change(memory)}
-            spark={memory?.spark}
-            tone="3"
           />
         </>
       )}
@@ -114,8 +108,6 @@ export const FleetSummary = ({
           value={
             fleet.disk != null ? formatValue(fleet.disk, "bytes") : <NoValue />
           }
-          spark={total.data?.series[0]?.points}
-          tone="2"
         />
       )}
       <StatTile
@@ -128,7 +120,6 @@ export const FleetSummary = ({
             </span>
           </>
         }
-        tone="2"
       />
       <StatTile
         label="Agent versions"

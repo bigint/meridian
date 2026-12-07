@@ -1,84 +1,55 @@
 import { useMemo } from "react";
 import { cx } from "@/lib/cx";
-import { DeployTag } from "./deploy-tag";
+import { ChartLegend, Ticks, XLabels } from "./chart-parts";
 import {
   type ChartDeploy,
   type ChartKind,
   type ChartSeries,
   draw,
   isUnit,
-  layTags,
   NO_DEPLOYS,
   type Plot
 } from "./draw";
-import type { Range, Unit } from "./format";
-import { HoverLayer } from "./hover-layer";
-import { PlotSvg } from "./plot-svg";
-import { Legend } from "./stack-bar";
-import { useWidth } from "./use-width";
-import { useVars } from "./vars";
+import { type Range, readoutTime, type Unit } from "./format";
+import { nearest, useHoverSync } from "./hover-sync";
+import { MetricPlot } from "./metric-plot";
+import { readouts } from "./metric-values";
 
 export type { ChartDeploy, ChartSeries } from "./draw";
 
-const ChartHead = ({
-  title,
-  value,
-  sub,
-  plot,
-  bare
-}: {
-  title: string;
-  value?: React.ReactNode;
-  sub?: React.ReactNode;
-  plot: Plot;
-  bare: boolean;
-}) => (
-  <div
-    className={cx(
-      "flex flex-wrap items-start justify-between gap-3",
-      !bare && "px-4 pt-3.5"
-    )}
-  >
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="text-xs font-medium text-ink-muted">{title}</span>
-      {value != null && (
-        <span className="text-lg/6 font-semibold">{value}</span>
-      )}
-      {sub != null && <span className="text-xs text-ink-muted">{sub}</span>}
-    </div>
-    {plot.drawn.length > 1 && (
-      <Legend
-        items={plot.drawn.map((s) => ({
-          label: s.label,
-          tone: s.tone,
-          dash: s.dash
-        }))}
-      />
-    )}
-  </div>
-);
+// The hovered time, and the deploy that lands on it.
+const when = (plot: Plot, t: number, range: Range) => {
+  const gap = (plot.times[1] ?? 0) - (plot.times[0] ?? 0);
+  const deploy = plot.marks.find((m) => Math.abs(m.t - t) <= gap / 2);
+  return `${readoutTime(t, range)}${deploy ? ` · ${deploy.label}` : ""}`;
+};
 
 export const Chart = ({
   title,
   value,
-  sub,
+  legend: idleLegend,
   kind,
   series,
   deploys = NO_DEPLOYS,
   unit,
   max,
   limit,
-  height = 140,
+  height = 150,
   bare = false,
   range,
   from,
-  to
+  to,
+  head,
+  suffix = "",
+  peers = false,
+  focus
 }: {
   title: string;
-  value?: React.ReactNode;
-  sub?: React.ReactNode;
+  // Off the hover: the title's value and legend values, in place of the newest.
+  value?: string;
+  legend?: Record<string, string>;
   kind: ChartKind;
-  // Up to 4; any past that are left out.
+  // Up to 4, or every one with focus; any past that are left out.
   series: readonly ChartSeries[];
   deploys?: readonly ChartDeploy[];
   unit?: Unit;
@@ -89,10 +60,17 @@ export const Chart = ({
   range: Range;
   from?: number | string;
   to?: number | string;
+  // The series the title's value reads; the first if not given.
+  head?: string;
+  suffix?: string;
+  // Series are servers or services: the title keeps value on the hover.
+  peers?: boolean;
+  // Series are replicas: the one picked, or null for none.
+  focus?: string | null;
 }) => {
   const shownUnit: Unit =
     unit ?? (isUnit(series[0]?.unit) ? series[0].unit : "count");
-  const H = height;
+  const many = focus !== undefined;
   const plot = useMemo(
     () =>
       draw({
@@ -102,80 +80,72 @@ export const Chart = ({
         unit: shownUnit,
         max,
         limit,
-        height: H,
+        height,
         range,
         from,
         to,
-        now: Date.now()
+        now: Date.now(),
+        cap: many ? series.length : 4
       }),
-    [kind, series, deploys, shownUnit, max, limit, H, range, from, to]
+    [
+      kind,
+      series,
+      deploys,
+      shownUnit,
+      max,
+      limit,
+      height,
+      range,
+      from,
+      to,
+      many
+    ]
   );
-
-  const frame = useVars<HTMLDivElement>({
-    "--chart-h": `${H}px`,
-    "--limit": plot.limitTop
+  const t = nearest(plot.times, useHoverSync().t);
+  const read = readouts(plot, t, {
+    kind,
+    unit: shownUnit,
+    head,
+    suffix,
+    idle: { value, legend: idleLegend },
+    peers,
+    focus
   });
-  const [area, px] = useWidth<HTMLDivElement>();
-  const tags = useMemo(() => layTags(plot.marks, px), [plot.marks, px]);
-
   return (
-    <div
+    <section
       className={cx(
-        "flex min-w-0 flex-col",
-        !bare && "rounded-card border border-line bg-canvas"
+        "flex min-w-0 flex-col gap-2.5",
+        !bare && "rounded-card border border-line bg-canvas px-4 pt-3.5 pb-3"
       )}
+      aria-label={title}
     >
-      <ChartHead
-        title={title}
-        value={value}
-        sub={sub}
-        plot={plot}
-        bare={bare}
-      />
-      <div className={bare ? "pt-3" : "px-4 pt-4 pb-3.5"}>
-        <div ref={frame} className="relative pr-14.5">
-          <div ref={area} className="relative">
-            <PlotSvg plot={plot} height={H} title={title} range={range} />
-            <HoverLayer
-              plot={plot}
-              height={H}
-              range={range}
-              unit={shownUnit}
-              title={title}
-            />
-            {tags.map((tag) => (
-              <DeployTag key={tag.key} tag={tag} />
-            ))}
-            {limit && (
-              <span className="absolute top-(--limit) left-1 -translate-y-full text-2xs text-ink-muted">
-                {limit.label}
-              </span>
-            )}
-            {plot.empty && (
-              <p className="absolute inset-0 flex items-center justify-center text-xs text-ink-muted">
-                No data in this range.
-              </p>
-            )}
-          </div>
-          <div className="pointer-events-none absolute top-0 right-0 flex h-(--chart-h) w-13 flex-col justify-between text-end text-2xs text-ink-muted">
-            {plot.ticks.map((tick, i) => (
-              <span
-                // biome-ignore lint/suspicious/noArrayIndexKey: the ticks are top, half and zero
-                key={i}
-                className="leading-none whitespace-nowrap"
-              >
-                {tick}
-              </span>
-            ))}
-          </div>
-          <div className="flex justify-between pt-1.5 text-2xs/5 text-ink-muted">
-            {plot.xs.map((label, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: five evenly spaced times
-              <span key={i}>{label}</span>
-            ))}
-          </div>
-        </div>
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="truncate text-sm font-semibold">
+          {title}
+          {t != null && (
+            <span className="ms-2 text-xs font-normal text-ink-muted">
+              {when(plot, t, range)}
+            </span>
+          )}
+        </h2>
+        <span className="text-sm font-medium whitespace-nowrap">
+          {read.value}
+        </span>
       </div>
-    </div>
+      <div className="grid grid-cols-[auto_1fr] gap-x-2">
+        <Ticks ticks={plot.ticks} height={height} />
+        <MetricPlot
+          plot={plot}
+          height={height}
+          title={title}
+          range={range}
+          focus={focus}
+          limit={limit?.label}
+          t={t}
+        />
+        <XLabels xs={plot.xs} />
+      </div>
+      <ChartLegend rows={read.legend} />
+    </section>
   );
 };

@@ -6,17 +6,14 @@ import {
   type HistorySeries,
   type HistorySummary,
   latencySeries,
-  latest,
   lineOf,
   mean,
-  peak,
   statusSeries,
-  tileOf,
-  values
+  tileOf
 } from "@/components/charts/history";
 import { ChartGrid } from "@/components/charts/stat-tile";
+import { counts } from "@/components/service/metric-series";
 import { averagePerMinute, windowOf } from "@/components/service/window";
-import { pluralize } from "@/lib/text";
 import { fleetNow } from "./figures";
 import { useFleetHour } from "./fleet-now";
 
@@ -42,58 +39,39 @@ export const FleetCharts = ({
     () => (byServer?.series ?? []).filter((s) => s.group !== "other"),
     [byServer]
   );
-  const more = (byServer?.series ?? []).length > servers.length;
   const busiest = useMemo(() => servers.slice(0, 3), [servers]);
-  const busiestPeak = peak(busiest[0]?.points);
   const fleetCpu = mean(lineOf(series, "cpu_percent")?.points);
 
   const memory = lineOf(series, "memory");
   const memorySeries = useMemo(
-    (): ChartSeries[] => (memory ? [{ ...memory, tone: "3" }] : NONE),
+    (): ChartSeries[] => (memory ? [{ ...memory, tone: "green" }] : NONE),
     [memory]
   );
   const now = fleetNow(useFleetHour())?.memory;
   const total = now?.total;
   const limit = useMemo(
-    () =>
-      total != null
-        ? {
-            value: total * 0.9,
-            label: `${formatValue(total * 0.9, "bytes")}, 90% of capacity`
-          }
-        : undefined,
+    () => (total != null ? { value: total * 0.9, label: "90%" } : undefined),
     [total]
   );
-  // Now may be above every step: steps are averages.
-  const memPeak = values(memory?.points).length
-    ? Math.max(...values(memory?.points), now?.used ?? 0)
-    : null;
-
   const p95 = tileOf(summary, "p95")?.value;
-  const p50 = latest(lineOf(series, "p50")?.points);
-  const p99 = latest(lineOf(series, "p99")?.points);
   const latency = useMemo(() => latencySeries(series), [series]);
-  const on = servers.length ? ` on ${pluralize(servers.length, "server")}` : "";
 
   return (
     <ChartGrid label="Fleet charts" pairs>
       <Chart
-        title="Requests across all services"
-        value={`${formatValue(requests ? averagePerMinute(countOf(requests.points, series.step), windowOf(range, series)) : null, "count")} req/min`}
-        sub="2xx/3xx, 4xx and 5xx per minute, every service"
+        title="Requests"
+        value={`${formatValue(requests ? averagePerMinute(countOf(requests.points, series.step), windowOf(range, series)) : null, "req/min")} avg`}
+        legend={counts(series).legend}
         kind="bars"
         unit="req/min"
         series={statuses}
         {...at}
       />
       <Chart
-        title="Response time, all services"
+        title="Response time"
         value={p95 != null ? `${formatValue(p95, "ms")} p95` : undefined}
-        sub={
-          p50 != null && p99 != null
-            ? `latest p50 ${formatValue(p50, "ms")} · p99 ${formatValue(p99, "ms")}`
-            : undefined
-        }
+        head={latency.find((s) => s.label === "p95")?.key}
+        suffix=" p95"
         kind="line"
         unit="ms"
         series={latency}
@@ -106,11 +84,7 @@ export const FleetCharts = ({
             ? `${formatValue(fleetCpu, "percent")} fleet`
             : undefined
         }
-        sub={
-          busiest[0] && busiestPeak != null
-            ? `${servers.length > 3 ? `busiest three of ${servers.length}${more ? "+" : ""} servers` : pluralize(servers.length, "server")} · ${busiest[0].label} peaks at ${formatValue(busiestPeak, "percent")}`
-            : undefined
-        }
+        peers
         kind="line"
         unit="percent"
         max={100}
@@ -118,11 +92,10 @@ export const FleetCharts = ({
         {...at}
       />
       <Chart
-        title="Memory, all servers"
-        value={now ? formatValue(now.used, "bytes") : undefined}
-        sub={
+        title="Memory"
+        value={
           now
-            ? `of ${formatValue(now.total, "bytes")}${on}${memPeak != null ? ` · peak ${formatValue(memPeak, "bytes")}` : ""}`
+            ? `${formatValue(now.used, "bytes")} of ${formatValue(now.total, "bytes")}`
             : undefined
         }
         kind="area"

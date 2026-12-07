@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { Chart, type ChartSeries } from "@/components/charts/chart";
 import { formatValue, type Range } from "@/components/charts/format";
 import {
+  as,
   change,
   type HistorySeries,
   type HistoryTile,
@@ -55,41 +56,17 @@ export const HostTiles = ({ id, range }: { id: string; range: Range }) => {
               label="CPU"
               value={formatValue(h.cpuPercent, "percent")}
               delta={change(cpu)}
-              spark={h.cpuLine?.points}
-              note={
-                h.cores != null && h.coresUsed != null
-                  ? `${h.coresUsed.toFixed(1)} of ≈${h.cores} cores · change: average vs. previous ${range}`
-                  : `change: average vs. previous ${range}`
-              }
             />
             <StatTile
               label="Memory"
               value={formatValue(h.memory, "bytes")}
               delta={change(memory)}
-              spark={lineOf(series, "memory_percent")?.points}
-              tone="3"
-              note={
-                h.memoryPercent != null && h.memoryTotal != null
-                  ? `${Math.round(h.memoryPercent)}% of ≈${formatValue(h.memoryTotal, "bytes")}`
-                  : undefined
-              }
             />
             <StatTile
               label="Load"
               value={h.load != null ? h.load.toFixed(2) : <NoValue />}
-              spark={lineOf(series, "load1")?.points}
-              tone="2"
-              note={h.cores != null ? `1 min · ≈${h.cores} cores` : "1 min"}
             />
-            <StatTile
-              label="Disk"
-              value={formatValue(h.disk, "bytes")}
-              spark={
-                h.disk == null ? undefined : lineOf(series, "disk_used")?.points
-              }
-              tone="3"
-              note="Used"
-            />
+            <StatTile label="Disk" value={formatValue(h.disk, "bytes")} />
             <StatTile
               label="Network"
               value={
@@ -99,8 +76,6 @@ export const HostTiles = ({ id, range }: { id: string; range: Range }) => {
                   <NoValue />
                 )
               }
-              spark={lineOf(series, "network_tx")?.points}
-              note={`${formatValue(tx, "bytes/s")} out · ${formatValue(rx, "bytes/s")} in`}
             />
           </StatGrid>
         );
@@ -118,20 +93,24 @@ export const HostCharts = ({ id, range }: { id: string; range: Range }) => {
   );
 };
 
+// One green line, or green and blue for a pair.
 const useHostLines = (series: HistorySeries) => {
   return useMemo(() => {
-    const pick = (...metrics: string[]): ChartSeries[] =>
-      metrics.flatMap((m) => {
-        const line = lineOf(series, m);
-        return line ? [line] : [];
-      });
+    const one = (metric: string, label: string) =>
+      as(lineOf(series, metric), label, "green");
     return {
-      cpu: pick("cpu_percent"),
-      memory: pick("memory").map((l) => ({ ...l, tone: "3" as const })),
-      load: pick("load1"),
-      io: pick("disk_write", "disk_read"),
-      network: pick("network_tx", "network_rx"),
-      disk: pick("disk_used").map((l) => ({ ...l, tone: "2" as const }))
+      cpu: one("cpu_percent", "CPU"),
+      memory: one("memory", "Memory"),
+      load: one("load1", "Load"),
+      io: [
+        ...as(lineOf(series, "disk_write"), "Write", "green"),
+        ...as(lineOf(series, "disk_read"), "Read", "blue")
+      ],
+      network: [
+        ...as(lineOf(series, "network_tx"), "Out", "green"),
+        ...as(lineOf(series, "network_rx"), "In", "blue")
+      ],
+      disk: one("disk_used", "Disk")
     };
   }, [series]);
 };
@@ -150,7 +129,7 @@ const HostChartGrid = ({
       h.memoryTotal != null
         ? {
             value: h.memoryTotal,
-            label: `≈${formatValue(h.memoryTotal, "bytes")} total`
+            label: "Total"
           }
         : undefined,
     [h.memoryTotal]
@@ -165,11 +144,6 @@ const HostChartGrid = ({
       <Chart
         title="CPU"
         value={formatValue(h.cpuPercent, "percent")}
-        sub={
-          h.cores != null && h.coresUsed != null
-            ? `${h.coresUsed.toFixed(1)} of ≈${h.cores} cores`
-            : undefined
-        }
         kind="area"
         unit="percent"
         max={100}
@@ -179,11 +153,6 @@ const HostChartGrid = ({
       <Chart
         title="Memory"
         value={formatValue(h.memory, "bytes")}
-        sub={
-          h.memoryTotal != null
-            ? `of ≈${formatValue(h.memoryTotal, "bytes")}`
-            : undefined
-        }
         kind="area"
         unit="bytes"
         limit={memoryLimit}
@@ -193,16 +162,13 @@ const HostChartGrid = ({
       <Chart
         title="Load"
         value={h.load != null ? h.load.toFixed(2) : undefined}
-        sub={h.cores != null ? `1 min · ≈${h.cores} cores` : "1 min"}
         kind="line"
         unit="load"
         series={lines.load}
         {...shared}
       />
       <Chart
-        title="Container disk I/O"
-        value={`${formatValue(latest(lineOf(series, "disk_write")?.points), "bytes/s")} write`}
-        sub={`${formatValue(latest(lineOf(series, "disk_read")?.points), "bytes/s")} read`}
+        title="Disk I/O"
         kind="line"
         unit="bytes/s"
         series={lines.io}
@@ -210,8 +176,6 @@ const HostChartGrid = ({
       />
       <Chart
         title="Network"
-        value={`${formatValue(latest(lineOf(series, "network_tx")?.points), "bytes/s")} out`}
-        sub={`${formatValue(latest(lineOf(series, "network_rx")?.points), "bytes/s")} in`}
         kind="line"
         unit="bytes/s"
         series={lines.network}

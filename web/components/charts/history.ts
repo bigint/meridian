@@ -48,7 +48,7 @@ export const change = (tile: HistoryTile | undefined): Delta | undefined =>
     relative: !ABSOLUTE.has(tile.unit)
   });
 
-export const values = (points: readonly HistoryPoint[] | undefined) =>
+const values = (points: readonly HistoryPoint[] | undefined) =>
   (points ?? [])
     .map((p) => p[1])
     .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
@@ -60,11 +60,6 @@ export const mean = (points: readonly HistoryPoint[] | undefined) => {
 
 export const latest = (points: readonly HistoryPoint[] | undefined) =>
   values(points).at(-1) ?? null;
-
-export const peak = (points: readonly HistoryPoint[] | undefined) => {
-  const v = values(points);
-  return v.length ? Math.max(...v) : null;
-};
 
 // Rate a minute times the minutes each step ran; the newest step is still running.
 export const countOf = (
@@ -103,14 +98,14 @@ export const statusSeries = (data: HistorySeries): ChartSeries[] => {
     v == null ? null : Math.max(0, v - (four.get(t) ?? 0) - (five.get(t) ?? 0))
   ]);
   return [
-    { key: "ok", label: "2xx/3xx", tone: "ok", points: rest },
+    { key: "ok", label: "2xx/3xx", tone: "green", points: rest },
     ...as(e4, "4xx", "warn"),
     ...as(e5, "5xx", "bad")
   ];
 };
 
 export const latencySeries = (data: HistorySeries): ChartSeries[] => [
-  ...as(lineOf(data, "p50"), "p50", "2"),
-  ...as(lineOf(data, "p95"), "p95", "1"),
-  ...as(lineOf(data, "p99"), "p99", "3", true)
+  ...as(lineOf(data, "p50"), "p50", "green"),
+  ...as(lineOf(data, "p95"), "p95", "warn"),
+  ...as(lineOf(data, "p99"), "p99", "bad")
 ];

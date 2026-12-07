@@ -1,136 +1,104 @@
 import { useQuery } from "@tanstack/react-query";
-import { formatValue, RANGE_NOTE } from "@/components/charts/format";
+import { useState } from "react";
+import { RANGE_WORDS } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
-import { ChartGrid } from "@/components/charts/stat-tile";
 import { SummaryTiles } from "@/components/charts/summary-tiles";
 import { Spinner, settled } from "@/components/pending";
-import { Card, CardHeader } from "@/components/ui/card";
-import { dotClass } from "@/components/ui/status";
+import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { queries } from "@/lib/api/queries";
-import { DiskChart, MetricCharts, ReplicaCharts } from "./metric-charts";
+import { MetricCharts } from "./metric-charts";
 import { METRICS } from "./metric-series";
-import { StatusCodes } from "./status-codes";
-import { type Window, WindowNote, windowOf } from "./window";
+import { ReplicaChips } from "./replica-chips";
+import { WindowNote, windowOf } from "./window";
 
-const Panel = ({
-  title,
-  meta,
-  window,
-  children
-}: {
-  title: string;
-  meta?: React.ReactNode;
-  window?: Window;
-  children: React.ReactNode;
-}) => {
-  return (
-    <Card as="section" className="flex min-w-0 flex-col" aria-label={title}>
-      <CardHeader title={title}>
-        {meta && (
-          <span className="text-xs font-normal text-ink-muted">{meta}</span>
-        )}
-      </CardHeader>
-      {children}
-      {window && (
-        <WindowNote
-          window={window}
-          className="border-t border-line px-4 py-2.5"
-        />
-      )}
-    </Card>
-  );
-};
+const capital = (words: string) =>
+  words.charAt(0).toUpperCase() + words.slice(1);
 
 export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
   const [range, setRange] = useRange("24h");
+  const [split, setSplit] = useState(false);
+  const [pinned, setPinned] = useState<string | null>(null);
+  const [peek, setPeek] = useState<string | null>(null);
   const scope = { scope: "service" as const, id: serviceId, range };
-  const summary = useQuery(queries.historySummary(scope));
   const series = useQuery(
     queries.historySeries({ ...scope, metrics: METRICS })
   );
-  const replicas = useQuery(
-    queries.historySeries({
+  const replicas = useQuery({
+    ...queries.historySeries({
       ...scope,
       metrics: "cpu,memory,network_tx",
       by: "replica"
-    })
+    }),
+    enabled: split
+  });
+  const summary = useQuery(queries.historySummary(scope));
+  const whole = settled(
+    split ? [series, summary, replicas] : [series, summary]
   );
-  const statuses = useQuery(
-    queries.historyTop({ ...scope, by: "status", limit: 50 })
-  );
-  const statusWindow = windowOf(range, statuses.data);
-  const whole = settled([summary, series, replicas, statuses]);
+  const focus = split ? (peek ?? pinned) : undefined;
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-3">
-        <RangePicker value={range} onChange={setRange} />
-        <span className="text-xs text-ink-muted">{RANGE_NOTE[range]}</span>
-        <span className="ms-auto inline-flex items-center gap-2 text-xs text-ink-muted">
-          <span className={dotClass("accent")} aria-hidden="true" />
-          Deploys marked on every chart
-        </span>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <RangePicker value={range} onChange={setRange} />
+          <span className="text-xs text-ink-muted">
+            {capital(RANGE_WORDS[range])}
+          </span>
+          <div className="ms-auto">
+            <Segmented role="group" aria-label="Show">
+              {(["Sum", "Replicas"] as const).map((label) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={split === (label === "Replicas")}
+                  onClick={() => setSplit(label === "Replicas")}
+                  className={segmentClass()}
+                >
+                  {label}
+                </button>
+              ))}
+            </Segmented>
+          </div>
+        </div>
+        {whole && (
+          <HistoryState query={summary}>
+            {(data) => (
+              <SummaryTiles
+                summary={data}
+                window={windowOf(range, data)}
+                label="Service summary"
+              />
+            )}
+          </HistoryState>
+        )}
+        {split && replicas.data && (
+          <ReplicaChips
+            data={replicas.data}
+            pinned={pinned}
+            focus={focus ?? null}
+            onPin={setPinned}
+            onPeek={setPeek}
+          />
+        )}
       </div>
       {!whole ? (
         <Spinner />
       ) : (
-        <>
-          <HistoryState query={summary}>
-            {(data) => {
-              const window = windowOf(range, data);
-              return (
-                <div className="flex flex-col gap-2">
-                  <SummaryTiles
-                    summary={data}
-                    window={window}
-                    label="Summary"
-                  />
-                  <WindowNote window={window} />
-                </div>
-              );
-            }}
-          </HistoryState>
-          <HistoryState query={series}>
-            {(data) => (
-              <MetricCharts data={data} summary={summary.data} range={range} />
-            )}
-          </HistoryState>
-          <div className="flex flex-col gap-2">
-            <ChartGrid label="Disk and replicas">
-              <HistoryState query={series}>
-                {(data) => <DiskChart data={data} range={range} />}
-              </HistoryState>
-              <HistoryState query={replicas}>
-                {(data) => <ReplicaCharts data={data} range={range} />}
-              </HistoryState>
-            </ChartGrid>
-            {replicas.data && (
-              <WindowNote window={windowOf(range, replicas.data)} />
-            )}
-          </div>
-          <ChartGrid label="Requests">
-            <Panel
-              title="Status codes"
-              meta={
-                statuses.data
-                  ? `${formatValue(
-                      statuses.data.rows.reduce(
-                        (sum, r) => sum + r.requests,
-                        0
-                      ),
-                      "count"
-                    )} requests · ${statusWindow.label}`
-                  : undefined
-              }
-              window={statusWindow}
-            >
-              <HistoryState query={statuses}>
-                {(data) => <StatusCodes rows={data.rows} />}
-              </HistoryState>
-            </Panel>
-          </ChartGrid>
-        </>
+        <HistoryState query={series}>
+          {(data) => (
+            <div className="flex flex-col gap-2">
+              <MetricCharts
+                data={data}
+                replicas={split ? replicas.data : undefined}
+                focus={focus}
+                range={range}
+              />
+              <WindowNote window={windowOf(range, data)} />
+            </div>
+          )}
+        </HistoryState>
       )}
     </>
   );

@@ -672,19 +672,18 @@
 
 /* ── Chart kit (components/charts/) ────────────────────────────────────── */
 
-/* The chart hues: the accent first, then three borrowed from the log tones.
-   Charts, sparklines, meters and stacked bars only. Axis ticks and deploy
-   tags are 11px, the range picker's buttons 13px. */
+/* The chart hues. Charts, sparklines, meters and stacked bars only. Axis
+   ticks and deploy tags are 11px, the range picker's buttons 13px. */
 @theme {
-  --color-chart-1: light-dark(var(--color-zinc-700), var(--color-zinc-300));
-  --color-chart-2: light-dark(var(--color-teal-600), var(--color-teal-400));
-  /* Clear of the state colours (ok green, warn amber, bad red, info sky), so
-     an ordinary series never reads as a warning. */
-  --color-chart-3: light-dark(
-    var(--color-fuchsia-600),
-    var(--color-fuchsia-400)
-  );
-  --color-chart-4: light-dark(var(--color-lime-700), var(--color-lime-400));
+  /* Green first, then blue, teal and violet, in that order: one series is
+     green, a pair is green and blue, peers (servers, services, replicas)
+     take them in turn. Warn and bad are only for 4xx, 5xx and slow. */
+  --color-chart-1: var(--color-green-600);
+  --color-chart-2: light-dark(var(--color-blue-600), var(--color-blue-500));
+  --color-chart-3: var(--color-teal-600);
+  --color-chart-4: light-dark(var(--color-violet-600), var(--color-violet-500));
+  --color-chart-green: var(--color-chart-1);
+  --color-chart-blue: var(--color-chart-2);
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
   --text-control: 0.8125rem;
@@ -730,6 +729,10 @@
   }
   [data-chart="line"][data-dash] {
     stroke-dasharray: 4 3;
+  }
+  /* One of many replicas: thin, so the one picked stands out. */
+  [data-chart="line"][data-thin] {
+    stroke-width: 1.25;
   }
   [data-chart="area"] {
     fill: currentColor;

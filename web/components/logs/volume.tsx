@@ -5,7 +5,11 @@ import {
   type ChartDeploy,
   type ChartSeries
 } from "@/components/charts/chart";
-import type { ChartTone, Range } from "@/components/charts/format";
+import {
+  type ChartTone,
+  formatValue,
+  type Range
+} from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import type { Filters } from "@/components/explorer/filters";
 import { type QueryResult, queries } from "@/lib/api/queries";
@@ -91,17 +95,17 @@ export const LogVolume = ({
               typeof d.at === "number" ? d.at : Date.parse(d.at) / 1000;
             return at >= result.from && at <= result.to;
           });
-          const sub = [
-            pluralize(totals.error ?? 0, "error"),
-            pluralize(totals.warn ?? 0, "warning"),
-            ...inRange.map((d) => `deploy ${d.label} marked`)
-          ].join(" · ");
           const range: Range = "1h";
           return (
             <Chart
-              title="Log lines per minute"
-              value={`${pluralize(all, "line")} in the last hour`}
-              sub={sub}
+              title="Log lines"
+              value={pluralize(all, "line")}
+              legend={Object.fromEntries(
+                Object.entries(totals).map(([k, n]) => [
+                  k,
+                  formatValue(n, "count")
+                ])
+              )}
               kind="bars"
               unit="count"
               series={series}

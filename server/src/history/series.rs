@@ -39,7 +39,7 @@ SELECT $group AS tg, intDiv(toInt64(toUnixTimestamp(ts)), {sub:Int64}) AS m, $en
 FROM $table
 WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
 GROUP BY tg, m, e)
-GROUP BY tg ORDER BY sum(x) DESC, tg LIMIT 10)";
+GROUP BY tg ORDER BY max(m) DESC, sum(x) DESC, tg LIMIT 10)";
 
 const TOP_REQUEST_GROUPS: &str = "$group IN (SELECT $group FROM $table
 WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter

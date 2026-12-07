@@ -1,9 +1,5 @@
-import {
-  averagePerMinute,
-  avgNote,
-  type Window
-} from "@/components/service/window";
-import { type ChartTone, errorTone, formatValue } from "./format";
+import { averagePerMinute, type Window } from "@/components/service/window";
+import { formatValue } from "./format";
 import {
   change,
   type HistorySummary,
@@ -32,12 +28,27 @@ const LABELS: Record<Key, string> = {
   egress: "Egress"
 };
 
-const TONES: Record<Exclude<Key, "error_rate">, ChartTone> = {
-  requests: "1",
-  p95: "2",
-  cpu: "1",
-  memory: "3",
-  egress: "2"
+// Each tile's figures.
+const summaryRows = (
+  summary: HistorySummary,
+  window: Window,
+  keys: Key[] = KEYS
+) => {
+  return keys.flatMap((key) => {
+    const tile = tileOf(summary, key);
+    if (!tile) return [];
+    return [
+      {
+        key,
+        label: LABELS[key],
+        value:
+          key === "requests"
+            ? formatValue(averagePerMinute(tile.value, window), "req/min")
+            : formatValue(tile.value, tile.unit),
+        delta: change(tile)
+      }
+    ];
+  });
 };
 
 export const SummaryTiles = ({
@@ -53,51 +64,16 @@ export const SummaryTiles = ({
   label: string;
   children?: React.ReactNode;
 }) => {
-  const requests = tileOf(summary, "requests");
-  const prior = window.shortened
-    ? window.label.replace(/^last /, "")
-    : window.label;
-  const before = (tile: HistoryTile) =>
-    `${formatValue(tile.previous, tile.unit)} the ${prior} before`;
-  const note = (tile: HistoryTile): string | undefined => {
-    switch (tile.key) {
-      case "requests":
-        return avgNote(tile.value, window);
-      case "error_rate":
-        return requests?.value != null && tile.value != null
-          ? `${formatValue(Math.round((requests.value * tile.value) / 100), "count")} 5xx responses`
-          : undefined;
-      case "p95":
-        return before(tile);
-      // CPU and memory are means over the range; the charts read now.
-      case "cpu":
-      case "memory":
-        return `avg over the ${window.label} · ${before(tile)}`;
-      case "egress":
-        return "sent to clients";
-    }
-  };
   return (
     <StatGrid label={label}>
-      {keys.map((key) => {
-        const tile = tileOf(summary, key);
-        if (!tile) return null;
-        return (
-          <StatTile
-            key={key}
-            label={LABELS[key]}
-            value={
-              key === "requests"
-                ? formatValue(averagePerMinute(tile.value, window), "req/min")
-                : formatValue(tile.value, tile.unit)
-            }
-            delta={change(tile)}
-            spark={tile.spark}
-            tone={key === "error_rate" ? errorTone(tile.value) : TONES[key]}
-            note={note(tile)}
-          />
-        );
-      })}
+      {summaryRows(summary, window, keys).map((row) => (
+        <StatTile
+          key={row.key}
+          label={row.label}
+          value={row.value}
+          delta={row.delta}
+        />
+      ))}
       {children}
     </StatGrid>
   );

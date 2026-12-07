@@ -1,7 +1,6 @@
 import { Children, Fragment, isValidElement } from "react";
 import { cx } from "@/lib/cx";
-import type { ChartTone, Delta, DeltaTone } from "./format";
-import { Sparkline, type SparkPoint } from "./sparkline";
+import type { Delta, DeltaTone } from "./format";
 
 const deltaTone: Record<DeltaTone, string> = {
   good: "text-ok",
@@ -9,38 +8,32 @@ const deltaTone: Record<DeltaTone, string> = {
   flat: "text-ink-muted"
 };
 
+// One figure in a StatGrid strip: label, value, and its change.
 export const StatTile = ({
   label,
   value,
-  delta,
-  spark,
-  note,
-  tone = "1",
-  children
+  delta
 }: {
   label: string;
   value: React.ReactNode;
   delta?: Delta;
-  spark?: readonly SparkPoint[];
-  note?: React.ReactNode;
-  tone?: ChartTone;
-  children?: React.ReactNode;
 }) => {
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a tile of figures, not form controls, so not a fieldset
+    // biome-ignore lint/a11y/useSemanticElements: a figure, not form controls, so not a fieldset
     <div
-      className="flex min-w-0 flex-col gap-1.5 rounded-card border border-line bg-canvas px-4 pt-3.5 pb-3"
+      className="flex min-w-0 flex-col gap-0.5 bg-canvas px-4 py-2.5"
       role="group"
       aria-label={label}
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="min-w-0 truncate text-xs font-medium text-ink-muted">
-          {label}
+      <span className="truncate text-xs text-ink-muted">{label}</span>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <span className="text-base/6 font-semibold whitespace-nowrap">
+          {value}
         </span>
         {delta && (
           <span
             className={cx(
-              "shrink-0 text-xs font-medium whitespace-nowrap",
+              "text-xs font-medium whitespace-nowrap",
               deltaTone[delta.tone]
             )}
           >
@@ -48,20 +41,18 @@ export const StatTile = ({
           </span>
         )}
       </div>
-      <div className="text-2xl/8 font-semibold tracking-tight">{value}</div>
-      {children ?? (spark && <Sparkline points={spark} tone={tone} />)}
-      {note && <span className="text-xs text-ink-muted">{note}</span>}
     </div>
   );
 };
 
-// Rows of even length: six read 3 + 3 or six across, never 5 + 1.
+// Even rows: six read 3 + 3 or six across, never 5 + 1.
 const statColumns: Record<number, string> = {
   1: "grid-cols-1",
-  2: "grid-cols-1 @sm:grid-cols-2",
-  3: "grid-cols-1 @xl:grid-cols-3",
-  4: "grid-cols-1 @sm:grid-cols-2 @3xl:grid-cols-4",
-  6: "grid-cols-1 @sm:grid-cols-2 @xl:grid-cols-3 @6xl:grid-cols-6"
+  2: "grid-cols-2",
+  3: "grid-cols-1 @md:grid-cols-3",
+  4: "grid-cols-2 @3xl:grid-cols-4",
+  5: "grid-cols-1 @3xl:grid-cols-5",
+  6: "grid-cols-2 @xl:grid-cols-3 @5xl:grid-cols-6"
 };
 
 // Counts into fragments: a page may pass some of its tiles in one.
@@ -88,7 +79,10 @@ export const StatGrid = ({
   return (
     <section className="@container" aria-label={label}>
       <div
-        className={cx("grid gap-3", statColumns[count] ?? "grid-cols-stats")}
+        className={cx(
+          "grid gap-px overflow-hidden rounded-card border border-line bg-line",
+          statColumns[count] ?? "grid-cols-stats"
+        )}
       >
         {children}
       </div>

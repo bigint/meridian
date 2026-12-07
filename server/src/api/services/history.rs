@@ -88,7 +88,7 @@ pub(super) async fn get_build_log(
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Json<BuildLog>, ApiError> {
     let mut conn = state.store.read().acquire().await?;
-    let (d, log) = deployments::with_build_log(&mut *conn, id)
+    let (d, log) = deployments::with_build_log(&mut conn, id)
         .await?
         .ok_or_else(|| ApiError::not_found("deployment"))?;
     Ok(Json(BuildLog {

@@ -8,12 +8,12 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use futures_util::StreamExt as _;
-use meridian_proto::build::{MAX_BUILD_LOG_BYTES, MAX_LOG_POST};
+use meridian_proto::build::MAX_LOG_POST;
 use sqlx::PgConnection;
 
 use super::{Builder, claimed, refuse, without_nul};
 use crate::api::{ApiError, AppState};
-use crate::deployments::Status;
+use crate::deployments::{Status, build_log};
 use crate::store;
 
 /// A builder posts every second, but a quiet build only fails after minutes.
@@ -86,27 +86,8 @@ pub(super) async fn log(
     }
 
     let mut tx = state.store.write().await?;
-    // The whole log comes back only when it is past what is kept.
-    let appended = sqlx::query_scalar::<_, Option<String>>(
-        "UPDATE deployments SET build_log = build_log || $1, heard_at = $2
-         WHERE id = $3 AND status = 'building'
-         RETURNING CASE WHEN octet_length(build_log) > $4 THEN build_log END",
-    )
-    .bind(text.as_ref())
-    .bind(now)
-    .bind(d.id)
-    .bind(i64::try_from(MAX_BUILD_LOG_BYTES).unwrap_or(i64::MAX))
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(too_long) = appended else {
+    if !build_log::post(&mut tx, d.id, &text, now).await? {
         return Ok(stopped(status(&mut tx, d.id).await?));
-    };
-    if let Some(full) = too_long {
-        sqlx::query("UPDATE deployments SET build_log = $1, build_log_cut = true WHERE id = $2")
-            .bind(tail(&full, MAX_BUILD_LOG_BYTES))
-            .bind(d.id)
-            .execute(&mut *tx)
-            .await?;
     }
     tx.commit().await?;
     state.live.build_log(d.id, &text);
@@ -122,21 +103,4 @@ async fn status(conn: &mut PgConnection, id: Uuid) -> Result<Status, sqlx::Error
 
 fn stopped(status: Status) -> Response {
     refuse(StatusCode::CONFLICT, &format!("This build is {status}."))
-}
-
-pub fn tail(text: &str, max: usize) -> &str {
-    if text.len() <= max {
-        return text;
-    }
-    let mut start = text.len() - max;
-    let rest = &text.as_bytes()[start..];
-    if let Some(newline) = rest.iter().position(|&b| b == b'\n')
-        && newline < rest.len() - 1
-    {
-        return &text[start + newline + 1..];
-    }
-    while !text.is_char_boundary(start) {
-        start += 1;
-    }
-    &text[start..]
 }

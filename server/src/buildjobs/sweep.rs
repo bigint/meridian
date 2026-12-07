@@ -5,6 +5,7 @@ use meridian_proto::build::BUILDER_QUIET_AFTER;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
+use crate::deployments::build_log;
 use crate::store::Store;
 
 pub const STALE_AFTER: Duration = Duration::from_mins(2);
@@ -22,21 +23,20 @@ pub async fn fail_quiet_builds(
     let before = now - BUILDER_QUIET_AFTER;
     let line = format!("{QUIET}\n");
     let mut tx = store.write().await?;
-    let failed = sqlx::query(
-        "UPDATE deployments SET status = 'failed', error = $1, build_log = build_log || $2,
-           finished_at = $3
-         WHERE status = 'building' AND GREATEST(COALESCE(heard_at, started_at), $4) < $5",
+    let failed = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE deployments SET status = 'failed', error = $1, finished_at = $2
+         WHERE status = 'building' AND GREATEST(COALESCE(heard_at, started_at), $3) < $4
+         RETURNING id",
     )
     .bind(QUIET)
-    .bind(&line)
     .bind(now)
     .bind(up)
     .bind(before)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    .fetch_all(&mut *tx)
+    .await?;
+    build_log::append(&mut tx, &failed, &line).await?;
     tx.commit().await?;
-    Ok(failed)
+    Ok(failed.len() as u64)
 }
 
 /// A builder still pulling or cloning keeps its build; runs at start, before any quiet build can fail.
@@ -45,7 +45,7 @@ pub async fn requeue_stale(store: &Store, now: OffsetDateTime) -> Result<u64, sq
     let mut tx = store.write().await?;
     let stale = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM deployments
-         WHERE status = 'building' AND started_at < $1 AND build_log = ''
+         WHERE status = 'building' AND started_at < $1 AND build_log_bytes = 0
            AND (heard_at IS NULL OR heard_at < $1)",
     )
     .bind(before)
@@ -63,18 +63,17 @@ pub(super) async fn let_go(
     now: OffsetDateTime,
 ) -> Result<bool, sqlx::Error> {
     let line = format!("{LEFT}\n");
-    let failed = sqlx::query(
-        "UPDATE deployments SET status = 'failed', error = $1, build_log = build_log || $2,
-           finished_at = $3
-         WHERE status = 'building' AND builder_id = $4 AND build_log != ''",
+    let failed = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE deployments SET status = 'failed', error = $1, finished_at = $2
+         WHERE status = 'building' AND builder_id = $3 AND build_log_bytes > 0
+         RETURNING id",
     )
     .bind(LEFT)
-    .bind(&line)
     .bind(now)
     .bind(builder)
-    .execute(&mut *conn)
-    .await?
-    .rows_affected();
+    .fetch_all(&mut *conn)
+    .await?;
+    build_log::append(&mut *conn, &failed, &line).await?;
     let unstarted = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM deployments WHERE status = 'building' AND builder_id = $1",
     )
@@ -82,7 +81,7 @@ pub(super) async fn let_go(
     .fetch_all(&mut *conn)
     .await?;
     give_back(conn, &unstarted, now).await?;
-    Ok(failed > 0 || !unstarted.is_empty())
+    Ok(!failed.is_empty() || !unstarted.is_empty())
 }
 
 /// One with something newer on its way or live is cancelled instead: the queue holds only a service's newest.
@@ -106,14 +105,15 @@ async fn give_back(
     .bind(now)
     .execute(&mut *conn)
     .await?;
-    let requeued = sqlx::query(
+    let requeued = sqlx::query_scalar::<_, Uuid>(
         "UPDATE deployments SET status = 'queued', started_at = NULL, builder_id = NULL,
-           build_log = '', build_log_cut = false, heard_at = NULL
-         WHERE id = ANY($1) AND status = 'building'",
+           build_log_bytes = 0, build_log_cut = false, heard_at = NULL
+         WHERE id = ANY($1) AND status = 'building'
+         RETURNING id",
     )
     .bind(ids)
-    .execute(&mut *conn)
-    .await?
-    .rows_affected();
-    Ok(requeued)
+    .fetch_all(&mut *conn)
+    .await?;
+    build_log::clear(&mut *conn, &requeued).await?;
+    Ok(requeued.len() as u64)
 }

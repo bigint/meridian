@@ -17,7 +17,7 @@ struct Migration {
     sql: &'static str,
 }
 
-const MIGRATIONS: [Migration; 3] = [
+const MIGRATIONS: [Migration; 5] = [
     Migration {
         version: 1,
         name: "0001_tables.sql",
@@ -32,6 +32,16 @@ const MIGRATIONS: [Migration; 3] = [
         version: 3,
         name: "0003_drop_build_logs.sql",
         sql: include_str!("migrations/0003_drop_build_logs.sql"),
+    },
+    Migration {
+        version: 4,
+        name: "0004_http_split.sql",
+        sql: include_str!("migrations/0004_http_split.sql"),
+    },
+    Migration {
+        version: 5,
+        name: "0005_ttl_only_drop_parts.sql",
+        sql: include_str!("migrations/0005_ttl_only_drop_parts.sql"),
     },
 ];
 

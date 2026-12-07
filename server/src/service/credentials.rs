@@ -1,5 +1,7 @@
 //! Registry credentials apply at once and sign in only to their own registry; the API never shows the password.
 
+use std::collections::HashMap;
+
 use meridian_proto::node::RegistryAuth;
 use sqlx::PgExecutor;
 use time::OffsetDateTime;
@@ -41,6 +43,52 @@ pub async fn credentials(
         .open_str(Binding::Registry { service }, &sealed)
         .map_err(|source| CredentialsError::Vault { service, source })?;
     Ok(Some(RegistryAuth { username, password }))
+}
+
+/// A service's credentials as stored, the password still sealed.
+#[derive(Debug, sqlx::FromRow)]
+pub struct Sealed {
+    service_id: Uuid,
+    registry: String,
+    username: String,
+    password: Vec<u8>,
+}
+
+impl Sealed {
+    /// `None` for an image on another registry.
+    pub fn open(
+        &self,
+        vault: &Vault,
+        image: &str,
+    ) -> Result<Option<RegistryAuth>, CredentialsError> {
+        if self.registry != registry_host(image) {
+            return Ok(None);
+        }
+        let service = self.service_id;
+        let password = vault
+            .open_str(Binding::Registry { service }, &self.password)
+            .map_err(|source| CredentialsError::Vault { service, source })?;
+        Ok(Some(RegistryAuth {
+            username: self.username.clone(),
+            password,
+        }))
+    }
+}
+
+pub async fn sealed_credentials(
+    db: impl PgExecutor<'_>,
+    services: &[Uuid],
+) -> Result<HashMap<Uuid, Sealed>, sqlx::Error> {
+    Ok(sqlx::query_as::<_, Sealed>(
+        "SELECT service_id, registry, username, password FROM registry_credentials
+           WHERE service_id = ANY($1)",
+    )
+    .bind(services)
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .map(|sealed| (sealed.service_id, sealed))
+    .collect())
 }
 
 pub async fn registry_account(

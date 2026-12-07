@@ -1,16 +1,17 @@
-use crate::clickhouse::{TABLE_CONTAINER_METRICS_1M, TABLE_HOST_METRICS_1M, TABLE_HTTP_1M};
+use crate::clickhouse::{
+    TABLE_CONTAINER_METRICS_1M, TABLE_HOST_METRICS_1M, TABLE_HTTP_1M, TABLE_HTTP_SPLIT_1M,
+};
 
 use super::{Agg, Family, Metric};
 
 impl Metric {
     pub fn agg(self, table: &str) -> Option<Agg> {
-        let rollup = matches!(
-            table,
-            TABLE_HOST_METRICS_1M | TABLE_CONTAINER_METRICS_1M | TABLE_HTTP_1M
-        );
         match Family::of(table) {
-            Family::Http => self.http_agg(rollup),
-            Family::Host | Family::Container => Some(self.metric_agg(rollup)),
+            Family::Http => self.http_agg(table),
+            Family::Host | Family::Container => Some(self.metric_agg(matches!(
+                table,
+                TABLE_HOST_METRICS_1M | TABLE_CONTAINER_METRICS_1M
+            ))),
         }
     }
 
@@ -50,63 +51,81 @@ impl Metric {
         }
     }
 
-    fn http_agg(self, rollup: bool) -> Option<Agg> {
-        let (raw, rolled, rank_raw, rank_rolled) = match self {
+    /// Each pair is the value and how it ranks groups: on `http`, on `http_1m`, then on `http_split_1m`.
+    fn http_agg(self, table: &str) -> Option<Agg> {
+        let (raw, minute, split) = match self {
             Self::Requests => (
-                "count() * 60 / {step:Int64}",
-                "sum(requests) * 60 / {step:Int64}",
-                "count()",
-                "sum(requests)",
+                ("count() * 60 / {step:Int64}", "count()"),
+                ("sum(requests) * 60 / {step:Int64}", "sum(requests)"),
+                ("sum(requests) * 60 / {step:Int64}", "sum(requests)"),
             ),
             Self::Errors4xx => (
-                "countIf(status >= 400 AND status < 500) * 60 / {step:Int64}",
-                "sum(errors_4xx) * 60 / {step:Int64}",
-                "countIf(status >= 400 AND status < 500)",
-                "sum(errors_4xx)",
+                (
+                    "countIf(status >= 400 AND status < 500) * 60 / {step:Int64}",
+                    "countIf(status >= 400 AND status < 500)",
+                ),
+                ("sum(errors_4xx) * 60 / {step:Int64}", "sum(errors_4xx)"),
+                (
+                    "sumIf(requests, status >= 400 AND status < 500) * 60 / {step:Int64}",
+                    "sumIf(requests, status >= 400 AND status < 500)",
+                ),
             ),
             Self::Errors5xx => (
-                "countIf(status >= 500) * 60 / {step:Int64}",
-                "sum(errors_5xx) * 60 / {step:Int64}",
-                "countIf(status >= 500)",
-                "sum(errors_5xx)",
+                (
+                    "countIf(status >= 500) * 60 / {step:Int64}",
+                    "countIf(status >= 500)",
+                ),
+                ("sum(errors_5xx) * 60 / {step:Int64}", "sum(errors_5xx)"),
+                (
+                    "sumIf(requests, status >= 500) * 60 / {step:Int64}",
+                    "sumIf(requests, status >= 500)",
+                ),
             ),
             Self::ErrorRate => (
-                "countIf(status >= 500) * 100 / count()",
-                "if(sum(requests) = 0, NULL, sum(errors_5xx) * 100 / sum(requests))",
-                "countIf(status >= 500)",
-                "sum(errors_5xx)",
+                (
+                    "countIf(status >= 500) * 100 / count()",
+                    "countIf(status >= 500)",
+                ),
+                (
+                    "if(sum(requests) = 0, NULL, sum(errors_5xx) * 100 / sum(requests))",
+                    "sum(errors_5xx)",
+                ),
+                (
+                    "if(sum(requests) = 0, NULL, sumIf(requests, status >= 500) * 100 / sum(requests))",
+                    "sumIf(requests, status >= 500)",
+                ),
             ),
             Self::P50 => (
-                "quantile(0.5)(duration_us) / 1000",
-                "quantilesMerge(0.5, 0.95, 0.99)(duration_us_q)[1] / 1000",
-                "count()",
-                "sum(requests)",
+                ("quantile(0.5)(duration_us) / 1000", "count()"),
+                MERGED_P50,
+                MERGED_P50,
             ),
             Self::P95 => (
-                "quantile(0.95)(duration_us) / 1000",
-                "quantilesMerge(0.5, 0.95, 0.99)(duration_us_q)[2] / 1000",
-                "count()",
-                "sum(requests)",
+                ("quantile(0.95)(duration_us) / 1000", "count()"),
+                MERGED_P95,
+                MERGED_P95,
             ),
             Self::P99 => (
-                "quantile(0.99)(duration_us) / 1000",
-                "quantilesMerge(0.5, 0.95, 0.99)(duration_us_q)[3] / 1000",
-                "count()",
-                "sum(requests)",
+                ("quantile(0.99)(duration_us) / 1000", "count()"),
+                MERGED_P99,
+                MERGED_P99,
             ),
             Self::Egress => (
-                "sum(tx_bytes)",
-                "sum(tx_bytes)",
-                "sum(tx_bytes)",
-                "sum(tx_bytes)",
+                ("sum(tx_bytes)", "sum(tx_bytes)"),
+                ("sum(tx_bytes)", "sum(tx_bytes)"),
+                ("sum(tx_bytes)", "sum(tx_bytes)"),
             ),
-            Self::RequestsCount => ("count()", "sum(requests)", "count()", "sum(requests)"),
+            Self::RequestsCount => (
+                ("count()", "count()"),
+                ("sum(requests)", "sum(requests)"),
+                ("sum(requests)", "sum(requests)"),
+            ),
             _ => return None,
         };
-        let (inner, rank) = if rollup {
-            (rolled, rank_rolled)
-        } else {
-            (raw, rank_raw)
+        let (inner, rank) = match table {
+            TABLE_HTTP_1M => minute,
+            TABLE_HTTP_SPLIT_1M => split,
+            _ => raw,
         };
         Some(Agg {
             inner: format!("{inner} AS x"),
@@ -115,3 +134,16 @@ impl Metric {
         })
     }
 }
+
+const MERGED_P50: (&str, &str) = (
+    "quantilesMerge(0.5, 0.95, 0.99)(duration_us_q)[1] / 1000",
+    "sum(requests)",
+);
+const MERGED_P95: (&str, &str) = (
+    "quantilesMerge(0.5, 0.95, 0.99)(duration_us_q)[2] / 1000",
+    "sum(requests)",
+);
+const MERGED_P99: (&str, &str) = (
+    "quantilesMerge(0.5, 0.95, 0.99)(duration_us_q)[3] / 1000",
+    "sum(requests)",
+);

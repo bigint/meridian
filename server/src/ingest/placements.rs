@@ -161,25 +161,26 @@ async fn service_ids(
     snapshot: &Snapshot,
     server: Uuid,
 ) -> Result<HashMap<String, Uuid>, sqlx::Error> {
-    let mut out = HashMap::new();
+    let mut named: HashMap<String, Uuid> = HashMap::new();
     for container in &snapshot.containers {
-        let Some(service) = container.service.as_ref() else {
-            continue;
-        };
-        if container.kind != ContainerKind::App || out.contains_key(service) {
+        if container.kind != ContainerKind::App {
             continue;
         }
-        let Some(id) = service_of_app(service) else {
-            continue;
-        };
-        let exists =
-            sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM services WHERE id = $1)")
-                .bind(id)
-                .fetch_one(&mut *db)
-                .await?;
-        if exists && desired::ran_on(&mut *db, server, id).await? {
-            out.insert(service.clone(), id);
+        if let Some(service) = container.service.as_ref()
+            && let Some(id) = service_of_app(service)
+        {
+            named.insert(service.clone(), id);
         }
     }
-    Ok(out)
+    if named.is_empty() {
+        return Ok(named);
+    }
+    let ids: Vec<Uuid> = named.values().copied().collect();
+    let existing = sqlx::query_scalar::<_, Uuid>("SELECT id FROM services WHERE id = ANY($1)")
+        .bind(&ids)
+        .fetch_all(&mut *db)
+        .await?;
+    let ran = desired::ran_on_all(&mut *db, server, &existing).await?;
+    named.retain(|_, id| ran.contains(id));
+    Ok(named)
 }

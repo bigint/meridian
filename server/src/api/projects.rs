@@ -18,7 +18,7 @@ use super::model::{
 };
 use super::services::{MSG_BAD_NAME, is_unique};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
-use crate::deployments::{self, Status};
+use crate::deployments::Status;
 use crate::form::FieldErrors;
 use crate::service::{self, Settings, valid_name};
 use crate::store;
@@ -49,13 +49,16 @@ async fn list_projects(State(state): State<AppState>) -> Result<Json<ProjectList
     .await?
     .into_iter()
     .collect();
-    // Deployment ids grow, so each project's largest is its newest.
+    // Deployment ids grow, so each project's largest is its newest: each service's newest, then the project's.
     let mut lasts: HashMap<Uuid, LastDeploy> =
         sqlx::query_as::<_, (Uuid, Status, OffsetDateTime, String, Uuid)>(
-            "SELECT DISTINCT ON (services.project_id) deployments.id, deployments.status,
-                 deployments.created_at, services.name AS service_name, services.project_id
-               FROM deployments JOIN services ON services.id = deployments.service_id
-               ORDER BY services.project_id, deployments.id DESC",
+            "SELECT DISTINCT ON (s.project_id) d.id, d.status, d.created_at,
+                 s.name AS service_name, s.project_id
+               FROM services s CROSS JOIN LATERAL (
+                 SELECT id, status, created_at FROM deployments
+                 WHERE service_id = s.id ORDER BY id DESC LIMIT 1
+               ) d
+               ORDER BY s.project_id, d.id DESC",
         )
         .fetch_all(&mut *conn)
         .await?
@@ -186,12 +189,26 @@ async fn get_project_links(
         .iter()
         .map(|(id, name)| (*id, node::private_domain(name).to_lowercase()))
         .collect();
+    let sealed = sqlx::query_as::<_, (Uuid, String, Vec<u8>)>(
+        "SELECT v.service_id, v.name, v.value FROM variables v
+           JOIN services s ON s.id = v.service_id
+         WHERE s.project_id = $1",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut opened: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for (service_id, name, value) in sealed {
+        let value = service::open_variable(&state.vault, service_id, &name, &value)
+            .map_err(ApiError::internal)?;
+        opened
+            .entry(service_id)
+            .or_default()
+            .push(value.to_lowercase());
+    }
     let mut links = Vec::new();
     for (from, _) in &services {
-        let vars = deployments::variables(&mut conn, &state.vault, *from)
-            .await
-            .map_err(ApiError::internal)?;
-        let values: Vec<String> = vars.values().map(|value| value.to_lowercase()).collect();
+        let values = opened.get(from).map_or(&[][..], Vec::as_slice);
         for (to, host) in &hosts {
             if to != from && values.iter().any(|value| names_host(value, host)) {
                 links.push(ServiceLink {

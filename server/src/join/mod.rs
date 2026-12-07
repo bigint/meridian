@@ -16,6 +16,7 @@ use self::admit::join;
 pub(crate) use self::handler::answer as json_line;
 use crate::agents;
 use crate::api::AppState;
+use crate::deployments::build_log;
 use crate::servers::{self, Role, Server};
 use crate::store::Store;
 
@@ -154,17 +155,17 @@ pub async fn delete(
         .execute(&mut *conn)
         .await?;
     let last_line = format!("{REMOVED_BUILDER}\n");
-    sqlx::query(
-        "UPDATE deployments SET status = 'failed', error = $1, build_log = build_log || $2,
-           finished_at = $3
-         WHERE status = 'building' AND builder_id = $4",
+    let failed = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE deployments SET status = 'failed', error = $1, finished_at = $2
+         WHERE status = 'building' AND builder_id = $3
+         RETURNING id",
     )
     .bind(REMOVED_BUILDER)
-    .bind(last_line)
     .bind(now)
     .bind(id)
-    .execute(&mut *conn)
+    .fetch_all(&mut *conn)
     .await?;
+    build_log::append(&mut *conn, &failed, &last_line).await?;
     let revoked = sqlx::query_scalar::<_, Uuid>(
         "UPDATE agent_tokens SET revoked_at = $1, updated_at = $2
          WHERE server_id = $3 AND revoked_at IS NULL

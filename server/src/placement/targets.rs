@@ -13,6 +13,7 @@ pub struct Targets {
     held: HashMap<Uuid, Vec<Uuid>>,
     with_volume: HashSet<Uuid>,
     moving: HashMap<Uuid, Move>,
+    current: HashMap<Uuid, Uuid>,
 }
 
 #[derive(Clone, Debug)]
@@ -41,7 +42,11 @@ impl Targets {
         let mut by_service = HashMap::new();
         let mut held = HashMap::new();
         let mut moving = HashMap::new();
+        let mut current = HashMap::new();
         for s in placed {
+            if let Some(deployment) = s.current {
+                current.insert(s.id, deployment);
+            }
             let targets = s.targets(&fleet);
             let on = s.held(&fleet, &targets);
             if let (Some(deployment), Some(&from), Some(_), Some(_)) =
@@ -60,7 +65,13 @@ impl Targets {
             held,
             with_volume,
             moving,
+            current,
         })
+    }
+
+    /// The deployment that runs, or is going out: the newest deploying, else the newest active.
+    pub fn current(&self, service: Uuid) -> Option<Uuid> {
+        self.current.get(&service).copied()
     }
 
     pub fn of(&self, service: Uuid) -> &[Uuid] {

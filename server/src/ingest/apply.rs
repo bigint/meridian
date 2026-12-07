@@ -100,10 +100,12 @@ pub async fn apply(
         || server.latitude != latitude
         || server.longitude != longitude;
     let labels = Json(labels);
+    // A snapshot without memory or collect health keeps the last ones.
     sqlx::query(
         "UPDATE servers SET machine_id = $1, labels = $2, agent_version = $3, interval_seconds = $4,
-           latitude = $5, longitude = $6, last_seen_at = $7, updated_at = $8
-         WHERE id = $9",
+           latitude = $5, longitude = $6, last_seen_at = $7, updated_at = $7,
+           memory_free = COALESCE($8, memory_free), collect_health = COALESCE($9, collect_health)
+         WHERE id = $10",
     )
     .bind(machine_id)
     .bind(labels)
@@ -112,24 +114,11 @@ pub async fn apply(
     .bind(latitude)
     .bind(longitude)
     .bind(now)
-    .bind(now)
+    .bind(snapshot.memory_free)
+    .bind(snapshot.collect.as_ref().map(Json))
     .bind(server.id)
     .execute(&mut *tx)
     .await?;
-    if let Some(free) = snapshot.memory_free {
-        sqlx::query("UPDATE servers SET memory_free = $1 WHERE id = $2")
-            .bind(free)
-            .bind(server.id)
-            .execute(&mut *tx)
-            .await?;
-    }
-    if let Some(collect) = &snapshot.collect {
-        sqlx::query("UPDATE servers SET collect_health = $1 WHERE id = $2")
-            .bind(Json(collect))
-            .bind(server.id)
-            .execute(&mut *tx)
-            .await?;
-    }
     let placements_changed = placements::record(&mut tx, snapshot, server.id).await?;
     tx.commit().await?;
     Ok(placements_changed || server_changed || was_quiet || took_over)

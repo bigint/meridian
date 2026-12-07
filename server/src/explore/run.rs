@@ -181,9 +181,15 @@ async fn read_page(
     struct Cut {
         t: i64,
     }
-    let (sql, params) = plan.cutoff_sql();
-    let cut = ch.query::<Cut>(&sql, &params).await?;
-    let (sql, params) = plan.rows_sql(cut.first().map(|c| c.t));
+    let mut cut = None;
+    for since in plan.look_back() {
+        let (sql, params) = plan.cutoff_sql(since);
+        if let Some(found) = ch.query::<Cut>(&sql, &params).await?.first() {
+            cut = Some(found.t);
+            break;
+        }
+    }
+    let (sql, params) = plan.rows_sql(cut);
     Ok(match source {
         QuerySource::Logs => rows(ch.query::<LogRow>(&sql, &params).await?),
         QuerySource::Http => rows(ch.query::<HttpRow>(&sql, &params).await?),

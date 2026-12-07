@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use uuid::Uuid;
 
@@ -11,12 +11,12 @@ use super::{
     CONTAINERS, DesiredError, Started, contains, heard_since, key, node_heard, service_of, volumes,
 };
 use crate::cloudflare;
-use crate::deployments;
+use crate::deployments::{self, Deployment};
 use crate::ingest;
 use crate::join;
 use crate::placement::Targets;
 use crate::servers::{self, Role, Server};
-use crate::service::{self, CredentialsError, Names, Service, SourceKind};
+use crate::service::{self, Named, Names, Sealed, SourceKind};
 use crate::store::{self, Store};
 use crate::vault::Vault;
 
@@ -41,8 +41,18 @@ pub async fn desired_for(
     if server.is_live_node() {
         serve(&mut conn, vault, &targets, server, started, &mut desired).await?;
     }
+    let services = service::with_ids(&mut *conn, &targets.on(server.id)).await?;
+    let ids: Vec<Uuid> = services.iter().map(|svc| svc.id).collect();
+    let current: Vec<Uuid> = ids.iter().filter_map(|id| targets.current(*id)).collect();
+    let mut runs: HashMap<Uuid, Deployment> = deployments::with_ids(&mut *conn, &current)
+        .await?
+        .into_iter()
+        .map(|d| (d.service_id, d))
+        .collect();
+    let mut domains = service::domains_of(&mut *conn, &ids).await?;
+    let credentials = service::sealed_credentials(&mut *conn, &ids).await?;
     let mut placed = HashSet::new();
-    for svc in service::with_ids(&mut *conn, &targets.on(server.id)).await? {
+    for svc in services {
         // A service moving here with its volume runs only once the old node sent its data.
         let volume_from = targets.moving(svc.id).map(|m| m.deployment);
         if let Some(from) = volume_from
@@ -51,13 +61,20 @@ pub async fn desired_for(
             placed.insert(key(svc.id));
             continue;
         }
-        match unit(&mut conn, vault, server, &svc, volume_from).await {
+        let Some(d) = runs.remove(&svc.id) else {
+            continue;
+        };
+        let found = Found {
+            domains: domains.remove(&svc.id).unwrap_or_default(),
+            credentials: credentials.get(&svc.id),
+            volume_from,
+        };
+        match unit(vault, server, &svc, &d, found) {
             Ok(Some(unit)) => {
                 placed.insert(unit.key.clone());
                 desired.units.push(unit);
             }
             Ok(None) => {}
-            Err(DesiredError::Store(err)) => return Err(err.into()),
             Err(err) => {
                 tracing::warn!(
                     server_id = %server.id,
@@ -291,16 +308,20 @@ fn serving(
     Some((service, ip))
 }
 
-async fn unit(
-    conn: &mut PgConnection,
+/// What [`unit`] needs beside the service and its deployment, read for every service at once.
+struct Found<'a> {
+    domains: Vec<String>,
+    credentials: Option<&'a Sealed>,
+    volume_from: Option<Uuid>,
+}
+
+fn unit(
     vault: &Vault,
     server: &Server,
-    svc: &Service,
-    volume_from: Option<Uuid>,
+    svc: &Named,
+    d: &Deployment,
+    found: Found<'_>,
 ) -> Result<Option<Unit>, DesiredError> {
-    let Some(d) = deployments::current(&mut *conn, svc.id).await? else {
-        return Ok(None);
-    };
     let Some(image) = d.image.clone() else {
         return Ok(None);
     };
@@ -308,18 +329,16 @@ async fn unit(
         Some(sealed) => service::open_deployment_variables(vault, svc.id, sealed)?,
         None => BTreeMap::new(),
     };
-    let domains = service::domains(&mut *conn, svc.id).await?;
+    let Found {
+        domains,
+        credentials,
+        volume_from,
+    } = found;
     let settings = &d.settings;
     // Credentials go only with an image from their own registry; a node never hands them to another.
-    let registry_auth = if settings.source.kind == SourceKind::Image {
-        service::credentials(&mut *conn, vault, svc.id, &image)
-            .await
-            .map_err(|err| match err {
-                CredentialsError::Store(err) => DesiredError::Store(err),
-                err @ CredentialsError::Vault { .. } => err.into(),
-            })?
-    } else {
-        None
+    let registry_auth = match credentials {
+        Some(sealed) if settings.source.kind == SourceKind::Image => sealed.open(vault, &image)?,
+        _ => None,
     };
     let private_domain = node::private_domain(&svc.name);
     let names = Names {

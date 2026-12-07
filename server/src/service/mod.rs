@@ -10,11 +10,12 @@ use ts_rs::TS;
 use crate::form::FieldErrors;
 
 pub use self::credentials::{
-    CredentialsError, clear_credentials, credentials, registry_account, set_credentials,
+    CredentialsError, Sealed, clear_credentials, credentials, registry_account, sealed_credentials,
+    set_credentials,
 };
 pub use self::row::{
-    Service, auto_deploying, deleted_with_volume, domains, get, pause_auto_deploy,
-    remember_deleted, set_head, set_settings, with_ids,
+    Named, Service, auto_deploying, deleted_with_volume, domains, domains_of, get,
+    pause_auto_deploy, remember_deleted, set_head, set_settings, with_ids,
 };
 pub use self::variables::{
     Names, VariablesError, env, open_deployment_variables, open_variable,

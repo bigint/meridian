@@ -3,7 +3,7 @@ mod agg;
 use crate::api::model::{HistoryWarning, SeriesBy};
 use crate::clickhouse::{
     TABLE_CONTAINER_METRICS, TABLE_CONTAINER_METRICS_1M, TABLE_HOST_METRICS, TABLE_HOST_METRICS_1M,
-    TABLE_HTTP, TABLE_HTTP_1M,
+    TABLE_HTTP, TABLE_HTTP_1M, TABLE_HTTP_SPLIT_1M,
 };
 
 use super::ranges::Scope;
@@ -43,6 +43,7 @@ pub fn group(table: &str, by: SeriesBy) -> Option<&'static str> {
     };
     let has = match table {
         TABLE_HOST_METRICS | TABLE_HOST_METRICS_1M => by == SeriesBy::Server,
+        TABLE_HTTP_SPLIT_1M => by != SeriesBy::Replica,
         TABLE_CONTAINER_METRICS | TABLE_CONTAINER_METRICS_1M | TABLE_HTTP_1M => matches!(
             (table, by),
             (_, SeriesBy::Service | SeriesBy::Server)
@@ -237,11 +238,11 @@ impl Metric {
     ) -> Result<&'static str, HistoryWarning> {
         let by_host = matches!(by, None | Some(SeriesBy::Server));
         if self.is_http() {
-            let rolls = matches!(by, None | Some(SeriesBy::Service | SeriesBy::Server));
-            return Ok(if rollup && rolls {
-                TABLE_HTTP_1M
-            } else {
-                TABLE_HTTP
+            return Ok(match by {
+                _ if !rollup => TABLE_HTTP,
+                None | Some(SeriesBy::Service | SeriesBy::Server) => TABLE_HTTP_1M,
+                Some(SeriesBy::StatusClass) => TABLE_HTTP_SPLIT_1M,
+                Some(SeriesBy::Replica) => TABLE_HTTP,
             });
         }
         if self.on_hosts() && scope.per_host() && by_host {

@@ -27,8 +27,9 @@ pub const TABLE_HTTP: &str = "http";
 pub const TABLE_HOST_METRICS_1M: &str = "host_metrics_1m";
 pub const TABLE_CONTAINER_METRICS_1M: &str = "container_metrics_1m";
 pub const TABLE_HTTP_1M: &str = "http_1m";
+pub const TABLE_HTTP_SPLIT_1M: &str = "http_split_1m";
 
-pub const TABLES: [&str; 7] = [
+pub const TABLES: [&str; 8] = [
     TABLE_HOST_METRICS,
     TABLE_CONTAINER_METRICS,
     TABLE_LOGS,
@@ -36,6 +37,7 @@ pub const TABLES: [&str; 7] = [
     TABLE_HOST_METRICS_1M,
     TABLE_CONTAINER_METRICS_1M,
     TABLE_HTTP_1M,
+    TABLE_HTTP_SPLIT_1M,
 ];
 
 /// The `_1m` tables are filled from these by materialized views.

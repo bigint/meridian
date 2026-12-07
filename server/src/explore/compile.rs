@@ -9,6 +9,9 @@ use crate::clickhouse::Params;
 pub const DEFAULT_LIMIT: u16 = 100;
 pub const MAX_LIMIT: u16 = 1000;
 
+/// How far back from the newest row a page's cutoff is looked for first, in seconds.
+const LOOK_BACK: [i64; 2] = [3600, 86_400];
+
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Checked {
     pub limit: u16,
@@ -43,6 +46,9 @@ pub struct Plan {
     cond: String,
     paged: String,
     from: i64,
+    /// In nanoseconds: the range's start, and its end or the cursor's row.
+    oldest: i64,
+    newest: i64,
     page: Checked,
 }
 
@@ -73,6 +79,8 @@ impl Plan {
             cond,
             paged,
             from: from.unix_timestamp(),
+            oldest: nanos(from),
+            newest: page.cursor.map_or_else(|| nanos(to), |cur| cur.ts),
             page,
         })
     }
@@ -86,13 +94,32 @@ impl Plan {
         u32::from(self.page.limit) + 1 + self.page.cursor.map_or(0, |c| u32::from(c.dup))
     }
 
+    /// Where to look for the cutoff, nearest first: a page's rows are usually near its newest.
+    pub fn look_back(&self) -> Vec<Option<i64>> {
+        let mut out: Vec<Option<i64>> = LOOK_BACK
+            .iter()
+            .map(|secs| self.newest.saturating_sub(secs * 1_000_000_000))
+            .filter(|since| *since > self.oldest)
+            .map(Some)
+            .collect();
+        out.push(None);
+        out
+    }
+
     // Reads only timestamps and filter columns, so `rows_sql` hashes whole rows for that stretch alone.
-    pub fn cutoff_sql(&self) -> (String, Params) {
+    // Rows since `since` are all the newest, so their cutoff is the whole range's.
+    pub fn cutoff_sql(&self, since: Option<i64>) -> (String, Params) {
         let mut b = self.binds.clone();
+        let mut cond = self.paged.clone();
+        if let Some(t) = since {
+            cond = format!(
+                "{cond}\n  AND ts >= fromUnixTimestamp64Nano({})",
+                b.int64(t)
+            );
+        }
         let sql = format!(
-            "SELECT toUnixTimestamp64Nano(ts) AS t\nFROM {}\nWHERE {}\nORDER BY ts DESC\nLIMIT 1 OFFSET {}",
+            "SELECT toUnixTimestamp64Nano(ts) AS t\nFROM {}\nWHERE {cond}\nORDER BY ts DESC\nLIMIT 1 OFFSET {}",
             self.source.table(),
-            self.paged,
             b.uint32(self.want() - 1),
         );
         (sql, b.into_params())

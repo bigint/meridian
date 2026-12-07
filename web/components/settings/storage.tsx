@@ -19,7 +19,11 @@ const tables: Record<
   },
   logs: { holds: "Runtime log lines", kept: "events" },
   http: { holds: "HTTP requests", kept: "events" },
-  http_1m: { holds: "Request counts and latency per minute", kept: "metrics" }
+  http_1m: { holds: "Request counts and latency per minute", kept: "metrics" },
+  http_split_1m: {
+    holds: "Requests per minute by status and country",
+    kept: "metrics"
+  }
 };
 
 const RAW_DAYS = 7;

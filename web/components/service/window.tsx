@@ -4,6 +4,7 @@ import type { HistoryPoint, HistoryWarning } from "@/lib/api/types";
 const TABLES: Record<string, string> = {
   http: "Requests",
   http_1m: "Request rollups",
+  http_split_1m: "Request rollups",
   host_metrics: "Raw host metrics",
   container_metrics: "Raw container metrics",
   host_metrics_1m: "Host metrics",

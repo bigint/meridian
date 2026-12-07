@@ -49,25 +49,29 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Deployment>
     .await
 }
 
-pub async fn with_build_log(
+pub async fn with_ids(
     db: impl PgExecutor<'_>,
-    id: Uuid,
-) -> Result<Option<(Deployment, String)>, sqlx::Error> {
-    #[derive(sqlx::FromRow)]
-    struct Row {
-        #[sqlx(flatten)]
-        deployment: Deployment,
-        build_log: String,
-    }
-    let row = sqlx::query_as::<_, Row>(concat!(
+    ids: &[Uuid],
+) -> Result<Vec<Deployment>, sqlx::Error> {
+    sqlx::query_as::<_, Deployment>(concat!(
         "SELECT ",
         columns!(),
-        ", build_log FROM deployments WHERE id = $1"
+        " FROM deployments WHERE id = ANY($1)"
     ))
-    .bind(id)
-    .fetch_optional(db)
-    .await?;
-    Ok(row.map(|r| (r.deployment, r.build_log)))
+    .bind(ids)
+    .fetch_all(db)
+    .await
+}
+
+pub async fn with_build_log(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<(Deployment, String)>, sqlx::Error> {
+    let Some(d) = get(&mut *conn, id).await? else {
+        return Ok(None);
+    };
+    let log = super::build_log::text(&mut *conn, id, d.build_log_cut).await?;
+    Ok(Some((d, log)))
 }
 
 pub async fn active(

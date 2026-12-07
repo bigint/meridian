@@ -2,7 +2,7 @@ mod server;
 mod settle;
 mod units;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -143,4 +143,42 @@ pub async fn ran_on(
     Ok(Targets::of_service(conn, service)
         .await?
         .runs(service, server))
+}
+
+/// [`ran_on`] for many services at once.
+pub async fn ran_on_all(
+    conn: &mut PgConnection,
+    server: Uuid,
+    services: &[Uuid],
+) -> Result<HashSet<Uuid>, sqlx::Error> {
+    if services.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let keys: Vec<String> = services.iter().map(|service| key(*service)).collect();
+    let reported: HashSet<String> = sqlx::query_scalar::<_, String>(
+        "SELECT unit_key FROM unit_reports
+         WHERE server_id = $1 AND unit_key = ANY($2) AND error IS DISTINCT FROM $3",
+    )
+    .bind(server)
+    .bind(&keys)
+    .bind(NOT_PLACED)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    let mut ran: HashSet<Uuid> = services
+        .iter()
+        .copied()
+        .filter(|service| reported.contains(&key(*service)))
+        .collect();
+    if ran.len() < services.len() {
+        let targets = Targets::load(conn).await?;
+        ran.extend(
+            services
+                .iter()
+                .copied()
+                .filter(|service| targets.runs(*service, server)),
+        );
+    }
+    Ok(ran)
 }

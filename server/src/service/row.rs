@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgExecutor};
 use time::{Duration, OffsetDateTime};
@@ -46,12 +48,17 @@ pub async fn auto_deploying(db: impl PgExecutor<'_>) -> Result<Vec<Service>, sql
     .await
 }
 
-pub async fn with_ids(db: impl PgExecutor<'_>, ids: &[Uuid]) -> Result<Vec<Service>, sqlx::Error> {
-    sqlx::query_as::<_, Service>(
-        "SELECT services.id, project_id, projects.name AS project_name, services.name,
-             settings, draft, draft_nodes, last_head, auto_deploy_paused_at, variables_changed_at
-           FROM services JOIN projects ON projects.id = services.project_id
-           WHERE services.id = ANY($1) ORDER BY services.id",
+/// What a node's unit needs of its service.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct Named {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub name: String,
+}
+
+pub async fn with_ids(db: impl PgExecutor<'_>, ids: &[Uuid]) -> Result<Vec<Named>, sqlx::Error> {
+    sqlx::query_as::<_, Named>(
+        "SELECT id, project_id, name FROM services WHERE id = ANY($1) ORDER BY id",
     )
     .bind(ids)
     .fetch_all(db)
@@ -69,6 +76,25 @@ pub async fn domains(
     .bind(service_id)
     .fetch_all(db)
     .await
+}
+
+/// By service, each list in [`domains`]' order.
+pub async fn domains_of(
+    db: impl PgExecutor<'_>,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<String>>, sqlx::Error> {
+    let rows = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT service_id, name FROM service_domains WHERE service_id = ANY($1)
+           ORDER BY service_id, id",
+    )
+    .bind(ids)
+    .fetch_all(db)
+    .await?;
+    let mut out: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for (service, name) in rows {
+        out.entry(service).or_default().push(name);
+    }
+    Ok(out)
 }
 
 pub async fn set_head(

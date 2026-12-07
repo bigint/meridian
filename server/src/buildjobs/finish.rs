@@ -4,14 +4,13 @@ use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use meridian_proto::build::MAX_BUILD_LOG_BYTES;
 use meridian_proto::build::{BuildResult, MAX_ERROR_BYTES, MAX_FINISH_BYTES};
 use meridian_proto::runtime::report;
 
-use super::log::{read_capped, tail};
+use super::log::read_capped;
 use super::{Builder, claimed, image_ref, refuse, without_nul};
 use crate::api::{ApiError, AppState};
-use crate::deployments::{self, Status, truncate};
+use crate::deployments::{self, Status, build_log, truncate};
 use crate::{placement, service, store};
 
 pub const REPLACED_LINE: &str = "A newer deployment replaced this one.\n";
@@ -143,27 +142,20 @@ async fn land(
     .fetch_one(&mut **tx)
     .await?;
     if newer > 0 {
-        let log =
-            sqlx::query_scalar::<_, String>("SELECT build_log FROM deployments WHERE id = $1")
-                .bind(current.id)
-                .fetch_one(&mut **tx)
-                .await?;
-        let full = log + REPLACED_LINE;
-        let cut = current.build_log_cut || full.len() > MAX_BUILD_LOG_BYTES;
-        let kept = tail(&full, MAX_BUILD_LOG_BYTES);
         // It never ran, so it is no rollback target and its image isn't kept.
-        sqlx::query(
-            "UPDATE deployments SET status = 'cancelled', image = $1, build_log = $2,
-               build_log_cut = $3, finished_at = $4
-             WHERE id = $5 AND status = 'building'",
+        let replaced = sqlx::query(
+            "UPDATE deployments SET status = 'cancelled', image = $1, finished_at = $2
+             WHERE id = $3 AND status = 'building'",
         )
         .bind(image)
-        .bind(kept)
-        .bind(cut)
         .bind(now)
         .bind(current.id)
         .execute(&mut **tx)
-        .await?;
+        .await?
+        .rows_affected();
+        if replaced > 0 {
+            build_log::append(tx, &[current.id], REPLACED_LINE).await?;
+        }
         Ok(Outcome::Replaced)
     } else {
         sqlx::query(

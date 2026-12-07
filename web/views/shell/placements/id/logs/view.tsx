@@ -174,6 +174,7 @@ export const PlacementLogsView = () => {
       )}
       <LogStream
         view={view}
+        targets={view.targets}
         name={title ?? p.name}
         history={null}
         foot={(c) =>

@@ -6,7 +6,7 @@ use uuid::Uuid;
 use time::OffsetDateTime;
 
 use super::ranges::Scope;
-use crate::api::model::{DeployMarker, short_id};
+use crate::api::model::DeployMarker;
 use crate::deployments::Status;
 use crate::store::Store;
 
@@ -20,7 +20,6 @@ struct Row {
     created_at: OffsetDateTime,
     started_at: Option<OffsetDateTime>,
     finished_at: OffsetDateTime,
-    service_name: String,
 }
 
 struct Live {
@@ -29,7 +28,6 @@ struct Live {
     active: bool,
     began: i64,
     finished: i64,
-    service_name: String,
 }
 
 /// None for a scope of many services: it can see more deploys than a chart can mark.
@@ -55,13 +53,11 @@ pub(super) async fn deploys(
         }
     };
     let rows: Vec<Live> = sqlx::query_as::<_, Row>(
-        "SELECT deployments.id, deployments.service_id, deployments.status,
-             deployments.created_at, deployments.started_at, deployments.finished_at,
-             services.name AS service_name
-           FROM deployments JOIN services ON services.id = deployments.service_id
-           WHERE deployments.status IN ('active', 'removed') AND deployments.finished_at >= to_timestamp($1::bigint)
-             AND deployments.service_id = $2
-           ORDER BY deployments.id DESC LIMIT 2000",
+        "SELECT id, service_id, status, created_at, started_at, finished_at
+           FROM deployments
+           WHERE status IN ('active', 'removed') AND finished_at >= to_timestamp($1::bigint)
+             AND service_id = $2
+           ORDER BY id DESC LIMIT 2000",
     )
     .bind(from)
     .bind(service)
@@ -74,7 +70,6 @@ pub(super) async fn deploys(
         active: r.status == Status::Active,
         began: r.started_at.unwrap_or(r.created_at).unix_timestamp(),
         finished: r.finished_at.unix_timestamp(),
-        service_name: r.service_name,
     })
     .collect();
 
@@ -97,10 +92,9 @@ pub(super) async fn deploys(
                     .map(|p| p.finished)
                     .min()
             }?;
-            (from..to).contains(&at).then(|| DeployMarker {
+            (from..to).contains(&at).then_some(DeployMarker {
                 at,
                 deployment_id: r.id,
-                label: format!("{} #{}", r.service_name, short_id(r.id)),
             })
         })
         .collect();

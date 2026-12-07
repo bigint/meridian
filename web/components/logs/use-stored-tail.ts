@@ -7,7 +7,7 @@ import type { components } from "@/lib/api/schema";
 import { useTail } from "@/lib/logs/tail";
 import type { Row, rowsOf } from "./model";
 
-type LogView = components["schemas"]["LogView"];
+type Live = Pick<components["schemas"]["LogView"], "stream" | "grant">;
 
 export type HistoryMode =
   | "none"
@@ -24,7 +24,7 @@ export const useStoredTail = ({
   make,
   range
 }: {
-  view: LogView;
+  view: Live;
   history: { projectId: string; filters: Filters } | null;
   make: ReturnType<typeof rowsOf>;
   range: { from: number; to: number };

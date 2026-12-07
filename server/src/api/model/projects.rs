@@ -11,7 +11,7 @@ pub struct Project {
     pub id: Uuid,
     pub name: String,
     pub services_count: i64,
-    /// Of any service and status; absent when none, and on the made project's answer.
+    /// Of any service and status; absent when none.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub last_deploy: Option<LastDeploy>,

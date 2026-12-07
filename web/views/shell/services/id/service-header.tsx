@@ -57,6 +57,7 @@ export const ServiceHeader = ({
     alert: true
   });
   const { source } = service.settings;
+  const domain = service.domains[0];
   const repo = source.kind === "repo";
   // An image by digest never changes: there is nothing newer to pull.
   const pullable = !repo && !source.image?.includes("@");
@@ -77,13 +78,9 @@ export const ServiceHeader = ({
               {service.project.name}
             </Link>
           </span>
-          {service.domain && (
-            <a
-              href={`https://${service.domain}`}
-              rel="noreferrer"
-              target="_blank"
-            >
-              {service.domain}
+          {domain && (
+            <a href={`https://${domain}`} rel="noreferrer" target="_blank">
+              {domain}
             </a>
           )}
           {service.nodes.length > 0 && (

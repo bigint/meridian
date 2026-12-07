@@ -69,15 +69,6 @@ pub struct Cell {
     pub versions: Vec<String>,
 }
 
-impl Cell {
-    pub fn version(&self) -> &str {
-        self.versions
-            .iter()
-            .find(|v| !v.is_empty())
-            .map_or("", String::as_str)
-    }
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct Filters {
     pub project: Option<Uuid>,

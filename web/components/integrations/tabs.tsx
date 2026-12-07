@@ -130,7 +130,7 @@ export const CloudflareTab = () => {
               onClose={() => setEditing(false)}
             />
           </Card>
-          <DomainsCard domains={it.domains} />
+          <DomainsCard target={it.target} domains={it.domains} />
         </>
       )}
     </SettingsTab>

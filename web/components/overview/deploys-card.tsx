@@ -185,7 +185,7 @@ export const DeploysCard = ({
   const typical = (serviceId: string) => {
     const s = median(
       recent
-        .filter((d) => d.service_id === serviceId && d.status === "active")
+        .filter((d) => d.service.id === serviceId && d.status === "active")
         .map(took)
     );
     return s == null ? null : s * 1000;
@@ -223,7 +223,7 @@ export const DeploysCard = ({
             <Running
               key={d.id}
               d={d}
-              typical={typical(d.service_id)}
+              typical={typical(d.service.id)}
               now={now}
             />
           ))}

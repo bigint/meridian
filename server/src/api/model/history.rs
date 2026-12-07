@@ -72,7 +72,6 @@ pub struct DeployMarker {
     /// Unix seconds
     pub at: i64,
     pub deployment_id: Uuid,
-    pub label: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -152,6 +151,7 @@ pub struct HistoryTile {
     #[schema(required)]
     pub previous: Option<f64>,
     pub unit: HistoryUnit,
+    /// Empty but for a deployment
     pub spark: Vec<HistoryPoint>,
 }
 
@@ -166,11 +166,14 @@ pub struct HistorySummary {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct HistoryTopRow {
     pub key: String,
-    /// How the key reads: a service's name, else the key as it is
-    pub label: String,
+    /// The service's name; only by service
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub label: Option<String>,
     pub requests: i64,
-    /// Milliseconds
-    #[schema(required)]
+    /// Milliseconds; only by status
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     pub p95: Option<f64>,
 }
 

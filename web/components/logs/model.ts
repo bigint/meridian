@@ -17,6 +17,8 @@ export type Origin = {
   key: string;
   label: string;
   title: string;
+  // Unset for a server's stored lines.
+  name?: string;
   server: string;
   tone: number;
 };
@@ -65,7 +67,8 @@ const originsOf = (sources: readonly LogSource[]) => {
     const origin: Origin = {
       key: `live:${s.id}`,
       label: s.label,
-      title: s.title,
+      title: `${s.name} on ${s.server}`,
+      name: s.name,
       server: s.server,
       tone: s.tone
     };

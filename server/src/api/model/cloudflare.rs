@@ -32,6 +32,9 @@ pub struct Cloudflare {
     /// The tunnel every node runs a connector of; null while Cloudflare isn't connected.
     #[schema(required)]
     pub tunnel: Option<CloudflareTunnel>,
+    /// The tunnel's <id>.cfargotunnel.com, every domain's CNAME content; null with no tunnel.
+    #[schema(required)]
+    pub target: Option<String>,
     /// By name, with their DNS records as Meridian last made them.
     pub domains: Vec<CloudflareDomain>,
 }
@@ -60,9 +63,6 @@ pub struct CloudflareDomain {
     pub service_name: String,
     pub project_id: Uuid,
     pub project_name: String,
-    /// The tunnel's <id>.cfargotunnel.com; null with no tunnel.
-    #[schema(required)]
-    pub target: Option<String>,
     /// ok, pending, problem (see dns_error), outside (no zone the token sees), or null while Cloudflare isn't connected.
     #[schema(required)]
     pub dns: Option<DnsState>,

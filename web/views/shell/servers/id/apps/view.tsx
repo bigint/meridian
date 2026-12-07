@@ -7,7 +7,6 @@ export const ServerAppsView = () => {
   const server = useServer();
   useServerCrumbs({ label: "Services" });
   const services = new Map(server.board.services.map((a) => [a.id, a]));
-  const boardServer = server.board.servers.find((s) => s.id === server.id);
   const cells = server.board.cells;
   return (
     <>
@@ -28,7 +27,7 @@ export const ServerAppsView = () => {
                   <VersionCell
                     cell={cell}
                     service={services.get(cell.service_id)}
-                    server={boardServer}
+                    server={server}
                   />
                 </td>
                 <th scope="row">

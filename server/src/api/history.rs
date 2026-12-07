@@ -144,7 +144,7 @@ async fn history_series(
         .map_err(|err| HistoryFailure::read(&state.clickhouse, err))
 }
 
-/// Headline tiles over a range, each with the range before and a sparkline
+/// Headline tiles over a range, each with the range before; a deployment's also with a sparkline
 #[utoipa::path(
     get,
     path = "/api/history/summary",

@@ -8,7 +8,7 @@ import { pluralize } from "@/lib/text";
 
 export type WorldMap = components["schemas"]["WorldMap"];
 type MapSite = components["schemas"]["MapSite"];
-type GeoPoint = components["schemas"]["GeoPoint"];
+type GeoPoint = { lat: number; lng: number };
 
 // Same crop as /world.svg's land.
 const W = 1000;
@@ -16,14 +16,14 @@ const NORTH = 84;
 const SOUTH = -58;
 const H = 394.4;
 
-const project = (p: GeoPoint) => ({
+type Point = { x: number; y: number };
+
+const project = (p: GeoPoint): Point => ({
   x: ((p.lng + 180) / 360) * W,
   y: ((NORTH - Math.min(NORTH, Math.max(SOUTH, p.lat))) / (NORTH - SOUTH)) * H
 });
 
-const arc = (from: GeoPoint, to: GeoPoint, bend: number): string => {
-  const a = project(from);
-  const b = project(to);
+const arc = (a: Point, b: Point, bend: number): string => {
   const lift = Math.hypot(b.x - a.x, b.y - a.y) * bend;
   return `M${a.x} ${a.y} Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 - lift} ${b.x} ${b.y}`;
 };
@@ -85,15 +85,20 @@ export const World = ({ map }: { map: WorldMap }) => {
         {map.hub && hub && (
           <>
             <g>
-              {map.flows.map((flow) => (
-                <path
-                  key={flow.site}
-                  d={arc(flow.from, flow.to, -0.15)}
-                  data-flow=""
-                  data-live={flow.live ? "" : undefined}
-                  data-tooltip={`${map.sites.find((s) => s.key === flow.site)?.name}: agent reports ${flow.live ? "arriving" : "have stopped"}`}
-                />
-              ))}
+              {map.flows.map((flow) => {
+                const site = map.sites.find((s) => s.key === flow.site);
+                return (
+                  site && (
+                    <path
+                      key={flow.site}
+                      d={arc(project(site), hub, -0.15)}
+                      data-flow=""
+                      data-live={flow.live ? "" : undefined}
+                      data-tooltip={`${site.name}: agent reports ${flow.live ? "arriving" : "have stopped"}`}
+                    />
+                  )
+                );
+              })}
             </g>
             <g
               className="fill-accent"

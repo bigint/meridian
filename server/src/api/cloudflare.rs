@@ -61,7 +61,6 @@ async fn get_cloudflare(
                 service_name: d.service_name,
                 project_id: d.project_id,
                 project_name: d.project_name,
-                target: target.clone(),
                 dns,
                 dns_error,
             }
@@ -73,6 +72,7 @@ async fn get_cloudflare(
         status,
         tone,
         problems,
+        target,
         tunnel: tunnel.map(|t| CloudflareTunnel {
             name: t.name,
             status: t.status,

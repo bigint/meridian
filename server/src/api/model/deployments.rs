@@ -66,8 +66,35 @@ pub struct BuildLog {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct RecentDeployment {
-    #[serde(flatten)]
-    pub deployment: Deployment,
+    pub id: Uuid,
+    #[schema(inline)]
+    pub kind: Kind,
+    /// Null for an image deployment.
+    #[schema(required)]
+    pub commit_sha: Option<String>,
+    /// That commit's message's first line.
+    #[schema(required)]
+    pub commit_message: Option<String>,
+    /// Null until a build pushes one.
+    #[schema(required)]
+    pub image: Option<String>,
+    pub status: Status,
+    #[schema(required)]
+    pub error: Option<String>,
+    /// Who asked for it; null for Meridian itself
+    #[schema(required)]
+    pub actor: Option<String>,
+    /// For their picture; null for Meridian itself
+    #[schema(required)]
+    pub actor_email: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required)]
+    pub started_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required)]
+    pub finished_at: Option<OffsetDateTime>,
     pub service: NamedRef,
     pub project: NamedRef,
 }

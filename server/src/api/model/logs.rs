@@ -12,8 +12,8 @@ pub struct LogSource {
     pub container_id: String,
     pub label: String,
     pub server: String,
-    /// Such as `web on edge-1`; the container's own name when it runs no service.
-    pub title: String,
+    /// Such as `web`; the container's own name when it runs no service.
+    pub name: String,
     pub tone: usize,
 }
 
@@ -39,21 +39,36 @@ pub struct LogPlacement {
     pub service: Option<NamedRef>,
 }
 
-// Keyed by the 12-character container id the proxy's request lines carry.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct LogView {
     #[schema(inline)]
     pub stream: LogStream,
     pub grant: String,
     pub sources: Vec<LogSource>,
-    pub targets: StringMap,
-    #[schema(required)]
-    pub placement: Option<LogPlacement>,
-    pub proxy_servers: usize,
     /// Containers past the most one page reads at once.
     pub hidden: usize,
     /// How many days ClickHouse keeps logs.
     pub log_days: i64,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PlacementLogView {
+    #[schema(inline)]
+    pub stream: LogStream,
+    pub grant: String,
+    pub sources: Vec<LogSource>,
+    /// Keyed by the 12-character container id the proxy's request lines carry.
+    pub targets: StringMap,
+    pub placement: LogPlacement,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct TrafficView {
+    #[schema(inline)]
+    pub stream: LogStream,
+    pub grant: String,
+    pub sources: Vec<LogSource>,
+    pub proxy_servers: usize,
 }
 
 // Hands out no grant, so the page's live refresh can read it freely.

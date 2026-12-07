@@ -62,11 +62,6 @@ pub struct RegistrySignIn {
     pub username: String,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
-pub struct ServiceCreated {
-    pub id: Uuid,
-}
-
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ServiceDetail {
     pub id: Uuid,
@@ -84,9 +79,6 @@ pub struct ServiceDetail {
     #[schema(required)]
     pub active: Option<Deployment>,
     pub auto_deploy_paused: bool,
-    /// The first of domains.
-    #[schema(required)]
-    pub domain: Option<String>,
     /// In the order they were added.
     pub domains: Vec<String>,
     /// The credentials its image is pulled with from a private registry.

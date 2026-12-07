@@ -21,7 +21,7 @@ export type QueryFilters = Omit<
   "from" | "to" | "before" | "limit" | "histogram"
 >;
 export type QueryResult = components["schemas"]["QueryResult"];
-type LogView = components["schemas"]["LogView"];
+type TrafficView = components["schemas"]["TrafficView"];
 type WorldMap = components["schemas"]["WorldMap"];
 
 // A place with no city or region label is named after the nearest city.
@@ -152,7 +152,7 @@ export const queries = {
       queryKey: ["traffic"],
       queryFn: () => data(api.GET("/api/traffic")),
       ...stream,
-      refetchInterval: (query: { state: { data?: LogView } }) =>
+      refetchInterval: (query: { state: { data?: TrafficView } }) =>
         query.state.data?.sources.length === 0 ? 5_000 : false
     }),
   buildLog: (deploymentId: string) =>

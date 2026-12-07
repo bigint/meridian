@@ -8,7 +8,10 @@ import { drawRows, shownNoteOf } from "./stream-counts";
 import { Toolbar } from "./toolbar";
 import { type HistoryMode, PAGE, useStoredTail } from "./use-stored-tail";
 
-type LogView = components["schemas"]["LogView"];
+type LogView = Pick<
+  components["schemas"]["LogView"],
+  "stream" | "grant" | "sources"
+>;
 
 type Counts = {
   shown: number;
@@ -19,6 +22,8 @@ const SPAN = 30 * 86_400; // the server shortens it to what it keeps
 
 type Props = {
   view: LogView;
+  // Names the app containers a proxy's request lines point at.
+  targets?: Record<string, string>;
   name: string;
   history: { projectId: string; filters: Filters } | null;
   containers?: boolean;
@@ -34,6 +39,7 @@ export const LogStream = (props: Props) => {
 
 const Stream = ({
   view,
+  targets = {},
   name,
   history,
   containers = false,
@@ -41,7 +47,7 @@ const Stream = ({
   chart,
   foot
 }: Props) => {
-  const [make] = useState(() => rowsOf(view.sources, view.targets));
+  const [make] = useState(() => rowsOf(view.sources, targets));
   const [range] = useState(() => {
     const to = Math.ceil(Date.now() / 1000) + 1;
     return { from: to - SPAN, to };

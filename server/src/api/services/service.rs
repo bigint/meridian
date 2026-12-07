@@ -10,9 +10,7 @@ use super::convert::{changes, deployment_with_actor, source_in};
 use super::registry::credentials_in;
 use super::{MSG_BAD_NAME, Target, deployed, head, is_foreign_key, is_unique, nodes, pin_with};
 use crate::api::github::github_failure;
-use crate::api::model::{
-    IdParams, NamedRef, RegistrySignIn, ServiceCreated, ServiceDetail, ServiceInput,
-};
+use crate::api::model::{Created, IdParams, NamedRef, RegistrySignIn, ServiceDetail, ServiceInput};
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::deployments::{self, Kind};
 use crate::form::FieldErrors;
@@ -28,7 +26,7 @@ use crate::store;
     params(IdParams),
     request_body = ServiceInput,
     responses(
-        (status = 201, description = "Made.", body = ServiceCreated),
+        (status = 201, description = "Made.", body = Created),
     )
 )]
 pub(super) async fn create_service(
@@ -99,7 +97,7 @@ pub(super) async fn create_service(
         .map_err(ApiError::internal)?;
     tx.commit().await?;
     deployed(&state, &d).await;
-    let created = ServiceCreated { id: service_id };
+    let created = Created { id: service_id };
     Ok((StatusCode::CREATED, Json(created)).into_response())
 }
 
@@ -196,7 +194,6 @@ pub(super) async fn get_service(
         variables_changed,
         active,
         auto_deploy_paused: svc.auto_deploy_paused_at.is_some(),
-        domain: domains.first().cloned(),
         domains,
         registry,
         node_ids,

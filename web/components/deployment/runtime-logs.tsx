@@ -116,7 +116,7 @@ export const RuntimeLogs = ({
               </span>
               <span className="ms-auto">
                 {live
-                  ? `Live from every running container of ${service.name}: ${live.sources.map((s) => s.title).join(", ")}`
+                  ? `Live from every running container of ${service.name}: ${live.sources.map((s) => `${s.name} on ${s.server}`).join(", ")}`
                   : `Deployment #${shortId(d.id)}`}{" "}
                 · {`stored${days ? ` for ${days} days` : ""}`}
               </span>

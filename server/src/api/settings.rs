@@ -8,7 +8,7 @@ use utoipa_axum::routes;
 
 use super::model::{Field, HubLocation, HubLocationRequest, Settings, UserSettingsRequest};
 use super::servers::check_coordinates;
-use super::session::{auth_failure, user_json};
+use super::session::auth_failure;
 use super::{ApiError, AppState, JsonBody, SignedIn};
 use crate::auth::UserUpdate;
 use crate::form::FieldErrors;
@@ -23,7 +23,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(update_user_settings))
 }
 
-/// The hub's location and the signed-in user
+/// The hub's location
 #[utoipa::path(
     get,
     path = "/api/settings",
@@ -34,7 +34,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 )]
 async fn get_settings(
     State(state): State<AppState>,
-    SignedIn { user, .. }: SignedIn,
+    _: SignedIn,
 ) -> Result<Json<Settings>, ApiError> {
     let location = sqlx::query_as::<_, HubLocation>(
         "SELECT location_name, latitude, longitude FROM account WHERE id = $1",
@@ -42,10 +42,7 @@ async fn get_settings(
     .bind(ACCOUNT_ID)
     .fetch_one(state.store.read())
     .await?;
-    Ok(Json(Settings {
-        location,
-        user: user_json(&user),
-    }))
+    Ok(Json(Settings { location }))
 }
 
 /// Save the hub's location

@@ -8,6 +8,7 @@ type Service = components["schemas"]["ServiceDetail"];
 // As the server sets them in service/variables.rs; they win over the user's.
 export const meridianVars = (service: Service): [string, string][] => {
   const commit = service.active?.commit_sha;
+  const domain = service.domains[0];
   return [
     ["PORT", String(service.settings.port)],
     ["MERIDIAN_SERVICE_NAME", service.name],
@@ -16,8 +17,8 @@ export const meridianVars = (service: Service): [string, string][] => {
     ...(commit
       ? ([["MERIDIAN_GIT_COMMIT_SHA", commit]] as [string, string][])
       : []),
-    ...(service.domain
-      ? ([["MERIDIAN_PUBLIC_DOMAIN", service.domain]] as [string, string][])
+    ...(domain
+      ? ([["MERIDIAN_PUBLIC_DOMAIN", domain]] as [string, string][])
       : [])
   ];
 };

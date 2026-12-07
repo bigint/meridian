@@ -2,7 +2,11 @@ import { PinnedImage } from "@/components/deployment/image";
 import type { Deployment } from "@/components/service/deployment";
 import { NoValue } from "@/components/ui/text";
 
-export const What = ({ deployment }: { deployment: Deployment }) => {
+export const What = ({
+  deployment
+}: {
+  deployment: Pick<Deployment, "commit_sha" | "commit_message" | "image">;
+}) => {
   if (deployment.commit_sha) {
     const message = deployment.commit_message?.split("\n")[0] ?? "";
     return (

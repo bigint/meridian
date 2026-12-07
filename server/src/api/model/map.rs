@@ -6,12 +6,6 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::common::{NamedRef, StringMap};
 
-#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
-pub struct GeoPoint {
-    pub lat: f64,
-    pub lng: f64,
-}
-
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MapSite {
     pub key: Uuid,
@@ -27,13 +21,11 @@ pub struct MapSite {
     pub servers: Vec<NamedRef>,
 }
 
-// A great-circle line from a site to the hub.
+// A line from a site to the hub.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MapPath {
     /// The site's key.
     pub site: Uuid,
-    pub from: GeoPoint,
-    pub to: GeoPoint,
     pub live: bool,
 }
 

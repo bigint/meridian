@@ -114,19 +114,14 @@ export const FactsCard = ({
     rows.push([
       containers.length > 1 ? "Containers" : "Server",
       <span key="where" className="flex flex-col gap-0.5">
-        {containers.map((c) => {
-          const name = c.title.endsWith(` on ${c.server}`)
-            ? c.title.slice(0, -` on ${c.server}`.length)
-            : c.title;
-          return (
-            <span key={c.id}>
-              {c.server} · container{" "}
-              <Link href={`/placements/${c.id}/logs`} className="font-mono">
-                {name}
-              </Link>
-            </span>
-          );
-        })}
+        {containers.map((c) => (
+          <span key={c.id}>
+            {c.server} · container{" "}
+            <Link href={`/placements/${c.id}/logs`} className="font-mono">
+              {c.name}
+            </Link>
+          </span>
+        ))}
       </span>
     ]);
   }

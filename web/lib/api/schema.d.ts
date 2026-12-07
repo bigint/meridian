@@ -65,7 +65,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The hub's location and the signed-in user */
+        /** The hub's location */
         get: operations["getSettings"];
         put?: never;
         post?: never;
@@ -133,7 +133,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The services by servers grid and what needs attention */
+        /** The services by servers grid; with no project, also what needs attention and the first steps */
         get: operations["getBoard"];
         put?: never;
         post?: never;
@@ -338,7 +338,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Headline tiles over a range, each with the range before and a sparkline */
+        /** Headline tiles over a range, each with the range before; a deployment's also with a sparkline */
         get: operations["historySummary"];
         put?: never;
         post?: never;
@@ -931,7 +931,6 @@ export interface components {
             count: number;
         };
         Board: {
-            attention: components["schemas"]["AttentionItem"][];
             cells: components["schemas"]["BoardCell"][];
             services: components["schemas"]["BoardService"][];
             servers: components["schemas"]["BoardServer"][];
@@ -943,10 +942,11 @@ export interface components {
             server_id: string;
             state: components["schemas"]["DriftState"];
             versions: string[];
-            version: string | null;
         };
         BoardPage: components["schemas"]["Board"] & {
-            getting_started: components["schemas"]["GettingStarted"];
+            /** @description Only with no project. */
+            attention?: components["schemas"]["AttentionItem"][] | null;
+            getting_started?: components["schemas"]["GettingStarted"] | null;
         };
         BoardServer: {
             /** Format: uuid */
@@ -996,6 +996,8 @@ export interface components {
             tone: components["schemas"]["Tone"] | null;
             problems: string[];
             tunnel: components["schemas"]["CloudflareTunnel"] | null;
+            /** @description The tunnel's <id>.cfargotunnel.com, every domain's CNAME content; null with no tunnel. */
+            target: string | null;
             /** @description By name, with their DNS records as Meridian last made them. */
             domains: components["schemas"]["CloudflareDomain"][];
         };
@@ -1007,8 +1009,6 @@ export interface components {
             /** Format: uuid */
             project_id: string;
             project_name: string;
-            /** @description The tunnel's <id>.cfargotunnel.com; null with no tunnel. */
-            target: string | null;
             dns: components["schemas"]["DnsState"] | null;
             dns_error: string | null;
         };
@@ -1030,6 +1030,11 @@ export interface components {
             /** Format: date-time */
             checked_at: string | null;
         };
+        /** @description The id of what a request made. */
+        Created: {
+            /** Format: uuid */
+            id: string;
+        };
         Database: {
             postgres: components["schemas"]["PostgresHealth"];
             clickhouse: components["schemas"]["ClickHouseHealth"];
@@ -1045,7 +1050,6 @@ export interface components {
             at: number;
             /** Format: uuid */
             deployment_id: string;
-            label: string;
         };
         Deployment: {
             /** Format: uuid */
@@ -1111,12 +1115,6 @@ export interface components {
             open: boolean;
             /** @description The server's version, such as 0.9.2, or dev. */
             version: string;
-        };
-        GeoPoint: {
-            /** Format: double */
-            lat: number;
-            /** Format: double */
-            lng: number;
         };
         GettingStarted: {
             projects: boolean;
@@ -1222,6 +1220,7 @@ export interface components {
              */
             previous: number | null;
             unit: components["schemas"]["HistoryUnit"];
+            /** @description Empty but for a deployment */
             spark: components["schemas"]["HistoryPoint"][];
         };
         HistoryTop: {
@@ -1230,15 +1229,15 @@ export interface components {
         };
         HistoryTopRow: {
             key: string;
-            /** @description How the key reads: a service's name, else the key as it is */
-            label: string;
+            /** @description The service's name; only by service */
+            label?: string;
             /** Format: int64 */
             requests: number;
             /**
              * Format: double
-             * @description Milliseconds
+             * @description Milliseconds; only by status
              */
-            p95: number | null;
+            p95?: number;
         };
         /** @enum {string} */
         HistoryUnit: "cores" | "percent" | "bytes" | "ms" | "count";
@@ -1430,8 +1429,8 @@ export interface components {
             container_id: string;
             label: string;
             server: string;
-            /** @description Such as `web on edge-1`; the container's own name when it runs no service. */
-            title: string;
+            /** @description Such as `web`; the container's own name when it runs no service. */
+            name: string;
             tone: number;
         };
         LogView: {
@@ -1439,9 +1438,6 @@ export interface components {
             stream: "logs" | "traffic";
             grant: string;
             sources: components["schemas"]["LogSource"][];
-            targets: components["schemas"]["StringMap"];
-            placement: components["schemas"]["LogPlacement"] | null;
-            proxy_servers: number;
             /** @description Containers past the most one page reads at once. */
             hidden: number;
             /**
@@ -1463,8 +1459,6 @@ export interface components {
              * @description The site's key.
              */
             site: string;
-            from: components["schemas"]["GeoPoint"];
-            to: components["schemas"]["GeoPoint"];
             live: boolean;
         };
         MapSite: {
@@ -1512,6 +1506,15 @@ export interface components {
             /** Format: date-time */
             started_at: string | null;
         };
+        PlacementLogView: {
+            /** @enum {string} */
+            stream: "logs" | "traffic";
+            grant: string;
+            sources: components["schemas"]["LogSource"][];
+            /** @description Keyed by the 12-character container id the proxy's request lines carry. */
+            targets: components["schemas"]["StringMap"];
+            placement: components["schemas"]["LogPlacement"];
+        };
         PostgresHealth: {
             ready: boolean;
             version: string;
@@ -1524,7 +1527,7 @@ export interface components {
             name: string;
             /** Format: int64 */
             services_count: number;
-            /** @description Of any service and status; absent when none, and on the made project's answer. */
+            /** @description Of any service and status; absent when none. */
             last_deploy?: components["schemas"]["LastDeploy"];
         };
         ProjectDetail: {
@@ -1646,7 +1649,32 @@ export interface components {
         QueryStatus: "2xx" | "3xx" | "4xx" | "5xx";
         /** @enum {string} */
         QueryStream: "stdout" | "stderr";
-        RecentDeployment: components["schemas"]["Deployment"] & {
+        RecentDeployment: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Why a deployment was made.
+             * @enum {string}
+             */
+            kind: "push" | "manual" | "rollback" | "redeploy";
+            /** @description Null for an image deployment. */
+            commit_sha: string | null;
+            /** @description That commit's message's first line. */
+            commit_message: string | null;
+            /** @description Null until a build pushes one. */
+            image: string | null;
+            status: components["schemas"]["DeploymentStatus"];
+            error: string | null;
+            /** @description Who asked for it; null for Meridian itself */
+            actor: string | null;
+            /** @description For their picture; null for Meridian itself */
+            actor_email: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
             service: components["schemas"]["NamedRef"];
             project: components["schemas"]["NamedRef"];
         };
@@ -1670,9 +1698,13 @@ export interface components {
             /** Format: int64 */
             metrics_days: number;
         };
+        ServerBoard: {
+            cells: components["schemas"]["BoardCell"][];
+            services: components["schemas"]["BoardService"][];
+        };
         ServerDetail: components["schemas"]["ServerSummary"] & {
             placements: components["schemas"]["PlacementInfo"][];
-            board: components["schemas"]["Board"];
+            board: components["schemas"]["ServerBoard"];
             /** @description Its MagicDNS name, where other servers reach it; null until said. */
             tailnet_name: string | null;
             /** @description Its tailnet IPv4 address; null until reported. */
@@ -1711,10 +1743,6 @@ export interface components {
             /** @description A node, not deleted: a service's nodes are chosen among these. */
             live_node: boolean;
         };
-        ServiceCreated: {
-            /** Format: uuid */
-            id: string;
-        };
         ServiceDetail: {
             /** Format: uuid */
             id: string;
@@ -1733,8 +1761,6 @@ export interface components {
             variables_changed: boolean;
             active: components["schemas"]["Deployment"] | null;
             auto_deploy_paused: boolean;
-            /** @description The first of domains. */
-            domain: string | null;
             /** @description In the order they were added. */
             domains: string[];
             registry: components["schemas"]["RegistrySignIn"] | null;
@@ -1841,7 +1867,6 @@ export interface components {
         };
         Settings: {
             location: components["schemas"]["HubLocation"];
-            user: components["schemas"]["User"];
         };
         SignInRequest: {
             email_address: string;
@@ -1852,6 +1877,13 @@ export interface components {
         };
         /** @enum {string} */
         Tone: "ok" | "warn" | "bad";
+        TrafficView: {
+            /** @enum {string} */
+            stream: "logs" | "traffic";
+            grant: string;
+            sources: components["schemas"]["LogSource"][];
+            proxy_servers: number;
+        };
         User: {
             name: string | null;
             email_address: string;
@@ -2340,7 +2372,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LogView"];
+                    "application/json": components["schemas"]["PlacementLogView"];
                 };
             };
         };
@@ -2360,7 +2392,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LogView"];
+                    "application/json": components["schemas"]["TrafficView"];
                 };
             };
         };
@@ -2668,7 +2700,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Project"];
+                    "application/json": components["schemas"]["Created"];
                 };
             };
         };
@@ -2782,7 +2814,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ServiceCreated"];
+                    "application/json": components["schemas"]["Created"];
                 };
             };
         };
@@ -2890,7 +2922,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Deployment"];
+                    "application/json": components["schemas"]["Created"];
                 };
             };
         };
@@ -2912,7 +2944,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Deployment"];
+                    "application/json": components["schemas"]["Created"];
                 };
             };
         };
@@ -2934,7 +2966,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Deployment"];
+                    "application/json": components["schemas"]["Created"];
                 };
             };
             /** @description Building the newest commit, or deploying the new image. */
@@ -2943,7 +2975,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Deployment"];
+                    "application/json": components["schemas"]["Created"];
                 };
             };
         };
@@ -3121,7 +3153,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Deployment"];
+                    "application/json": components["schemas"]["Created"];
                 };
             };
         };
@@ -3138,13 +3170,11 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Cancelled. */
-            200: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["Deployment"];
-                };
+                content?: never;
             };
         };
     };
@@ -3165,7 +3195,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Deployment"];
+                    "application/json": components["schemas"]["Created"];
                 };
             };
         };

@@ -5,11 +5,11 @@ import type { components } from "@/lib/api/schema";
 import { useTail } from "@/lib/logs/tail";
 import { parseRequest, type Request, storedRequest } from "./requests";
 
-type LogView = components["schemas"]["LogView"];
+type TrafficView = components["schemas"]["TrafficView"];
 
 const PAGE = 100;
 
-export const useRequests = ({ view }: { view: LogView | undefined }) => {
+export const useRequests = ({ view }: { view: TrafficView | undefined }) => {
   const client = useQueryClient();
   const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
   // From the start: the API reads back only as far as it keeps.

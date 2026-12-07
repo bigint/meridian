@@ -4,7 +4,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::board::{echo, label_filters};
-use super::model::{GeoPoint, GetMapParams, MapHub, MapPath, MapSite, NamedRef, WorldMap};
+use super::model::{GetMapParams, MapHub, MapPath, MapSite, NamedRef, WorldMap};
 use super::{ApiError, AppState, Query};
 use crate::fleet::{self, Filters, Site};
 use crate::store;
@@ -61,9 +61,11 @@ async fn get_map(
 
     let map = fleet::WorldMap::new(&servers);
     let places = map.places();
-    let flows = hub
-        .as_ref()
-        .map_or_default(|hub| places.iter().map(|site| report_flow(site, hub)).collect());
+    let flows = if hub.is_some() {
+        places.iter().copied().map(report_flow).collect()
+    } else {
+        Vec::new()
+    };
 
     Ok(Json(WorldMap {
         sites: places.into_iter().map(site_json).collect(),
@@ -80,17 +82,9 @@ async fn get_map(
 }
 
 /// Live while any agent reports fresh.
-fn report_flow(site: &Site, hub: &MapHub) -> MapPath {
+fn report_flow(site: &Site) -> MapPath {
     MapPath {
         site: site.key,
-        from: GeoPoint {
-            lat: site.lat,
-            lng: site.lng,
-        },
-        to: GeoPoint {
-            lat: hub.lat,
-            lng: hub.lng,
-        },
         live: !site.stale(),
     }
 }

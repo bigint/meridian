@@ -10,13 +10,13 @@ export const AccountView = () => {
     { label: "Settings", href: "/settings" },
     { label: "Account", href: "/settings/account" }
   ]);
-  const settings = useQuery(queries.settings());
+  const session = useQuery(queries.session());
   return (
     <SettingsTab title="Account">
-      {settings.data ? (
-        <AccountCard user={settings.data.user} />
+      {session.data ? (
+        <AccountCard user={session.data.user} />
       ) : (
-        <Pending queries={[settings]} />
+        <Pending queries={[session]} />
       )}
     </SettingsTab>
   );

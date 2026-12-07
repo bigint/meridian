@@ -24,7 +24,13 @@ const shortTarget = (target: string): string => {
   return id && id.length > 12 ? `${id.slice(0, 8)}…${rest.join(".")}` : target;
 };
 
-export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
+export const DomainsCard = ({
+  target,
+  domains
+}: {
+  target: string | null;
+  domains: Domain[];
+}) => {
   return (
     <Card as="section" aria-labelledby="dns-records">
       <CardHeader id="dns-records" title="DNS records">
@@ -60,16 +66,16 @@ export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
                     )}
                   </td>
                   <td className="font-mono">
-                    {d.target ? (
-                      shortTarget(d.target) === d.target ? (
-                        d.target
+                    {target ? (
+                      shortTarget(target) === target ? (
+                        target
                       ) : (
                         <span
-                          data-tooltip={d.target}
+                          data-tooltip={target}
                           // biome-ignore lint/a11y/noNoninteractiveTabindex: the full target is its tooltip, which the keyboard reaches here
                           tabIndex={0}
                         >
-                          {shortTarget(d.target)}
+                          {shortTarget(target)}
                         </span>
                       )
                     ) : (

@@ -20,6 +20,7 @@ import { HistoryState } from "@/components/charts/history-state";
 import { Icon } from "@/components/icon";
 import { Badge } from "@/components/page";
 import type { Deployment } from "@/components/service/deployment";
+import { marks } from "@/components/service/metric-series";
 import { Card, CardHeader } from "@/components/ui/card";
 import type { Tone } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
@@ -113,6 +114,7 @@ const Compared = ({
       });
     return out;
   }, [m, d.id, previousId, line, before]);
+  const deploys = useMemo(() => marks(series), [series]);
   const delta =
     after != null && earlier != null ? change(m, after, earlier) : null;
   return (
@@ -123,7 +125,7 @@ const Compared = ({
         kind={m.key === "p95" ? "line" : "area"}
         unit={m.unit}
         series={lines}
-        deploys={series.deploys}
+        deploys={deploys}
         range={range}
         from={series.from}
         to={series.to}

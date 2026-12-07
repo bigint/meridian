@@ -4,7 +4,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::api::model::{
-    Deployment, ListRecentDeploymentsParams, NamedRef, RecentDeployment, RecentDeploymentList,
+    ListRecentDeploymentsParams, NamedRef, RecentDeployment, RecentDeploymentList,
 };
 use crate::api::{ApiError, AppState, Query};
 use crate::auth::display_name;
@@ -21,10 +21,7 @@ struct Row {
     kind: Kind,
     commit_sha: Option<String>,
     commit_message: Option<String>,
-    repo: Option<String>,
-    branch: Option<String>,
     image: Option<String>,
-    image_available: bool,
     status: Status,
     error: Option<String>,
     created_at: OffsetDateTime,
@@ -60,10 +57,7 @@ pub(super) async fn list_recent_deployments(
         }
     };
     let rows = sqlx::query_as::<_, Row>(
-        "SELECT d.id, d.service_id, d.kind, d.commit_sha, d.commit_message,
-             d.settings -> 'source' ->> 'repo' AS repo,
-             d.settings -> 'source' ->> 'branch' AS branch, d.image,
-             d.image IS NOT NULL AND d.image_removed_at IS NULL AS image_available,
+        "SELECT d.id, d.service_id, d.kind, d.commit_sha, d.commit_message, d.image,
              d.status, d.error, d.created_at, d.started_at, d.finished_at,
              s.name AS service_name, p.id AS project_id, p.name AS project_name,
              u.name AS actor_name, u.email_address AS actor_email
@@ -87,24 +81,18 @@ pub(super) async fn list_recent_deployments(
                 .as_deref()
                 .map(|email| display_name(r.actor_name.as_deref(), email).to_owned());
             RecentDeployment {
-                deployment: Deployment {
-                    id: r.id,
-                    service_id: r.service_id,
-                    kind: r.kind,
-                    commit_sha: r.commit_sha,
-                    commit_message: r.commit_message,
-                    repo: r.repo,
-                    branch: r.branch,
-                    image: r.image,
-                    image_available: r.image_available,
-                    status: r.status,
-                    error: r.error,
-                    actor,
-                    actor_email: r.actor_email,
-                    created_at: r.created_at,
-                    started_at: r.started_at,
-                    finished_at: r.finished_at,
-                },
+                id: r.id,
+                kind: r.kind,
+                commit_sha: r.commit_sha,
+                commit_message: r.commit_message,
+                image: r.image,
+                status: r.status,
+                error: r.error,
+                actor,
+                actor_email: r.actor_email,
+                created_at: r.created_at,
+                started_at: r.started_at,
+                finished_at: r.finished_at,
                 service: NamedRef {
                     id: r.service_id,
                     name: r.service_name,

@@ -17,7 +17,7 @@ import { RequestsTable } from "./requests-table";
 import { RequestsToolbar } from "./requests-toolbar";
 import { useRequests } from "./use-requests";
 
-type LogView = components["schemas"]["LogView"];
+type TrafficView = components["schemas"]["TrafficView"];
 
 const problemOf = (error: unknown): string | null => {
   return isStatus(error, 422) && error instanceof ApiError
@@ -61,7 +61,7 @@ const liveStatus = ({
 }: {
   failed: boolean;
   paused: number | null;
-  view: LogView | undefined;
+  view: TrafficView | undefined;
   n: number;
   live: ReturnType<typeof useRequests>["tail"]["status"];
   error: unknown;
@@ -118,7 +118,7 @@ export const RequestsView = ({
   onRetry,
   names
 }: {
-  view: LogView | undefined;
+  view: TrafficView | undefined;
   error?: unknown;
   onRetry?: () => void;
   names: ReadonlyMap<string, string>;

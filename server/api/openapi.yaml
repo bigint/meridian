@@ -80,7 +80,7 @@ paths:
                 type: string
   /api/settings:
     get:
-      summary: The hub's location and the signed-in user
+      summary: The hub's location
       operationId: getSettings
       responses:
         '200':
@@ -134,7 +134,7 @@ paths:
                 $ref: '#/components/schemas/JumpResults'
   /api/board:
     get:
-      summary: The services by servers grid and what needs attention
+      summary: The services by servers grid; with no project, also what needs attention and the first steps
       operationId: getBoard
       parameters:
       - name: project
@@ -335,7 +335,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LogView'
+                $ref: '#/components/schemas/PlacementLogView'
   /api/traffic:
     get:
       summary: Every service's requests at once
@@ -346,7 +346,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/LogView'
+                $ref: '#/components/schemas/TrafficView'
   /api/history/series:
     get:
       summary: Stored metrics over a range, one line per metric (or per group with by)
@@ -406,7 +406,7 @@ paths:
                 $ref: '#/components/schemas/HistorySeries'
   /api/history/summary:
     get:
-      summary: Headline tiles over a range, each with the range before and a sparkline
+      summary: Headline tiles over a range, each with the range before; a deployment's also with a sparkline
       operationId: historySummary
       parameters:
       - name: scope
@@ -622,7 +622,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Project'
+                $ref: '#/components/schemas/Created'
   /api/projects/{id}:
     get:
       summary: A project and its services
@@ -714,7 +714,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ServiceCreated'
+                $ref: '#/components/schemas/Created'
   /api/services/{id}:
     get:
       summary: A service's settings, its draft, and what runs
@@ -796,7 +796,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Deployment'
+                $ref: '#/components/schemas/Created'
   /api/services/{id}/redeploy:
     post:
       summary: Deploy the service again as it is set
@@ -814,7 +814,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Deployment'
+                $ref: '#/components/schemas/Created'
   /api/services/{id}/deploy-latest:
     post:
       summary: Build the newest commit or pull the image's tag, even with auto-deploy off
@@ -832,13 +832,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Deployment'
+                $ref: '#/components/schemas/Created'
         '201':
           description: Building the newest commit, or deploying the new image.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Deployment'
+                $ref: '#/components/schemas/Created'
   /api/services/{id}/variables:
     get:
       summary: The service's variables, with their values
@@ -978,7 +978,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Deployment'
+                $ref: '#/components/schemas/Created'
   /api/deployments/{id}/cancel:
     post:
       summary: Cancel a queued or building deployment
@@ -991,12 +991,8 @@ paths:
           type: string
           format: uuid
       responses:
-        '200':
+        '204':
           description: Cancelled.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Deployment'
   /api/deployments/{id}/retry:
     post:
       summary: Rebuild a failed or cancelled deployment's commit with current settings and variables
@@ -1014,7 +1010,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Deployment'
+                $ref: '#/components/schemas/Created'
   /api/deployments/{id}/build-log:
     get:
       summary: A deployment and its build log, the log's last 1 MiB
@@ -1175,15 +1171,10 @@ components:
     Board:
       type: object
       required:
-      - attention
       - cells
       - services
       - servers
       properties:
-        attention:
-          type: array
-          items:
-            $ref: '#/components/schemas/AttentionItem'
         cells:
           type: array
           items:
@@ -1203,7 +1194,6 @@ components:
       - server_id
       - state
       - versions
-      - version
       properties:
         service_id:
           type: string
@@ -1217,19 +1207,23 @@ components:
           type: array
           items:
             type: string
-        version:
-          type:
-          - string
-          - 'null'
     BoardPage:
       allOf:
       - $ref: '#/components/schemas/Board'
       - type: object
-        required:
-        - getting_started
         properties:
+          attention:
+            type:
+            - array
+            - 'null'
+            items:
+              $ref: '#/components/schemas/AttentionItem'
+            description: Only with no project.
           getting_started:
-            $ref: '#/components/schemas/GettingStarted'
+            oneOf:
+            - $ref: '#/components/schemas/GettingStarted'
+              description: Only with no project.
+            - type: 'null'
     BoardServer:
       type: object
       required:
@@ -1329,6 +1323,7 @@ components:
       - tone
       - problems
       - tunnel
+      - target
       - domains
       properties:
         token_set:
@@ -1351,6 +1346,11 @@ components:
           - $ref: '#/components/schemas/CloudflareTunnel'
             description: The tunnel every node runs a connector of; null while Cloudflare isn't connected.
           - type: 'null'
+        target:
+          type:
+          - string
+          - 'null'
+          description: The tunnel's <id>.cfargotunnel.com, every domain's CNAME content; null with no tunnel.
         domains:
           type: array
           items:
@@ -1364,7 +1364,6 @@ components:
       - service_name
       - project_id
       - project_name
-      - target
       - dns
       - dns_error
       properties:
@@ -1380,11 +1379,6 @@ components:
           format: uuid
         project_name:
           type: string
-        target:
-          type:
-          - string
-          - 'null'
-          description: The tunnel's <id>.cfargotunnel.com; null with no tunnel.
         dns:
           oneOf:
           - $ref: '#/components/schemas/DnsState'
@@ -1441,6 +1435,15 @@ components:
           - string
           - 'null'
           format: date-time
+    Created:
+      type: object
+      description: The id of what a request made.
+      required:
+      - id
+      properties:
+        id:
+          type: string
+          format: uuid
     Database:
       type: object
       required:
@@ -1463,7 +1466,6 @@ components:
       required:
       - at
       - deployment_id
-      - label
       properties:
         at:
           type: integer
@@ -1472,8 +1474,6 @@ components:
         deployment_id:
           type: string
           format: uuid
-        label:
-          type: string
     Deployment:
       type: object
       required:
@@ -1642,18 +1642,6 @@ components:
         version:
           type: string
           description: The server's version, such as 0.9.2, or dev.
-    GeoPoint:
-      type: object
-      required:
-      - lat
-      - lng
-      properties:
-        lat:
-          type: number
-          format: double
-        lng:
-          type: number
-          format: double
     GettingStarted:
       type: object
       required:
@@ -1911,6 +1899,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/HistoryPoint'
+          description: Empty but for a deployment
     HistoryTop:
       type: object
       required:
@@ -1929,24 +1918,20 @@ components:
       type: object
       required:
       - key
-      - label
       - requests
-      - p95
       properties:
         key:
           type: string
         label:
           type: string
-          description: 'How the key reads: a service''s name, else the key as it is'
+          description: The service's name; only by service
         requests:
           type: integer
           format: int64
         p95:
-          type:
-          - number
-          - 'null'
+          type: number
           format: double
-          description: Milliseconds
+          description: Milliseconds; only by status
     HistoryUnit:
       type: string
       enum:
@@ -2296,7 +2281,7 @@ components:
       - container_id
       - label
       - server
-      - title
+      - name
       - tone
       properties:
         id:
@@ -2309,9 +2294,9 @@ components:
           type: string
         server:
           type: string
-        title:
+        name:
           type: string
-          description: Such as `web on edge-1`; the container's own name when it runs no service.
+          description: Such as `web`; the container's own name when it runs no service.
         tone:
           type: integer
           minimum: 0
@@ -2321,9 +2306,6 @@ components:
       - stream
       - grant
       - sources
-      - targets
-      - placement
-      - proxy_servers
       - hidden
       - log_days
       properties:
@@ -2338,15 +2320,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/LogSource'
-        targets:
-          $ref: '#/components/schemas/StringMap'
-        placement:
-          oneOf:
-          - $ref: '#/components/schemas/LogPlacement'
-          - type: 'null'
-        proxy_servers:
-          type: integer
-          minimum: 0
         hidden:
           type: integer
           description: Containers past the most one page reads at once.
@@ -2374,18 +2347,12 @@ components:
       type: object
       required:
       - site
-      - from
-      - to
       - live
       properties:
         site:
           type: string
           format: uuid
           description: The site's key.
-        from:
-          $ref: '#/components/schemas/GeoPoint'
-        to:
-          $ref: '#/components/schemas/GeoPoint'
         live:
           type: boolean
     MapSite:
@@ -2501,6 +2468,31 @@ components:
           - string
           - 'null'
           format: date-time
+    PlacementLogView:
+      type: object
+      required:
+      - stream
+      - grant
+      - sources
+      - targets
+      - placement
+      properties:
+        stream:
+          type: string
+          enum:
+          - logs
+          - traffic
+        grant:
+          type: string
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/LogSource'
+        targets:
+          $ref: '#/components/schemas/StringMap'
+          description: Keyed by the 12-character container id the proxy's request lines carry.
+        placement:
+          $ref: '#/components/schemas/LogPlacement'
     PostgresHealth:
       type: object
       required:
@@ -2534,7 +2526,7 @@ components:
           format: int64
         last_deploy:
           $ref: '#/components/schemas/LastDeploy'
-          description: Of any service and status; absent when none, and on the made project's answer.
+          description: Of any service and status; absent when none.
     ProjectDetail:
       type: object
       required:
@@ -2756,17 +2748,82 @@ components:
       - stdout
       - stderr
     RecentDeployment:
-      allOf:
-      - $ref: '#/components/schemas/Deployment'
-      - type: object
-        required:
-        - service
-        - project
-        properties:
-          service:
-            $ref: '#/components/schemas/NamedRef'
-          project:
-            $ref: '#/components/schemas/NamedRef'
+      type: object
+      required:
+      - id
+      - kind
+      - commit_sha
+      - commit_message
+      - image
+      - status
+      - error
+      - actor
+      - actor_email
+      - created_at
+      - started_at
+      - finished_at
+      - service
+      - project
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          description: Why a deployment was made.
+          enum:
+          - push
+          - manual
+          - rollback
+          - redeploy
+        commit_sha:
+          type:
+          - string
+          - 'null'
+          description: Null for an image deployment.
+        commit_message:
+          type:
+          - string
+          - 'null'
+          description: That commit's message's first line.
+        image:
+          type:
+          - string
+          - 'null'
+          description: Null until a build pushes one.
+        status:
+          $ref: '#/components/schemas/DeploymentStatus'
+        error:
+          type:
+          - string
+          - 'null'
+        actor:
+          type:
+          - string
+          - 'null'
+          description: Who asked for it; null for Meridian itself
+        actor_email:
+          type:
+          - string
+          - 'null'
+          description: For their picture; null for Meridian itself
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        finished_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        service:
+          $ref: '#/components/schemas/NamedRef'
+        project:
+          $ref: '#/components/schemas/NamedRef'
     RecentDeploymentList:
       type: object
       required:
@@ -2811,6 +2868,20 @@ components:
         metrics_days:
           type: integer
           format: int64
+    ServerBoard:
+      type: object
+      required:
+      - cells
+      - services
+      properties:
+        cells:
+          type: array
+          items:
+            $ref: '#/components/schemas/BoardCell'
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/BoardService'
     ServerDetail:
       allOf:
       - $ref: '#/components/schemas/ServerSummary'
@@ -2828,7 +2899,7 @@ components:
             items:
               $ref: '#/components/schemas/PlacementInfo'
           board:
-            $ref: '#/components/schemas/Board'
+            $ref: '#/components/schemas/ServerBoard'
           tailnet_name:
             type:
             - string
@@ -2933,14 +3004,6 @@ components:
         live_node:
           type: boolean
           description: 'A node, not deleted: a service''s nodes are chosen among these.'
-    ServiceCreated:
-      type: object
-      required:
-      - id
-      properties:
-        id:
-          type: string
-          format: uuid
     ServiceDetail:
       type: object
       required:
@@ -2954,7 +3017,6 @@ components:
       - variables_changed
       - active
       - auto_deploy_paused
-      - domain
       - domains
       - registry
       - node_ids
@@ -2991,11 +3053,6 @@ components:
           - type: 'null'
         auto_deploy_paused:
           type: boolean
-        domain:
-          type:
-          - string
-          - 'null'
-          description: The first of domains.
         domains:
           type: array
           items:
@@ -3205,12 +3262,9 @@ components:
       type: object
       required:
       - location
-      - user
       properties:
         location:
           $ref: '#/components/schemas/HubLocation'
-        user:
-          $ref: '#/components/schemas/User'
     SignInRequest:
       type: object
       required:
@@ -3233,6 +3287,28 @@ components:
       - ok
       - warn
       - bad
+    TrafficView:
+      type: object
+      required:
+      - stream
+      - grant
+      - sources
+      - proxy_servers
+      properties:
+        stream:
+          type: string
+          enum:
+          - logs
+          - traffic
+        grant:
+          type: string
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/LogSource'
+        proxy_servers:
+          type: integer
+          minimum: 0
     User:
       type: object
       required:

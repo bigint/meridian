@@ -7,7 +7,8 @@ use sqlx::PgPool;
 use super::traffic::FLEET;
 use super::{Hub, placements_limit};
 use crate::api::model::{
-    LogPlacement, LogSource, LogStream, LogView, NamedRef, StringMap, short_id,
+    LogPlacement, LogSource, LogStream, LogView, NamedRef, PlacementLogView, StringMap,
+    TrafficView, short_id,
 };
 use crate::servers::short_name;
 
@@ -30,6 +31,8 @@ struct Row {
     service_id: Option<Uuid>,
     service_name: Option<String>,
     server_name: String,
+    /// Only a service's rows count them.
+    #[sqlx(default)]
     total: i64,
 }
 
@@ -49,19 +52,29 @@ impl Hub {
             return Ok(None);
         }
         let rows = service_rows(db, service).await?;
-        Ok(Some(self.logs_view(user, &rows).await?))
+        let log_days = crate::history::retention(self.store()).await?.event_days;
+        Ok(Some(LogView {
+            stream: LogStream::Logs,
+            grant: self.logs_grant(user, &rows),
+            sources: sources(&rows),
+            hidden: rows.first().map_or(0, |r| {
+                usize::try_from(r.total)
+                    .unwrap_or_default()
+                    .saturating_sub(rows.len())
+            }),
+            log_days,
+        }))
     }
 
     pub async fn placement_logs(
         &self,
         user: Uuid,
         placement: Uuid,
-    ) -> Result<Option<LogView>, PagesError> {
+    ) -> Result<Option<PlacementLogView>, PagesError> {
         let db = self.store().read();
         let Some(row) = sqlx::query_as::<_, Row>(
             "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-                 p.deployment_id, p.service_id, sv.name AS service_name, s.name AS server_name,
-                 COUNT(*) OVER () AS total
+                 p.deployment_id, p.service_id, sv.name AS service_name, s.name AS server_name
                FROM placements p JOIN servers s ON s.id = p.server_id
                LEFT JOIN services sv ON sv.id = p.service_id WHERE p.id = $1",
         )
@@ -92,9 +105,14 @@ impl Hub {
             },
             service,
         };
-        let mut view = self.logs_view(user, std::slice::from_ref(&row)).await?;
-        view.placement = Some(placement);
-        Ok(Some(view))
+        let rows = std::slice::from_ref(&row);
+        Ok(Some(PlacementLogView {
+            stream: LogStream::Logs,
+            grant: self.logs_grant(user, rows),
+            sources: sources(rows),
+            targets: targets(db, rows).await?,
+            placement,
+        }))
     }
 
     pub async fn service_log_containers(
@@ -114,12 +132,11 @@ impl Hub {
         Ok(Some(rows.iter().map(|r| r.id).collect()))
     }
 
-    pub async fn fleet_traffic(&self, user: Uuid) -> Result<LogView, PagesError> {
+    pub async fn fleet_traffic(&self, user: Uuid) -> Result<TrafficView, PagesError> {
         let db = self.store().read();
         let rows = sqlx::query_as::<_, Row>(
             "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-                 p.deployment_id, p.service_id, sv.name AS service_name, s.name AS server_name,
-                 COUNT(*) OVER () AS total
+                 p.deployment_id, p.service_id, sv.name AS service_name, s.name AS server_name
                FROM placements p JOIN servers s ON s.id = p.server_id
                LEFT JOIN services sv ON sv.id = p.service_id
                WHERE p.kind = 'proxy' ORDER BY p.server_id, p.id LIMIT $1",
@@ -127,49 +144,27 @@ impl Hub {
         .bind(placements_limit())
         .fetch_all(db)
         .await?;
-        let mut view = self
-            .log_view(user, LogStream::Traffic, &["traffic", FLEET], &rows)
-            .await?;
         let proxy_servers = sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(DISTINCT server_id) FROM placements WHERE kind = 'proxy'",
         )
         .fetch_one(db)
         .await?;
-        view.proxy_servers = usize::try_from(proxy_servers).unwrap_or_default();
-        Ok(view)
+        Ok(TrafficView {
+            stream: LogStream::Traffic,
+            grant: self
+                .grants()
+                .grant(user, &["traffic", FLEET], crate::store::now()),
+            sources: sources(&rows),
+            proxy_servers: usize::try_from(proxy_servers).unwrap_or_default(),
+        })
     }
 
-    async fn logs_view(&self, user: Uuid, rows: &[Row]) -> Result<LogView, PagesError> {
+    fn logs_grant(&self, user: Uuid, rows: &[Row]) -> String {
         let ids: Vec<String> = rows.iter().map(|r| r.id.to_string()).collect();
         let subject: Vec<&str> = std::iter::once("logs")
             .chain(ids.iter().map(String::as_str))
             .collect();
-        self.log_view(user, LogStream::Logs, &subject, rows).await
-    }
-
-    async fn log_view(
-        &self,
-        user: Uuid,
-        stream: LogStream,
-        subject: &[&str],
-        rows: &[Row],
-    ) -> Result<LogView, PagesError> {
-        let targets = targets(self.store().read(), rows).await?;
-        let log_days = crate::history::retention(self.store()).await?.event_days;
-        Ok(LogView {
-            stream,
-            grant: self.grants().grant(user, subject, crate::store::now()),
-            sources: sources(rows),
-            targets,
-            placement: None,
-            proxy_servers: 0,
-            hidden: rows.first().map_or(0, |r| {
-                usize::try_from(r.total)
-                    .unwrap_or_default()
-                    .saturating_sub(rows.len())
-            }),
-            log_days,
-        })
+        self.grants().grant(user, &subject, crate::store::now())
     }
 }
 
@@ -222,7 +217,7 @@ fn sources(rows: &[Row]) -> Vec<LogSource> {
                 container_id: row.container_id.clone(),
                 label,
                 server: row.server_name.clone(),
-                title: format!("{} on {}", shown_name(row), row.server_name),
+                name: shown_name(row),
                 tone: tones.get(&row.id).copied().unwrap_or_default(),
             }
         })

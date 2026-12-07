@@ -24,15 +24,12 @@ pub struct BoardServer {
     pub last_seen_at: Option<OffsetDateTime>,
 }
 
-// A blank version is null.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BoardCell {
     pub service_id: Uuid,
     pub server_id: Uuid,
     pub state: State,
     pub versions: Vec<String>,
-    #[schema(required)]
-    pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -45,20 +42,31 @@ pub struct AttentionItem {
     pub count: usize,
 }
 
-// Only the services and servers the cells or attention list name.
+// Only the services and servers the cells name.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Board {
-    pub attention: Vec<AttentionItem>,
     pub cells: Vec<BoardCell>,
     pub services: Vec<BoardService>,
     pub servers: Vec<BoardServer>,
+}
+
+// One server's cells; the server is the detail they sit in.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ServerBoard {
+    pub cells: Vec<BoardCell>,
+    pub services: Vec<BoardService>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BoardPage {
     #[serde(flatten)]
     pub board: Board,
-    pub getting_started: GettingStarted,
+    /// Only with no project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attention: Option<Vec<AttentionItem>>,
+    /// Only with no project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub getting_started: Option<GettingStarted>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]

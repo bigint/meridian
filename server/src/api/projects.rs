@@ -13,7 +13,7 @@ use utoipa_axum::routes;
 use meridian_proto::node;
 
 use super::model::{
-    IdParams, LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList,
+    Created, IdParams, LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList,
     ProjectUpdate, ServiceLink, ServiceSummary,
 };
 use super::services::{MSG_BAD_NAME, is_unique};
@@ -92,7 +92,7 @@ async fn list_projects(State(state): State<AppState>) -> Result<Json<ProjectList
     operation_id = "createProject",
     request_body = ProjectInput,
     responses(
-        (status = 201, description = "Made.", body = Project),
+        (status = 201, description = "Made.", body = Created),
     )
 )]
 async fn create_project(
@@ -121,13 +121,7 @@ async fn create_project(
     };
     tx.commit().await?;
     state.changed();
-    let project = Project {
-        id,
-        name: name.to_owned(),
-        services_count: 0,
-        last_deploy: None,
-    };
-    Ok((StatusCode::CREATED, Json(project)).into_response())
+    Ok((StatusCode::CREATED, Json(Created { id })).into_response())
 }
 
 /// A project and its services

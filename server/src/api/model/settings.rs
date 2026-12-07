@@ -2,12 +2,10 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::field::Field;
-use super::session::User;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Settings {
     pub location: HubLocation,
-    pub user: User,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]

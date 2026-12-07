@@ -172,9 +172,11 @@ const DriftRow = ({
 
 export const Attention = ({
   board,
+  attention,
   failed = []
 }: {
   board: Board;
+  attention: AttentionItem[];
   failed?: FailedDeploy[];
 }) => {
   const services = useMemo(
@@ -185,7 +187,7 @@ export const Attention = ({
     () => new Map(board.servers.map((s) => [s.id, s])),
     [board]
   );
-  const total = board.attention.length + failed.length;
+  const total = attention.length + failed.length;
   if (total === 0) return null;
   const now = new Date();
   return (
@@ -199,7 +201,7 @@ export const Attention = ({
         </span>
       </CardHeader>
       <ul>
-        {board.attention.map((item) => (
+        {attention.map((item) => (
           <DriftRow
             key={`${item.state}-${item.service_id}-${item.server_id}`}
             item={item}

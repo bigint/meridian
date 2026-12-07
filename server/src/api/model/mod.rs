@@ -26,13 +26,13 @@ use crate::live::frames::{
 
 pub use board::{
     AttentionItem, Board, BoardCell, BoardPage, BoardServer, BoardService, GetBoardParams,
-    GettingStarted,
+    GettingStarted, ServerBoard,
 };
 pub use cloudflare::{
     Cloudflare, CloudflareDomain, CloudflareRemoved, CloudflareToken, CloudflareTunnel, DnsState,
     Tone,
 };
-pub use common::{IdParams, NamedRef, StringMap};
+pub use common::{Created, IdParams, NamedRef, StringMap};
 pub use database::{
     ClickHouseHealth, ClickHouseTable, Database, DeleteHistoryInput, PostgresHealth, RetentionInput,
 };
@@ -56,8 +56,10 @@ pub use history::{
     SeriesBy, TileKey, TopBy,
 };
 pub use jump::{JumpKind, JumpParams, JumpResult, JumpResults};
-pub use logs::{LogContainers, LogPlacement, LogSource, LogStream, LogView};
-pub use map::{GeoPoint, GetMapParams, MapHub, MapPath, MapSite, WorldMap};
+pub use logs::{
+    LogContainers, LogPlacement, LogSource, LogStream, LogView, PlacementLogView, TrafficView,
+};
+pub use map::{GetMapParams, MapHub, MapPath, MapSite, WorldMap};
 pub use projects::{
     LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList, ProjectUpdate,
     ServiceLink,
@@ -67,8 +69,7 @@ pub use servers::{
 };
 pub use services::{
     DomainInput, DraftInput, RegistryCredentials, RegistrySignIn, RemoveServiceDomainParams,
-    RestartPolicy, ServiceCreated, ServiceDetail, ServiceInput, ServiceNodesInput, ServiceSummary,
-    Variables,
+    RestartPolicy, ServiceDetail, ServiceInput, ServiceNodesInput, ServiceSummary, Variables,
 };
 pub use session::{FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User};
 pub use settings::{HubLocation, HubLocationRequest, Settings, UserSettingsRequest};

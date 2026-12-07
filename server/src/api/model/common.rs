@@ -10,6 +10,12 @@ pub struct NamedRef {
     pub name: String,
 }
 
+/// The id of what a request made.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub struct Created {
+    pub id: Uuid,
+}
+
 // Labels, filters, variables: string keys to string values, sorted.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(transparent)]

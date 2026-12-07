@@ -3,7 +3,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::board::Board;
+use super::board::ServerBoard;
 use super::common::StringMap;
 use super::field::Field;
 
@@ -75,7 +75,7 @@ pub struct ServerDetail {
     #[serde(flatten)]
     pub server: ServerSummary,
     pub placements: Vec<PlacementInfo>,
-    pub board: Board,
+    pub board: ServerBoard,
     /// Its MagicDNS name, where other servers reach it; null until said.
     #[schema(required)]
     pub tailnet_name: Option<String>,

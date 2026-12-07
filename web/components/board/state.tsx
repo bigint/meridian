@@ -6,7 +6,6 @@ import { LABELS } from "@/lib/drift";
 import { driftLook } from "@/lib/states";
 
 type BoardService = components["schemas"]["BoardService"];
-type BoardServer = components["schemas"]["BoardServer"];
 type BoardCell = components["schemas"]["BoardCell"];
 
 export const StateBadge = ({ state }: { state: string }) => (
@@ -52,11 +51,12 @@ export const VersionCell = ({
 }: {
   cell: BoardCell;
   service?: BoardService;
-  server?: BoardServer;
+  server?: { name: string };
 }) => {
   const word = (LABELS[cell.state] ?? cell.state).toLowerCase();
   const running = cell.versions.join(", ");
-  const text = cell.state === "in_sync" ? (cell.version ?? "—") : word;
+  const version = cell.versions.find((v) => v !== "");
+  const text = cell.state === "in_sync" ? (version ?? "—") : word;
   const title = `${service?.name ?? "Service"} on ${server?.name ?? "server"}: ${word}${running ? `, runs ${running}` : ""}`;
   return (
     <span className={cellClass(cell.state)} data-tooltip={title}>

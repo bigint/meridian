@@ -3,7 +3,7 @@ import type { components } from "@/lib/api/schema";
 import { useLive } from "@/lib/use-live";
 import type { Batch } from "./book";
 
-type LogView = components["schemas"]["LogView"];
+type Live = Pick<components["schemas"]["LogView"], "stream" | "grant">;
 
 export type OlderState = "idle" | "loading" | "failed";
 
@@ -32,7 +32,7 @@ export const useTail = <T>({
   reset: string;
   first: Page<T> | undefined;
   older: (before: string) => Promise<Page<T>>;
-  view: LogView | null;
+  view: Live | null;
   parse: (batch: Batch) => T[];
   keyOf: (row: T) => string;
   atOf: (row: T) => number;

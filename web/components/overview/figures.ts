@@ -59,8 +59,8 @@ export const stillFailed = (
   const newest = new Map<string, RecentDeployment>();
   for (const d of list) {
     if (d.status === "cancelled") continue;
-    const seen = newest.get(d.service_id);
-    if (!seen || d.id > seen.id) newest.set(d.service_id, d);
+    const seen = newest.get(d.service.id);
+    if (!seen || d.id > seen.id) newest.set(d.service.id, d);
   }
   return [...newest.values()]
     .filter((d) => d.status === "failed")
@@ -68,7 +68,7 @@ export const stillFailed = (
     .map((failed) => ({
       failed,
       serving: list.find(
-        (d) => d.service_id === failed.service_id && d.status === "active"
+        (d) => d.service.id === failed.service.id && d.status === "active"
       )
     }));
 };

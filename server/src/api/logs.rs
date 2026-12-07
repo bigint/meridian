@@ -3,7 +3,7 @@ use axum::extract::State;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::model::{IdParams, LogContainers, LogView};
+use super::model::{IdParams, LogContainers, LogView, PlacementLogView, TrafficView};
 use super::{ApiError, AppState, Path, SignedIn};
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -69,14 +69,14 @@ async fn service_log_containers(
     operation_id = "placementLogs",
     params(IdParams),
     responses(
-        (status = 200, description = "What the page streams, and the grant to stream it.", body = LogView),
+        (status = 200, description = "What the page streams, and the grant to stream it.", body = PlacementLogView),
     )
 )]
 async fn placement_logs(
     State(state): State<AppState>,
     signed_in: SignedIn,
     Path(IdParams { id }): Path<IdParams>,
-) -> Result<Json<LogView>, ApiError> {
+) -> Result<Json<PlacementLogView>, ApiError> {
     state
         .live
         .placement_logs(signed_in.user.id, id)
@@ -92,13 +92,13 @@ async fn placement_logs(
     path = "/api/traffic",
     operation_id = "fleetTraffic",
     responses(
-        (status = 200, description = "What the page streams, and the grant to stream it.", body = LogView),
+        (status = 200, description = "What the page streams, and the grant to stream it.", body = TrafficView),
     )
 )]
 async fn fleet_traffic(
     State(state): State<AppState>,
     signed_in: SignedIn,
-) -> Result<Json<LogView>, ApiError> {
+) -> Result<Json<TrafficView>, ApiError> {
     state
         .live
         .fleet_traffic(signed_in.user.id)

@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::board::board_json;
+use super::board::server_board_json;
 use super::model::{
     IdParams, LocationRequest, LogShipping, PlacementInfo, ServerDetail, ServerList, ServerSummary,
     StringMap,
@@ -124,7 +124,7 @@ async fn get_server(
     Ok(Json(ServerDetail {
         server: summary(&Host::new(server, now), running, stray),
         placements,
-        board: board_json(&board),
+        board: server_board_json(&board),
         tailnet_name,
         tailnet_ip,
         subnet,

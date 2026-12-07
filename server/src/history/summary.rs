@@ -89,19 +89,23 @@ async fn tile(
     } else {
         None
     };
-    let spark_window = Window {
-        from: start,
-        step: spark,
-        ..window
+    // Only a deployment's tiles draw a sparkline; other scopes get none.
+    let spark = if matches!(read.scope, Scope::Deployment(_)) {
+        let spark_window = Window {
+            from: start,
+            step: spark,
+            ..window
+        };
+        // An ungrouped line has no group to name, so the labeler reads nothing.
+        let mut names = Labeler::new(store.clone());
+        read.lines(clickhouse, &mut names, spark_window, now)
+            .await?
+            .into_iter()
+            .next()
+            .map_or_else(Vec::new, |line| line.points)
+    } else {
+        Vec::new()
     };
-    // An ungrouped line has no group to name, so the labeler reads nothing.
-    let mut names = Labeler::new(store.clone());
-    let spark = read
-        .lines(clickhouse, &mut names, spark_window, now)
-        .await?
-        .into_iter()
-        .next()
-        .map_or_else(Vec::new, |line| line.points);
     let tile = HistoryTile {
         key,
         value,

@@ -9,8 +9,7 @@ use crate::store::Store;
 
 pub const MAX_TOP: i64 = 50;
 
-const TOP: &str =
-    "SELECT $key AS key, count() AS requests, quantile(0.95)(duration_us) / 1000 AS p95
+const TOP: &str = "SELECT $key AS key, count() AS requests$latency
 FROM $table
 WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
 GROUP BY key ORDER BY requests DESC, key LIMIT {limit:UInt32}";
@@ -39,6 +38,11 @@ pub async fn top(
         TopBy::Country => "country",
         TopBy::Status => "toString(status)",
     };
+    // Only the status list shows a p95.
+    let latency = match by {
+        TopBy::Status => ", quantile(0.95)(duration_us) / 1000 AS p95",
+        _ => "",
+    };
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let window = Window::new(range, now);
     let retention = retention(store).await?;
@@ -46,7 +50,12 @@ pub async fn top(
     let filter = scope.filter(Family::Http).unwrap_or("1");
     let sql = fill_in(
         TOP,
-        &[("key", key), ("table", TABLE_HTTP), ("filter", filter)],
+        &[
+            ("key", key),
+            ("latency", latency),
+            ("table", TABLE_HTTP),
+            ("filter", filter),
+        ],
     );
     let mut params = Params::new();
     set(&mut params, "from", from);
@@ -58,8 +67,8 @@ pub async fn top(
     let mut out = Vec::with_capacity(rows.len());
     for r in rows {
         let label = match by {
-            TopBy::Service => names.label("service", &r.key).await?,
-            _ => r.key.clone(),
+            TopBy::Service => Some(names.label("service", &r.key).await?),
+            _ => None,
         };
         out.push(HistoryTopRow {
             key: r.key,

@@ -43,7 +43,8 @@ export const BoardView = () => {
     byServer,
     hour
   ]);
-  if (!board || !whole) {
+  // The overview's board, with no project, always has both.
+  if (!board?.attention || !board.getting_started || !whole) {
     return (
       <div data-wide="" className="flex flex-col gap-6">
         <Pending queries={[read]} />
@@ -100,7 +101,7 @@ export const BoardView = () => {
       )}
 
       <section className="grid grid-cols-auto-lg items-start gap-4">
-        <Attention board={board} failed={failed} />
+        <Attention board={board} attention={board.attention} failed={failed} />
         {recent.data && running.data ? (
           <DeploysCard
             running={running.data.deployments}

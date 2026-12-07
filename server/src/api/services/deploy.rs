@@ -5,23 +5,17 @@ use axum::response::{IntoResponse, Response};
 use meridian_proto::runtime::report;
 use uuid::Uuid;
 
-use super::convert::{deployment_out, deployment_with_actor};
 use super::{Target, deploy_error, deployed, head, pin};
 use crate::api::github::github_failure;
-use crate::api::model::{Deployment, IdParams};
+use crate::api::model::{Created, IdParams};
 use crate::api::{ApiError, AppState, Path, SignedIn};
-use crate::auth::User;
 use crate::deployments::{self, DeployError, Head, Kind, Pulled};
 use crate::githost::GitError;
 use crate::service::{self, SourceKind};
 use crate::store;
 
-fn made(d: &deployments::Deployment, user: &User) -> Response {
-    let out = deployment_out(
-        d,
-        Some((user.display_name().to_owned(), user.email_address.clone())),
-    );
-    (StatusCode::CREATED, Json(out)).into_response()
+fn made(d: &deployments::Deployment) -> Response {
+    (StatusCode::CREATED, Json(Created { id: d.id })).into_response()
 }
 
 /// Deploy the staged changes; a build when they need one
@@ -31,7 +25,7 @@ fn made(d: &deployments::Deployment, user: &User) -> Response {
     operation_id = "applyService",
     params(IdParams),
     responses(
-        (status = 201, description = "Deploying.", body = Deployment),
+        (status = 201, description = "Deploying.", body = Created),
     )
 )]
 pub(super) async fn apply_service(
@@ -70,7 +64,7 @@ pub(super) async fn apply_service(
     .await
     .map_err(|err| deploy_error(err, "service"))?;
     deployed(&state, &d).await;
-    Ok(made(&d, &user))
+    Ok(made(&d))
 }
 
 /// Deploy the service again as it is set
@@ -80,7 +74,7 @@ pub(super) async fn apply_service(
     operation_id = "redeployService",
     params(IdParams),
     responses(
-        (status = 201, description = "Deploying.", body = Deployment),
+        (status = 201, description = "Deploying.", body = Created),
     )
 )]
 pub(super) async fn redeploy_service(
@@ -107,7 +101,7 @@ pub(super) async fn redeploy_service(
     .await
     .map_err(|err| deploy_error(err, "service"))?;
     deployed(&state, &d).await;
-    Ok(made(&d, &user))
+    Ok(made(&d))
 }
 
 /// Build the newest commit or pull the image's tag, even with auto-deploy off
@@ -117,8 +111,8 @@ pub(super) async fn redeploy_service(
     operation_id = "deployLatest",
     params(IdParams),
     responses(
-        (status = 200, description = "The image is the one already running or deploying: that deployment.", body = Deployment),
-        (status = 201, description = "Building the newest commit, or deploying the new image.", body = Deployment),
+        (status = 200, description = "The image is the one already running or deploying: that deployment.", body = Created),
+        (status = 201, description = "Building the newest commit, or deploying the new image.", body = Created),
     )
 )]
 pub(super) async fn deploy_latest_service(
@@ -144,12 +138,9 @@ pub(super) async fn deploy_latest_service(
         return match pulled {
             Pulled::New(d) => {
                 deployed(&state, &d).await;
-                Ok(made(&d, &user))
+                Ok(made(&d))
             }
-            Pulled::Running(d) => {
-                let out = deployment_with_actor(state.store.read(), &d).await?;
-                Ok(Json(out).into_response())
-            }
+            Pulled::Running(d) => Ok(Json(Created { id: d.id }).into_response()),
         };
     }
     let head = match head(&state, &source).await {
@@ -170,7 +161,7 @@ pub(super) async fn deploy_latest_service(
     .await
     .map_err(|err| deploy_error(err, "service"))?;
     deployed(&state, &d).await;
-    Ok(made(&d, &user))
+    Ok(made(&d))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -209,7 +200,7 @@ async fn know_head(state: &AppState, id: Uuid) -> Result<(), KnowHeadError> {
     operation_id = "rollbackDeployment",
     params(IdParams),
     responses(
-        (status = 201, description = "Deploying.", body = Deployment),
+        (status = 201, description = "Deploying.", body = Created),
     )
 )]
 pub(super) async fn rollback_deployment(
@@ -221,7 +212,7 @@ pub(super) async fn rollback_deployment(
         .await
         .map_err(|err| deploy_error(err, "deployment"))?;
     deployed(&state, &d).await;
-    Ok(made(&d, &user))
+    Ok(made(&d))
 }
 
 /// Rebuild a failed or cancelled deployment's commit with current settings and variables
@@ -231,7 +222,7 @@ pub(super) async fn rollback_deployment(
     operation_id = "retryDeployment",
     params(IdParams),
     responses(
-        (status = 201, description = "Queued.", body = Deployment),
+        (status = 201, description = "Queued.", body = Created),
     )
 )]
 pub(super) async fn retry_deployment(
@@ -243,7 +234,7 @@ pub(super) async fn retry_deployment(
         .await
         .map_err(|err| deploy_error(err, "deployment"))?;
     deployed(&state, &d).await;
-    Ok(made(&d, &user))
+    Ok(made(&d))
 }
 
 /// Cancel a queued or building deployment
@@ -253,21 +244,21 @@ pub(super) async fn retry_deployment(
     operation_id = "cancelDeployment",
     params(IdParams),
     responses(
-        (status = 200, description = "Cancelled.", body = Deployment),
+        (status = 204, description = "Cancelled."),
     )
 )]
 pub(super) async fn cancel_deployment(
     State(state): State<AppState>,
     _: SignedIn,
     Path(IdParams { id }): Path<IdParams>,
-) -> Result<Json<Deployment>, ApiError> {
+) -> Result<StatusCode, ApiError> {
     let mut tx = state.store.write().await?;
-    let d = deployments::cancel(&mut tx, id, store::now())
+    deployments::cancel(&mut tx, id, store::now())
         .await
         .map_err(|err| deploy_error(err, "deployment"))?;
     tx.commit().await?;
     state.changed();
-    Ok(Json(deployment_with_actor(state.store.read(), &d).await?))
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Resume deploying on push

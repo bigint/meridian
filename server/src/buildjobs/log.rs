@@ -14,7 +14,7 @@ use sqlx::PgConnection;
 use super::{Builder, claimed, refuse, without_nul};
 use crate::api::{ApiError, AppState};
 use crate::deployments::{Status, build_log};
-use crate::store;
+use crate::store::{self, Scope};
 
 /// A builder posts every second, but a quiet build only fails after minutes.
 const HEAR_EVERY: Duration = Duration::from_secs(30);
@@ -37,7 +37,7 @@ pub(super) async fn read_capped(body: Body, max: usize) -> Result<Bytes, Unread>
     Ok(out.into())
 }
 
-/// 409 tells the builder to stop. Builders post every second, so the write lock is held for one statement.
+/// 409 tells the builder to stop. Each build locks only itself, so builds post side by side.
 pub(super) async fn log(
     State(state): State<AppState>,
     builder: Builder,
@@ -68,7 +68,7 @@ pub(super) async fn log(
     if text.is_empty() {
         let due = d.heard_at.is_none_or(|heard| now - heard >= HEAR_EVERY);
         if due {
-            let mut tx = state.store.write().await?;
+            let mut tx = state.store.write_in(Scope::Build(d.id)).await?;
             let heard = sqlx::query(
                 "UPDATE deployments SET heard_at = $1 WHERE id = $2 AND status = 'building'",
             )
@@ -85,7 +85,7 @@ pub(super) async fn log(
         return Ok(StatusCode::OK.into_response());
     }
 
-    let mut tx = state.store.write().await?;
+    let mut tx = state.store.write_in(Scope::Build(d.id)).await?;
     if !build_log::post(&mut tx, d.id, &text, now).await? {
         return Ok(stopped(status(&mut tx, d.id).await?));
     }

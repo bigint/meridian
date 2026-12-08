@@ -15,7 +15,8 @@ use crate::config::Config;
 use crate::store::{Store, StoreError};
 use crate::tasks::Tasks;
 use crate::{
-    block_on, clickhouse, cloudflare, desired, github, ingest, listen, live, scheduler, vault,
+    block_on, clickhouse, cloudflare, desired, github, ingest, listen, live, liveness, scheduler,
+    vault,
 };
 
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -75,6 +76,8 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
 
     // Groups stop in the reverse of this order.
     let mut tasks = Tasks::new();
+    // First, so it stops last and writes back what the others heard.
+    liveness::spawn(&state, &mut tasks);
     scheduler::spawn(&state, &mut tasks);
     live::spawn(&state, &mut tasks);
     ingest::spawn(&state, &mut tasks);

@@ -52,10 +52,13 @@ pub async fn join(
     };
     let machine_id = Some(request.machine_id.as_str()).filter(|m| !m.is_empty());
 
-    let (existing, former) = match machine_id {
+    let (mut existing, former) = match machine_id {
         Some(machine) => rejoining(&mut tx, machine, key).await?,
         None => (None, None),
     };
+    if let Some(server) = existing.as_mut() {
+        store.presence().overlay(server);
+    }
     taken_elsewhere(&mut tx, existing.as_ref(), key).await?;
     let node_index = place(&mut tx, existing.as_ref(), former, key, is_node, now).await?;
     let server = Joined {

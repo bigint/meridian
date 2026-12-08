@@ -18,6 +18,7 @@ use super::model::{
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::fleet::{Board, Filters, Host};
 use crate::form::FieldErrors;
+use crate::store::Presence;
 use crate::{join, servers, store};
 
 pub mod recent;
@@ -33,7 +34,7 @@ pub fn routes() -> Router<AppState> {
 /// Every server, by name
 async fn list_servers(State(state): State<AppState>) -> Result<Json<ServerList>, ApiError> {
     let mut db = state.store.read().begin().await?;
-    let fleet = Fleet::load(&mut db, store::now()).await?;
+    let fleet = Fleet::load(&mut db, state.store.presence(), store::now()).await?;
     let servers = fleet.hosts().map(|h| fleet.summary(h)).collect();
     Ok(Json(ServerList { servers }))
 }
@@ -45,10 +46,11 @@ async fn get_server(
 ) -> Result<Json<ServerDetail>, ApiError> {
     let now = store::now();
     let mut db = state.store.read().begin().await?;
-    let server = servers::get(&mut *db, id)
+    let mut server = servers::get(&mut *db, id)
         .await?
         .filter(|server| server.deleted_at.is_none())
         .ok_or_else(|| ApiError::not_found("server"))?;
+    state.store.presence().overlay(&mut server);
     // Every running container, else the newest stopped one per service; one with no start time is the oldest.
     let rows = sqlx::query_as::<_, PlacementRow>(
         "SELECT p.id, p.service_id, p.container_id, p.name, p.kind, p.service, p.image,
@@ -71,7 +73,7 @@ async fn get_server(
         server_id: Some(id),
         ..Filters::default()
     };
-    let board = Board::load(&mut db, filters, now)
+    let board = Board::load(&mut db, state.store.presence(), filters, now)
         .await
         .map_err(ApiError::internal)?;
     drop(db);
@@ -215,7 +217,11 @@ pub(super) struct Fleet {
 
 impl Fleet {
     /// Pass a read transaction.
-    pub(super) async fn load(db: &mut PgConnection, now: OffsetDateTime) -> Result<Self, ApiError> {
+    pub(super) async fn load(
+        db: &mut PgConnection,
+        presence: &Presence,
+        now: OffsetDateTime,
+    ) -> Result<Self, ApiError> {
         let running = sqlx::query_as::<_, (Uuid, i64)>(
             "SELECT server_id, COUNT(*) AS running FROM placements
              WHERE state = 'running' GROUP BY server_id",
@@ -225,7 +231,7 @@ impl Fleet {
         .into_iter()
         .map(|(server_id, running)| (server_id, usize::try_from(running).unwrap_or_default()))
         .collect();
-        let board = Board::load(db, Filters::default(), now)
+        let board = Board::load(db, presence, Filters::default(), now)
             .await
             .map_err(ApiError::internal)?;
         let stray = board.stray_counts();

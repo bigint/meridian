@@ -17,7 +17,7 @@ use crate::join;
 use crate::placement::Targets;
 use crate::servers::{self, Role, Server};
 use crate::service::{self, Named, Names, Sealed, SourceKind};
-use crate::store::{self, Store};
+use crate::store::{self, Presence, Seen, Store};
 use crate::vault::Vault;
 
 /// A unit that can't be built is left out and kept off the removals, so the node keeps running what it has.
@@ -39,7 +39,16 @@ pub async fn desired_for(
     let targets = Targets::load(&mut conn).await?;
     // Only a node serves: a builder runs no connector.
     if server.is_live_node() {
-        serve(&mut conn, vault, &targets, server, started, &mut desired).await?;
+        serve(
+            &mut conn,
+            vault,
+            store.presence(),
+            &targets,
+            server,
+            started,
+            &mut desired,
+        )
+        .await?;
     }
     let services = service::with_ids(&mut *conn, &targets.on(server.id)).await?;
     let ids: Vec<Uuid> = services.iter().map(|svc| svc.id).collect();
@@ -98,6 +107,7 @@ pub async fn desired_for(
 async fn serve(
     conn: &mut PgConnection,
     vault: &Vault,
+    presence: &Presence,
     targets: &Targets,
     server: &Server,
     started: Started,
@@ -106,7 +116,7 @@ async fn serve(
     desired.tunnel = cloudflare::tunnel_token(&mut *conn, vault)
         .await?
         .map(|token| Tunnel { token });
-    let elsewhere = elsewhere(conn, targets, server.id, store::now(), started).await?;
+    let elsewhere = elsewhere(conn, presence, targets, server.id, store::now(), started).await?;
     desired.routes = elsewhere.routes;
     desired.internal = elsewhere.internal;
     desired.proxy_peers = proxy_peers(conn, server.id).await?;
@@ -202,6 +212,7 @@ struct Elsewhere {
 /// A volume service is served only by its pinned node: a copy left on a node it moved from has other data.
 async fn elsewhere(
     conn: &mut PgConnection,
+    presence: &Presence,
     targets: &Targets,
     server_id: Uuid,
     now: OffsetDateTime,
@@ -215,7 +226,10 @@ async fn elsewhere(
     let mut proxies: BTreeMap<Uuid, BTreeSet<String>> = BTreeMap::new();
     let mut addresses: BTreeMap<Uuid, BTreeSet<IpAddr>> = BTreeMap::new();
     for r in reported {
-        let Some((service, ip)) = serving(&r, targets, now, started) else {
+        let seen = presence
+            .seen(r.server_id)
+            .over(r.last_seen_at, r.node_seen_at);
+        let Some((service, ip)) = serving(&r, seen, targets, now, started) else {
             continue;
         };
         if let Some(proxy) = r.proxy_address {
@@ -277,6 +291,7 @@ async fn reported_elsewhere(
 
 fn serving(
     r: &Reported,
+    seen: Seen,
     targets: &Targets,
     now: OffsetDateTime,
     started: Started,
@@ -294,15 +309,11 @@ fn serving(
         .ok()
         .filter(|ip| contains(CONTAINERS, *ip))?;
     let snapshots_stale = ingest::stale_at(
-        heard_since(
-            r.last_seen_at,
-            started,
-            ingest::stale_after(r.interval_seconds),
-        ),
+        heard_since(seen.agent, started, ingest::stale_after(r.interval_seconds)),
         r.interval_seconds,
         now,
     );
-    if snapshots_stale && !node_heard(r.node_seen_at, now, started) {
+    if snapshots_stale && !node_heard(seen.node, now, started) {
         return None;
     }
     Some((service, ip))

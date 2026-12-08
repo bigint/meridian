@@ -17,7 +17,7 @@ use axum::{Json, Router};
 use meridian_proto::node::{self, DESIRED_PATH, MAX_REPORT_BYTES, REPORTS_PATH, Report};
 use meridian_proto::runtime::report as chain;
 use serde::Serialize;
-use sqlx::{PgConnection, PgExecutor};
+use sqlx::PgExecutor;
 use time::OffsetDateTime;
 
 use crate::api::{ApiError, AppState};
@@ -25,9 +25,8 @@ use crate::cloudflare;
 use crate::ingest;
 use crate::join::{self, json_line};
 use crate::placement::PlacementError;
-use crate::servers::Server;
 use crate::service::{CredentialsError, VariablesError};
-use crate::store::{self, Store};
+use crate::store;
 
 pub use self::report::{SWEEP_EVERY, ran_on, ran_on_all, record, sweep};
 pub use self::state::desired_for;
@@ -47,8 +46,6 @@ pub enum DesiredError {
     #[error("desired state")]
     Store(#[from] sqlx::Error),
 }
-
-pub const NODE_SEEN_EVERY: Duration = Duration::from_secs(15);
 
 /// Every node's container subnet lies in this range.
 const CONTAINERS: &str = "10.0.0.0/8";
@@ -82,13 +79,7 @@ async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response 
         Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
         Err(err) => return ApiError::internal(err).into_response(),
     };
-    if let Err(err) = fetched(&state.store, &server, store::now()).await {
-        tracing::warn!(
-            server_id = %server.id,
-            error = chain(&err),
-            "desired state: couldn't note the node's fetch"
-        );
-    }
+    state.store.presence().heard_node(server.id, store::now());
     let etag = node::etag(&desired.revision);
     let unchanged = headers
         .get(header::IF_NONE_MATCH)
@@ -102,26 +93,6 @@ async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response 
         response.headers_mut().insert(header::ETAG, value);
     }
     response
-}
-
-/// Takes the write lock only when there is something to note, so a node that polls often doesn't.
-async fn fetched(store: &Store, server: &Server, now: OffsetDateTime) -> Result<(), sqlx::Error> {
-    if seen_cutoff(server, now).is_none() {
-        return Ok(());
-    }
-    let mut tx = store.write().await?;
-    node_seen(&mut tx, server, now).await?;
-    tx.commit().await
-}
-
-fn seen_cutoff(server: &Server, now: OffsetDateTime) -> Option<OffsetDateTime> {
-    let cutoff = time::Duration::try_from(NODE_SEEN_EVERY)
-        .ok()
-        .and_then(|every| now.checked_sub(every))?;
-    server
-        .node_seen_at
-        .is_none_or(|seen| seen <= cutoff)
-        .then_some(cutoff)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -159,7 +130,7 @@ impl Started {
     }
 }
 
-fn heard_since(
+pub(crate) fn heard_since(
     seen: Option<OffsetDateTime>,
     started: Started,
     window: Duration,
@@ -168,30 +139,14 @@ fn heard_since(
 }
 
 /// Uses the snapshot agent's default interval, since meridian-node polls on its own clock.
-fn node_heard(node_seen_at: Option<OffsetDateTime>, now: OffsetDateTime, started: Started) -> bool {
+pub(crate) fn node_heard(
+    node_seen_at: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+    started: Started,
+) -> bool {
     let window = ingest::stale_after(None);
     node_seen_at.is_some()
         && !ingest::stale_at(heard_since(node_seen_at, started, window), None, now)
-}
-
-async fn node_seen(
-    conn: &mut PgConnection,
-    server: &Server,
-    now: OffsetDateTime,
-) -> Result<(), sqlx::Error> {
-    let Some(cutoff) = seen_cutoff(server, now) else {
-        return Ok(());
-    };
-    sqlx::query(
-        "UPDATE servers SET node_seen_at = $1
-         WHERE id = $2 AND (node_seen_at IS NULL OR node_seen_at <= $3)",
-    )
-    .bind(now)
-    .bind(server.id)
-    .bind(cutoff)
-    .execute(conn)
-    .await
-    .map(drop)
 }
 
 async fn reports(State(state): State<AppState>, headers: HeaderMap, body: Body) -> Response {

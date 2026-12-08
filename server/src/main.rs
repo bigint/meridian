@@ -27,6 +27,7 @@ mod ingest;
 mod join;
 mod listen;
 mod live;
+mod liveness;
 mod middleware;
 mod placement;
 mod registry;

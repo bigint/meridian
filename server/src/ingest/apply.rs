@@ -1,5 +1,8 @@
 //! A token bound to one server can't report for another; a removed server stays removed until it joins again.
+//! A snapshot from the token's own server and machine is routine: it reads first, then locks only its server
+//! when something changed. Anything else (a first claim, a rebuild, a takeover) takes the global lock.
 
+use serde_json::Value;
 use sqlx::PgConnection;
 use sqlx::types::Json;
 use time::OffsetDateTime;
@@ -9,8 +12,8 @@ use super::snapshot::Snapshot;
 use super::{placements, reclaimable, stale};
 use crate::agents::{self, AgentToken, AgentTokenError};
 use crate::join::{self, JoinError};
-use crate::servers::{self, Server};
-use crate::store::Store;
+use crate::servers::{self, Labels, Server};
+use crate::store::{Presence, Scope, Store};
 
 const BOUND_ELSEWHERE: &str =
     "This token belongs to another server. Each server reports with its own token";
@@ -43,6 +46,7 @@ pub async fn check(
     if snapshot.machine_id.is_empty() {
         return Ok(Vec::new());
     }
+    let presence = store.presence();
     let mut db = store.read().acquire().await?;
     let now = crate::store::now();
     // As it stands now: a snapshot applied since may have bound it.
@@ -52,10 +56,10 @@ pub async fn check(
     if token.revoked_at.is_some() {
         return Ok(vec![REVOKED.to_owned()]);
     }
-    if bound_elsewhere(&mut db, &token, &snapshot.machine_id, now).await? {
+    if bound_elsewhere(&mut db, presence, &token, &snapshot.machine_id, now).await? {
         return Ok(vec![BOUND_ELSEWHERE.to_owned()]);
     }
-    let Some(server) = by_machine_id(&mut db, &snapshot.machine_id).await? else {
+    let Some(server) = by_machine_id(&mut db, presence, &snapshot.machine_id).await? else {
         return Ok(Vec::new());
     };
     if server.deleted_at.is_some() {
@@ -72,72 +76,192 @@ pub async fn apply(
     snapshot: &Snapshot,
     token_id: Uuid,
 ) -> Result<bool, IngestError> {
+    let presence = store.presence();
+    let now = crate::store::now();
+    let mut db = store.read().acquire().await?;
+    let token = live_token(&mut db, token_id).await?;
+    let Some(server) = routine(&mut db, presence, snapshot, &token, now).await? else {
+        drop(db);
+        return apply_claimed(store, snapshot, token_id).await;
+    };
+    let was_quiet = server.last_seen_at.is_none() || stale(&server, now);
+    let unchanged = server.last_seen_at.is_some()
+        && !Noted::new(&server, snapshot).differs(&server)
+        && !placements::diff(&mut db, snapshot, server.id).await?;
+    drop(db);
+    if unchanged {
+        hear(presence, &server, &token, snapshot, now);
+        return Ok(was_quiet);
+    }
+
+    let mut tx = store.write_in(Scope::Server(server.id)).await?;
+    // Again under the lock: a global writer may have removed, revoked or rebound it since.
+    let token = live_token(&mut tx, token_id).await?;
+    let Some(server) = routine(&mut tx, presence, snapshot, &token, now).await? else {
+        drop(tx);
+        return apply_claimed(store, snapshot, token_id).await;
+    };
+    let server_changed = note(&mut tx, &server, snapshot, now).await?;
+    let placements_changed = placements::record(&mut tx, snapshot, server.id).await?;
+    tx.commit().await?;
+    hear(presence, &server, &token, snapshot, now);
+    Ok(server_changed || placements_changed || was_quiet)
+}
+
+/// A claim may move a machine id, take over a server or delete one, across servers.
+async fn apply_claimed(
+    store: &Store,
+    snapshot: &Snapshot,
+    token_id: Uuid,
+) -> Result<bool, IngestError> {
+    let presence = store.presence();
     let mut tx = store.write().await?;
     // Taken once the write lock is held, so `last_seen_at` never lags a commit that waited for it.
     let now = crate::store::now();
-    let token = agents::get(&mut *tx, token_id)
-        .await?
-        .ok_or(IngestError::NoToken)?;
+    let token = live_token(&mut tx, token_id).await?;
+    let (server, took_over) = claim(&mut tx, presence, snapshot, &token, now).await?;
+    let was_quiet = server.last_seen_at.is_none() || stale(&server, now);
+    let server_changed = note(&mut tx, &server, snapshot, now).await?;
+    let placements_changed = placements::record(&mut tx, snapshot, server.id).await?;
+    tx.commit().await?;
+    hear(presence, &server, &token, snapshot, now);
+    Ok(placements_changed || server_changed || was_quiet || took_over)
+}
+
+async fn live_token(db: &mut PgConnection, id: Uuid) -> Result<AgentToken, IngestError> {
+    let token = agents::get(db, id).await?.ok_or(IngestError::NoToken)?;
     if token.revoked_at.is_some() {
         return Err(IngestError::Rejected(REVOKED.to_owned()));
     }
-    agents::touch(&mut *tx, &token, now).await?;
-    let (server, took_over) = claim(&mut tx, snapshot, &token, now).await?;
+    Ok(token)
+}
 
-    let was_quiet = server.last_seen_at.is_none() || stale(&server, now);
-    let machine_id = Some(snapshot.machine_id.as_str()).filter(|m| !m.is_empty());
-    let labels = snapshot.label_map();
-    let agent_version = Some(snapshot.agent_version.as_str());
-    let (latitude, longitude) = snapshot
-        .location()
-        .map_or((server.latitude, server.longitude), |(lat, lng)| {
-            (Some(lat), Some(lng))
-        });
-    let server_changed = server.machine_id.as_deref() != machine_id
-        || server.labels.0 != labels
-        || server.agent_version.as_deref() != agent_version
-        || server.interval_seconds != snapshot.interval
-        || server.latitude != latitude
-        || server.longitude != longitude;
-    let labels = Json(labels);
-    // A snapshot without memory or collect health keeps the last ones.
+/// The token's own server on the machine it already has, with no older server of that name to take over.
+async fn routine(
+    db: &mut PgConnection,
+    presence: &Presence,
+    snapshot: &Snapshot,
+    token: &AgentToken,
+    now: OffsetDateTime,
+) -> Result<Option<Server>, IngestError> {
+    let machine = snapshot.machine_id.as_str();
+    let Some(id) = token.server_id.filter(|_| !machine.is_empty()) else {
+        return Ok(None);
+    };
+    let Some(server) = fresh_server(db, presence, id).await? else {
+        return Ok(None);
+    };
+    if server.deleted_at.is_some() || server.machine_id.as_deref() != Some(machine) {
+        return Ok(None);
+    }
+    if server.is_live_node()
+        && reclaimable_named(db, presence, snapshot, token, now)
+            .await?
+            .is_some()
+    {
+        return Ok(None);
+    }
+    Ok(Some(server))
+}
+
+/// Liveness, free memory and collection health live in memory until the next checkpoint.
+fn hear(
+    presence: &Presence,
+    server: &Server,
+    token: &AgentToken,
+    snapshot: &Snapshot,
+    now: OffsetDateTime,
+) {
+    let collect = snapshot.collect.clone().map(Value::Object);
+    presence.heard_agent(
+        server.id,
+        now,
+        snapshot.interval,
+        snapshot.memory_free,
+        collect,
+    );
+    presence.token_used(token.id, now);
+}
+
+/// What the agent says of its server, as the servers row keeps it.
+struct Noted<'a> {
+    machine_id: Option<&'a str>,
+    labels: Labels,
+    agent_version: &'a str,
+    interval: Option<i64>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+}
+
+impl<'a> Noted<'a> {
+    fn new(server: &Server, snapshot: &'a Snapshot) -> Self {
+        let (latitude, longitude) = snapshot
+            .location()
+            .map_or((server.latitude, server.longitude), |(lat, lng)| {
+                (Some(lat), Some(lng))
+            });
+        Self {
+            machine_id: Some(snapshot.machine_id.as_str()).filter(|m| !m.is_empty()),
+            labels: snapshot.label_map(),
+            agent_version: snapshot.agent_version.as_str(),
+            interval: snapshot.interval,
+            latitude,
+            longitude,
+        }
+    }
+
+    fn differs(&self, server: &Server) -> bool {
+        server.machine_id.as_deref() != self.machine_id
+            || server.labels.0 != self.labels
+            || server.agent_version.as_deref() != Some(self.agent_version)
+            || server.interval_seconds != self.interval
+            || server.latitude != self.latitude
+            || server.longitude != self.longitude
+    }
+}
+
+/// True if a page now shows the server differently. Raises `last_seen_at` too, as the row is written anyway.
+async fn note(
+    db: &mut PgConnection,
+    server: &Server,
+    snapshot: &Snapshot,
+    now: OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    let noted = Noted::new(server, snapshot);
+    let changed = noted.differs(server);
     sqlx::query(
         "UPDATE servers SET machine_id = $1, labels = $2, agent_version = $3, interval_seconds = $4,
-           latitude = $5, longitude = $6, last_seen_at = $7, updated_at = $7,
-           memory_free = COALESCE($8, memory_free), collect_health = COALESCE($9, collect_health)
-         WHERE id = $10",
+           latitude = $5, longitude = $6, last_seen_at = GREATEST(last_seen_at, $7), updated_at = $7
+         WHERE id = $8",
     )
-    .bind(machine_id)
-    .bind(labels)
-    .bind(agent_version)
-    .bind(snapshot.interval)
-    .bind(latitude)
-    .bind(longitude)
+    .bind(noted.machine_id)
+    .bind(Json(&noted.labels))
+    .bind(noted.agent_version)
+    .bind(noted.interval)
+    .bind(noted.latitude)
+    .bind(noted.longitude)
     .bind(now)
-    .bind(snapshot.memory_free)
-    .bind(snapshot.collect.as_ref().map(Json))
     .bind(server.id)
-    .execute(&mut *tx)
+    .execute(db)
     .await?;
-    let placements_changed = placements::record(&mut tx, snapshot, server.id).await?;
-    tx.commit().await?;
-    Ok(placements_changed || server_changed || was_quiet || took_over)
+    Ok(changed)
 }
 
 async fn claim(
     db: &mut PgConnection,
+    presence: &Presence,
     snapshot: &Snapshot,
     token: &AgentToken,
     now: OffsetDateTime,
 ) -> Result<(Server, bool), IngestError> {
     let machine = snapshot.machine_id.as_str();
-    if bound_elsewhere(db, token, machine, now).await? {
+    if bound_elsewhere(db, presence, token, machine, now).await? {
         return Err(IngestError::Rejected(
             "This token belongs to another server".to_owned(),
         ));
     }
     let server = match token.server_id {
-        Some(id) => servers::get(&mut *db, id).await?,
+        Some(id) => fresh_server(db, presence, id).await?,
         None => None,
     }
     .ok_or_else(|| IngestError::Rejected(NO_SERVER.to_owned()))?;
@@ -149,7 +273,7 @@ async fn claim(
     let mut took_over = false;
     if server.machine_id.as_deref() == Some(machine)
         && server.is_live_node()
-        && let Some(old) = reclaimable_named(db, snapshot, token, now).await?
+        && let Some(old) = reclaimable_named(db, presence, snapshot, token, now).await?
     {
         take_over(db, &old, &server, now).await?;
         took_over = true;
@@ -190,6 +314,7 @@ async fn take_over(
 /// Only a node: a builder or control server sharing a hostname is never taken.
 async fn reclaimable_named(
     db: &mut PgConnection,
+    presence: &Presence,
     snapshot: &Snapshot,
     token: &AgentToken,
     now: OffsetDateTime,
@@ -208,7 +333,7 @@ async fn reclaimable_named(
     let (first, rest): (Vec<_>, Vec<_>) =
         ids.into_iter().partition(|(_, by_hostname)| *by_hostname);
     for (id, _) in first.into_iter().chain(rest) {
-        let Some(server) = servers::get(&mut *db, id).await? else {
+        let Some(server) = fresh_server(db, presence, id).await? else {
             continue;
         };
         if reclaimable(&server, now) && speaks_for(db, &server, token, now).await? {
@@ -221,6 +346,7 @@ async fn reclaimable_named(
 /// Once its server is reclaimable, the token's new machine (a rebuild with the same secret) takes it back.
 async fn bound_elsewhere(
     db: &mut PgConnection,
+    presence: &Presence,
     token: &AgentToken,
     machine: &str,
     now: OffsetDateTime,
@@ -228,7 +354,7 @@ async fn bound_elsewhere(
     let Some(id) = token.server_id else {
         return Ok(false);
     };
-    let Some(bound) = servers::get(&mut *db, id).await? else {
+    let Some(bound) = fresh_server(db, presence, id).await? else {
         return Ok(false);
     };
     Ok(bound
@@ -314,6 +440,7 @@ async fn has_services(db: &mut PgConnection, server: Uuid) -> Result<bool, sqlx:
 
 async fn by_machine_id(
     db: &mut PgConnection,
+    presence: &Presence,
     machine: &str,
 ) -> Result<Option<Server>, sqlx::Error> {
     if machine.is_empty() {
@@ -324,7 +451,20 @@ async fn by_machine_id(
         .fetch_optional(&mut *db)
         .await?;
     match id {
-        Some(id) => servers::get(db, id).await,
+        Some(id) => fresh_server(db, presence, id).await,
         None => Ok(None),
     }
+}
+
+/// With liveness heard since the last checkpoint, so a live server never looks reclaimable.
+async fn fresh_server(
+    db: &mut PgConnection,
+    presence: &Presence,
+    id: Uuid,
+) -> Result<Option<Server>, sqlx::Error> {
+    let mut server = servers::get(db, id).await?;
+    if let Some(server) = server.as_mut() {
+        presence.overlay(server);
+    }
+    Ok(server)
 }

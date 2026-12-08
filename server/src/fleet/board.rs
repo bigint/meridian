@@ -10,6 +10,7 @@ use super::state::State;
 use crate::ingest;
 use crate::placement::Targets;
 use crate::servers::{Labels, Server};
+use crate::store::Presence;
 
 pub const LABELS: [&str; 3] = ["region", "provider", "role"];
 
@@ -87,10 +88,11 @@ pub struct Board {
 impl Board {
     pub async fn load(
         db: &mut PgConnection,
+        presence: &Presence,
         filters: Filters,
         now: OffsetDateTime,
     ) -> Result<Self, FleetError> {
-        let (servers, _) = hosts(&mut *db, &filters, now).await?;
+        let (servers, _) = hosts(&mut *db, presence, &filters, now).await?;
         let (apps, assigned) = apps(&mut *db, &filters, &servers).await?;
         let releases = releases(&mut *db, &apps).await?;
         let running = running(&mut *db, &apps, &servers).await?;
@@ -226,10 +228,12 @@ async fn running(
 
 pub async fn hosts(
     db: &mut PgConnection,
+    presence: &Presence,
     filters: &Filters,
     now: OffsetDateTime,
 ) -> Result<(HashMap<Uuid, Host>, BTreeMap<String, Vec<String>>), FleetError> {
-    let every = all_servers(db).await?;
+    let mut every = all_servers(db).await?;
+    presence.overlay_all(&mut every);
     let label_values = label_values(&every);
     let servers = every
         .into_iter()

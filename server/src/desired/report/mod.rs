@@ -10,10 +10,10 @@ use meridian_proto::node::{MAX_ERROR_BYTES, Report, UnitStatus};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use self::server::{connectors, note_server, proxy_address, unit_address};
+use self::server::{connectors, note_server, notes_change, proxy_address, unit_address};
 use self::settle::settle;
 use self::units::Units;
-use super::{DesiredError, Started, key, node_seen};
+use super::{DesiredError, Started, key};
 use crate::cloudflare;
 use crate::deployments::truncate;
 use crate::placement::{self, Fleet, Targets};
@@ -25,6 +25,7 @@ pub const SWEEP_EVERY: Duration = Duration::from_secs(15);
 const DEPLOY_TIMEOUT: Duration = Duration::from_mins(30);
 
 /// Only units of services that target the node are kept as reported: a serving unit routes traffic there.
+/// A report that changes nothing, such as the node's connector heartbeat, writes nothing.
 pub async fn record(
     store: &Store,
     server: &Server,
@@ -34,10 +35,30 @@ pub async fn record(
 ) -> Result<bool, DesiredError> {
     let server_id = server.id;
     let proxy = proxy_address(server, report.proxy.as_deref());
+    // Before the fleet loads, so settle counts this node as heard.
+    store.presence().heard_node(server_id, now);
+    if report.units.is_empty() && !notes_change(server, report, proxy.as_deref()) {
+        let reported = report
+            .connectors
+            .as_deref()
+            .filter(|_| server.deleted_at.is_none())
+            .map(connectors);
+        match reported {
+            None => return Ok(false),
+            Some(reported)
+                if cloudflare::rows::same_connectors(store.read(), server_id, &reported)
+                    .await? =>
+            {
+                store.presence().heard_connectors(server_id, now);
+                return Ok(false);
+            }
+            Some(_) => {}
+        }
+    }
     let mut moved = false;
     let mut tx = store.write().await?;
-    node_seen(&mut tx, server, now).await?;
-    let targets = Targets::load(&mut tx).await?;
+    let mut targets = Targets::load(&mut tx).await?;
+    store.presence().overlay_all(&mut targets.fleet.nodes);
     let units = Units::load(&mut tx, server_id, &targets).await?;
     moved |= note_server(&mut tx, server, report, proxy).await?;
     if server.deleted_at.is_none()
@@ -110,7 +131,8 @@ pub async fn sweep(
         return Ok(repinned);
     }
     let mut tx = store.write().await?;
-    let fleet = Fleet::load(&mut tx).await?;
+    let mut fleet = Fleet::load(&mut tx).await?;
+    store.presence().overlay_all(&mut fleet.nodes);
     let mut moved = repinned;
     for (id, overdue) in deploying {
         moved |= settle(&mut tx, &fleet, id, now, started, overdue).await?;

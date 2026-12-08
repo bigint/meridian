@@ -33,7 +33,7 @@ async fn get_board(
         ..Filters::default()
     };
     let mut db = state.store.read().begin().await?;
-    let board = Board::load(&mut db, filters, store::now())
+    let board = Board::load(&mut db, state.store.presence(), filters, store::now())
         .await
         .map_err(ApiError::internal)?;
     let getting_started = match project {

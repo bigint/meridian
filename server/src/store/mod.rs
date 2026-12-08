@@ -1,18 +1,30 @@
-//! Every write goes through [`Store::write`], which takes one advisory lock so writers run one at a time.
+//! Every write goes through [`Store::write`] or [`Store::write_in`]. A global writer holds the advisory
+//! lock alone, so global writers run one at a time and exclude every scoped one. A scoped writer shares
+//! it and locks only its scope, so writers of different servers or builds run side by side.
+//! [`Presence`]'s checkpoint shares it too, with no scope: it writes only liveness columns.
+
+mod presence;
 
 use std::time::Duration;
 
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::{Postgres, Transaction};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
-const READERS: u32 = 8;
-// Writers queue on the lock, so more would only wait.
-const WRITERS: u32 = 4;
+pub use self::presence::{Presence, Seen};
+
+// Snapshot runners check on readers before they write.
+const READERS: u32 = 16;
+// Scoped writers run side by side; global ones still queue on the lock.
+const WRITERS: u32 = 16;
 // Postgres may start a moment after Meridian at boot.
 const OPEN_WAIT: Duration = Duration::from_mins(2);
 // "meridian" in ASCII.
 const WRITE_LOCK: i64 = 0x6d65_7269_6469_616e;
+// Scope locks use the two-int4 key space, which never meets `WRITE_LOCK`'s.
+const SERVER_LOCKS: i32 = 1;
+const BUILD_LOCKS: i32 = 2;
 // So a stalled writer can't hold the write lock, and every other writer, for good.
 const WRITER_LIMITS: [(&str, &str); 2] = [
     ("lock_timeout", "30s"),
@@ -26,6 +38,29 @@ const READER_LIMITS: [(&str, &str); 2] = [
 pub const LOCK_NOT_AVAILABLE: &str = "55P03";
 
 pub type Tx = Transaction<'static, Postgres>;
+
+/// What a scoped writer may change: only rows of that server, or of that build.
+#[derive(Clone, Copy, Debug)]
+pub enum Scope {
+    Server(Uuid),
+    Build(Uuid),
+}
+
+impl Scope {
+    // Two ids folding to one key only wait on each other.
+    fn key(self) -> (i32, i32) {
+        let (class, id) = match self {
+            Self::Server(id) => (SERVER_LOCKS, id),
+            Self::Build(id) => (BUILD_LOCKS, id),
+        };
+        let (high, low) = id.as_u64_pair();
+        let folded = high ^ low;
+        // Each half fits in 32 bits, so neither conversion fails.
+        let half = |bits: u64| u32::try_from(bits & u64::from(u32::MAX)).unwrap_or_default();
+        let key = half(folded) ^ half(folded >> 32);
+        (class, i32::from_le_bytes(key.to_le_bytes()))
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -41,6 +76,7 @@ pub enum StoreError {
 pub struct Store {
     read: PgPool,
     write: PgPool,
+    presence: Presence,
 }
 
 #[derive(Clone, Debug)]
@@ -68,7 +104,11 @@ impl Store {
         let read = PgPoolOptions::new()
             .max_connections(READERS)
             .connect_lazy_with(options.options(READER_LIMITS));
-        Ok(Self { read, write })
+        Ok(Self {
+            read,
+            write,
+            presence: Presence::default(),
+        })
     }
 
     // Read-only: writes go through [`Store::write`].
@@ -83,6 +123,27 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         Ok(tx)
+    }
+
+    /// Always the global lock first, then the scope's, so two writers never wait on each other in a ring.
+    pub async fn write_in(&self, scope: Scope) -> Result<Tx, sqlx::Error> {
+        let mut tx = self.write.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock_shared($1)")
+            .bind(WRITE_LOCK)
+            .execute(&mut *tx)
+            .await?;
+        let (class, key) = scope.key();
+        sqlx::query("SELECT pg_advisory_xact_lock($1, $2)")
+            .bind(class)
+            .bind(key)
+            .execute(&mut *tx)
+            .await?;
+        Ok(tx)
+    }
+
+    /// Liveness heard since the last checkpoint, newer than Postgres's.
+    pub fn presence(&self) -> &Presence {
+        &self.presence
     }
 
     pub async fn ping(&self) -> Result<(), sqlx::Error> {

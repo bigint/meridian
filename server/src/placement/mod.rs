@@ -10,7 +10,7 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 
 use crate::ingest;
-use crate::store::{self, Store};
+use crate::store::{self, Presence, Store};
 
 use self::placed::{Placed, placed};
 
@@ -38,7 +38,8 @@ pub async fn place(store: &Store, service_id: Uuid) -> Result<Vec<Uuid>, Placeme
     if let Some(targets) = settled(&mut tx, service_id).await? {
         return Ok(targets);
     }
-    let fleet = Fleet::load(&mut tx).await?;
+    let mut fleet = Fleet::load(&mut tx).await?;
+    store.presence().overlay_all(&mut fleet.nodes);
     let svc = placed(&mut tx, Some(service_id))
         .await?
         .pop()
@@ -75,13 +76,18 @@ pub async fn repin(store: &Store, now: OffsetDateTime) -> Result<u64, PlacementE
         return Ok(0);
     }
     let mut tx = store.write().await?;
-    let moved = repin_tx(&mut tx, now).await?;
+    let moved = repin_tx(&mut tx, store.presence(), now).await?;
     tx.commit().await?;
     Ok(moved)
 }
 
-pub async fn repin_tx(conn: &mut PgConnection, now: OffsetDateTime) -> Result<u64, PlacementError> {
-    let fleet = Fleet::load(&mut *conn).await?;
+pub async fn repin_tx(
+    conn: &mut PgConnection,
+    presence: &Presence,
+    now: OffsetDateTime,
+) -> Result<u64, PlacementError> {
+    let mut fleet = Fleet::load(&mut *conn).await?;
+    presence.overlay_all(&mut fleet.nodes);
     let mut moved = 0;
     for svc in placed(&mut *conn, None).await? {
         if svc.needs_pin(&fleet) {

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use meridian_proto::node::Connector;
 use sqlx::{PgConnection, PgExecutor};
 use time::OffsetDateTime;
@@ -176,6 +178,27 @@ pub async fn connector_reports(
     )
     .fetch_all(db)
     .await
+}
+
+/// The server's stored connectors are exactly these, so a report of them changes no row.
+pub async fn same_connectors(
+    db: impl PgExecutor<'_>,
+    server_id: Uuid,
+    connectors: &[Connector],
+) -> Result<bool, sqlx::Error> {
+    let stored: BTreeSet<(String, String)> = sqlx::query_as::<_, (String, String)>(
+        "SELECT client_id, token_hash FROM tunnel_connectors WHERE server_id = $1",
+    )
+    .bind(server_id)
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .collect();
+    let reported: BTreeSet<(String, String)> = connectors
+        .iter()
+        .map(|c| (c.id.clone(), c.token_hash.clone()))
+        .collect();
+    Ok(stored == reported)
 }
 
 /// A connector another node reported becomes the reporting node's.

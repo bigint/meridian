@@ -28,6 +28,22 @@ pub(super) async fn note_server(
     Ok(moved)
 }
 
+/// [`note_server`] would write something.
+pub(super) fn notes_change(server: &Server, report: &Report, proxy: Option<&str>) -> bool {
+    let differs = |stored: Option<&str>, next: Option<String>| {
+        next.is_some_and(|next| stored != Some(next.as_str()))
+    };
+    proxy.is_some_and(|proxy| server.proxy_address.as_deref() != Some(proxy))
+        || differs(
+            server.tailnet_name.as_deref(),
+            report.tailnet_name.as_deref().and_then(tailnet_name),
+        )
+        || differs(
+            server.tailnet_ip.as_deref(),
+            report.tailnet_ip.as_deref().and_then(tailnet_ip),
+        )
+}
+
 const PROXY_ADDRESS: &str =
     "UPDATE servers SET proxy_address = $1 WHERE id = $2 AND proxy_address IS DISTINCT FROM $1";
 const TAILNET_NAME: &str =

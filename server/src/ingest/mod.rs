@@ -28,6 +28,8 @@ use crate::tasks::Tasks;
 pub const STALE_AFTER: Duration = Duration::from_secs(45);
 pub const RECLAIM_AFTER: Duration = Duration::from_mins(10);
 pub const QUEUE_SIZE: usize = 4000;
+// One runner per shard; a token always lands on the same one, so its snapshots apply in order.
+const SHARDS: usize = 4;
 
 /// Three intervals, and at least [`STALE_AFTER`].
 pub fn stale_after(interval_seconds: Option<i64>) -> Duration {
@@ -82,16 +84,18 @@ struct Job {
 
 #[derive(Clone, Debug)]
 pub struct Queue {
-    jobs: mpsc::Sender<Job>,
-    pending: Arc<Mutex<Option<mpsc::Receiver<Job>>>>,
+    shards: Vec<mpsc::Sender<Job>>,
+    pending: Arc<Mutex<Vec<mpsc::Receiver<Job>>>>,
 }
 
 impl Default for Queue {
     fn default() -> Self {
-        let (jobs, pending) = mpsc::channel(QUEUE_SIZE);
+        let (shards, pending) = (0..SHARDS)
+            .map(|_| mpsc::channel(QUEUE_SIZE / SHARDS))
+            .unzip();
         Self {
-            jobs,
-            pending: Arc::new(Mutex::new(Some(pending))),
+            shards,
+            pending: Arc::new(Mutex::new(pending)),
         }
     }
 }
@@ -102,14 +106,15 @@ impl Queue {
     }
 
     fn push(&self, job: Job) -> bool {
-        self.jobs.try_send(job).is_ok()
+        // UUIDv7 ends in random bits.
+        let shard = usize::from(job.token_id.as_bytes()[15]) % self.shards.len();
+        self.shards
+            .get(shard)
+            .is_some_and(|jobs| jobs.try_send(job).is_ok())
     }
 
-    fn take_pending(&self) -> Option<mpsc::Receiver<Job>> {
-        self.pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
+    fn take_pending(&self) -> Vec<mpsc::Receiver<Job>> {
+        std::mem::take(&mut *self.pending.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
 
@@ -144,10 +149,13 @@ pub fn routes() -> Router<AppState> {
 
 pub fn spawn(state: &AppState, tasks: &mut Tasks) {
     let group = tasks.group("ingest");
-    let Some(jobs) = state.ingest.take_pending() else {
-        tracing::error!("the snapshot queue's applier is already running");
+    let shards = state.ingest.take_pending();
+    if shards.is_empty() {
+        tracing::error!("the snapshot queue's appliers are already running");
         return;
-    };
-    let (store, hub, cancel) = (state.store.clone(), state.live.clone(), group.token());
-    group.spawn(run(store, hub, jobs, cancel));
+    }
+    for jobs in shards {
+        let (store, hub, cancel) = (state.store.clone(), state.live.clone(), group.token());
+        group.spawn(run(store, hub, jobs, cancel));
+    }
 }

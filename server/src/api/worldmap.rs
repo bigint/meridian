@@ -25,9 +25,10 @@ async fn get_map(
         ..Filters::default()
     };
     let mut db = state.store.read().begin().await?;
-    let (servers, label_values) = fleet::hosts(&mut db, &filters, store::now())
-        .await
-        .map_err(ApiError::internal)?;
+    let (servers, label_values) =
+        fleet::hosts(&mut db, state.store.presence(), &filters, store::now())
+            .await
+            .map_err(ApiError::internal)?;
     let account = sqlx::query_as::<_, (Option<String>, Option<f64>, Option<f64>)>(
         "SELECT location_name, latitude, longitude FROM account WHERE id = 1",
     )

@@ -39,12 +39,52 @@ struct Stored {
     deployment_id: Option<Uuid>,
 }
 
+/// What a snapshot changes in a server's placements.
+struct Plan<'a> {
+    upserts: Vec<(&'a Container, Option<Uuid>)>,
+    gone: Vec<String>,
+}
+
+impl Plan<'_> {
+    fn is_empty(&self) -> bool {
+        self.upserts.is_empty() && self.gone.is_empty()
+    }
+}
+
+/// Only reads, so a snapshot that changes nothing needs no writer.
+pub async fn diff(
+    db: &mut PgConnection,
+    snapshot: &Snapshot,
+    server: Uuid,
+) -> Result<bool, sqlx::Error> {
+    Ok(!plan(db, snapshot, server).await?.is_empty())
+}
+
 /// Removes the ones it no longer has, unless the snapshot was cut short.
 pub async fn record(
     db: &mut PgConnection,
     snapshot: &Snapshot,
     server: Uuid,
 ) -> Result<bool, sqlx::Error> {
+    let plan = plan(db, snapshot, server).await?;
+    for (container, service_id) in &plan.upserts {
+        upsert(db, server, container, *service_id).await?;
+    }
+    for gone in &plan.gone {
+        sqlx::query("DELETE FROM placements WHERE server_id = $1 AND container_id = $2")
+            .bind(server)
+            .bind(gone)
+            .execute(&mut *db)
+            .await?;
+    }
+    Ok(!plan.is_empty())
+}
+
+async fn plan<'a>(
+    db: &mut PgConnection,
+    snapshot: &'a Snapshot,
+    server: Uuid,
+) -> Result<Plan<'a>, sqlx::Error> {
     let services = service_ids(db, snapshot, server).await?;
     let before: HashMap<String, Shown> = sqlx::query_as::<_, Stored>(
         "SELECT container_id, name, kind, service_id, service, image, version, state,
@@ -72,7 +112,7 @@ pub async fn record(
     })
     .collect();
 
-    let mut changed = false;
+    let mut upserts = Vec::new();
     let mut seen = HashSet::new();
     for container in &snapshot.containers {
         if container.id.is_empty() || !seen.insert(container.id.as_str()) {
@@ -97,24 +137,20 @@ pub async fn record(
                 .started_at
                 .map(time::OffsetDateTime::unix_timestamp),
         };
-        if before.get(&container.id) == Some(&next) {
-            continue;
+        if before.get(&container.id) != Some(&next) {
+            upserts.push((container, service_id));
         }
-        upsert(db, server, container, service_id).await?;
-        changed = true;
     }
 
-    if !snapshot.truncated {
-        for gone in before.keys().filter(|id| !seen.contains(id.as_str())) {
-            sqlx::query("DELETE FROM placements WHERE server_id = $1 AND container_id = $2")
-                .bind(server)
-                .bind(gone)
-                .execute(&mut *db)
-                .await?;
-            changed = true;
-        }
-    }
-    Ok(changed)
+    let gone = if snapshot.truncated {
+        Vec::new()
+    } else {
+        before
+            .into_keys()
+            .filter(|id| !seen.contains(id.as_str()))
+            .collect()
+    };
+    Ok(Plan { upserts, gone })
 }
 
 async fn upsert(

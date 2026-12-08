@@ -692,7 +692,7 @@ live_node: boolean,
  */
 edge: boolean, 
 /**
- * Its region label, or its name; a tunnel serves each region.
+ * Its region label, or `global`; a tunnel serves each region.
  */
 region: string, };
 
@@ -720,7 +720,7 @@ live_node: boolean,
  */
 edge: boolean, 
 /**
- * Its region label, or its name; a tunnel serves each region.
+ * Its region label, or `global`; a tunnel serves each region.
  */
 region: string, };
 

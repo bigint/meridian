@@ -85,16 +85,18 @@ impl Server {
         self.is_live_node() && self.edge
     }
 
-    /// Its `region` label, or its name.
+    /// Its `region` label, or [`DEFAULT_REGION`], which every node without one shares.
     pub fn region(&self) -> String {
         self.labels
             .get("region")
             .map(|region| region.trim())
             .filter(|region| !region.is_empty())
-            .unwrap_or(self.name.trim())
+            .unwrap_or(DEFAULT_REGION)
             .to_owned()
     }
 }
+
+pub const DEFAULT_REGION: &str = "global";
 
 pub fn short_name(name: &str) -> &str {
     if crate::ingest::is_ip(name) {

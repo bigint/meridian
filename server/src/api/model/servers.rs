@@ -37,7 +37,7 @@ pub struct ServerSummary {
     pub live_node: bool,
     /// Takes public traffic: runs its region's tunnel connector and gets the public routes.
     pub edge: bool,
-    /// Its region label, or its name; a tunnel serves each region.
+    /// Its region label, or `global`; a tunnel serves each region.
     pub region: String,
 }
 

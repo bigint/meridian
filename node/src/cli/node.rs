@@ -21,7 +21,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Keep this server's containers as Meridian wants them, and run the agent. Reads MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PROXY_IMAGE, MERIDIAN_NODE_IMAGE, MERIDIAN_TAILNET_NAME and MERIDIAN_LABELS.
+    /// Keep this server's containers as Meridian wants them, and run the agent. Reads MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PROXY_IMAGE, MERIDIAN_NODE_IMAGE and MERIDIAN_LABELS.
     Run,
     /// Run the private DNS, which `run` starts in a container of its own.
     Dns,
@@ -63,7 +63,7 @@ fn dispatch(cli: &Cli) -> Result<(), Exit> {
 fn warn_if_plain(server: &meridian::Config) {
     if server.is_plain_http() {
         tracing::warn!(
-            "MERIDIAN_URL is plain http: the token and every report cross the network unencrypted. Use https://, or keep Meridian on a network you trust, such as a VPN or tailnet"
+            "MERIDIAN_URL is plain http: the token and every report cross the network unencrypted. Use https://, or keep Meridian on a network you trust, such as a VPN"
         );
     }
 }

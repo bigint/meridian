@@ -650,13 +650,17 @@ export type ServerBoard = { cells: Array<BoardCell>, services: Array<BoardServic
 
 export type ServerDetail = { placements: Array<PlacementInfo>, board: ServerBoard, 
 /**
- * Its MagicDNS name, where other servers reach it; null until said.
+ * Its WireGuard mesh address, where other servers reach it; null until its installer put it on the mesh.
  */
-tailnet_name: string | null, 
+mesh_address: string | null, 
 /**
- * Its tailnet IPv4 address; null until reported.
+ * Where other servers dial it, as host:port; null behind NAT, where it dials them.
  */
-tailnet_ip: string | null, 
+endpoint: string | null, 
+/**
+ * Its LAN address, for servers behind the same NAT; null until reported.
+ */
+lan_address: string | null, 
 /**
  * Such as 10.0.8.0/22 on a node; null otherwise.
  */

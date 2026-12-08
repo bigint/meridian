@@ -25,19 +25,27 @@ export const ServerMachineView = () => {
           <dd>
             <code>{server.hostname}</code>
           </dd>
-          {server.tailnet_name && (
+          {server.mesh_address && (
             <>
-              <dt>Tailnet</dt>
+              <dt>Mesh</dt>
               <dd>
-                <code>{server.tailnet_name}</code>
+                <code>{server.mesh_address}</code>
               </dd>
             </>
           )}
-          {server.tailnet_ip && (
+          <dt>Dialled at</dt>
+          <dd>
+            {server.endpoint ? (
+              <code>{server.endpoint}</code>
+            ) : (
+              "Behind NAT: it dials the others"
+            )}
+          </dd>
+          {server.lan_address && (
             <>
-              <dt>Tailnet IP</dt>
+              <dt>LAN</dt>
               <dd>
-                <code>{server.tailnet_ip}</code>
+                <code>{server.lan_address}</code>
               </dd>
             </>
           )}

@@ -1,5 +1,6 @@
 pub mod control;
 mod digest;
+pub mod mesh;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -26,24 +27,8 @@ pub const UNIT_TIMEOUT: Duration =
 
 pub const PROXY_PEER_PORT: u16 = 8081;
 
-/// Tailscale Serve terminates TLS here and forwards to the registry on loopback.
+/// The builder's registry, on its mesh address: WireGuard encrypts the pulls, so it speaks plain HTTP.
 pub const REGISTRY_PORT: u16 = 5000;
-
-/// DNS's limit.
-const MAX_TAILNET_NAME: usize = 253;
-
-pub fn tailnet_name(name: &str) -> Option<String> {
-    let name = name.trim().trim_end_matches('.').to_ascii_lowercase();
-    let label = |l: &str| {
-        (1..=63).contains(&l.len())
-            && !l.starts_with('-')
-            && !l.ends_with('-')
-            && l.bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-    };
-    (name.len() <= MAX_TAILNET_NAME && name.contains('.') && name.split('.').all(label))
-        .then_some(name)
-}
 
 pub const PRIVATE_ZONE: &str = "meridian.internal";
 
@@ -73,6 +58,9 @@ pub struct Desired {
     pub region: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
+    /// This server's address and peers on `meridian0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wireguard: Option<mesh::WireGuard>,
     pub units: Vec<Unit>,
     pub remove: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -195,13 +183,16 @@ pub struct Report {
     pub units: Vec<UnitReport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<String>,
+    /// Its address on its own network, which a server behind the same NAT dials.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tailnet_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tailnet_ip: Option<String>,
+    pub lan: Option<String>,
     /// `None` when the node couldn't look; Meridian then keeps what it had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connectors: Option<Vec<Connector>>,
+    /// The public address each mesh peer's handshakes last came from, by key: a server with an
+    /// endpoint sees where the servers behind NAT dial it from.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub peers_from: BTreeMap<String, IpAddr>,
 }
 
 pub const MAX_CONNECTORS: usize = 16;
@@ -273,9 +264,8 @@ pub struct JoinRequest {
     pub token: String,
     pub hostname: String,
     pub machine_id: String,
-    pub tailnet_name: String,
-    /// Proves a rejoining server is the same machine.
-    pub tailscale_id: String,
+    /// Its key also proves a rejoining server is the same machine.
+    pub mesh: mesh::Identity,
 }
 
 impl fmt::Debug for JoinRequest {
@@ -284,8 +274,7 @@ impl fmt::Debug for JoinRequest {
             .field("token", &"<redacted>")
             .field("hostname", &self.hostname)
             .field("machine_id", &self.machine_id)
-            .field("tailnet_name", &self.tailnet_name)
-            .field("tailscale_id", &self.tailscale_id)
+            .field("mesh", &self.mesh)
             .finish()
     }
 }
@@ -296,6 +285,8 @@ pub struct JoinResult {
     pub agent_token: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subnet: Option<String>,
+    /// Its address on `meridian0`.
+    pub address: std::net::Ipv4Addr,
 }
 
 impl fmt::Debug for JoinResult {
@@ -304,6 +295,17 @@ impl fmt::Debug for JoinResult {
             .field("server_id", &self.server_id)
             .field("agent_token", &"<redacted>")
             .field("subnet", &self.subnet)
+            .field("address", &self.address)
             .finish()
     }
+}
+
+/// What `GET` and `PUT` [`NODE_PATH`] answer: who the token belongs to, and where it sits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Placed {
+    pub server: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subnet: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<std::net::Ipv4Addr>,
 }

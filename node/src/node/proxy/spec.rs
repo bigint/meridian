@@ -9,7 +9,7 @@ use super::{HOLDER_LABEL, HOLDER_STOP_TIMEOUT, NETWORK, Proxy};
 use crate::node::docker::{Limits, Restart, Spec};
 
 impl Proxy<'_> {
-    // No published ports: only the tunnel and other nodes over the tailnet reach it, so nothing bypasses Cloudflare.
+    // No published ports: only the tunnel and other nodes over the mesh reach it, so nothing bypasses Cloudflare.
     pub(super) fn spec(image: &str, holder: &str, instance: &str) -> Spec {
         Spec {
             image: image.to_owned(),

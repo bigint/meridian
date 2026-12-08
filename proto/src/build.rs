@@ -58,7 +58,7 @@ pub struct BuildJob {
     pub build_command: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_command: Option<String>,
-    /// Nodes pull from the builder's tailnet name; the builder pushes the same path on loopback.
+    /// Nodes pull from the builder's mesh address; the builder pushes the same path on loopback.
     pub image: String,
     /// Railpack sees all; a Dockerfile sees those it declares with `ARG`, any as a secret.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

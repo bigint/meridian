@@ -1,17 +1,22 @@
 use axum::body::{Body, to_bytes};
 use axum::extract::State;
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use meridian_proto::node::JoinRequest;
 use meridian_proto::runtime::report;
 use serde::Serialize;
 
-use super::{JoinError, join};
+use super::{JoinError, Peer, join};
 use crate::api::AppState;
 
 const MAX_BODY: usize = 16 << 10;
 
-pub async fn serve(State(state): State<AppState>, body: Body) -> Response {
+pub async fn serve(
+    State(state): State<AppState>,
+    Peer(peer): Peer,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
     let Some(request) = read(body).await else {
         return answer(
             StatusCode::BAD_REQUEST,
@@ -20,7 +25,8 @@ pub async fn serve(State(state): State<AppState>, body: Body) -> Response {
             },
         );
     };
-    match join(&state.store, &request, crate::store::now()).await {
+    let seen = super::client_ip(&headers, peer);
+    match join(&state.store, &request, seen, crate::store::now()).await {
         Ok(joined) => {
             state.live.changed();
             answer(StatusCode::OK, &joined)

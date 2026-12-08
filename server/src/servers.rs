@@ -46,10 +46,15 @@ pub struct Server {
     pub last_seen_at: Option<OffsetDateTime>,
     pub node_seen_at: Option<OffsetDateTime>,
     pub roles: Json<Vec<Role>>,
-    pub tailnet_name: Option<String>,
-    pub tailnet_ip: Option<String>,
     pub node_index: Option<i64>,
-    pub tailscale_id: Option<String>,
+    /// Its address on `meridian0`, as [`mesh_address`](Self::mesh_address) gives it.
+    pub mesh_index: Option<i64>,
+    pub wg_key: Option<String>,
+    pub endpoint: Option<String>,
+    pub lan_address: Option<String>,
+    pub public_ip: Option<String>,
+    /// Where its WireGuard handshakes come from, as a server with an endpoint sees them.
+    pub nat_ip: Option<String>,
     pub proxy_address: Option<String>,
     pub memory_free: Option<i64>,
     pub collect_health: Option<sqlx::types::Json<serde_json::Value>>,
@@ -63,6 +68,11 @@ impl Server {
 
     pub fn is_live_node(&self) -> bool {
         self.deleted_at.is_none() && self.node_index.is_some()
+    }
+
+    pub fn mesh_address(&self) -> Option<std::net::Ipv4Addr> {
+        self.mesh_index
+            .and_then(meridian_proto::node::mesh::address)
     }
 
     pub fn short_name(&self) -> &str {
@@ -81,8 +91,8 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Server>, sq
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
-             roles, tailnet_name, tailnet_ip, node_index,
-             tailscale_id, proxy_address, memory_free, collect_health, deleted_at
+             roles, node_index, mesh_index, wg_key, endpoint, lan_address, public_ip, nat_ip,
+             proxy_address, memory_free, collect_health, deleted_at
            FROM servers WHERE id = $1",
     )
     .bind(id)
@@ -94,8 +104,8 @@ pub async fn live_nodes(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Er
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
-             roles, tailnet_name, tailnet_ip, node_index,
-             tailscale_id, proxy_address, memory_free, collect_health, deleted_at
+             roles, node_index, mesh_index, wg_key, endpoint, lan_address, public_ip, nat_ip,
+             proxy_address, memory_free, collect_health, deleted_at
            FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id",
     )
     .fetch_all(db)
@@ -110,8 +120,8 @@ pub async fn alive_in(
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
-             roles, tailnet_name, tailnet_ip, node_index,
-             tailscale_id, proxy_address, memory_free, collect_health, deleted_at
+             roles, node_index, mesh_index, wg_key, endpoint, lan_address, public_ip, nat_ip,
+             proxy_address, memory_free, collect_health, deleted_at
            FROM servers WHERE deleted_at IS NULL
              AND ($1::uuid[] IS NULL OR id = ANY($1))
            ORDER BY id",

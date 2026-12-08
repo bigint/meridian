@@ -74,7 +74,7 @@ pub(super) async fn claim(
         dockerfile_path: settings.source.dockerfile_path.clone(),
         build_command: settings.build_command.clone(),
         start_command: settings.start_command.clone(),
-        image: image_ref(&builder.tailnet_name, svc.project_id, svc.id, d.id),
+        image: image_ref(builder.address, svc.project_id, svc.id, d.id),
         build_args,
     };
     state.live.changed();

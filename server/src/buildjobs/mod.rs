@@ -8,6 +8,7 @@ mod source;
 mod sweep;
 
 use std::borrow::Cow;
+use std::net::Ipv4Addr;
 use uuid::Uuid;
 
 use axum::Router;
@@ -37,15 +38,10 @@ pub fn routes() -> Router<AppState> {
         .route(PRUNED_PATH, post(prune::pruned))
 }
 
-/// The builder's registry, which Tailscale Serve serves with its own certificate at its tailnet name.
-pub fn image_ref(
-    builder_tailnet_name: &str,
-    project: Uuid,
-    service: Uuid,
-    deployment: Uuid,
-) -> String {
+/// The builder's registry, on its mesh address over plain HTTP: WireGuard already encrypts the way.
+pub fn image_ref(builder: Ipv4Addr, project: Uuid, service: Uuid, deployment: Uuid) -> String {
     format!(
-        "{builder_tailnet_name}:{REGISTRY_PORT}/{}:{}",
+        "{builder}:{REGISTRY_PORT}/{}:{}",
         repository(project, service),
         tag(deployment)
     )
@@ -75,7 +71,7 @@ fn refuse(status: StatusCode, message: &str) -> Response {
 /// 401 without the agent token, 403 for any other server.
 struct Builder {
     server: Server,
-    tailnet_name: String,
+    address: Ipv4Addr,
 }
 
 impl FromRequestParts<AppState> for Builder {
@@ -93,14 +89,11 @@ impl FromRequestParts<AppState> for Builder {
                 "This server isn't a builder.",
             ));
         }
-        match server.tailnet_name.clone() {
-            Some(tailnet_name) => Ok(Self {
-                server,
-                tailnet_name,
-            }),
+        match server.mesh_address() {
+            Some(address) => Ok(Self { server, address }),
             None => Err(refuse(
                 StatusCode::CONFLICT,
-                "This builder hasn't said its tailnet name yet.",
+                "This builder isn't on the mesh yet: run the installer again.",
             )),
         }
     }

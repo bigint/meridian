@@ -1,6 +1,7 @@
 //! A node's silence and a deployment's wait count from no earlier than when this process started ([`heard_since`]).
 
 mod control;
+mod mesh;
 mod report;
 mod state;
 mod volumes;
@@ -16,7 +17,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use meridian_proto::node::control::CONTROL_PATH;
-use meridian_proto::node::{MAX_REPORT_BYTES, NODE_PATH, REPORTS_PATH, Report};
+use meridian_proto::node::{MAX_REPORT_BYTES, NODE_PATH, Placed, REPORTS_PATH, Report};
 use meridian_proto::runtime::report as chain;
 use serde::Serialize;
 use sqlx::PgExecutor;
@@ -66,27 +67,56 @@ fn service_of(key: &str) -> Option<Uuid> {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(CONTROL_PATH, get(control::serve))
-        .route(NODE_PATH, get(node))
+        .route(NODE_PATH, get(node).put(enter_mesh))
         .route(REPORTS_PATH, post(reports))
         .merge(volumes::routes())
 }
 
-#[derive(Serialize)]
-struct Identity {
-    server: Uuid,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    subnet: Option<String>,
-}
-
 async fn node(State(state): State<AppState>, headers: HeaderMap) -> Response {
     match join::server_for(&headers, &state.store).await {
-        Ok(Some(server)) => Json(Identity {
+        Ok(Some(server)) => Json(Placed {
             server: server.id,
             subnet: server.node_index.map(join::subnet),
+            address: server.mesh_address(),
         })
         .into_response(),
         Ok(None) => StatusCode::UNAUTHORIZED.into_response(),
         Err(err) => failed("node: token check failed", &err),
+    }
+}
+
+/// The installer says the server's mesh key and endpoints, and learns its mesh address.
+async fn enter_mesh(
+    State(state): State<AppState>,
+    join::Peer(peer): join::Peer,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let server = match join::server_for(&headers, &state.store).await {
+        Ok(Some(server)) => server,
+        Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
+        Err(err) => return failed("node: token check failed", &err),
+    };
+    let body = body::to_bytes(body, MAX_REPORT_BYTES)
+        .await
+        .unwrap_or_default();
+    let Ok(identity) = serde_json::from_slice::<meridian_proto::node::mesh::Identity>(&body) else {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            "The mesh identity couldn't be read.",
+        );
+    };
+    let seen = join::client_ip(&headers, peer);
+    match join::enter_mesh(&state.store, &server, &identity, seen, store::now()).await {
+        Ok(placed) => {
+            state.live.changed();
+            Json(placed).into_response()
+        }
+        Err(err @ join::JoinError::Invalid(_)) => refuse(StatusCode::BAD_REQUEST, &err.to_string()),
+        Err(err @ (join::JoinError::Taken | join::JoinError::Full)) => {
+            refuse(StatusCode::CONFLICT, &err.to_string())
+        }
+        Err(err) => failed("node: enter the mesh", &err),
     }
 }
 
@@ -144,7 +174,12 @@ pub(crate) fn node_heard(
         && !ingest::stale_at(heard_since(node_seen_at, started, window), None, now)
 }
 
-async fn reports(State(state): State<AppState>, headers: HeaderMap, body: Body) -> Response {
+async fn reports(
+    State(state): State<AppState>,
+    join::Peer(peer): join::Peer,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
     let server = match join::server_for(&headers, &state.store).await {
         Ok(Some(server)) => server,
         Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
@@ -159,7 +194,18 @@ async fn reports(State(state): State<AppState>, headers: HeaderMap, body: Body) 
     else {
         return refuse(StatusCode::BAD_REQUEST, "The report couldn't be read.");
     };
-    match record(&state.store, &server, &report, store::now(), state.started).await {
+    let seen = join::client_ip(&headers, peer);
+    match record(
+        &state.store,
+        &server,
+        &state.world.now(),
+        &report,
+        seen,
+        store::now(),
+        state.started,
+    )
+    .await
+    {
         Ok(moved) => {
             if moved {
                 state.live.changed();

@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 use uuid::Uuid;
 
-use meridian_proto::node::{JoinRequest, JoinResult, tailnet_name};
+use std::net::IpAddr;
+
+use meridian_proto::node::{JoinRequest, JoinResult, Placed, mesh};
 use sqlx::types::Json;
 use time::OffsetDateTime;
 
@@ -11,21 +13,23 @@ use crate::ingest;
 use crate::servers::{self, Role, Server};
 use crate::store::{Store, Tx};
 
-// A machine id is only the client's word, so a rejoin keeps its node index only from the same Tailscale node.
+// A machine id is only the client's word, so a rejoin keeps its node index only with the same mesh key.
 pub async fn join(
     store: &Store,
     request: &JoinRequest,
+    seen: Option<IpAddr>,
     now: OffsetDateTime,
 ) -> Result<JoinResult, JoinError> {
-    let tailnet = tailnet_name(&request.tailnet_name).ok_or(JoinError::Invalid(
-        "tailnet_name must be the server's MagicDNS name, such as edge-1.example.ts.net",
+    let key = mesh::key(&request.mesh.key).ok_or(JoinError::Invalid(
+        "mesh.key must be the server's WireGuard public key, as wg pubkey prints it",
     ))?;
-    let key = request.tailscale_id.trim();
-    if !tailscale_id(key) {
-        return Err(JoinError::Invalid(
-            "tailscale_id must be the server's Tailscale node ID, .Self.ID in tailscale status --json",
-        ));
-    }
+    let endpoint = match request.mesh.endpoint.as_deref() {
+        None | Some("") => None,
+        Some(text) => Some(mesh::endpoint(text).ok_or(JoinError::Invalid(
+            "mesh.endpoint must be host:port, a public address or name other servers dial",
+        ))?),
+    };
+    let lan = request.mesh.lan.as_deref().and_then(mesh::lan);
     let mut tx = store.write().await?;
     let digest = agents::digest(&request.token).to_vec();
     let (token_id, Json(roles), expires_at, used_at) =
@@ -53,21 +57,28 @@ pub async fn join(
     let machine_id = Some(request.machine_id.as_str()).filter(|m| !m.is_empty());
 
     let (mut existing, former) = match machine_id {
-        Some(machine) => rejoining(&mut tx, machine, key).await?,
+        Some(machine) => rejoining(&mut tx, machine, &key).await?,
         None => (None, None),
     };
     if let Some(server) = existing.as_mut() {
         store.presence().overlay(server);
     }
-    taken_elsewhere(&mut tx, existing.as_ref(), key).await?;
-    let node_index = place(&mut tx, existing.as_ref(), former, key, is_node, now).await?;
+    taken_elsewhere(&mut tx, existing.as_ref(), &key).await?;
+    let node_index = place(&mut tx, existing.as_ref(), former, &key, is_node, now).await?;
+    let mesh_index = match existing.as_ref().and_then(|e| e.mesh_index) {
+        Some(k) => k,
+        None => lowest_free(used_mesh_indexes(&mut tx).await?, mesh::MAX_INDEX)?,
+    };
     let server = Joined {
         host,
         machine_id,
         roles: &roles,
-        tailnet_name: &tailnet,
-        key,
+        key: &key,
+        endpoint: endpoint.as_deref(),
+        lan: lan.map(|ip| ip.to_string()),
+        seen: seen.map(|ip| ip.to_string()),
         node_index,
+        mesh_index,
     };
     let id = save(&mut tx, existing.map(|e| e.id), &server, now).await?;
     let used = sqlx::query("UPDATE join_tokens SET used_at = $1 WHERE id = $2 AND used_at IS NULL")
@@ -90,6 +101,7 @@ pub async fn join(
         server_id: id,
         agent_token,
         subnet: node_index.map(subnet),
+        address: mesh::address(mesh_index).ok_or(JoinError::Full)?,
     })
 }
 
@@ -97,23 +109,22 @@ struct Joined<'a> {
     host: &'a str,
     machine_id: Option<&'a str>,
     roles: &'a [Role],
-    tailnet_name: &'a str,
     key: &'a str,
+    endpoint: Option<&'a str>,
+    lan: Option<String>,
+    seen: Option<String>,
     node_index: Option<i64>,
+    mesh_index: i64,
 }
 
-fn tailscale_id(id: &str) -> bool {
-    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
-}
-
-// A copied container would make the tailnet route both servers' subnets to one machine.
+// A copied container would have the mesh send both servers' traffic to one machine.
 async fn taken_elsewhere(
     tx: &mut Tx,
     existing: Option<&Server>,
     key: &str,
 ) -> Result<(), JoinError> {
     let other = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM servers WHERE deleted_at IS NULL AND tailscale_id = $1",
+        "SELECT id FROM servers WHERE deleted_at IS NULL AND wg_key = $1",
     )
     .bind(key)
     .fetch_optional(&mut **tx)
@@ -130,9 +141,9 @@ async fn rejoining(
     machine: &str,
     key: &str,
 ) -> Result<(Option<Server>, Option<i64>), sqlx::Error> {
-    let Some((id, deleted, tailscale_id, former)) =
+    let Some((id, deleted, wg_key, former)) =
         sqlx::query_as::<_, (Uuid, bool, Option<String>, Option<i64>)>(
-            "SELECT id, deleted_at IS NOT NULL, tailscale_id, former_node_index
+            "SELECT id, deleted_at IS NOT NULL, wg_key, former_node_index
                FROM servers WHERE machine_id = $1",
         )
         .bind(machine)
@@ -148,7 +159,7 @@ async fn rejoining(
         .bind(id)
         .execute(&mut **tx)
         .await?;
-    let former = former.filter(|_| tailscale_id.as_deref() == Some(key));
+    let former = former.filter(|_| wg_key.as_deref() == Some(key));
     Ok((None, former))
 }
 
@@ -162,7 +173,7 @@ async fn place(
 ) -> Result<Option<i64>, JoinError> {
     let mut node_index = None;
     if let Some(server) = existing {
-        if server.tailscale_id.as_deref() != Some(key) {
+        if server.wg_key.as_deref() != Some(key) {
             return Err(JoinError::Taken);
         }
         if server.last_seen_at.is_some() && !ingest::reclaimable(server, now) {
@@ -193,16 +204,19 @@ async fn save(
     let roles = Json(server.roles);
     if let Some(id) = existing {
         sqlx::query(
-            "UPDATE servers SET name = $1, hostname = $2, roles = $3, tailnet_name = $4,
-               tailscale_id = $5, node_index = $6, updated_at = $7
-             WHERE id = $8",
+            "UPDATE servers SET name = $1, hostname = $2, roles = $3, wg_key = $4, endpoint = $5,
+               lan_address = $6, public_ip = $7, node_index = $8, mesh_index = $9, updated_at = $10
+             WHERE id = $11",
         )
         .bind(server.host)
         .bind(server.host)
         .bind(roles)
-        .bind(server.tailnet_name)
         .bind(server.key)
+        .bind(server.endpoint)
+        .bind(&server.lan)
+        .bind(&server.seen)
         .bind(server.node_index)
+        .bind(server.mesh_index)
         .bind(at)
         .bind(id)
         .execute(&mut **tx)
@@ -219,18 +233,21 @@ async fn save(
         return Ok(id);
     }
     sqlx::query_scalar::<_, Uuid>(
-        "INSERT INTO servers (name, hostname, machine_id, roles, tailnet_name,
-           node_index, tailscale_id, labels, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, '{}', $8, $9)
+        "INSERT INTO servers (name, hostname, machine_id, roles, wg_key, endpoint, lan_address,
+           public_ip, node_index, mesh_index, labels, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, '{}', $11, $12)
          RETURNING id",
     )
     .bind(server.host)
     .bind(server.host)
     .bind(server.machine_id)
     .bind(roles)
-    .bind(server.tailnet_name)
-    .bind(server.node_index)
     .bind(server.key)
+    .bind(server.endpoint)
+    .bind(&server.lan)
+    .bind(&server.seen)
+    .bind(server.node_index)
+    .bind(server.mesh_index)
     .bind(at)
     .bind(at)
     .fetch_one(&mut **tx)
@@ -248,4 +265,71 @@ async fn used_node_indexes(tx: &mut Tx) -> Result<Vec<i64>, sqlx::Error> {
     )
     .fetch_all(&mut **tx)
     .await
+}
+
+async fn used_mesh_indexes(tx: &mut Tx) -> Result<Vec<i64>, sqlx::Error> {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT mesh_index FROM servers WHERE deleted_at IS NULL AND mesh_index IS NOT NULL",
+    )
+    .fetch_all(&mut **tx)
+    .await
+}
+
+/// A joined server's key and where it is dialled, said again on every install: a server joined
+/// before the mesh gets its address here.
+pub async fn enter_mesh(
+    store: &Store,
+    server: &Server,
+    identity: &mesh::Identity,
+    seen: Option<IpAddr>,
+    now: OffsetDateTime,
+) -> Result<Placed, JoinError> {
+    let key = mesh::key(&identity.key).ok_or(JoinError::Invalid(
+        "key must be the server's WireGuard public key, as wg pubkey prints it",
+    ))?;
+    let endpoint = match identity.endpoint.as_deref() {
+        None | Some("") => None,
+        Some(text) => Some(mesh::endpoint(text).ok_or(JoinError::Invalid(
+            "endpoint must be host:port, a public address or name other servers dial",
+        ))?),
+    };
+    let lan = identity
+        .lan
+        .as_deref()
+        .and_then(mesh::lan)
+        .map(|ip| ip.to_string());
+    let mut tx = store.write().await?;
+    taken_elsewhere(&mut tx, Some(server), &key).await?;
+    let mesh_index = sqlx::query_scalar::<_, Option<i64>>(
+        "SELECT mesh_index FROM servers WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
+    )
+    .bind(server.id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(JoinError::NotFound)?;
+    let mesh_index = match mesh_index {
+        Some(k) => k,
+        None => lowest_free(used_mesh_indexes(&mut tx).await?, mesh::MAX_INDEX)?,
+    };
+    sqlx::query(
+        "UPDATE servers SET wg_key = $1, endpoint = $2, lan_address = $3,
+           public_ip = COALESCE($4, public_ip), mesh_index = $5, updated_at = $6
+         WHERE id = $7 AND (wg_key, endpoint, lan_address, public_ip, mesh_index)
+           IS DISTINCT FROM ($1, $2, $3, COALESCE($4, public_ip), $5)",
+    )
+    .bind(&key)
+    .bind(endpoint.as_deref())
+    .bind(lan.as_deref())
+    .bind(seen.map(|ip| ip.to_string()))
+    .bind(mesh_index)
+    .bind(now)
+    .bind(server.id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Placed {
+        server: server.id,
+        subnet: server.node_index.map(subnet),
+        address: mesh::address(mesh_index),
+    })
 }

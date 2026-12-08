@@ -64,6 +64,11 @@ impl World {
         self.servers.get(&id)
     }
 
+    /// Every server not deleted, in no order.
+    pub fn servers(&self) -> impl Iterator<Item = &Server> {
+        self.servers.values()
+    }
+
     pub fn service(&self, id: Uuid) -> Option<&Service> {
         self.services.get(&id).map(AsRef::as_ref)
     }

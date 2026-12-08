@@ -1,4 +1,4 @@
-// Docker and Tailscale insert at the top of these chains, so every pass moves our jump back on top.
+// Docker inserts at the top of these chains, so every pass moves our jump back on top.
 
 use std::io;
 use std::process::{ExitStatus, Stdio};
@@ -7,7 +7,7 @@ use std::time::Duration;
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
-use super::{BUILD_BRIDGE, CONTAINER_RANGE, INTERFACE, TAILNET_RANGE};
+use super::{BUILD_BRIDGE, CONTAINER_RANGE, INTERFACE, MESH_RANGE};
 
 // Docker drops forwarded traffic between a bridge and another interface; `DOCKER-USER` runs first.
 const CONTAINER_RULES: [[&str; 6]; 3] = [
@@ -28,7 +28,7 @@ fn chains(dns_bridge: Option<&str>) -> [Chain<'_>; 5] {
     let rules = |rules: &[&[&'static str]]| -> Vec<Vec<&'static str>> {
         rules.iter().map(|rule| rule.to_vec()).collect()
     };
-    let mut input = rules(&[&BUILD_TO_HOST_RULE, &TAILNET_TO_GATEWAY_RULE]);
+    let mut input = rules(&[&BUILD_TO_HOST_RULE, &MESH_TO_HOST_RULE]);
     if let Some(bridge) = dns_bridge {
         input.extend(["udp", "tcp"].map(|protocol| dns_rule(bridge, protocol)));
     }
@@ -38,7 +38,7 @@ fn chains(dns_bridge: Option<&str>) -> [Chain<'_>; 5] {
             from: "PREROUTING",
             name: "MERIDIAN-PREROUTING",
             rules: rules(&[
-                &TAILNET_IN_RULE,
+                &MESH_IN_RULE,
                 &BUILD_TO_PRIVATE_RULES[0],
                 &BUILD_TO_PRIVATE_RULES[1],
                 &BUILD_TO_PRIVATE_RULES[2],
@@ -50,7 +50,7 @@ fn chains(dns_bridge: Option<&str>) -> [Chain<'_>; 5] {
             table: "mangle",
             from: "PREROUTING",
             name: "MERIDIAN-PREROUTING",
-            rules: rules(&[&CONTAINERS_TO_SERVERS_RULE]),
+            rules: rules(&[&SERVERS_RULE, &CONTAINERS_TO_SERVERS_RULE]),
         },
         Chain {
             table: "nat",
@@ -77,8 +77,8 @@ fn chains(dns_bridge: Option<&str>) -> [Chain<'_>; 5] {
     ]
 }
 
-// Docker 28+ drops, in raw, container packets not from their bridge; accept the tailnet's first.
-const TAILNET_IN_RULE: [&str; 6] = ["-d", CONTAINER_RANGE, "-i", INTERFACE, "-j", "ACCEPT"];
+// Docker 28+ drops, in raw, container packets not from their bridge; accept the mesh's first.
+const MESH_IN_RULE: [&str; 6] = ["-d", CONTAINER_RANGE, "-i", INTERFACE, "-j", "ACCEPT"];
 
 // Builds run untrusted repo code: keep them off every private, CGNAT and link-local address.
 const BUILD_TO_PRIVATE_RULES: [[&str; 6]; 5] = [
@@ -91,8 +91,8 @@ const BUILD_TO_PRIVATE_RULES: [[&str; 6]; 5] = [
 
 const BUILD_TO_HOST_RULE: [&str; 4] = ["-i", BUILD_BRIDGE, "-j", "DROP"];
 
-// The gateway is in this node's subnet route; without this the tailnet reaches the host's sshd and the like.
-const TAILNET_TO_GATEWAY_RULE: [&str; 11] = [
+// Other servers reach this one's containers and registry, both forwarded, never the host's sshd and the like.
+const MESH_TO_HOST_RULE: [&str; 11] = [
     "-d",
     CONTAINER_RANGE,
     "-i",
@@ -124,12 +124,15 @@ fn dns_rule<'a>(bridge: &'a str, protocol: &'static str) -> Vec<&'a str> {
     ]
 }
 
-// The registry has no auth and hosts run sshd: containers must not reach any tailnet address.
+// Other servers, which WireGuard says are who they are, pass the drop below.
+const SERVERS_RULE: [&str; 6] = ["-s", MESH_RANGE, "-i", INTERFACE, "-j", "RETURN"];
+
+// The registry has no auth and hosts run sshd: containers must not reach any server's own address.
 const CONTAINERS_TO_SERVERS_RULE: [&str; 11] = [
     "-s",
     CONTAINER_RANGE,
     "-d",
-    TAILNET_RANGE,
+    MESH_RANGE,
     "-m",
     "conntrack",
     "!",

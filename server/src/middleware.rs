@@ -150,6 +150,7 @@ fn is_agent(method: &Method, path: &str) -> bool {
             "/agent/snapshots" | "/agent/telemetry" | "/agent/reports" | "/agent/join"
         ),
         Method::GET => matches!(path, "/agent/live" | "/agent/control" | "/agent/node"),
+        Method::PUT => path == "/agent/node",
         _ => false,
     }
 }

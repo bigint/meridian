@@ -37,7 +37,7 @@ fn dispatch(cli: &Cli) -> Result<(), Exit> {
             init_tracing("info");
             if settings.meridian.is_plain_http() {
                 tracing::warn!(
-                    "MERIDIAN_URL is plain http: the token and every build log cross the network unencrypted. Use https://, or keep Meridian on a network you trust, such as a VPN or tailnet"
+                    "MERIDIAN_URL is plain http: the token and every build log cross the network unencrypted. Use https://, or keep Meridian on a network you trust, such as a VPN"
                 );
             }
             tracing::info!(

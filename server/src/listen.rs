@@ -19,7 +19,7 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
 // Upgraded connections (WebSockets) are their handlers' to close, not the drain's.
 pub async fn serve(listener: TcpListener, app: Router, stop: CancellationToken, grace: Duration) {
-    // HTTP/1 only: Tailscale Funnel, Vite's dev proxy and the probes speak it.
+    // HTTP/1 only: the HTTPS in front, Vite's dev proxy and the probes speak it.
     let mut builder = http1::Builder::new();
     builder
         .timer(TokioTimer::new())
@@ -42,7 +42,13 @@ pub async fn serve(listener: TcpListener, app: Router, stop: CancellationToken, 
         let _ = stream.set_nodelay(true);
 
         let app = app.clone();
-        let service = service_fn(move |request: Request<Incoming>| app.clone().oneshot(request));
+        let service = service_fn(move |mut request: Request<Incoming>| {
+            // Where a server reports from, when nothing in front says otherwise.
+            request
+                .extensions_mut()
+                .insert(axum::extract::ConnectInfo(peer));
+            app.clone().oneshot(request)
+        });
         let conn = builder
             .serve_connection(TokioIo::new(stream), service)
             .with_upgrades();

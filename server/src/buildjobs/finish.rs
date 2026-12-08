@@ -57,7 +57,7 @@ pub(super) async fn finish(
     let landed = match &result {
         BuildResult::Pushed { digest } if digest.trim().starts_with("sha256:") => Ok(format!(
             "{}@{}",
-            image_ref(&builder.tailnet_name, svc.project_id, svc.id, current.id),
+            image_ref(builder.address, svc.project_id, svc.id, current.id),
             digest.trim()
         )),
         BuildResult::Pushed { .. } => Err("The build finished without an image digest."),

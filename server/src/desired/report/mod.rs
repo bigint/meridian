@@ -3,6 +3,7 @@ mod settle;
 mod units;
 
 use std::collections::{BTreeSet, HashSet};
+use std::net::IpAddr;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -10,7 +11,7 @@ use meridian_proto::node::{MAX_ERROR_BYTES, Report, UnitStatus};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use self::server::{connectors, note_server, notes_change, proxy_address, unit_address};
+use self::server::{connectors, nat_moves, note_server, notes_change, proxy_address, unit_address};
 use self::settle::settle;
 use self::units::Units;
 use super::{DesiredError, Started, key};
@@ -19,6 +20,7 @@ use crate::deployments::truncate;
 use crate::placement::{self, Fleet, Targets};
 use crate::servers::Server;
 use crate::store::Store;
+use crate::world::World;
 
 pub const SWEEP_EVERY: Duration = Duration::from_secs(15);
 /// Counted from when the image was ready or this process started, whichever is later.
@@ -29,15 +31,18 @@ const DEPLOY_TIMEOUT: Duration = Duration::from_mins(30);
 pub async fn record(
     store: &Store,
     server: &Server,
+    world: &World,
     report: &Report,
+    seen: Option<IpAddr>,
     now: OffsetDateTime,
     started: Started,
 ) -> Result<bool, DesiredError> {
     let server_id = server.id;
     let proxy = proxy_address(server, report.proxy.as_deref());
+    let nat = nat_moves(world, server, report);
     // Before the fleet loads, so settle counts this node as heard.
     store.presence().heard_node(server_id, now);
-    if report.units.is_empty() && !notes_change(server, report, proxy.as_deref()) {
+    if report.units.is_empty() && !notes_change(server, report, proxy.as_deref(), seen, &nat) {
         let reported = report
             .connectors
             .as_deref()
@@ -60,7 +65,7 @@ pub async fn record(
     let mut targets = Targets::load(&mut tx).await?;
     store.presence().overlay_all(&mut targets.fleet.nodes);
     let units = Units::load(&mut tx, server_id, &targets).await?;
-    moved |= note_server(&mut tx, server, report, proxy).await?;
+    moved |= note_server(&mut tx, server, report, proxy, seen, &nat).await?;
     if server.deleted_at.is_none()
         && let Some(reported) = &report.connectors
     {

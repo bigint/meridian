@@ -55,6 +55,7 @@ impl Node {
             self.logged(network)?;
             let guarded = self.guard().await;
             self.logged(guarded)?;
+            self.keep_mesh(offline.wireguard.as_ref()).await?;
             self.revive(&[]).await;
             let serving = self.serving().await;
             serves = self.serves(serving.as_ref());

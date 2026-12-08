@@ -15,11 +15,10 @@ export const JoinCommand = ({
       <p className="text-xs text-ink-muted">As root.</p>
       <CodeBlock code={join.command} label="Join command" />
       <p className="text-xs text-ink-muted">
-        Put the server on your tailnet first: Tailscale running and logged in,
-        with MagicDNS on. It reaches Meridian, and the other servers reach it,
-        at its tailnet name, so no port needs opening or forwarding on any
-        router. A node advertises its container subnet as a Tailscale route:
-        approve it, or let your tailnet policy approve 10.0.0.0/8.
+        The server joins Meridian&apos;s own WireGuard mesh. With a public
+        address it is dialled on UDP 51820, so let that in; behind NAT it dials
+        the others, or add <code>--endpoint host:port</code> for a port you
+        forward to it.
       </p>
       <Alert
         tone="warn"

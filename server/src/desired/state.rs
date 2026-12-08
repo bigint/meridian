@@ -7,7 +7,8 @@ use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 
 use super::{
-    CONTAINERS, DesiredError, Started, contains, heard_since, key, node_heard, service_of, volumes,
+    CONTAINERS, DesiredError, Started, contains, heard_since, key, mesh, node_heard, service_of,
+    volumes,
 };
 use crate::cloudflare;
 use crate::deployments::Deployment;
@@ -36,6 +37,8 @@ pub async fn desired_for(
         subnet: server.node_index.map(join::subnet),
         ..Desired::default()
     };
+    let members: Vec<mesh::Member<'_>> = world.servers().filter_map(mesh::Member::of).collect();
+    desired.wireguard = mesh::wireguard(server.id, &members);
     let targets = &world.targets;
     // Only a node serves: a builder runs no connector.
     if server.is_live_node() {
@@ -145,7 +148,7 @@ fn region(server: &Server) -> String {
         .to_owned()
 }
 
-/// Each node proxy's own address, since subnet routes don't masquerade; plus a control node's tailnet address, which its traffic leaves as.
+/// Each node proxy's own address, since mesh routes don't masquerade; plus a control node's mesh address, which its traffic leaves as.
 fn proxy_peers(nodes: &[Server], server_id: Uuid) -> Vec<IpAddr> {
     let mut peers = BTreeSet::new();
     for node in nodes {
@@ -153,12 +156,9 @@ fn proxy_peers(nodes: &[Server], server_id: Uuid) -> Vec<IpAddr> {
             continue;
         }
         if node.has_role(Role::Control)
-            && let Some(ip) = node
-                .tailnet_ip
-                .as_deref()
-                .and_then(|ip| ip.parse::<IpAddr>().ok())
+            && let Some(ip) = node.mesh_address()
         {
-            peers.insert(ip);
+            peers.insert(IpAddr::V4(ip));
         }
         if let Some(addr) = node
             .proxy_address

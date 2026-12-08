@@ -1,4 +1,4 @@
-//! BuildKit can't push itself: its network, where build code runs, is kept off the builder and the tailnet.
+//! BuildKit can't push itself: its network, where build code runs, is kept off the builder and the mesh.
 
 use std::collections::HashSet;
 use std::fs::File;

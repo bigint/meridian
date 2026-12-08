@@ -118,8 +118,9 @@ impl Queue {
         if self.in_flight || self.rows.is_empty() {
             return None;
         }
+        // A full batch has been due since its first row: a fresh now would land after dispatch's and never ship.
         if self.rows.len() >= MAX_BATCH_ROWS || self.bytes >= MAX_BATCH_BYTES {
-            return Some(Instant::now());
+            return self.first;
         }
         self.first.map(|first| first + SHIP_EVERY)
     }
@@ -340,5 +341,38 @@ async fn sleep_until(at: Option<Instant>) {
     match at {
         Some(at) => tokio::time::sleep_until(at).await,
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A batch past the size cap ships at once, not only when its 10 s are up.
+    #[tokio::test]
+    async fn a_full_batch_dispatches() {
+        let config = crate::agent::config::Config {
+            labels: BTreeMap::new(),
+            machine_id: "test".to_owned(),
+            hostname: "test".to_owned(),
+        };
+        let server = crate::meridian::Config {
+            url: "http://127.0.0.1:9".parse().unwrap(),
+            token: String::new(),
+        };
+        let sender = Sender::new(&config, &server).unwrap();
+        let positions = Positions::load().await;
+        let (_handle, mut task) = shipper(sender, positions, CancellationToken::new());
+        while task.queues[&Table::Http].bytes < MAX_BATCH_BYTES {
+            task.add(
+                Table::Http,
+                Queued {
+                    line: vec![b'x'; 1000],
+                    position: None,
+                },
+            );
+        }
+        task.dispatch(&TaskTracker::new());
+        assert!(task.queues[&Table::Http].in_flight);
     }
 }

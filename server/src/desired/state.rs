@@ -37,7 +37,15 @@ pub async fn desired_for(
         subnet: server.node_index.map(join::subnet),
         ..Desired::default()
     };
-    let members: Vec<mesh::Member<'_>> = world.servers().filter_map(mesh::Member::of).collect();
+    let now = store::now();
+    let members: Vec<mesh::Member<'_>> = world
+        .servers()
+        .filter_map(|s| {
+            let seen = presence.seen(s.id).over(s.last_seen_at, s.node_seen_at);
+            let (agent, node) = crate::liveness::judge(seen, now, started);
+            mesh::Member::of(s, agent || node)
+        })
+        .collect();
     desired.wireguard = mesh::wireguard(server.id, &members);
     let targets = &world.targets;
     // Only a node serves: a builder runs no connector.

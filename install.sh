@@ -15,7 +15,8 @@
 # meridian0, which every server's installer makes with a key of its own
 # (/etc/meridian/mesh.key) and Meridian keeps: each server has an address
 # in 10.0.0.0/22, and each node's containers a subnet of their own, a /22
-# of 10.0.0.0/8. Keep 10.0.0.0/8 off the servers' own networks. A server
+# of 10.0.0.0/8. Keep 10.0.0.0/8 off the servers' own networks: this
+# refuses a server whose network holds any of 10.0.0.0/22. A server
 # whose own address the internet reaches, or that names one with
 # --endpoint, is dialled on UDP 51820: let it in, in its firewall and its
 # cloud's. A server behind NAT dials those, and servers behind the same NAT
@@ -308,12 +309,47 @@ public() {
   return 0
 }
 
+# ipv4_number ADDRESS: ADDRESS, dotted, as one number.
+ipv4_number() {
+  n_a=${1%%.*} n_rest=${1#*.}
+  n_b=${n_rest%%.*} n_rest=${n_rest#*.}
+  n_c=${n_rest%%.*} n_d=${n_rest#*.}
+  echo $(((n_a << 24) + (n_b << 16) + (n_c << 8) + n_d))
+}
+
+# mesh_room: dies when a route of this server's own network holds any of
+# MESH_RANGE, the servers' mesh addresses. A home router's 10.0.0.0/24, or
+# a cloud's default 10.0.0.0/24 subnet, would take them off meridian0, and
+# could give a server the router's own address.
+mesh_room() {
+  mr_start=$(ipv4_number "${MESH_RANGE%/*}")
+  mr_end=$((mr_start + (1 << (32 - MESH_PREFIX)) - 1))
+  mr_routes="$(ip -4 -o route show table main | awk -v mesh="$MESH_INTERFACE" '
+    { prefix = $1; dev = "-" }
+    prefix ~ /^(blackhole|unreachable|prohibit|throw)$/ { dev = prefix; prefix = $2 }
+    prefix == "default" { next }
+    { for (i = 1; i < NF; i++) if ($i == "dev") dev = $(i + 1) }
+    dev == mesh { next }
+    { print prefix "@" dev }')"
+  for mr_route in $mr_routes; do
+    mr_dev=${mr_route#*@} mr_net=${mr_route%@*}
+    case "$mr_net" in */*) mr_bits=${mr_net#*/} mr_net=${mr_net%/*} ;; *) mr_bits=32 ;; esac
+    case "$mr_net" in *.*.*.*) ;; *) continue ;; esac
+    case "$mr_net$mr_bits" in *[!0-9.]*) continue ;; esac
+    mr_size=$((1 << (32 - mr_bits)))
+    mr_low=$(($(ipv4_number "$mr_net") & ~(mr_size - 1) & 0xffffffff))
+    [ "$mr_low" -le "$mr_end" ] && [ $((mr_low + mr_size - 1)) -ge "$mr_start" ] || continue
+    die "this server's network $mr_net/$mr_bits, on $mr_dev, overlaps $MESH_RANGE, the addresses Meridian's mesh gives its servers: move that network off $MESH_RANGE (in the router's or the cloud network's settings), then run this again"
+  done
+}
+
 # mesh_identity: this server's WireGuard key, made once and kept in
 # MESH_KEY, whose public half is mesh_key; endpoint, where other servers
 # dial it: --endpoint, else its own address when the internet reaches it,
 # else none, behind NAT, where it dials them; and lan, its private
 # address, which a server behind the same NAT dials.
 mesh_identity() {
+  mesh_room
   if [ ! -s "$MESH_KEY" ]; then
     rm -f "$MESH_KEY.tmp"
     wg genkey >"$MESH_KEY.tmp" || die "can't make this server's WireGuard key: wg genkey"

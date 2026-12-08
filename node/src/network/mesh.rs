@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::process::{ExitStatus, Stdio};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use meridian_proto::node::mesh::{self, Peer, WireGuard};
 use tokio::process::Command;
@@ -19,6 +19,10 @@ const RULE_PREF: &str = "5200";
 const RULE: [&str; 4] = ["to", mesh::ROUTE, "lookup", "main"];
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A peer with no handshake for this long is set again, so a DNS name is resolved again: past
+/// WireGuard's 120 s rekey, which a keepalive peer always reaches, as `reresolve-dns.sh` does.
+const QUIET_SECONDS: u64 = 135;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MeshError {
@@ -58,7 +62,12 @@ pub(super) async fn ensure_rules(shutdown: &CancellationToken) -> Result<(), Mes
     Ok(())
 }
 
-pub(super) async fn apply(wg: &WireGuard, shutdown: &CancellationToken) -> Result<(), MeshError> {
+/// `previous` is what was last applied in full, by this process: None after a restart.
+pub(super) async fn apply(
+    wg: &WireGuard,
+    previous: Option<&WireGuard>,
+    shutdown: &CancellationToken,
+) -> Result<(), MeshError> {
     match run("ip", &["-o", "link", "show", "dev", INTERFACE], shutdown).await {
         Err(MeshError::Failed { output, .. }) if output.contains("does not exist") => {
             return Err(MeshError::NoInterface);
@@ -81,7 +90,7 @@ pub(super) async fn apply(wg: &WireGuard, shutdown: &CancellationToken) -> Resul
         shutdown,
     )
     .await?;
-    sync_peers(&wg.peers, shutdown).await
+    sync_peers(&wg.peers, previous, shutdown).await
 }
 
 async fn ensure_address(address: Ipv4Addr, shutdown: &CancellationToken) -> Result<(), MeshError> {
@@ -122,6 +131,8 @@ struct Have {
     endpoint: Option<String>,
     allowed: Vec<String>,
     keepalive: Option<u16>,
+    /// The last handshake, in seconds since the epoch: 0 for none.
+    handshake: u64,
 }
 
 /// The peers of `wg show <interface> dump`; its first line is the interface's own, with its private
@@ -131,7 +142,7 @@ fn peers(dump: &str) -> BTreeMap<String, Have> {
         .skip(1)
         .filter_map(|line| {
             let fields: Vec<&str> = line.split('\t').collect();
-            let [key, _, endpoint, allowed, _, _, _, keepalive] = fields[..] else {
+            let [key, _, endpoint, allowed, handshake, _, _, keepalive] = fields[..] else {
                 return None;
             };
             let mut allowed: Vec<String> = allowed
@@ -146,6 +157,7 @@ fn peers(dump: &str) -> BTreeMap<String, Have> {
                     endpoint: (endpoint != "(none)").then(|| endpoint.to_owned()),
                     allowed,
                     keepalive: keepalive.parse().ok(),
+                    handshake: handshake.parse().unwrap_or(0),
                 },
             ))
         })
@@ -175,27 +187,43 @@ fn public_endpoints(listed: &str) -> BTreeMap<String, IpAddr> {
         .collect()
 }
 
-/// Whether `peer` needs setting: a DNS name is set once, since WireGuard keeps the address it
-/// resolved to; an address is set again whenever the peer roamed off it.
-fn stale(peer: &Peer, have: Option<&Have>) -> bool {
+/// Whether `peer` needs setting. An address is set again whenever the peer roamed off it. A DNS
+/// name can't be compared with the address WireGuard resolved it to, so it is set again when it
+/// isn't the name `before` set, or this process set none, and when the peer has gone quiet, which
+/// resolves it again should the name have moved.
+fn stale(peer: &Peer, have: Option<&Have>, before: Option<&Peer>, now: u64) -> bool {
     let Some(have) = have else {
         return true;
     };
     let mut allowed = peer.allowed.clone();
     allowed.sort();
     let endpoint_moved = peer.endpoint.as_deref().is_some_and(|want| {
-        have.endpoint.is_none()
-            || (want.parse::<SocketAddr>().is_ok() && have.endpoint.as_deref() != Some(want))
+        if have.endpoint.is_none() {
+            return true;
+        }
+        if want.parse::<SocketAddr>().is_ok() {
+            return have.endpoint.as_deref() != Some(want);
+        }
+        let renamed = before.is_none_or(|before| before.endpoint.as_deref() != Some(want));
+        renamed || now.saturating_sub(have.handshake) > QUIET_SECONDS
     });
     have.allowed != allowed || have.keepalive != Some(mesh::KEEPALIVE_SECONDS) || endpoint_moved
 }
 
-async fn sync_peers(want: &[Peer], shutdown: &CancellationToken) -> Result<(), MeshError> {
+async fn sync_peers(
+    want: &[Peer],
+    previous: Option<&WireGuard>,
+    shutdown: &CancellationToken,
+) -> Result<(), MeshError> {
     let dump = run("wg", &["show", INTERFACE, "dump"], shutdown).await?;
     let have = peers(&dump);
     let keepalive = mesh::KEEPALIVE_SECONDS.to_string();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
     for peer in want {
-        if mesh::key(&peer.key).is_none() || !stale(peer, have.get(&peer.key)) {
+        let before = previous.and_then(|wg| wg.peers.iter().find(|p| p.key == peer.key));
+        if mesh::key(&peer.key).is_none() || !stale(peer, have.get(&peer.key), before, now) {
             continue;
         }
         let allowed = peer.allowed.join(",");
@@ -271,6 +299,7 @@ mod tests {
     }
 
     const KEY: &str = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
+    const NOW: u64 = 1_000_000;
 
     #[test]
     fn reads_inet_addresses() {
@@ -291,6 +320,7 @@ mod tests {
                 endpoint: Some("1.2.3.4:51820".into()),
                 allowed: vec!["10.0.0.2/32".into(), "10.0.8.0/22".into()],
                 keepalive: Some(25),
+                handshake: 0,
             }
         );
         assert_eq!(
@@ -299,6 +329,7 @@ mod tests {
                 endpoint: None,
                 allowed: vec![],
                 keepalive: None,
+                handshake: 0,
             }
         );
     }
@@ -314,7 +345,9 @@ mod tests {
             endpoint: endpoint.map(str::to_owned),
             allowed: vec!["10.0.0.2/32".into(), "10.0.8.0/22".into()],
             keepalive: Some(25),
+            handshake: NOW - 30,
         };
+        let stale = |peer: &Peer, have: Option<&Have>| stale(peer, have, Some(peer), NOW);
         assert!(stale(&peer(None), None));
         assert!(!stale(&peer(None), Some(&have(Some("5.6.7.8:9")))));
         assert!(!stale(
@@ -333,5 +366,33 @@ mod tests {
         let mut lost = have(None);
         lost.allowed.pop();
         assert!(stale(&peer(None), Some(&lost)));
+    }
+
+    #[test]
+    fn sets_a_dns_name_again_when_it_changed_or_went_quiet() {
+        let peer = |endpoint: &str| Peer {
+            key: KEY.into(),
+            endpoint: Some(endpoint.to_owned()),
+            allowed: vec!["10.0.0.2/32".into()],
+        };
+        let have = |handshake: u64| Have {
+            endpoint: Some("5.6.7.8:51820".into()),
+            allowed: vec!["10.0.0.2/32".into()],
+            keepalive: Some(25),
+            handshake,
+        };
+        let a = peer("a.example.com:51820");
+        let b = peer("b.example.com:51820");
+        let fresh = have(NOW - 30);
+        assert!(!super::stale(&a, Some(&fresh), Some(&a), NOW));
+        // Another name, or none this process set.
+        assert!(super::stale(&b, Some(&fresh), Some(&a), NOW));
+        assert!(super::stale(&a, Some(&fresh), None, NOW));
+        // Quiet past a rekey, or never heard.
+        assert!(super::stale(&a, Some(&have(NOW - 200)), Some(&a), NOW));
+        assert!(super::stale(&a, Some(&have(0)), Some(&a), NOW));
+        // An address is never set again only for being quiet.
+        let ip = peer("5.6.7.8:51820");
+        assert!(!super::stale(&ip, Some(&have(0)), None, NOW));
     }
 }

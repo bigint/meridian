@@ -65,7 +65,8 @@ impl Node {
         if !due {
             return Ok(());
         }
-        match self.firewall.join_mesh(wireguard).await {
+        let previous = self.wireguard_applied.as_ref().map(|(applied, _)| applied);
+        match self.firewall.join_mesh(wireguard, previous).await {
             Ok(()) => {
                 if changed {
                     tracing::info!(

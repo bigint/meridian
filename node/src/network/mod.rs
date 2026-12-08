@@ -73,10 +73,14 @@ impl Firewall {
         Err(NetworkError::NeedsLinux)
     }
 
-    /// `meridian0`'s address, route and peers.
+    /// `meridian0`'s address, route and peers; `previous` is what was last applied in full.
     #[cfg(target_os = "linux")]
-    pub async fn join_mesh(&self, wireguard: &WireGuard) -> Result<(), NetworkError> {
-        Ok(mesh::apply(wireguard, &self.shutdown).await?)
+    pub async fn join_mesh(
+        &self,
+        wireguard: &WireGuard,
+        previous: Option<&WireGuard>,
+    ) -> Result<(), NetworkError> {
+        Ok(mesh::apply(wireguard, previous, &self.shutdown).await?)
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -85,8 +89,12 @@ impl Firewall {
         clippy::unused_async_trait_impl,
         reason = "the same signature as Linux's, which awaits ip and wg"
     )]
-    pub async fn join_mesh(&self, wireguard: &WireGuard) -> Result<(), NetworkError> {
-        let _ = (wireguard, &self.shutdown);
+    pub async fn join_mesh(
+        &self,
+        wireguard: &WireGuard,
+        previous: Option<&WireGuard>,
+    ) -> Result<(), NetworkError> {
+        let _ = (wireguard, previous, &self.shutdown);
         Err(NetworkError::NeedsLinux)
     }
 

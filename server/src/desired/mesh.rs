@@ -1,6 +1,6 @@
 //! Who each server's WireGuard peers are, and how it reaches them. Servers on one network dial
 //! each other on their LAN addresses; servers with an endpoint are dialled; any other two reach
-//! each other through the first server with an endpoint, which forwards between its peers.
+//! each other through the first live server with an endpoint, which forwards between its peers.
 //!
 //! Two servers are on one network when both come from one public address, behind one NAT, or
 //! Meridian sees each come from its own LAN address, with no NAT between it and Meridian. A server's
@@ -28,11 +28,13 @@ pub struct Member<'a> {
     /// Where its handshakes come from, as a server with an endpoint sees them.
     pub nat: Option<IpAddr>,
     pub subnet: Option<String>,
+    /// Whether its agent or its node was heard lately: only a live server relays, while one is.
+    pub live: bool,
 }
 
 impl<'a> Member<'a> {
     /// None for a deleted server, or one whose installer hasn't put it on the mesh yet.
-    pub fn of(server: &'a Server) -> Option<Self> {
+    pub fn of(server: &'a Server, live: bool) -> Option<Self> {
         if server.deleted_at.is_some() {
             return None;
         }
@@ -45,6 +47,7 @@ impl<'a> Member<'a> {
             seen: server.public_ip.as_deref().and_then(|ip| ip.parse().ok()),
             nat: server.nat_ip.as_deref().and_then(|ip| ip.parse().ok()),
             subnet: server.node_index.map(join::subnet),
+            live,
         })
     }
 
@@ -76,16 +79,21 @@ pub fn wireguard(me: Uuid, members: &[Member<'_>]) -> Option<WireGuard> {
     let this = members.iter().find(|m| m.id == me)?;
     let mut sorted: Vec<&Member<'_>> = members.iter().collect();
     sorted.sort_by_key(|m| m.address);
-    // Any server with an endpoint forwards; the first one does, so every server picks the same.
-    let relay = sorted
-        .iter()
-        .find(|m| m.endpoint.is_some() && m.id != me)
+    // Any server with an endpoint forwards; the first live one does, so every server picks the
+    // same. With none live, the first with an endpoint still does, so a quiet Meridian cuts no one off.
+    let dialled = || sorted.iter().filter(|m| m.endpoint.is_some() && m.id != me);
+    let relay = dialled()
+        .find(|m| m.live)
+        .or_else(|| dialled().next())
         .copied();
     // Peer key → (endpoint, allowed).
     let mut peers: BTreeMap<&str, (Option<String>, Vec<String>)> = BTreeMap::new();
     let mut relayed = Vec::new();
     for other in sorted.iter().filter(|m| m.id != me) {
+        // Both need a LAN address, or one would dial the other directly while that one went
+        // through the relay, and each would drop what the other sent.
         let endpoint = if this.on_one_network_with(other)
+            && this.lan.is_some()
             && let Some(lan) = other.lan
         {
             Some(Some(format!("{lan}:{}", mesh::PORT)))
@@ -150,6 +158,7 @@ mod tests {
             seen: seen.map(|ip| ip.parse().unwrap()),
             nat: None,
             subnet: node.map(join::subnet),
+            live: true,
         }
     }
 
@@ -294,5 +303,44 @@ mod tests {
         assert_eq!(lan(&wg, "n").as_deref(), Some("192.168.0.2:51820"));
         assert!(peer(&wg, "a").is_none());
         assert_eq!(lan(&wg, "p").as_deref(), Some("1.1.1.1:51820"));
+    }
+
+    #[test]
+    fn behind_one_nat_without_both_lan_addresses_both_go_through_the_relay() {
+        let a = member(1, "a", None, Some("9.9.9.9"), Some(1));
+        let mut b = member(2, "b", None, Some("9.9.9.9"), Some(2));
+        b.lan = None;
+        let relay = member(3, "r", Some("3.3.3.3:51820"), Some("3.3.3.3"), None);
+        let members = [a.clone(), b.clone(), relay];
+        for (me, other) in [(a.id, "b"), (b.id, "a")] {
+            let wg = wireguard(me, &members).unwrap();
+            assert!(peer(&wg, other).is_none(), "{other} is direct from {me}");
+            let via = peer(&wg, "r").unwrap();
+            let theirs = if other == "a" { &a } else { &b };
+            assert!(via.allowed.contains(&format!("{}/32", theirs.address)));
+        }
+    }
+
+    #[test]
+    fn a_quiet_server_relays_only_while_no_live_one_can() {
+        let home = member(1, "h", None, Some("9.9.9.9"), None);
+        let office = member(2, "o", None, Some("8.8.8.8"), None);
+        let mut first = member(3, "f", Some("3.3.3.3:51820"), Some("3.3.3.3"), None);
+        first.live = false;
+        let second = member(4, "s", Some("4.4.4.4:51820"), Some("4.4.4.4"), None);
+        let via = |members: &[Member<'_>], key: &str| {
+            let wg = wireguard(home.id, members).unwrap();
+            peer(&wg, key)
+                .unwrap()
+                .allowed
+                .contains(&"10.0.0.2/32".to_owned())
+        };
+        let members = [home.clone(), office.clone(), first.clone(), second.clone()];
+        assert!(via(&members, "s"));
+        assert!(!via(&members, "f"));
+        let mut quiet = second;
+        quiet.live = false;
+        let members = [home.clone(), office, first, quiet];
+        assert!(via(&members, "f"));
     }
 }

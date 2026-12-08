@@ -91,11 +91,19 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Server>, sq
 }
 
 pub async fn live_nodes(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
-    live_nodes_in(db, None).await
+    sqlx::query_as::<_, Server>(
+        "SELECT id, machine_id, name, hostname, labels,
+             latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
+             roles, tailnet_name, tailnet_ip, node_index,
+             tailscale_id, proxy_address, memory_free, collect_health, deleted_at
+           FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id",
+    )
+    .fetch_all(db)
+    .await
 }
 
-/// The live nodes among these servers, or all of them.
-pub async fn live_nodes_in(
+/// The servers not deleted among these, or all of them.
+pub async fn alive_in(
     db: impl PgExecutor<'_>,
     ids: Option<&[Uuid]>,
 ) -> Result<Vec<Server>, sqlx::Error> {
@@ -104,7 +112,7 @@ pub async fn live_nodes_in(
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, tailnet_name, tailnet_ip, node_index,
              tailscale_id, proxy_address, memory_free, collect_health, deleted_at
-           FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL
+           FROM servers WHERE deleted_at IS NULL
              AND ($1::uuid[] IS NULL OR id = ANY($1))
            ORDER BY id",
     )

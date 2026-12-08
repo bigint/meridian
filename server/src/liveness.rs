@@ -15,6 +15,7 @@ use crate::ingest::{stale_after, stale_at};
 use crate::live::Hub;
 use crate::store::{self, Seen, Store};
 use crate::tasks::Tasks;
+use crate::world::Worlds;
 
 /// Postgres lags a live server by at most this plus its snapshot interval, and a restart: well under the
 /// 45 s that make one stale, so after a crash a live server never looks gone.
@@ -23,13 +24,14 @@ const JUDGE_EVERY: Duration = Duration::from_secs(1);
 
 pub fn spawn(state: &AppState, tasks: &mut Tasks) {
     let group = tasks.group("liveness");
-    let (store, hub, started, cancel) = (
+    let (store, hub, world, started, cancel) = (
         state.store.clone(),
         state.live.clone(),
+        state.world.clone(),
         state.started,
         group.token(),
     );
-    group.spawn(run(store, hub, started, cancel));
+    group.spawn(run(store, hub, world, started, cancel));
 }
 
 /// Whether the agent and the node count as live, by the rules routes go by.
@@ -40,7 +42,7 @@ pub fn judge(seen: Seen, now: OffsetDateTime, started: Started) -> (bool, bool) 
     (agent, node_heard(seen.node, now, started))
 }
 
-async fn run(store: Store, hub: Hub, started: Started, cancel: CancellationToken) {
+async fn run(store: Store, hub: Hub, world: Worlds, started: Started, cancel: CancellationToken) {
     let presence = store.presence().clone();
     if let Err(err) = presence.seed(&store).await {
         tracing::warn!(error = report(&err), "liveness: couldn't read the servers");
@@ -55,8 +57,10 @@ async fn run(store: Store, hub: Hub, started: Started, cancel: CancellationToken
             () = cancel.cancelled() => break,
             _ = judging.tick() => {
                 let now = store::now();
+                // Routes and private names follow liveness.
                 if presence.flips(|seen| judge(seen, now, started)) {
                     hub.changed();
+                    world.nudge();
                 }
             }
             _ = checkpoint.tick() => write_back(&store).await,

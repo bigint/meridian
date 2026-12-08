@@ -1,5 +1,6 @@
 //! A node's silence and a deployment's wait count from no earlier than when this process started ([`heard_since`]).
 
+mod control;
 mod report;
 mod state;
 mod volumes;
@@ -10,17 +11,18 @@ use uuid::Uuid;
 
 use axum::body::{self, Body};
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use meridian_proto::node::{self, DESIRED_PATH, MAX_REPORT_BYTES, REPORTS_PATH, Report};
+use meridian_proto::node::control::CONTROL_PATH;
+use meridian_proto::node::{MAX_REPORT_BYTES, NODE_PATH, REPORTS_PATH, Report};
 use meridian_proto::runtime::report as chain;
 use serde::Serialize;
 use sqlx::PgExecutor;
 use time::OffsetDateTime;
 
-use crate::api::{ApiError, AppState};
+use crate::api::AppState;
 use crate::cloudflare;
 use crate::ingest;
 use crate::join::{self, json_line};
@@ -63,38 +65,29 @@ fn service_of(key: &str) -> Option<Uuid> {
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route(DESIRED_PATH, get(desired))
+        .route(CONTROL_PATH, get(control::serve))
+        .route(NODE_PATH, get(node))
         .route(REPORTS_PATH, post(reports))
         .merge(volumes::routes())
 }
 
-async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let server = match join::server_for(&headers, &state.store).await {
-        Ok(Some(server)) => server,
-        Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
-        Err(err) => return ApiError::internal(err).into_response(),
-    };
-    let world = state.world.now();
-    let presence = state.store.presence();
-    let desired = match desired_for(&world, presence, &state.vault, &server, state.started).await {
-        Ok(Some(desired)) => desired,
-        Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
-        Err(err) => return ApiError::internal(err).into_response(),
-    };
-    state.store.presence().heard_node(server.id, store::now());
-    let etag = node::etag(&desired.revision);
-    let unchanged = headers
-        .get(header::IF_NONE_MATCH)
-        .is_some_and(|v| v.as_bytes() == etag.as_bytes());
-    let mut response = if unchanged {
-        StatusCode::NOT_MODIFIED.into_response()
-    } else {
-        Json(desired).into_response()
-    };
-    if let Ok(value) = etag.parse() {
-        response.headers_mut().insert(header::ETAG, value);
+#[derive(Serialize)]
+struct Identity {
+    server: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subnet: Option<String>,
+}
+
+async fn node(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    match join::server_for(&headers, &state.store).await {
+        Ok(Some(server)) => Json(Identity {
+            server: server.id,
+            subnet: server.node_index.map(join::subnet),
+        })
+        .into_response(),
+        Ok(None) => StatusCode::UNAUTHORIZED.into_response(),
+        Err(err) => failed("node: token check failed", &err),
     }
-    response
 }
 
 #[derive(Clone, Copy, Debug)]

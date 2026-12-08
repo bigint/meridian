@@ -41,8 +41,6 @@ pub enum StateError {
 pub struct State {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<Uuid>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub revision: Option<String>,
     #[serde(default)]
     pub units: BTreeMap<String, UnitRecord>,
     #[serde(default)]

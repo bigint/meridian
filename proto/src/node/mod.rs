@@ -1,3 +1,4 @@
+pub mod control;
 mod digest;
 
 use std::collections::BTreeMap;
@@ -8,12 +9,12 @@ use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
 
-pub const DESIRED_PATH: &str = "/agent/desired";
 pub const REPORTS_PATH: &str = "/agent/reports";
+/// Who a node token belongs to, for the installer: 401 once its server is deleted.
+pub const NODE_PATH: &str = "/agent/node";
 /// The old node `PUT`s the volume archive here (or `POST`s `/failed`); the new node `GET`s it.
 pub const VOLUMES_PATH: &str = "/agent/volumes";
 
-pub const MAX_DESIRED_BYTES: usize = 8 << 20;
 pub const MAX_REPORT_BYTES: usize = 1 << 20;
 pub const MAX_ERROR_BYTES: usize = 4 << 10;
 
@@ -53,10 +54,6 @@ pub fn private_domain(service: &str) -> String {
 
 pub fn volume_name(service: Uuid) -> String {
     format!("meridian-svc-{service}")
-}
-
-pub fn etag(revision: &str) -> String {
-    format!("\"{revision}\"")
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

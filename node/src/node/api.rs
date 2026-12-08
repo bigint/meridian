@@ -1,23 +1,8 @@
-use meridian_proto::node::{
-    DESIRED_PATH, Desired, MAX_DESIRED_BYTES, REPORTS_PATH, Report, VOLUMES_PATH, etag,
-};
-use reqwest::header::IF_NONE_MATCH;
+use meridian_proto::node::{REPORTS_PATH, Report, VOLUMES_PATH};
 use reqwest::{Body, Method, Response, StatusCode};
 use uuid::Uuid;
 
-use crate::meridian::{BodyEnd, Meridian, MeridianError, read_answer, read_body, refusal_reason};
-
-#[derive(Debug, thiserror::Error)]
-pub enum DesiredError {
-    #[error(transparent)]
-    Meridian(#[from] MeridianError),
-    #[error("GET {DESIRED_PATH}: read body")]
-    Read(#[source] reqwest::Error),
-    #[error("GET {DESIRED_PATH}: response over {MAX_DESIRED_BYTES} bytes")]
-    TooLarge,
-    #[error("GET {DESIRED_PATH}: decode")]
-    Decode(#[source] serde_json::Error),
-}
+use crate::meridian::{Meridian, MeridianError, read_answer, refusal_reason};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ReportError {
@@ -66,26 +51,6 @@ impl NodeApi {
         let request = self.transfer.request(Method::GET, &path)?;
         let response = send(request, Method::GET, &path).await?;
         success(response, Method::GET, &path)
-    }
-
-    pub async fn desired(&self, revision: Option<&str>) -> Result<Option<Desired>, DesiredError> {
-        let mut request = self.meridian.request(Method::GET, DESIRED_PATH)?;
-        if let Some(revision) = revision {
-            request = request.header(IF_NONE_MATCH, etag(revision));
-        }
-        let response = send(request, Method::GET, DESIRED_PATH).await?;
-        if response.status() == StatusCode::NOT_MODIFIED {
-            return Ok(None);
-        }
-        let response = success(response, Method::GET, DESIRED_PATH)?;
-        let body = match read_body(response, MAX_DESIRED_BYTES).await {
-            (body, BodyEnd::Complete) => body,
-            (_, BodyEnd::Cut) => return Err(DesiredError::TooLarge),
-            (_, BodyEnd::Broke(err)) => return Err(DesiredError::Read(err)),
-        };
-        serde_json::from_slice(&body)
-            .map(Some)
-            .map_err(DesiredError::Decode)
     }
 
     pub async fn report(&self, report: &Report) -> Result<(), ReportError> {

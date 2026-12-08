@@ -55,14 +55,19 @@ impl World {
             .fetch_all(&mut *tx)
             .await?;
         let services = services(&mut tx, &ids).await?;
-        let nodes = servers::live_nodes(&mut *tx).await?;
+        let servers: HashMap<Uuid, servers::Server> = servers::alive_in(&mut *tx, None)
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
         let reported = reported(&mut tx, None).await?;
         let deleted = deleted(&mut tx, None).await?;
         let tunnel = cloudflare::sealed_tunnel_token(&mut *tx).await?;
         tx.commit().await?;
         Ok(Self {
             version: xmin - 1,
-            targets: Arc::new(targets(nodes, &services)),
+            targets: Arc::new(targets(&servers, &services)),
+            servers: Arc::new(servers),
             services: Arc::new(services),
             reported: Arc::new(reported),
             deleted: Arc::new(deleted),
@@ -91,15 +96,20 @@ impl World {
             gone.extend(deleted(&mut tx, Some(&ids)).await?);
             next.deleted = Arc::new(gone);
         }
+        if !changed.servers.is_empty() {
+            let ids: Vec<Uuid> = changed.servers.iter().copied().collect();
+            let mut kept = (*self.servers).clone();
+            kept.retain(|id, _| !changed.servers.contains(id));
+            kept.extend(
+                servers::alive_in(&mut *tx, Some(&ids))
+                    .await?
+                    .into_iter()
+                    .map(|s| (s.id, s)),
+            );
+            next.servers = Arc::new(kept);
+        }
         if !changed.servers.is_empty() || !changed.services.is_empty() {
-            let mut nodes = self.targets.fleet.nodes.clone();
-            if !changed.servers.is_empty() {
-                let ids: Vec<Uuid> = changed.servers.iter().copied().collect();
-                nodes.retain(|node| !changed.servers.contains(&node.id));
-                nodes.extend(servers::live_nodes_in(&mut *tx, Some(&ids)).await?);
-                nodes.sort_unstable_by_key(|node| node.id);
-            }
-            next.targets = Arc::new(targets(nodes, &next.services));
+            next.targets = Arc::new(targets(&next.servers, &next.services));
         }
         if !changed.units.is_empty() {
             let ids: Vec<Uuid> = changed.units.iter().copied().collect();

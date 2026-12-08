@@ -94,6 +94,8 @@ async fn upload(
     }
     tracing::info!(deployment = %m.deployment, server_id = %server.id, "volumes: arrived");
     state.changed();
+    // The new node's unit waits on this.
+    state.world.nudge();
     StatusCode::NO_CONTENT.into_response()
 }
 

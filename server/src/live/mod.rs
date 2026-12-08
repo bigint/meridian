@@ -4,7 +4,7 @@ mod agent;
 pub(crate) mod frames;
 mod pages;
 mod registry;
-mod socket;
+pub(crate) mod socket;
 mod traffic;
 mod viewer;
 

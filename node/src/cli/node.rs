@@ -51,7 +51,7 @@ fn dispatch(cli: &Cli) -> Result<(), Exit> {
             init_tracing("info");
             warn_if_plain(&settings.meridian);
             tracing::info!(
-                "meridian-node: {} starting, polling {}",
+                "meridian-node: {} starting, Meridian at {}",
                 version(),
                 settings.meridian.url
             );

@@ -615,7 +615,7 @@ joined() {
 # its arguments.
 revoked() {
   status="$(printf 'header = "Authorization: Bearer %s"\n' "$(setting MERIDIAN_TOKEN)" |
-    curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -K - "${join_url:-$(setting MERIDIAN_URL)}/agent/desired" 2>/dev/null || true)"
+    curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -K - "${join_url:-$(setting MERIDIAN_URL)}/agent/node" 2>/dev/null || true)"
   [ "$status" = 401 ]
 }
 
@@ -648,9 +648,9 @@ identity() {
 # Meridian doesn't answer. The token reaches curl on stdin, never in its
 # arguments.
 fresh_subnet() {
-  desired="$(printf 'header = "Authorization: Bearer %s"\n' "$(setting MERIDIAN_TOKEN)" |
-    curl -sS --fail --max-time 15 -K - "$(setting MERIDIAN_URL)/agent/desired" 2>/dev/null)" || return 0
-  fresh="$(printf '%s' "$desired" | jq -r '.subnet // ""')" || return 0
+  answer="$(printf 'header = "Authorization: Bearer %s"\n' "$(setting MERIDIAN_TOKEN)" |
+    curl -sS --fail --max-time 15 -K - "$(setting MERIDIAN_URL)/agent/node" 2>/dev/null)" || return 0
+  fresh="$(printf '%s' "$answer" | jq -r '.subnet // ""')" || return 0
   if [ -n "$fresh" ]; then save MERIDIAN_SUBNET "$fresh"; else forget MERIDIAN_SUBNET; fi
 }
 

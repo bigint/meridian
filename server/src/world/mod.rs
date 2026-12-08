@@ -1,5 +1,5 @@
-//! A copy of the rows desired state reads, and the [`Targets`] built from them, so a node's poll
-//! reads memory, not Postgres. Triggers note every change to those rows in `changes`; [`feed`]
+//! A copy of the rows desired state reads, and the [`Targets`] built from them, so desired state
+//! is built from memory, not Postgres. Triggers note every change to those rows in `changes`; [`feed`]
 //! takes them in order and reloads only the keys they name.
 
 mod feed;
@@ -10,6 +10,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use meridian_proto::node::UnitStatus;
 use time::OffsetDateTime;
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::deployments::Deployment;
@@ -25,6 +26,8 @@ pub struct World {
     /// The last change taken; replicas that took the same changes have the same version.
     pub version: i64,
     pub targets: Arc<Targets>,
+    /// Every server not deleted; the live nodes among them are the fleet's.
+    servers: Arc<HashMap<Uuid, Server>>,
     services: Arc<HashMap<Uuid, Arc<Service>>>,
     /// By server, in unit key order.
     reported: Arc<HashMap<Uuid, Arc<Vec<Reported>>>>,
@@ -57,6 +60,10 @@ pub struct Reported {
 }
 
 impl World {
+    pub fn server(&self, id: Uuid) -> Option<&Server> {
+        self.servers.get(&id)
+    }
+
     pub fn service(&self, id: Uuid) -> Option<&Service> {
         self.services.get(&id).map(AsRef::as_ref)
     }
@@ -86,7 +93,13 @@ impl World {
     }
 }
 
-fn targets(nodes: Vec<Server>, services: &HashMap<Uuid, Arc<Service>>) -> Targets {
+fn targets(servers: &HashMap<Uuid, Server>, services: &HashMap<Uuid, Arc<Service>>) -> Targets {
+    let mut nodes: Vec<Server> = servers
+        .values()
+        .filter(|s| s.is_live_node())
+        .cloned()
+        .collect();
+    nodes.sort_unstable_by_key(|node| node.id);
     let pins = services
         .values()
         .flat_map(|svc| svc.pins.iter().map(|node| (svc.named.id, *node)));
@@ -98,23 +111,41 @@ fn targets(nodes: Vec<Server>, services: &HashMap<Uuid, Arc<Service>>) -> Target
 
 /// The world each reader takes as it is now; the feed swaps in the next.
 #[derive(Clone, Debug)]
-pub struct Worlds(Arc<RwLock<Arc<World>>>);
+pub struct Worlds {
+    now: Arc<RwLock<Arc<World>>>,
+    /// Moves with every new world and every [`Worlds::nudge`].
+    moved: Arc<watch::Sender<u64>>,
+}
 
 impl Worlds {
     pub async fn load(store: &Store) -> Result<Self, sqlx::Error> {
         let world = World::load(store).await?;
-        Ok(Self(Arc::new(RwLock::new(Arc::new(world)))))
+        Ok(Self {
+            now: Arc::new(RwLock::new(Arc::new(world))),
+            moved: Arc::new(watch::Sender::new(0)),
+        })
     }
 
     pub fn now(&self) -> Arc<World> {
         // A world is swapped whole, so one left by a panic is still whole.
-        self.0
+        self.now
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
+    /// Wakes when desired state may have moved.
+    pub fn watch(&self) -> watch::Receiver<u64> {
+        self.moved.subscribe()
+    }
+
+    /// Desired state also reads liveness and volume uploads, which live outside the world.
+    pub fn nudge(&self) {
+        self.moved.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
     fn set(&self, world: World) {
-        *self.0.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(world);
+        *self.now.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(world);
+        self.nudge();
     }
 }

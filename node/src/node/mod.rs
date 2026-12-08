@@ -1,4 +1,5 @@
 mod api;
+mod control;
 mod deploy;
 mod dns;
 mod docker;
@@ -15,9 +16,11 @@ mod volumes;
 use std::time::Duration;
 
 use meridian_proto::runtime::report;
+use meridian_proto::tls::TlsError;
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
+use self::control::Control;
 use self::reconcile::{Node, PassError};
 use self::state::StateError;
 
@@ -66,6 +69,8 @@ pub enum NodeError {
     Meridian(#[from] MeridianError),
     #[error(transparent)]
     State(#[from] StateError),
+    #[error("TLS for the control socket")]
+    Tls(#[from] TlsError),
 }
 
 pub async fn dns(shutdown: CancellationToken) {
@@ -77,17 +82,27 @@ pub async fn run(
     docker: bollard::Docker,
     shutdown: CancellationToken,
 ) -> Result<(), NodeError> {
+    let (control, mut latest) = Control::new(&config.meridian)?;
     let mut node = Node::open(config, docker, shutdown.clone()).await?;
     node.start().await;
+    tokio::spawn(control.run(shutdown.clone()));
 
+    // A pass runs every few seconds to keep things as they should be, and at once when the state moves.
     let mut ticks = tokio::time::interval(INTERVAL);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         tokio::select! {
             () = shutdown.cancelled() => return Ok(()),
             _ = ticks.tick() => {}
+            moved = latest.changed() => {
+                if moved.is_err() {
+                    return Ok(());
+                }
+                ticks.reset();
+            }
         }
-        match node.pass().await {
+        let desired = latest.borrow_and_update().clone();
+        match node.pass(desired).await {
             Ok(()) | Err(PassError::Cancelled) => {}
             Err(err) => tracing::warn!("pass: {}", report(&err)),
         }

@@ -1,4 +1,4 @@
-// Steps run in dependency order; while Meridian is unreachable the node keeps serving its last saved state.
+// Steps run in dependency order; until the control socket brings a state the node keeps serving its last saved one.
 
 mod apply;
 mod keep;
@@ -19,7 +19,7 @@ use meridian_proto::proxy::{Mesh, SOCKET};
 use meridian_proto::runtime::report;
 use tokio_util::sync::CancellationToken;
 
-use super::api::{DesiredError, NodeApi};
+use super::api::NodeApi;
 use super::dns::Dns;
 use super::docker::{DockerError, Engine};
 use super::proxy::{self, NETWORK, Proxy, ProxyError};
@@ -33,8 +33,6 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum PassError {
-    #[error("fetch the desired state")]
-    Fetch(#[from] DesiredError),
     #[error("firewall")]
     Firewall(#[from] NetworkError),
     #[error("network {NETWORK}")]
@@ -60,6 +58,8 @@ pub struct Node {
     // Held for the node's life: one meridian-node per state file.
     _lock: Lock,
     last: Option<Arc<Desired>>,
+    /// The revision the last whole pass applied.
+    applied: Option<String>,
     pub(super) offline: Option<Arc<Offline>>,
     offline_store: Store,
     pub(super) reports_held: bool,
@@ -74,12 +74,6 @@ pub struct Node {
     pub(super) volumes_dropped: BTreeSet<Uuid>,
     pub(super) volumes_kept: HashMap<Uuid, String>,
     pub(super) sweep_at: tokio::time::Instant,
-}
-
-#[derive(Debug)]
-struct Fetched {
-    fresh: bool,
-    proxy_moved: bool,
 }
 
 impl Node {
@@ -117,6 +111,7 @@ impl Node {
             state,
             _lock: lock,
             last: None,
+            applied: None,
             offline: offline.map(Arc::new),
             offline_store,
             reports_held: false,
@@ -143,7 +138,7 @@ impl Node {
         }
     }
 
-    // Serve saved state before the first fetch, which may be slow to fail while Meridian is unreachable.
+    // Serve saved state before the control socket brings any, which may take a while if Meridian is unreachable.
     pub async fn start(&mut self) {
         if self.keep_serving().await.is_err() {
             return;
@@ -156,14 +151,19 @@ impl Node {
         }
     }
 
-    pub async fn pass(&mut self) -> Result<(), PassError> {
+    pub async fn pass(&mut self, latest: Option<Arc<Desired>>) -> Result<(), PassError> {
         self.reports_held = false;
         self.flush().await?;
 
-        let Fetched { fresh, proxy_moved } = self.fetch().await?;
+        let Some(latest) = latest else {
+            return self.keep_serving().await;
+        };
+        let proxy_moved = self.take(latest).await?;
         let (Some(desired), Some(offline)) = (self.last.clone(), self.offline.clone()) else {
             return Ok(());
         };
+        // Only a state not yet applied whole looks for orphans.
+        let fresh = self.applied.as_deref() != Some(desired.revision.as_str());
 
         self.apply_network(offline.subnet.as_deref()).await?;
         // A proxy made before its address was known moves to it.
@@ -197,45 +197,30 @@ impl Node {
         let serving = self.serving().await;
         self.refresh(&offline, serving.as_ref()).await;
 
-        // Only now is the revision safe to send back as the ETag.
-        self.state.revision = Some(desired.revision.clone());
+        self.applied = Some(desired.revision.clone());
         self.store.save(&self.state).await?;
         self.sweep().await;
         Ok(self.flush().await?)
     }
 
-    async fn fetch(&mut self) -> Result<Fetched, PassError> {
-        // After a restart, ask for the whole state so everything is applied again.
-        let revision = self
+    /// Takes a state not seen before; true if the proxy's address moved with it.
+    async fn take(&mut self, desired: Arc<Desired>) -> Result<bool, PassError> {
+        if self
             .last
             .as_ref()
-            .and(self.state.revision.as_deref())
-            .map(str::to_owned);
-        let fetched = self
-            .shutdown
-            .run_until_cancelled(self.api.desired(revision.as_deref()))
-            .await
-            .ok_or(PassError::Cancelled)?;
-        let fetched = match fetched {
-            Ok(fetched) => fetched,
-            // keep_serving logs its own failures; the pass reports why it couldn't fetch.
-            Err(err) => {
-                self.keep_serving().await?;
-                return Err(err.into());
-            }
-        };
-        let fresh = fetched.is_some();
-        let mut proxy_moved = false;
-        if let Some(desired) = fetched {
-            self.joined_as(desired.server);
-            let offline = Offline::from(&desired);
-            proxy_moved =
-                self.proxy().address != offline.subnet.as_deref().and_then(proxy::address);
-            self.offline_store.save(&offline).await?;
-            self.offline = Some(Arc::new(offline));
-            self.last = Some(Arc::new(desired));
+            .is_some_and(|last| last.revision == desired.revision)
+        {
+            return Ok(false);
         }
-        Ok(Fetched { fresh, proxy_moved })
+        tracing::info!(revision = %desired.revision, units = desired.units.len(), "desired state");
+        self.joined_as(desired.server);
+        let offline = Offline::from(&*desired);
+        let proxy_moved =
+            self.proxy().address != offline.subnet.as_deref().and_then(proxy::address);
+        self.offline_store.save(&offline).await?;
+        self.offline = Some(Arc::new(offline));
+        self.last = Some(desired);
+        Ok(proxy_moved)
     }
 
     pub(super) fn check_cancelled(&self) -> Result<(), PassError> {

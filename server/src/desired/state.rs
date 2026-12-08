@@ -102,7 +102,16 @@ async fn serve(
         .transpose()?
         .map(|token| Tunnel { token });
     let now = store::now();
-    let elsewhere = elsewhere(world, presence, server.id, now, started);
+    // A node resolves private names only for the projects it runs.
+    let targets = &world.targets;
+    let projects: HashSet<Uuid> = targets
+        .on(server.id)
+        .into_iter()
+        .chain(targets.held_on(server.id))
+        .filter_map(|id| world.service(id))
+        .map(|svc| svc.named.project_id)
+        .collect();
+    let elsewhere = elsewhere(world, presence, server.id, &projects, now, started);
     desired.routes = elsewhere.routes;
     desired.internal = elsewhere.internal;
     desired.proxy_peers = proxy_peers(&world.targets.fleet.nodes, server.id);
@@ -173,6 +182,7 @@ fn elsewhere(
     world: &World,
     presence: &Presence,
     server_id: Uuid,
+    projects: &HashSet<Uuid>,
     now: OffsetDateTime,
     started: Started,
 ) -> Elsewhere {
@@ -210,7 +220,10 @@ fn elsewhere(
         }
     }
     for (service, ips) in addresses {
-        let Some(svc) = world.service(service) else {
+        let Some(svc) = world
+            .service(service)
+            .filter(|svc| projects.contains(&svc.named.project_id))
+        else {
             continue;
         };
         out.internal

@@ -1,7 +1,8 @@
 //! Every write goes through [`Store::write`] or [`Store::write_in`]. A global writer holds the advisory
 //! lock alone, so global writers run one at a time and exclude every scoped one. A scoped writer shares
 //! it and locks only its scope, so writers of different servers or builds run side by side.
-//! [`Presence`]'s checkpoint shares it too, with no scope: it writes only liveness columns.
+//! [`Presence`]'s checkpoint and [`Store::forget_changes`] share it too, with no scope: neither writes
+//! a row another writer does.
 
 mod presence;
 
@@ -139,6 +140,24 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         Ok(tx)
+    }
+
+    /// Changes every feed has had time to take: older than `before`, from finished transactions only,
+    /// so a change an older transaction still holds back stays until it can be taken.
+    pub async fn forget_changes(&self, before: OffsetDateTime) -> Result<(), sqlx::Error> {
+        let mut tx = self.write.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock_shared($1)")
+            .bind(WRITE_LOCK)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "DELETE FROM changes
+             WHERE at < $1 AND xid < pg_snapshot_xmin(pg_current_snapshot())",
+        )
+        .bind(before)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
     }
 
     /// Liveness heard since the last checkpoint, newer than Postgres's.

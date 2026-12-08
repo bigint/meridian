@@ -12,9 +12,10 @@ use time::OffsetDateTime;
 use crate::ingest;
 use crate::store::{self, Presence, Store};
 
-use self::placed::{Placed, placed};
+pub(crate) use self::placed::{Placed, placed};
 
 pub use self::fleet::Fleet;
+pub(crate) use self::fleet::pins;
 pub use self::targets::{Move, Targets};
 
 #[derive(Debug, thiserror::Error)]
@@ -40,7 +41,7 @@ pub async fn place(store: &Store, service_id: Uuid) -> Result<Vec<Uuid>, Placeme
     }
     let mut fleet = Fleet::load(&mut tx).await?;
     store.presence().overlay_all(&mut fleet.nodes);
-    let svc = placed(&mut tx, Some(service_id))
+    let svc = placed(&mut tx, Some(&[service_id]))
         .await?
         .pop()
         .ok_or(PlacementError::NoService)?;
@@ -54,7 +55,7 @@ async fn settled(
     service_id: Uuid,
 ) -> Result<Option<Vec<Uuid>>, PlacementError> {
     let fleet = Fleet::load(&mut *conn).await?;
-    let svc = placed(&mut *conn, Some(service_id))
+    let svc = placed(&mut *conn, Some(&[service_id]))
         .await?
         .pop()
         .ok_or(PlacementError::NoService)?;

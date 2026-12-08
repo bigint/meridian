@@ -143,7 +143,7 @@ pub async fn pause_auto_deploy(
 }
 
 /// Long enough for a node that was down at the delete to hear of it.
-const DROP_VOLUMES_FOR: Duration = Duration::days(30);
+pub const DROP_VOLUMES_FOR: Duration = Duration::days(30);
 
 /// Call it in the transaction that deletes them, before it does.
 pub async fn remember_deleted(
@@ -168,16 +168,4 @@ pub async fn remember_deleted(
     .execute(&mut *conn)
     .await
     .map(drop)
-}
-
-pub async fn deleted_with_volume(
-    db: impl PgExecutor<'_>,
-    now: OffsetDateTime,
-) -> Result<Vec<Uuid>, sqlx::Error> {
-    sqlx::query_scalar::<_, Uuid>(
-        "SELECT service_id FROM deleted_services WHERE deleted_at >= $1 ORDER BY service_id",
-    )
-    .bind(now.saturating_sub(DROP_VOLUMES_FOR))
-    .fetch_all(db)
-    .await
 }

@@ -1,28 +1,29 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use uuid::Uuid;
 
 use meridian_proto::node::{self, Desired, Export, Restart, Tunnel, Unit, UnitStatus};
 use meridian_proto::runtime::report;
-use sqlx::PgConnection;
 use time::OffsetDateTime;
 
 use super::{
     CONTAINERS, DesiredError, Started, contains, heard_since, key, node_heard, service_of, volumes,
 };
 use crate::cloudflare;
-use crate::deployments::{self, Deployment};
+use crate::deployments::Deployment;
 use crate::ingest;
 use crate::join;
 use crate::placement::Targets;
-use crate::servers::{self, Role, Server};
+use crate::servers::{Role, Server};
 use crate::service::{self, Named, Names, Sealed, SourceKind};
-use crate::store::{self, Presence, Seen, Store};
+use crate::store::{self, Presence, Seen};
 use crate::vault::Vault;
+use crate::world::{Reported, World};
 
 /// A unit that can't be built is left out and kept off the removals, so the node keeps running what it has.
 pub async fn desired_for(
-    store: &Store,
+    world: &World,
+    presence: &Presence,
     vault: &Vault,
     server: &Server,
     started: Started,
@@ -30,55 +31,38 @@ pub async fn desired_for(
     if server.deleted_at.is_some() {
         return Ok(None);
     }
-    let mut conn = store.read().acquire().await?;
     let mut desired = Desired {
         server: server.id,
         subnet: server.node_index.map(join::subnet),
         ..Desired::default()
     };
-    let targets = Targets::load(&mut conn).await?;
+    let targets = &world.targets;
     // Only a node serves: a builder runs no connector.
     if server.is_live_node() {
-        serve(
-            &mut conn,
-            vault,
-            store.presence(),
-            &targets,
-            server,
-            started,
-            &mut desired,
-        )
-        .await?;
+        serve(world, vault, presence, server, started, &mut desired).await?;
     }
-    let services = service::with_ids(&mut *conn, &targets.on(server.id)).await?;
-    let ids: Vec<Uuid> = services.iter().map(|svc| svc.id).collect();
-    let current: Vec<Uuid> = ids.iter().filter_map(|id| targets.current(*id)).collect();
-    let mut runs: HashMap<Uuid, Deployment> = deployments::with_ids(&mut *conn, &current)
-        .await?
-        .into_iter()
-        .map(|d| (d.service_id, d))
-        .collect();
-    let mut domains = service::domains_of(&mut *conn, &ids).await?;
-    let credentials = service::sealed_credentials(&mut *conn, &ids).await?;
     let mut placed = HashSet::new();
-    for svc in services {
+    for id in targets.on(server.id) {
+        let Some(svc) = world.service(id) else {
+            continue;
+        };
         // A service moving here with its volume runs only once the old node sent its data.
-        let volume_from = targets.moving(svc.id).map(|m| m.deployment);
+        let volume_from = targets.moving(id).map(|m| m.deployment);
         if let Some(from) = volume_from
             && !volumes::ready(from).await
         {
-            placed.insert(key(svc.id));
+            placed.insert(key(id));
             continue;
         }
-        let Some(d) = runs.remove(&svc.id) else {
+        let Some(d) = &svc.current else {
             continue;
         };
         let found = Found {
-            domains: domains.remove(&svc.id).unwrap_or_default(),
-            credentials: credentials.get(&svc.id),
+            domains: svc.domains.clone(),
+            credentials: svc.credentials.as_ref(),
             volume_from,
         };
-        match unit(vault, server, &svc, &d, found) {
+        match unit(vault, server, &svc.named, d, found) {
             Ok(Some(unit)) => {
                 placed.insert(unit.key.clone());
                 desired.units.push(unit);
@@ -87,11 +71,11 @@ pub async fn desired_for(
             Err(err) => {
                 tracing::warn!(
                     server_id = %server.id,
-                    service_id = %svc.id,
+                    service_id = %id,
                     error = report(&err),
                     "desired state: the service's unit is left as it runs"
                 );
-                placed.insert(key(svc.id));
+                placed.insert(key(id));
             }
         }
     }
@@ -99,30 +83,32 @@ pub async fn desired_for(
     for service in targets.held_on(server.id) {
         placed.insert(key(service));
     }
-    desired.remove = removals(&mut conn, server.id, &placed).await?;
+    desired.remove = removals(world.reported(server.id), &placed);
     desired.revision = desired.compute_revision();
     Ok(Some(desired))
 }
 
 async fn serve(
-    conn: &mut PgConnection,
+    world: &World,
     vault: &Vault,
     presence: &Presence,
-    targets: &Targets,
     server: &Server,
     started: Started,
     desired: &mut Desired,
 ) -> Result<(), DesiredError> {
-    desired.tunnel = cloudflare::tunnel_token(&mut *conn, vault)
-        .await?
+    desired.tunnel = world
+        .tunnel()
+        .map(|sealed| cloudflare::open_tunnel_token(vault, sealed))
+        .transpose()?
         .map(|token| Tunnel { token });
-    let elsewhere = elsewhere(conn, presence, targets, server.id, store::now(), started).await?;
+    let now = store::now();
+    let elsewhere = elsewhere(world, presence, server.id, now, started);
     desired.routes = elsewhere.routes;
     desired.internal = elsewhere.internal;
-    desired.proxy_peers = proxy_peers(conn, server.id).await?;
+    desired.proxy_peers = proxy_peers(&world.targets.fleet.nodes, server.id);
     desired.region = Some(region(server));
-    desired.drop_volumes = service::deleted_with_volume(&mut *conn, store::now()).await?;
-    for (service, m) in targets.moving_from(server.id) {
+    desired.drop_volumes = world.dropped(now);
+    for (service, m) in world.targets.moving_from(server.id) {
         desired.exports.push(Export {
             service,
             deployment: m.deployment,
@@ -132,29 +118,12 @@ async fn serve(
     Ok(())
 }
 
-async fn removals(
-    conn: &mut PgConnection,
-    server_id: Uuid,
-    placed: &HashSet<String>,
-) -> Result<Vec<String>, sqlx::Error> {
-    let reported = sqlx::query_as::<_, UnitReported>(
-        "SELECT unit_key, status FROM unit_reports WHERE server_id = $1 ORDER BY unit_key",
-    )
-    .bind(server_id)
-    .fetch_all(&mut *conn)
-    .await?;
-    Ok(reported
-        .into_iter()
+fn removals(reported: &[Reported], placed: &HashSet<String>) -> Vec<String> {
+    reported
+        .iter()
         .filter(|r| !placed.contains(&r.unit_key) && r.status != UnitStatus::Removed)
-        .map(|r| r.unit_key)
-        .collect())
-}
-
-#[derive(sqlx::FromRow)]
-struct UnitReported {
-    unit_key: String,
-    #[sqlx(try_from = "String")]
-    status: UnitStatus,
+        .map(|r| r.unit_key.clone())
+        .collect()
 }
 
 fn region(server: &Server) -> String {
@@ -168,9 +137,9 @@ fn region(server: &Server) -> String {
 }
 
 /// Each node proxy's own address, since subnet routes don't masquerade; plus a control node's tailnet address, which its traffic leaves as.
-async fn proxy_peers(conn: &mut PgConnection, server_id: Uuid) -> Result<Vec<IpAddr>, sqlx::Error> {
+fn proxy_peers(nodes: &[Server], server_id: Uuid) -> Vec<IpAddr> {
     let mut peers = BTreeSet::new();
-    for node in servers::live_nodes(&mut *conn).await? {
+    for node in nodes {
         if node.id == server_id {
             continue;
         }
@@ -190,127 +159,96 @@ async fn proxy_peers(conn: &mut PgConnection, server_id: Uuid) -> Result<Vec<IpA
             peers.insert(addr.ip());
         }
     }
-    Ok(peers.into_iter().collect())
+    peers.into_iter().collect()
 }
 
-#[derive(sqlx::FromRow)]
-struct Reported {
-    unit_key: String,
-    server_id: Uuid,
-    address: String,
-    proxy_address: Option<String>,
-    last_seen_at: Option<OffsetDateTime>,
-    interval_seconds: Option<i64>,
-    node_seen_at: Option<OffsetDateTime>,
-}
-
+#[derive(Default)]
 struct Elsewhere {
     routes: BTreeMap<String, Vec<String>>,
     internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
 }
 
 /// A volume service is served only by its pinned node: a copy left on a node it moved from has other data.
-async fn elsewhere(
-    conn: &mut PgConnection,
+fn elsewhere(
+    world: &World,
     presence: &Presence,
-    targets: &Targets,
     server_id: Uuid,
     now: OffsetDateTime,
     started: Started,
-) -> Result<Elsewhere, sqlx::Error> {
-    let mut out = Elsewhere {
-        routes: BTreeMap::new(),
-        internal: BTreeMap::new(),
-    };
-    let reported = reported_elsewhere(&mut *conn, server_id).await?;
-    let mut proxies: BTreeMap<Uuid, BTreeSet<String>> = BTreeMap::new();
+) -> Elsewhere {
+    let targets = &world.targets;
+    let mut proxies: BTreeMap<Uuid, BTreeSet<&str>> = BTreeMap::new();
     let mut addresses: BTreeMap<Uuid, BTreeSet<IpAddr>> = BTreeMap::new();
-    for r in reported {
+    for node in &targets.fleet.nodes {
+        if node.id == server_id {
+            continue;
+        }
         let seen = presence
-            .seen(r.server_id)
-            .over(r.last_seen_at, r.node_seen_at);
-        let Some((service, ip)) = serving(&r, seen, targets, now, started) else {
+            .seen(node.id)
+            .over(node.last_seen_at, node.node_seen_at);
+        for r in world.reported(node.id) {
+            if r.status == UnitStatus::Removed {
+                continue;
+            }
+            let Some((service, ip)) = serving(r, node, seen, targets, now, started) else {
+                continue;
+            };
+            if let Some(proxy) = node.proxy_address.as_deref() {
+                proxies.entry(service).or_default().insert(proxy);
+            }
+            addresses.entry(service).or_default().insert(ip);
+        }
+    }
+    let mut out = Elsewhere::default();
+    for (service, proxies) in proxies {
+        let Some(svc) = world.service(service) else {
             continue;
         };
-        if let Some(proxy) = r.proxy_address {
-            proxies.entry(service).or_default().insert(proxy);
-        }
-        addresses.entry(service).or_default().insert(ip);
-    }
-    let services: Vec<Uuid> = proxies.keys().chain(addresses.keys()).copied().collect();
-    if services.is_empty() {
-        return Ok(out);
-    }
-    let domains = sqlx::query_as::<_, (Uuid, String)>(
-        "SELECT service_id, name FROM service_domains WHERE service_id = ANY($1)
-           ORDER BY service_id, id",
-    )
-    .bind(&services)
-    .fetch_all(&mut *conn)
-    .await?;
-    for (service_id, name) in domains {
-        if let Some(proxies) = proxies.get(&service_id) {
-            out.routes.insert(name, proxies.iter().cloned().collect());
+        for name in &svc.domains {
+            let proxies = proxies.iter().map(|proxy| (*proxy).to_owned()).collect();
+            out.routes.insert(name.clone(), proxies);
         }
     }
-    let names = sqlx::query_as::<_, (Uuid, String, Uuid)>(
-        "SELECT id, name, project_id FROM services WHERE id = ANY($1)",
-    )
-    .bind(&services)
-    .fetch_all(&mut *conn)
-    .await?;
-    for (service_id, service, project) in names {
-        if let Some(ips) = addresses.get(&service_id) {
-            out.internal
-                .entry(project)
-                .or_default()
-                .insert(service, ips.iter().copied().collect());
-        }
+    for (service, ips) in addresses {
+        let Some(svc) = world.service(service) else {
+            continue;
+        };
+        out.internal
+            .entry(svc.named.project_id)
+            .or_default()
+            .insert(svc.named.name.clone(), ips.into_iter().collect());
     }
-    Ok(out)
-}
-
-async fn reported_elsewhere(
-    conn: &mut PgConnection,
-    server_id: Uuid,
-) -> Result<Vec<Reported>, sqlx::Error> {
-    sqlx::query_as::<_, Reported>(
-        "SELECT unit_reports.unit_key, unit_reports.server_id, unit_reports.address,
-             servers.proxy_address, servers.last_seen_at, servers.interval_seconds,
-             servers.node_seen_at
-           FROM unit_reports JOIN servers ON servers.id = unit_reports.server_id
-           WHERE unit_reports.status <> 'removed' AND unit_reports.address IS NOT NULL
-             AND unit_reports.server_id <> $1
-             AND servers.deleted_at IS NULL AND servers.node_index IS NOT NULL
-           ORDER BY unit_reports.server_id",
-    )
-    .bind(server_id)
-    .fetch_all(&mut *conn)
-    .await
+    out
 }
 
 fn serving(
     r: &Reported,
+    node: &Server,
     seen: Seen,
     targets: &Targets,
     now: OffsetDateTime,
     started: Started,
 ) -> Option<(Uuid, IpAddr)> {
     let service = service_of(&r.unit_key)?;
-    if !targets.runs(service, r.server_id)
-        && !targets.holds(service, r.server_id)
+    if !targets.runs(service, node.id)
+        && !targets.holds(service, node.id)
         && targets.has_volume(service)
     {
         return None;
     }
     let ip = r
         .address
+        .as_deref()?
         .parse::<IpAddr>()
         .ok()
         .filter(|ip| contains(CONTAINERS, *ip))?;
     let snapshots_stale = ingest::stale_at(
-        heard_since(seen.agent, started, ingest::stale_after(r.interval_seconds)),
-        r.interval_seconds,
+        heard_since(
+            seen.agent,
+            started,
+            ingest::stale_after(node.interval_seconds),
+        ),
+        node.interval_seconds,
         now,
     );
     if snapshots_stale && !node_heard(seen.node, now, started) {

@@ -14,9 +14,10 @@ use crate::api::{self, AppState};
 use crate::config::Config;
 use crate::store::{Store, StoreError};
 use crate::tasks::Tasks;
+use crate::world::Worlds;
 use crate::{
     block_on, clickhouse, cloudflare, desired, github, ingest, listen, live, liveness, scheduler,
-    vault,
+    vault, world,
 };
 
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -67,7 +68,9 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     let port = config.port;
     let version = config.version.clone();
     let started = desired::Started::now(store.read()).await?;
-    let state = AppState::new(config, store, started).context("start")?;
+    let changes = world::listen(&store).await.context("listen for changes")?;
+    let worlds = Worlds::load(&store).await.context("load desired state")?;
+    let state = AppState::new(config, store, started, worlds).context("start")?;
     vault::check_key(&state.store, &state.vault).await?;
     if !state.auth.has_user().await.context("look for a user")? {
         announce_setup(&state);
@@ -78,6 +81,7 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     let mut tasks = Tasks::new();
     // First, so it stops last and writes back what the others heard.
     liveness::spawn(&state, &mut tasks);
+    world::spawn(&state, changes, &mut tasks);
     scheduler::spawn(&state, &mut tasks);
     live::spawn(&state, &mut tasks);
     ingest::spawn(&state, &mut tasks);

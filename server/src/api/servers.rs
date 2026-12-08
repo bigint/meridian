@@ -18,6 +18,7 @@ use super::model::{
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::fleet::{Board, Filters, Host};
 use crate::form::FieldErrors;
+use crate::placement::Targets;
 use crate::store::Presence;
 use crate::{join, servers, store};
 
@@ -34,7 +35,14 @@ pub fn routes() -> Router<AppState> {
 /// Every server, by name
 async fn list_servers(State(state): State<AppState>) -> Result<Json<ServerList>, ApiError> {
     let mut db = state.store.read().begin().await?;
-    let fleet = Fleet::load(&mut db, state.store.presence(), store::now()).await?;
+    let world = state.world.now();
+    let fleet = Fleet::load(
+        &mut db,
+        state.store.presence(),
+        &world.targets,
+        store::now(),
+    )
+    .await?;
     let servers = fleet.hosts().map(|h| fleet.summary(h)).collect();
     Ok(Json(ServerList { servers }))
 }
@@ -73,9 +81,16 @@ async fn get_server(
         server_id: Some(id),
         ..Filters::default()
     };
-    let board = Board::load(&mut db, state.store.presence(), filters, now)
-        .await
-        .map_err(ApiError::internal)?;
+    let world = state.world.now();
+    let board = Board::load(
+        &mut db,
+        state.store.presence(),
+        &world.targets,
+        filters,
+        now,
+    )
+    .await
+    .map_err(ApiError::internal)?;
     drop(db);
 
     let mut running = 0;
@@ -220,6 +235,7 @@ impl Fleet {
     pub(super) async fn load(
         db: &mut PgConnection,
         presence: &Presence,
+        targets: &Targets,
         now: OffsetDateTime,
     ) -> Result<Self, ApiError> {
         let running = sqlx::query_as::<_, (Uuid, i64)>(
@@ -231,7 +247,7 @@ impl Fleet {
         .into_iter()
         .map(|(server_id, running)| (server_id, usize::try_from(running).unwrap_or_default()))
         .collect();
-        let board = Board::load(db, presence, Filters::default(), now)
+        let board = Board::load(db, presence, targets, Filters::default(), now)
             .await
             .map_err(ApiError::internal)?;
         let stray = board.stray_counts();

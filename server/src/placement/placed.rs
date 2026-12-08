@@ -4,9 +4,10 @@ use uuid::Uuid;
 use super::Fleet;
 
 #[derive(Clone, Debug, sqlx::FromRow)]
-pub(super) struct Placed {
-    pub(super) id: Uuid,
-    pub(super) current: Option<Uuid>,
+pub(crate) struct Placed {
+    pub(crate) id: Uuid,
+    /// The deployment that runs, or is going out: the newest deploying, else the newest active.
+    pub(crate) current: Option<Uuid>,
     deployed: bool,
     pub(super) volume: Option<String>,
     nodes: Option<Vec<Uuid>>,
@@ -41,9 +42,9 @@ impl Placed {
     }
 }
 
-pub(super) async fn placed(
+pub(crate) async fn placed(
     conn: &mut PgConnection,
-    only: Option<Uuid>,
+    only: Option<&[Uuid]>,
 ) -> Result<Vec<Placed>, sqlx::Error> {
     sqlx::query_as::<_, Placed>(
         "SELECT s.id, d.id AS current, d.id IS NOT NULL AS deployed,
@@ -59,7 +60,7 @@ pub(super) async fn placed(
              WHERE x.service_id = s.id AND x.status = 'active' AND d.status = 'deploying'
              ORDER BY x.id DESC LIMIT 1
            ) a ON true
-           WHERE ($1::uuid IS NULL OR s.id = $1) ORDER BY s.id",
+           WHERE ($1::uuid[] IS NULL OR s.id = ANY($1)) ORDER BY s.id",
     )
     .bind(only)
     .fetch_all(conn)

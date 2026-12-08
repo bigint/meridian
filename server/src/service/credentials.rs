@@ -46,7 +46,7 @@ pub async fn credentials(
 }
 
 /// A service's credentials as stored, the password still sealed.
-#[derive(Debug, sqlx::FromRow)]
+#[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Sealed {
     service_id: Uuid,
     registry: String,

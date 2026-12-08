@@ -14,8 +14,8 @@ pub use self::credentials::{
     set_credentials,
 };
 pub use self::row::{
-    Named, Service, auto_deploying, deleted_with_volume, domains, domains_of, get,
-    pause_auto_deploy, remember_deleted, set_head, set_settings, with_ids,
+    DROP_VOLUMES_FOR, Named, Service, auto_deploying, domains, domains_of, get, pause_auto_deploy,
+    remember_deleted, set_head, set_settings, with_ids,
 };
 pub use self::variables::{
     Names, VariablesError, env, open_deployment_variables, open_variable,

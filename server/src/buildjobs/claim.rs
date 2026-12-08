@@ -5,19 +5,25 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meridian_proto::build::{BuildJob, COMMIT_SHA_ARG, DEPLOYMENT_ID_ARG};
+use uuid::Uuid;
 
 use super::{Builder, image_ref, sweep};
 use crate::api::{ApiError, AppState};
 use crate::deployments::{Deployment, Status};
 use crate::service::Service;
+use crate::store::Store;
 use crate::vault::Vault;
 use crate::{deployments, service, store};
 
 /// Lets go of this builder's earlier claims first, so one whose answer it never got goes out again at once.
+/// An idle builder asks every few seconds; with nothing queued and nothing held, that writes nothing.
 pub(super) async fn claim(
     State(state): State<AppState>,
     builder: Builder,
 ) -> Result<Response, ApiError> {
+    if !work_for(&state.store, builder.server.id).await? {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     let now = store::now();
     let mut tx = state.store.write().await?;
     let let_go = sweep::let_go(&mut tx, builder.server.id, now).await?;
@@ -73,6 +79,16 @@ pub(super) async fn claim(
     };
     state.live.changed();
     Ok(Json(job).into_response())
+}
+
+async fn work_for(store: &Store, builder: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM deployments WHERE status = 'queued')
+             OR EXISTS (SELECT 1 FROM deployments WHERE status = 'building' AND builder_id = $1)",
+    )
+    .bind(builder)
+    .fetch_one(store.read())
+    .await
 }
 
 /// Meridian's names win over any the user set, as in the container's environment.

@@ -132,15 +132,23 @@ pub async fn tunnel_token(
     db: impl PgExecutor<'_>,
     vault: &Vault,
 ) -> Result<Option<String>, CloudflareError> {
-    let sealed = sqlx::query_scalar::<_, Option<Vec<u8>>>(
+    sealed_tunnel_token(db)
+        .await?
+        .map(|sealed| open_tunnel_token(vault, &sealed))
+        .transpose()
+}
+
+pub async fn sealed_tunnel_token(db: impl PgExecutor<'_>) -> Result<Option<Vec<u8>>, sqlx::Error> {
+    Ok(sqlx::query_scalar::<_, Option<Vec<u8>>>(
         "SELECT token FROM tunnel WHERE id = 1 AND tunnel_id IS NOT NULL AND token IS NOT NULL",
     )
     .fetch_optional(db)
     .await?
-    .flatten();
-    Ok(sealed
-        .map(|sealed| vault.open_str(Binding::TunnelToken, &sealed))
-        .transpose()?)
+    .flatten())
+}
+
+pub fn open_tunnel_token(vault: &Vault, sealed: &[u8]) -> Result<String, CloudflareError> {
+    Ok(vault.open_str(Binding::TunnelToken, sealed)?)
 }
 
 #[derive(Clone, Debug, Default)]

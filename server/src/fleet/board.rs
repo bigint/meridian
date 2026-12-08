@@ -89,11 +89,12 @@ impl Board {
     pub async fn load(
         db: &mut PgConnection,
         presence: &Presence,
+        targets: &Targets,
         filters: Filters,
         now: OffsetDateTime,
     ) -> Result<Self, FleetError> {
         let (servers, _) = hosts(&mut *db, presence, &filters, now).await?;
-        let (apps, assigned) = apps(&mut *db, &filters, &servers).await?;
+        let (apps, assigned) = apps(&mut *db, targets, &filters, &servers).await?;
         let releases = releases(&mut *db, &apps).await?;
         let running = running(&mut *db, &apps, &servers).await?;
 
@@ -144,6 +145,7 @@ impl Board {
 
 async fn apps(
     db: &mut PgConnection,
+    targets: &Targets,
     filters: &Filters,
     servers: &HashMap<Uuid, Host>,
 ) -> Result<(HashMap<Uuid, App>, HashSet<(Uuid, Uuid)>), FleetError> {
@@ -157,7 +159,6 @@ async fn apps(
         .fetch_all(&mut *db)
         .await
         .map_err(read("services"))?;
-    let targets = Targets::load(&mut *db).await.map_err(read("targets"))?;
     let mut apps = HashMap::new();
     for sv in services {
         if filters.project.is_some_and(|id| id != sv.project_id) {

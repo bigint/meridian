@@ -4,7 +4,7 @@ use uuid::Uuid;
 use sqlx::PgConnection;
 
 use super::Fleet;
-use super::placed::placed;
+use super::placed::{Placed, placed};
 
 #[derive(Clone, Debug)]
 pub struct Targets {
@@ -13,7 +13,6 @@ pub struct Targets {
     held: HashMap<Uuid, Vec<Uuid>>,
     with_volume: HashSet<Uuid>,
     moving: HashMap<Uuid, Move>,
-    current: HashMap<Uuid, Uuid>,
 }
 
 #[derive(Clone, Debug)]
@@ -28,24 +27,23 @@ impl Targets {
     }
 
     pub async fn of_service(conn: &mut PgConnection, service: Uuid) -> Result<Self, sqlx::Error> {
-        Self::read(conn, Some(service)).await
+        Self::read(conn, Some(&[service])).await
     }
 
-    async fn read(conn: &mut PgConnection, only: Option<Uuid>) -> Result<Self, sqlx::Error> {
+    async fn read(conn: &mut PgConnection, only: Option<&[Uuid]>) -> Result<Self, sqlx::Error> {
         let fleet = Fleet::load(&mut *conn).await?;
         let placed = placed(&mut *conn, only).await?;
-        let with_volume = placed
-            .iter()
-            .filter(|s| s.volume.is_some())
-            .map(|s| s.id)
-            .collect();
+        Ok(Self::new(fleet, &placed))
+    }
+
+    pub(crate) fn new<'a>(fleet: Fleet, placed: impl IntoIterator<Item = &'a Placed>) -> Self {
+        let mut with_volume = HashSet::new();
         let mut by_service = HashMap::new();
         let mut held = HashMap::new();
         let mut moving = HashMap::new();
-        let mut current = HashMap::new();
         for s in placed {
-            if let Some(deployment) = s.current {
-                current.insert(s.id, deployment);
+            if s.volume.is_some() {
+                with_volume.insert(s.id);
             }
             let targets = s.targets(&fleet);
             let on = s.held(&fleet, &targets);
@@ -59,19 +57,13 @@ impl Targets {
             }
             by_service.insert(s.id, targets);
         }
-        Ok(Self {
+        Self {
             fleet,
             by_service,
             held,
             with_volume,
             moving,
-            current,
-        })
-    }
-
-    /// The deployment that runs, or is going out: the newest deploying, else the newest active.
-    pub fn current(&self, service: Uuid) -> Option<Uuid> {
-        self.current.get(&service).copied()
+        }
     }
 
     pub fn of(&self, service: Uuid) -> &[Uuid] {

@@ -40,6 +40,7 @@ mod tasks;
 mod telemetry;
 mod vault;
 mod web;
+mod world;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;

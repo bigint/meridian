@@ -1,6 +1,7 @@
 //! A node that can't send a volume fails the deployment, so the service runs on the old node again.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use uuid::Uuid;
 
 use axum::Router;
@@ -45,11 +46,11 @@ pub async fn ready(id: Uuid) -> bool {
 }
 
 async fn caller(
-    store: &Store,
+    state: &AppState,
     headers: &HeaderMap,
     id: &str,
-) -> Result<(Server, Uuid, Move, Targets), Response> {
-    let server = match join::server_for(headers, store).await {
+) -> Result<(Server, Uuid, Move, Arc<Targets>), Response> {
+    let server = match join::server_for(headers, &state.store).await {
         Ok(Some(server)) => server,
         Ok(None) => return Err(StatusCode::UNAUTHORIZED.into_response()),
         Err(err) => return Err(broke("volumes: token check failed", &err)),
@@ -58,11 +59,7 @@ async fn caller(
     let Ok(id) = id.parse::<Uuid>() else {
         return Err(not_moving());
     };
-    let targets = match store.read().acquire().await {
-        Ok(mut conn) => Targets::load(&mut conn).await,
-        Err(err) => Err(err),
-    };
-    let targets = targets.map_err(|err| broke("volumes: targets", &err))?;
+    let targets = state.world.now().targets.clone();
     let Some((service, m)) = targets.move_of(id).map(|(s, m)| (s, m.clone())) else {
         return Err(not_moving());
     };
@@ -75,7 +72,7 @@ async fn upload(
     Path(id): Path<String>,
     body: Body,
 ) -> Response {
-    let (server, _, m, _) = match caller(&state.store, &headers, &id).await {
+    let (server, _, m, _) = match caller(&state, &headers, &id).await {
         Ok(found) => found,
         Err(refused) => return refused,
     };
@@ -116,7 +113,7 @@ async fn download(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    let (server, service, m, targets) = match caller(&state.store, &headers, &id).await {
+    let (server, service, m, targets) = match caller(&state, &headers, &id).await {
         Ok(found) => found,
         Err(refused) => return refused,
     };
@@ -158,7 +155,7 @@ async fn failed(
     Path(id): Path<String>,
     body: Body,
 ) -> Response {
-    let (server, _, m, _) = match caller(&state.store, &headers, &id).await {
+    let (server, _, m, _) = match caller(&state, &headers, &id).await {
         Ok(found) => found,
         Err(refused) => return refused,
     };

@@ -74,7 +74,9 @@ async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response 
         Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
         Err(err) => return ApiError::internal(err).into_response(),
     };
-    let desired = match desired_for(&state.store, &state.vault, &server, state.started).await {
+    let world = state.world.now();
+    let presence = state.store.presence();
+    let desired = match desired_for(&world, presence, &state.vault, &server, state.started).await {
         Ok(Some(desired)) => desired,
         Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
         Err(err) => return ApiError::internal(err).into_response(),

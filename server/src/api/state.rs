@@ -14,6 +14,7 @@ use crate::live::Hub;
 use crate::store::Store;
 use crate::vault::Vault;
 use crate::web::Files;
+use crate::world::Worlds;
 
 pub const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -37,6 +38,7 @@ pub struct AppState {
     pub git: GitHub,
     pub web: Option<Files>,
     pub started: desired::Started,
+    pub world: Worlds,
 }
 
 impl AppState {
@@ -44,6 +46,7 @@ impl AppState {
         config: Config,
         store: Store,
         started: desired::Started,
+        world: Worlds,
     ) -> Result<Self, StateError> {
         let vault = Vault::new(&config.secrets_key);
         let auth = Auth::new(store.clone(), &config.secret_key, config.https);
@@ -71,6 +74,7 @@ impl AppState {
             git,
             web,
             started,
+            world,
         })
     }
 

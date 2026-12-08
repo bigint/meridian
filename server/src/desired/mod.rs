@@ -27,6 +27,7 @@ use crate::api::AppState;
 use crate::cloudflare;
 use crate::ingest;
 use crate::join::{self, json_line};
+use crate::live::Topic;
 use crate::placement::PlacementError;
 use crate::service::{CredentialsError, VariablesError};
 use crate::store;
@@ -58,7 +59,7 @@ pub fn key(service_id: Uuid) -> String {
     format!("svc-{service_id}-0")
 }
 
-fn service_of(key: &str) -> Option<Uuid> {
+pub fn service_of(key: &str) -> Option<Uuid> {
     let rest = key.strip_prefix("svc-")?;
     let (id, _) = rest.rsplit_once('-')?;
     id.parse().ok()
@@ -109,7 +110,7 @@ async fn enter_mesh(
     let seen = join::client_ip(&headers, peer);
     match join::enter_mesh(&state.store, &server, &identity, seen, store::now()).await {
         Ok(placed) => {
-            state.live.changed();
+            state.live.publish(state.server_topics(server.id));
             Json(placed).into_response()
         }
         Err(err @ join::JoinError::Invalid(_)) => refuse(StatusCode::BAD_REQUEST, &err.to_string()),
@@ -207,8 +208,11 @@ async fn reports(
     .await
     {
         Ok(moved) => {
+            // Units are in the feed; this is the server's own row and its connectors.
             if moved {
-                state.live.changed();
+                state
+                    .live
+                    .publish([Topic::Server(server.id), Topic::Fleet, Topic::Settings]);
             }
             StatusCode::NO_CONTENT.into_response()
         }

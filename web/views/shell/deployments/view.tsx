@@ -41,7 +41,7 @@ export const DeploymentsView = () => {
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
-      <AutoRefresh />
+      <AutoRefresh topics={["projects"]} />
       <PageHeader
         title="Deployments"
         meta={<span>Every build and deploy across your projects.</span>}

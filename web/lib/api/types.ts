@@ -40,13 +40,9 @@ export type Cloudflare = { token_set: boolean,
  */
 status: string | null, tone: Tone | null, problems: Array<string>, 
 /**
- * The tunnel every node runs a connector of; null while Cloudflare isn't connected.
+ * A tunnel per region with edges, whose edges run its connectors; in region order.
  */
-tunnel: CloudflareTunnel | null, 
-/**
- * The tunnel's <id>.cfargotunnel.com, every domain's CNAME content; null with no tunnel.
- */
-target: string | null, 
+tunnels: Array<CloudflareTunnel>, 
 /**
  * By name, with their DNS records as Meridian last made them.
  */
@@ -56,13 +52,17 @@ export type CloudflareDomain = { name: string, service_id: string, service_name:
 /**
  * ok, pending, problem (see dns_error), outside (no zone the token sees), or null while Cloudflare isn't connected.
  */
-dns: DnsState | null, dns_error: string | null, };
+dns: DnsState | null, dns_error: string | null, 
+/**
+ * The <id>.cfargotunnel.com of the tunnel its record points at; null until the pass chose one.
+ */
+target: string | null, };
 
 export type CloudflareRemoved = { left: Array<string>, };
 
 export type CloudflareToken = { value: string, };
 
-export type CloudflareTunnel = { 
+export type CloudflareTunnel = { region: string, 
 /**
  * The name Meridian gave it at Cloudflare.
  */
@@ -72,7 +72,7 @@ name: string,
  */
 status: string | null, 
 /**
- * How many connections the nodes' connectors hold open.
+ * How many connections the edges' connectors hold open.
  */
 connections: number, 
 /**
@@ -143,6 +143,8 @@ name: string, };
 export type DraftInput = { settings: ServiceSettings, };
 
 export type DriftState = "in_sync" | "missing" | "stray" | "stale" | "unknown";
+
+export type EdgeRequest = { edge: boolean, };
 
 export type FirstRunRequest = { setup_code: string, name: string, email_address: string, password: string, };
 
@@ -684,7 +686,15 @@ stray: number, id: string, name: string, short_name: string, hostname: string, l
 /**
  * A node, not deleted: a service's nodes are chosen among these.
  */
-live_node: boolean, };
+live_node: boolean, 
+/**
+ * Takes public traffic: runs its region's tunnel connector and gets the public routes.
+ */
+edge: boolean, 
+/**
+ * Its region label, or its name; a tunnel serves each region.
+ */
+region: string, };
 
 export type ServerList = { servers: Array<ServerSummary>, };
 
@@ -704,7 +714,15 @@ stray: number, id: string, name: string, short_name: string, hostname: string, l
 /**
  * A node, not deleted: a service's nodes are chosen among these.
  */
-live_node: boolean, };
+live_node: boolean, 
+/**
+ * Takes public traffic: runs its region's tunnel connector and gets the public routes.
+ */
+edge: boolean, 
+/**
+ * Its region label, or its name; a tunnel serves each region.
+ */
+region: string, };
 
 export type ServiceDetail = { id: string, name: string, project: NamedRef, 
 /**

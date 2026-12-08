@@ -12,8 +12,8 @@ use time::OffsetDateTime;
 
 use super::board::server_board_json;
 use super::model::{
-    IdParams, LocationRequest, LogShipping, PlacementInfo, ServerDetail, ServerList, ServerSummary,
-    StringMap,
+    EdgeRequest, IdParams, LocationRequest, LogShipping, PlacementInfo, ServerDetail, ServerList,
+    ServerSummary, StringMap,
 };
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::fleet::{Board, Filters, Host};
@@ -29,6 +29,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/servers", get(list_servers))
         .route("/api/servers/{id}", get(get_server))
         .route("/api/servers/{id}/location", put(update_server_location))
+        .route("/api/servers/{id}/edge", put(update_server_edge))
         .route("/api/deployments", get(recent::list_recent_deployments))
 }
 
@@ -203,7 +204,32 @@ async fn update_server_location(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    state.changed();
+    state.changed(state.server_topics(id));
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Turn public traffic on or off for a node: an edge runs its region's tunnel connector
+async fn update_server_edge(
+    State(state): State<AppState>,
+    _: SignedIn,
+    Path(IdParams { id }): Path<IdParams>,
+    JsonBody(body): JsonBody<EdgeRequest>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = state.store.write().await?;
+    let changed = sqlx::query(
+        "UPDATE servers SET edge = $1, updated_at = $2 WHERE id = $3 AND deleted_at IS NULL",
+    )
+    .bind(body.edge)
+    .bind(store::now())
+    .bind(id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Err(ApiError::not_found("server"));
+    }
+    tx.commit().await?;
+    state.changed(state.server_topics(id));
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -295,5 +321,7 @@ fn summary(host: &Host, running: usize, stray: usize) -> ServerSummary {
         reporting: host.reporting,
         stale: host.stale,
         live_node: server.is_live_node(),
+        edge: server.edge,
+        region: server.region(),
     }
 }

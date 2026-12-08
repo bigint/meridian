@@ -3,12 +3,16 @@
 mod agent;
 pub(crate) mod frames;
 mod pages;
+mod peers;
 mod registry;
+mod signals;
 pub(crate) mod socket;
+mod topics;
 mod traffic;
 mod viewer;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use uuid::Uuid;
@@ -16,16 +20,21 @@ use uuid::Uuid;
 use axum::Router;
 use axum::routing::get;
 use meridian_proto::agent::line::ServerMessage;
-use tokio::sync::watch;
+use tokio::sync::{Notify, mpsc};
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
 use self::frames::{to_agent, to_page};
+use self::peers::Ask;
 use self::registry::{ConnId, LEASE, Registry, whole_seconds};
+use self::signals::Signal;
 use crate::api::AppState;
 use crate::auth::grants::Grants;
 use crate::store::Store;
 use crate::tasks::Tasks;
+
+pub use self::peers::Replica;
+pub use self::topics::Topic;
 
 /// `RENEW_EVERY` in `web/lib/live.ts` must match.
 pub const RENEW_EVERY: Duration = Duration::from_secs(10);
@@ -54,22 +63,49 @@ pub struct Hub {
 struct Inner {
     store: Store,
     grants: Grants,
-    changes: watch::Sender<u64>,
-    refreshes: watch::Sender<u64>,
+    replica: Replica,
+    /// Wakes the Cloudflare pass, if this replica leads.
+    kick: Arc<Notify>,
+    /// A kick asked for since the last signal.
+    kicked: AtomicBool,
+    said: mpsc::UnboundedSender<String>,
+    asks: mpsc::UnboundedSender<Ask>,
+    /// Taken once, by the tasks that drain them.
+    queues: Mutex<Option<Queues>>,
+    /// Topics that moved since the last signal: for every replica, and for this one's alone.
+    pending: Mutex<BTreeSet<Topic>>,
+    local: Mutex<BTreeSet<Topic>>,
     /// A mutex, not a task: nothing awaits while holding it.
     registry: Mutex<Registry>,
     shutdown: CancellationToken,
     next_id: AtomicU64,
 }
 
+#[derive(Debug)]
+struct Queues {
+    said: mpsc::UnboundedReceiver<String>,
+    asks: mpsc::UnboundedReceiver<Ask>,
+}
+
 impl Hub {
-    pub fn new(store: Store, grants: Grants) -> Self {
+    pub fn new(store: Store, grants: Grants, replica: Replica, kick: Arc<Notify>) -> Self {
+        let (said, said_rx) = mpsc::unbounded_channel();
+        let (asks, asks_rx) = mpsc::unbounded_channel();
         Self {
             inner: Arc::new(Inner {
                 store,
                 grants,
-                changes: watch::Sender::new(0),
-                refreshes: watch::Sender::new(0),
+                replica,
+                kick,
+                kicked: AtomicBool::new(false),
+                said,
+                asks,
+                queues: Mutex::new(Some(Queues {
+                    said: said_rx,
+                    asks: asks_rx,
+                })),
+                pending: Mutex::new(BTreeSet::new()),
+                local: Mutex::new(BTreeSet::new()),
                 registry: Mutex::new(Registry::default()),
                 shutdown: CancellationToken::new(),
                 next_id: AtomicU64::new(1),
@@ -85,26 +121,98 @@ impl Hub {
         &self.inner.grants
     }
 
-    pub fn changed(&self) {
-        self.inner.changes.send_modify(|n| *n = n.wrapping_add(1));
+    pub fn replica(&self) -> Uuid {
+        self.inner.replica.id
     }
 
+    /// The leader's Cloudflare pass runs, within [`REFRESH_EVERY`].
+    pub fn kick_cloudflare(&self) {
+        self.inner.kicked.store(true, Ordering::Relaxed);
+    }
+
+    /// Tells every replica's browsers, within [`REFRESH_EVERY`].
+    pub fn publish(&self, topics: impl IntoIterator<Item = Topic>) {
+        self.inner
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(topics);
+    }
+
+    /// Tells this replica's browsers within [`REFRESH_EVERY`]: the feed's changes, which every
+    /// replica takes itself.
+    pub fn publish_here(&self, topics: impl IntoIterator<Item = Topic>) {
+        self.inner
+            .local
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(topics);
+    }
+
+    fn fan_out(&self, topics: impl IntoIterator<Item = Topic>) {
+        let registry = self.registry();
+        let mut lines: HashMap<ConnId, &registry::Outbox> = HashMap::new();
+        for topic in topics {
+            lines.extend(
+                registry
+                    .topics
+                    .lines(&topic)
+                    .map(|(id, outbox)| (*id, outbox)),
+            );
+        }
+        refresh(lines.into_values());
+    }
+
+    /// Every page this replica serves, for when what moved isn't known.
+    pub fn everyone(&self) {
+        let registry = self.registry();
+        let lines: HashMap<ConnId, &registry::Outbox> = registry
+            .topics
+            .all()
+            .map(|(id, outbox)| (*id, outbox))
+            .collect();
+        refresh(lines.into_values());
+    }
+
+    /// On every replica: the token's line may be on any.
     pub fn disconnect_token(&self, token_id: Uuid) {
+        self.refuse_token(token_id);
+        self.say(&Signal::Token {
+            from: self.replica(),
+            token: token_id,
+        });
+    }
+
+    pub fn end_session(&self, session_id: Uuid) {
+        self.close_readers(|session| session == session_id);
+        self.say(&Signal::EndSession {
+            from: self.replica(),
+            session: session_id,
+        });
+    }
+
+    pub fn end_other_sessions(&self, keep_session_id: Uuid) {
+        self.close_readers(|session| session != keep_session_id);
+        self.say(&Signal::EndOtherSessions {
+            from: self.replica(),
+            keep: keep_session_id,
+        });
+    }
+
+    /// The build's readers may be on any replica.
+    pub fn build_log(&self, deployment_id: Uuid, text: &str) {
+        self.build_log_here(deployment_id, text);
+        self.say_build(deployment_id, text);
+    }
+
+    fn refuse_token(&self, token_id: Uuid) {
         let lines: Vec<_> = self.registry().tokens.members(&token_id).cloned().collect();
         for outbox in lines {
             refuse(outbox);
         }
     }
 
-    pub fn end_session(&self, session_id: Uuid) {
-        self.close_readers(|session| session == session_id);
-    }
-
-    pub fn end_other_sessions(&self, keep_session_id: Uuid) {
-        self.close_readers(|session| session != keep_session_id);
-    }
-
-    pub fn build_log(&self, deployment_id: Uuid, text: &str) {
+    fn build_log_here(&self, deployment_id: Uuid, text: &str) {
         let registry = self.registry();
         if registry.builds.any(&deployment_id) {
             registry
@@ -115,18 +223,24 @@ impl Hub {
 
     /// Hangs up every line at the end, since HTTP's drain doesn't close upgraded connections.
     pub async fn run(&self, cancel: CancellationToken) {
-        let mut changes = self.inner.changes.subscribe();
-        let mut refresh = tokio::time::interval(REFRESH_EVERY);
-        refresh.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut signal = tokio::time::interval(REFRESH_EVERY);
+        signal.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut sweep = tokio::time::interval_at(Instant::now() + SWEEP_EVERY, SWEEP_EVERY);
         loop {
             tokio::select! {
                 () = cancel.cancelled() => break,
-                _ = refresh.tick() => {
-                    if changes.has_changed().unwrap_or(false) {
-                        changes.mark_unchanged();
-                        self.inner.refreshes.send_modify(|n| *n = n.wrapping_add(1));
+                _ = signal.tick() => {
+                    let topics = std::mem::take(
+                        &mut *self.inner.pending.lock().unwrap_or_else(PoisonError::into_inner),
+                    );
+                    self.say_topics(topics);
+                    if self.inner.kicked.swap(false, Ordering::Relaxed) {
+                        self.say(&Signal::Kick);
                     }
+                    let here = std::mem::take(
+                        &mut *self.inner.local.lock().unwrap_or_else(PoisonError::into_inner),
+                    );
+                    self.fan_out(here);
                 }
                 _ = sweep.tick() => self.registry().leases.sweep(Instant::now()),
             }
@@ -134,7 +248,44 @@ impl Hub {
         self.inner.shutdown.cancel();
     }
 
+    /// The agent's line may be on another replica: then that one is asked.
     fn watch(&self, server: Uuid) {
+        let mut registry = self.registry();
+        if !registry.leases.watch(server, Instant::now()) {
+            return;
+        }
+        if registry.agents.any(&server) {
+            registry
+                .agents
+                .send(&server, &to_agent(&watch_message(LEASE)));
+        } else {
+            self.ask(Ask::Watch { server });
+        }
+    }
+
+    fn tail(&self, placement: &Placement, backlog: u32, traffic: bool) {
+        let mut registry = self.registry();
+        if !registry.leases.tail(placement.id, backlog, Instant::now()) {
+            return;
+        }
+        if registry.agents.any(&placement.server_id) {
+            let message = tail_message(&placement.container_id, LEASE, backlog);
+            registry
+                .agents
+                .send(&placement.server_id, &to_agent(&message));
+        } else {
+            self.ask(Ask::Tail {
+                placement: placement.id,
+                server: placement.server_id,
+                container: placement.container_id.clone(),
+                backlog,
+                traffic,
+            });
+        }
+    }
+
+    /// For a peer: never asks on.
+    fn watch_here(&self, server: Uuid) {
         let mut registry = self.registry();
         if registry.leases.watch(server, Instant::now()) {
             registry
@@ -143,7 +294,7 @@ impl Hub {
         }
     }
 
-    fn tail(&self, placement: &Placement, backlog: u32) {
+    fn tail_here(&self, placement: &Placement, backlog: u32) {
         let mut registry = self.registry();
         if registry.leases.tail(placement.id, backlog, Instant::now()) {
             let message = tail_message(&placement.container_id, LEASE, backlog);
@@ -184,9 +335,12 @@ impl Hub {
     fn shutdown(&self) -> &CancellationToken {
         &self.inner.shutdown
     }
+}
 
-    fn refreshes(&self) -> watch::Receiver<u64> {
-        self.inner.refreshes.subscribe()
+fn refresh<'a>(lines: impl Iterator<Item = &'a registry::Outbox>) {
+    let message = to_page("refresh", true);
+    for outbox in lines {
+        outbox.send(message.clone());
     }
 }
 
@@ -216,6 +370,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route(meridian_proto::agent::line::LINE_PATH, get(agent::serve))
         .route("/live", get(viewer::serve))
+        .route(peers::PEER_PATH, get(peers::serve))
 }
 
 pub fn spawn(state: &AppState, tasks: &mut Tasks) {
@@ -223,4 +378,22 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
     let hub = state.live.clone();
     let cancel = group.token();
     group.spawn(async move { hub.run(cancel).await });
+    let hub = state.live.clone();
+    let cancel = group.token();
+    group.spawn(async move { hub.listen(cancel).await });
+    let queues = state
+        .live
+        .inner
+        .queues
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some(Queues { said, asks }) = queues {
+        let hub = state.live.clone();
+        let cancel = group.token();
+        group.spawn(async move { hub.send_signals(said, cancel).await });
+        let hub = state.live.clone();
+        let cancel = group.token();
+        group.spawn(async move { hub.ask_peers(asks, cancel).await });
+    }
 }

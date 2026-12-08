@@ -96,7 +96,12 @@ export const DeploymentView = () => {
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
-      <AutoRefresh />
+      <AutoRefresh
+        topics={[
+          `deployment:${id}`,
+          ...(serviceId ? [`service:${serviceId}`] : [])
+        ]}
+      />
       <DeploymentHeader
         d={d}
         service={service}

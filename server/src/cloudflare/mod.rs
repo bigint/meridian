@@ -1,4 +1,4 @@
-//! The API token's zones must all be in one account, where the tunnel is made.
+//! The API token's zones must all be in one account, where each region's tunnel is made.
 
 mod client;
 mod pass;
@@ -9,7 +9,7 @@ mod settings;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::PgExecutor;
 
 use self::client::{Client, Record};
@@ -20,6 +20,8 @@ use crate::vault::{Binding, Secret, Vault, VaultError, secrets};
 /// The proxy's tunnel listener, which trusts the connector's forwarded headers and routes by Host.
 pub const ORIGIN: &str = "http://meridian-proxy:8080";
 pub const EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+/// Cloudflare runs at most this many connectors of one tunnel.
+pub const MAX_CONNECTORS: usize = 25;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CloudflareError {
@@ -128,33 +130,29 @@ pub async fn has_token(db: impl PgExecutor<'_>) -> Result<bool, CloudflareError>
     Ok(secrets::exists(db, Secret::CloudflareApiToken).await?)
 }
 
-pub async fn tunnel_token(
+/// Each region's tunnel token, still sealed, for the tunnels Cloudflare has made.
+pub async fn sealed_tunnel_tokens(
     db: impl PgExecutor<'_>,
-    vault: &Vault,
-) -> Result<Option<String>, CloudflareError> {
-    sealed_tunnel_token(db)
-        .await?
-        .map(|sealed| open_tunnel_token(vault, &sealed))
-        .transpose()
-}
-
-pub async fn sealed_tunnel_token(db: impl PgExecutor<'_>) -> Result<Option<Vec<u8>>, sqlx::Error> {
-    Ok(sqlx::query_scalar::<_, Option<Vec<u8>>>(
-        "SELECT token FROM tunnel WHERE id = 1 AND tunnel_id IS NOT NULL AND token IS NOT NULL",
+) -> Result<BTreeMap<String, Vec<u8>>, sqlx::Error> {
+    Ok(sqlx::query_as::<_, (String, Vec<u8>)>(
+        "SELECT region, token FROM tunnels WHERE tunnel_id IS NOT NULL AND token IS NOT NULL",
     )
-    .fetch_optional(db)
+    .fetch_all(db)
     .await?
-    .flatten())
+    .into_iter()
+    .collect())
 }
 
 pub fn open_tunnel_token(vault: &Vault, sealed: &[u8]) -> Result<String, CloudflareError> {
     Ok(vault.open_str(Binding::TunnelToken, sealed)?)
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
     pub problems: Vec<String>,
     pub domains: BTreeMap<String, String>,
+    /// The tunnel each domain's record points at.
+    pub targets: BTreeMap<String, String>,
     /// Served with no record of Meridian's: someone else, such as Cloudflare for SaaS, sends them to the tunnel.
     pub outside: BTreeSet<String>,
 }

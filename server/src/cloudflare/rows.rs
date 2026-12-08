@@ -1,12 +1,16 @@
 use std::collections::BTreeSet;
 
 use meridian_proto::node::Connector;
+use sqlx::types::Json;
 use sqlx::{PgConnection, PgExecutor};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::Status;
+
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct TunnelRow {
+    pub region: String,
     pub account_id: String,
     /// Chosen before Cloudflare makes it, so a crashed pass finds it by name.
     pub name: String,
@@ -16,6 +20,8 @@ pub struct TunnelRow {
     pub error: Option<String>,
     pub checked_at: Option<OffsetDateTime>,
     pub updated_at: OffsetDateTime,
+    /// Sealed.
+    pub token: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Debug, sqlx::FromRow)]
@@ -79,30 +85,33 @@ pub async fn delete_account(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> 
         .map(drop)
 }
 
-pub async fn tunnel(db: impl PgExecutor<'_>) -> Result<Option<TunnelRow>, sqlx::Error> {
+/// In region order.
+pub async fn tunnels(db: impl PgExecutor<'_>) -> Result<Vec<TunnelRow>, sqlx::Error> {
     sqlx::query_as::<_, TunnelRow>(
-        "SELECT account_id, name, tunnel_id, status, connections, error, checked_at,
-                updated_at
-         FROM tunnel WHERE id = 1",
+        "SELECT region, account_id, name, tunnel_id, status, connections, error, checked_at,
+                updated_at, token
+         FROM tunnels ORDER BY region",
     )
-    .fetch_optional(db)
+    .fetch_all(db)
     .await
 }
 
 pub async fn create_tunnel(
     db: impl PgExecutor<'_>,
+    region: &str,
     account_id: &str,
     name: &str,
     now: OffsetDateTime,
 ) -> Result<TunnelRow, sqlx::Error> {
     sqlx::query_as::<_, TunnelRow>(
-        "INSERT INTO tunnel (id, account_id, name, created_at, updated_at) VALUES (1, $1, $2, $3, $4)
-         RETURNING account_id, name, tunnel_id, status, connections, error, checked_at,
-           updated_at",
+        "INSERT INTO tunnels (region, account_id, name, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $4)
+         RETURNING region, account_id, name, tunnel_id, status, connections, error, checked_at,
+           updated_at, token",
     )
+    .bind(region)
     .bind(account_id)
     .bind(name)
-    .bind(now)
     .bind(now)
     .fetch_one(db)
     .await
@@ -111,13 +120,16 @@ pub async fn create_tunnel(
 /// Only this moves `updated_at`, so that is when the token was last set.
 pub async fn set_tunnel_made(
     db: impl PgExecutor<'_>,
+    region: &str,
     tunnel_id: Option<&str>,
     token: Option<&[u8]>,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE tunnel SET tunnel_id = $1, token = $2, error = NULL, updated_at = $3 WHERE id = 1",
+        "UPDATE tunnels SET tunnel_id = $2, token = $3, error = NULL, updated_at = $4
+         WHERE region = $1",
     )
+    .bind(region)
     .bind(tunnel_id)
     .bind(token)
     .bind(now)
@@ -126,19 +138,20 @@ pub async fn set_tunnel_made(
     .map(drop)
 }
 
-/// A removed node had the token and could serve the tunnel's traffic, so the token must change.
-pub async fn rotation_due(db: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> {
+/// A removed node had a token and could serve its tunnel's traffic, so the token must change.
+pub async fn rotation_due(db: impl PgExecutor<'_>, region: &str) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (
-           SELECT 1 FROM servers, tunnel
-           WHERE tunnel.id = 1 AND tunnel.token IS NOT NULL
+           SELECT 1 FROM servers, tunnels
+           WHERE tunnels.region = $1 AND tunnels.token IS NOT NULL
              AND servers.roles @> '[\"node\"]'
-             AND (servers.deleted_at > tunnel.updated_at
+             AND (servers.deleted_at > tunnels.updated_at
                   OR EXISTS (SELECT 1 FROM agent_tokens
                              WHERE agent_tokens.server_id = servers.id
-                               AND agent_tokens.revoked_at > tunnel.updated_at))
+                               AND agent_tokens.revoked_at > tunnels.updated_at))
          )",
     )
+    .bind(region)
     .fetch_one(db)
     .await
 }
@@ -241,26 +254,36 @@ pub async fn put_connectors(
 
 pub async fn set_tunnel_status(
     db: impl PgExecutor<'_>,
+    region: &str,
     status: Option<&str>,
     connections: i64,
     error: Option<&str>,
     checked_at: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    let at = checked_at;
     sqlx::query(
-        "UPDATE tunnel SET status = $1, connections = $2, error = $3, checked_at = $4 WHERE id = 1",
+        "UPDATE tunnels SET status = $2, connections = $3, error = $4, checked_at = $5
+         WHERE region = $1",
     )
+    .bind(region)
     .bind(status)
     .bind(connections)
     .bind(error)
-    .bind(at)
+    .bind(checked_at)
     .execute(db)
     .await
     .map(drop)
 }
 
-pub async fn delete_tunnel(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM tunnel")
+pub async fn delete_tunnel(db: impl PgExecutor<'_>, region: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM tunnels WHERE region = $1")
+        .bind(region)
+        .execute(db)
+        .await
+        .map(drop)
+}
+
+pub async fn delete_tunnels(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM tunnels")
         .execute(db)
         .await
         .map(drop)
@@ -340,4 +363,28 @@ pub async fn owned_domains(db: impl PgExecutor<'_>) -> Result<Vec<OwnedDomain>, 
     )
     .fetch_all(db)
     .await
+}
+
+/// What the leader's last pass found; nothing before the first.
+pub async fn status(db: impl PgExecutor<'_>) -> Result<Status, sqlx::Error> {
+    let found = sqlx::query_scalar::<_, Json<Status>>("SELECT status FROM cloudflare_status")
+        .fetch_optional(db)
+        .await?;
+    Ok(found.map_or_default(|status| status.0))
+}
+
+pub async fn put_status(
+    db: impl PgExecutor<'_>,
+    status: &Status,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO cloudflare_status (status, at) VALUES ($1, $2)
+         ON CONFLICT (id) DO UPDATE SET status = excluded.status, at = excluded.at",
+    )
+    .bind(Json(status))
+    .bind(now)
+    .execute(db)
+    .await
+    .map(drop)
 }

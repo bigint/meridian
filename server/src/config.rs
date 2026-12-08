@@ -23,6 +23,10 @@ pub enum ConfigError {
         "MERIDIAN_URL must be the address Meridian is reached at, such as https://meridian.example.com (got {0:?})"
     )]
     Url(String),
+    #[error(
+        "MERIDIAN_PEER_URL must be where other Meridian replicas reach this one, such as http://meridian-2:80 (got {0:?})"
+    )]
+    PeerUrl(String),
     #[error("MERIDIAN_SECRET_KEY is required")]
     NoSecretKey,
     // The value is a secret, so the message doesn't echo it.
@@ -69,6 +73,8 @@ pub struct Config {
     pub web_dir: Option<PathBuf>,
     pub clickhouse: ClickHouseConfig,
     pub secrets_key: [u8; 32],
+    /// Where other replicas reach this one: `MERIDIAN_PEER_URL`, or this host's name and port.
+    pub peer_url: Url,
 }
 
 #[derive(Clone)]
@@ -119,6 +125,15 @@ impl Config {
             return Err(ConfigError::WebDir(dir.display().to_string()));
         }
 
+        let raw_peer = trimmed("MERIDIAN_PEER_URL").unwrap_or_else(|| {
+            let host = trimmed("HOSTNAME").unwrap_or_else(|| "localhost".to_owned());
+            format!("http://{host}:{port}")
+        });
+        let peer_url = Url::parse(&raw_peer)
+            .ok()
+            .filter(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
+            .ok_or(ConfigError::PeerUrl(raw_peer))?;
+
         let vault_key = trimmed("MERIDIAN_SECRETS_KEY")
             .ok_or(ConfigError::NoSecretsKey)
             .and_then(|raw| decode_secrets_key(&raw))?;
@@ -133,6 +148,7 @@ impl Config {
             web_dir,
             clickhouse,
             secrets_key: vault_key,
+            peer_url,
         })
     }
 }

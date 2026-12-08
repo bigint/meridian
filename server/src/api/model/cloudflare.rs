@@ -27,21 +27,20 @@ pub struct Cloudflare {
     pub status: Option<String>,
     pub tone: Option<Tone>,
     pub problems: Vec<String>,
-    /// The tunnel every node runs a connector of; null while Cloudflare isn't connected.
-    pub tunnel: Option<CloudflareTunnel>,
-    /// The tunnel's <id>.cfargotunnel.com, every domain's CNAME content; null with no tunnel.
-    pub target: Option<String>,
+    /// A tunnel per region with edges, whose edges run its connectors; in region order.
+    pub tunnels: Vec<CloudflareTunnel>,
     /// By name, with their DNS records as Meridian last made them.
     pub domains: Vec<CloudflareDomain>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct CloudflareTunnel {
+    pub region: String,
     /// The name Meridian gave it at Cloudflare.
     pub name: String,
     /// Such as inactive, healthy, degraded or down; null until checked.
     pub status: Option<String>,
-    /// How many connections the nodes' connectors hold open.
+    /// How many connections the edges' connectors hold open.
     pub connections: usize,
     /// Why the last check or make failed.
     pub error: Option<String>,
@@ -60,6 +59,8 @@ pub struct CloudflareDomain {
     /// ok, pending, problem (see dns_error), outside (no zone the token sees), or null while Cloudflare isn't connected.
     pub dns: Option<DnsState>,
     pub dns_error: Option<String>,
+    /// The <id>.cfargotunnel.com of the tunnel its record points at; null until the pass chose one.
+    pub target: Option<String>,
 }
 
 // No `Debug`: the value is a secret.

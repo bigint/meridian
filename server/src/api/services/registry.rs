@@ -54,7 +54,7 @@ pub(super) async fn put_service_registry(
         .await
         .map_err(ApiError::internal)?;
     tx.commit().await?;
-    state.changed();
+    state.changed(state.service_topics(svc.id));
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -70,7 +70,7 @@ pub(super) async fn delete_service_registry(
         .ok_or_else(|| ApiError::not_found("service"))?;
     if service::clear_credentials(&mut *tx, svc.id).await? {
         tx.commit().await?;
-        state.changed();
+        state.changed(state.service_topics(svc.id));
     }
     Ok(StatusCode::NO_CONTENT)
 }

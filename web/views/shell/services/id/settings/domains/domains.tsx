@@ -100,7 +100,7 @@ export const Domains = ({ service }: { service: Service }) => {
     >
       <CardHeader id="h-domains" title="Domains">
         <span className="text-xs font-normal text-ink-muted">
-          Served through the shared Cloudflare tunnel
+          Served through the tunnel of a region the service runs in
         </span>
       </CardHeader>
       {noCloudflare && (

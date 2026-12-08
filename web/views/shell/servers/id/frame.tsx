@@ -71,7 +71,7 @@ export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
-      <AutoRefresh />
+      <AutoRefresh topics={[`server:${id}`]} />
       <PageHeader
         title={server.short_name}
         icon="servers"

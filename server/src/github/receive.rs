@@ -12,6 +12,7 @@ use sha2::Sha256;
 use super::app::{self, WEBHOOK_PATH};
 use super::push::{self, Push};
 use crate::api::AppState;
+use crate::live::Topic;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -92,7 +93,7 @@ async fn receive(State(state): State<AppState>, headers: HeaderMap, body: Body) 
         }
         "installation" | "installation_repositories" => {
             state.git.forget_installations();
-            state.changed();
+            state.changed([Topic::Settings]);
             StatusCode::NO_CONTENT
         }
         _ => StatusCode::NO_CONTENT,

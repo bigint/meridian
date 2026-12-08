@@ -12,19 +12,23 @@ use crate::store;
 struct Want {
     zone: String,
     service: Uuid,
+    target: String,
 }
 
 impl Pass<'_> {
+    /// `targets` is each region's tunnel, and never empty.
     pub(super) async fn records(
         &mut self,
         zones: &[Zone],
-        target: &str,
+        targets: &BTreeMap<String, String>,
     ) -> Result<(), CloudflareError> {
-        let wanted = self.wanted(zones).await?;
+        let wanted = self.wanted(zones, targets).await?;
         let mut have = self.kept(zones, &wanted).await?;
-        let drifted = self.drifted(&mut have, target).await?;
+        let drifted = self.drifted(&mut have, &wanted).await?;
 
         for (name, want) in &wanted {
+            let target = want.target.as_str();
+            self.targets.insert(name.clone(), want.target.clone());
             let kept = have.get(name);
             if kept.is_some_and(|r| {
                 r.content == target
@@ -109,7 +113,24 @@ impl Pass<'_> {
         Ok(have)
     }
 
-    async fn wanted(&mut self, zones: &[Zone]) -> Result<BTreeMap<String, Want>, CloudflareError> {
+    /// The tunnel of the first region the service runs in that has one, or else the first tunnel.
+    fn target(&self, service: Uuid, targets: &BTreeMap<String, String>) -> String {
+        let mut nodes = self.world.targets.of(service).to_vec();
+        nodes.sort_unstable();
+        nodes
+            .iter()
+            .filter_map(|id| self.world.server(*id))
+            .find_map(|node| targets.get(&node.region()))
+            .or_else(|| targets.values().next())
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    async fn wanted(
+        &mut self,
+        zones: &[Zone],
+        targets: &BTreeMap<String, String>,
+    ) -> Result<BTreeMap<String, Want>, CloudflareError> {
         let mut wanted = BTreeMap::new();
         for domain in rows::domains(self.store.read()).await? {
             let name = domain.name;
@@ -127,6 +148,7 @@ impl Pass<'_> {
                     let want = Want {
                         zone: zone.id.clone(),
                         service: domain.service_id,
+                        target: self.target(domain.service_id, targets),
                     };
                     wanted.insert(name, want);
                 }
@@ -167,7 +189,7 @@ impl Pass<'_> {
     async fn drifted(
         &mut self,
         have: &mut HashMap<String, DnsRow>,
-        target: &str,
+        wanted: &BTreeMap<String, Want>,
     ) -> Result<HashSet<String>, CloudflareError> {
         let zones: BTreeSet<String> = have.values().map(|r| r.zone_id.clone()).collect();
         let mut drifted = HashSet::new();
@@ -184,9 +206,14 @@ impl Pass<'_> {
                 }
             };
             for row in have.values().filter(|r| r.zone_id == zone) {
+                let target = wanted.get(&row.name).map(|w| w.target.as_str());
                 match listed.get(&row.record_id) {
                     None => missing.push(row.name.clone()),
-                    Some(r) if r.kind != "CNAME" || r.content != target || !r.proxied => {
+                    Some(r)
+                        if r.kind != "CNAME"
+                            || Some(r.content.as_str()) != target
+                            || !r.proxied =>
+                    {
                         drifted.insert(row.record_id.clone());
                     }
                     Some(_) => {}

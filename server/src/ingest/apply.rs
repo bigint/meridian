@@ -75,7 +75,7 @@ pub async fn apply(
     store: &Store,
     snapshot: &Snapshot,
     token_id: Uuid,
-) -> Result<bool, IngestError> {
+) -> Result<Option<Uuid>, IngestError> {
     let presence = store.presence();
     let now = crate::store::now();
     let mut db = store.read().acquire().await?;
@@ -91,7 +91,7 @@ pub async fn apply(
     drop(db);
     if unchanged {
         hear(presence, &server, &token, snapshot, now);
-        return Ok(was_quiet);
+        return Ok(was_quiet.then_some(server.id));
     }
 
     let mut tx = store.write_in(Scope::Server(server.id)).await?;
@@ -105,7 +105,7 @@ pub async fn apply(
     let placements_changed = placements::record(&mut tx, snapshot, server.id).await?;
     tx.commit().await?;
     hear(presence, &server, &token, snapshot, now);
-    Ok(server_changed || placements_changed || was_quiet)
+    Ok((server_changed || placements_changed || was_quiet).then_some(server.id))
 }
 
 /// A claim may move a machine id, take over a server or delete one, across servers.
@@ -113,7 +113,7 @@ async fn apply_claimed(
     store: &Store,
     snapshot: &Snapshot,
     token_id: Uuid,
-) -> Result<bool, IngestError> {
+) -> Result<Option<Uuid>, IngestError> {
     let presence = store.presence();
     let mut tx = store.write().await?;
     // Taken once the write lock is held, so `last_seen_at` never lags a commit that waited for it.
@@ -125,7 +125,7 @@ async fn apply_claimed(
     let placements_changed = placements::record(&mut tx, snapshot, server.id).await?;
     tx.commit().await?;
     hear(presence, &server, &token, snapshot, now);
-    Ok(placements_changed || server_changed || was_quiet || took_over)
+    Ok((placements_changed || server_changed || was_quiet || took_over).then_some(server.id))
 }
 
 async fn live_token(db: &mut PgConnection, id: Uuid) -> Result<AgentToken, IngestError> {

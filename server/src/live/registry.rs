@@ -1,6 +1,7 @@
 use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -8,6 +9,8 @@ use axum::extract::ws::Utf8Bytes;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
+
+use super::topics::Topic;
 
 pub const LEASE: Duration = Duration::from_secs(30);
 const RENEW_GAP: Duration = Duration::from_secs(5);
@@ -20,19 +23,40 @@ pub type ConnId = u64;
 pub struct Outbox {
     tx: mpsc::Sender<Utf8Bytes>,
     closed: CancellationToken,
+    /// A first line put before each message: a peer's link tells by it what the message is for.
+    tag: Option<Arc<str>>,
 }
 
 impl Outbox {
     pub fn new(parent: &CancellationToken) -> (Self, mpsc::Receiver<Utf8Bytes>) {
         let (tx, rx) = mpsc::channel(SEND_BUFFER);
         let closed = parent.child_token();
-        (Self { tx, closed }, rx)
+        (
+            Self {
+                tx,
+                closed,
+                tag: None,
+            },
+            rx,
+        )
+    }
+
+    pub fn tagged(&self, tag: &str) -> Self {
+        Self {
+            tag: Some(tag.into()),
+            ..self.clone()
+        }
     }
 
     pub fn send(&self, message: Utf8Bytes) {
-        if !self.closed.is_cancelled() {
-            let _ = self.tx.try_send(message);
+        if self.closed.is_cancelled() {
+            return;
         }
+        let message = match &self.tag {
+            Some(tag) => Utf8Bytes::from(format!("{tag}\n{}", message.as_str())),
+            None => message,
+        };
+        let _ = self.tx.try_send(message);
     }
 
     pub fn close(&self) {
@@ -98,6 +122,19 @@ impl<K: Eq + Hash> Sets<K> {
         for outbox in self.members(key) {
             outbox.send(message.clone());
         }
+    }
+
+    /// Each line of the key once, with its id.
+    pub fn lines<Q>(&self, key: &Q) -> impl Iterator<Item = (&ConnId, &Outbox)>
+    where
+        K: Borrow<Q>,
+        Q: Eq + Hash + ?Sized,
+    {
+        self.by_key.get(key).into_iter().flatten()
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = (&ConnId, &Outbox)> {
+        self.by_key.values().flatten()
     }
 
     pub fn members<Q>(&self, key: &Q) -> impl Iterator<Item = &Outbox>
@@ -214,6 +251,7 @@ pub struct Registry {
     pub logs: Sets<Uuid>,
     pub traffic: Sets<String>,
     pub builds: Sets<Uuid>,
+    pub topics: Sets<Topic>,
     pub readers: HashMap<ConnId, Reader>,
     pub leases: Leases,
 }

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { formatValue } from "@/components/charts/format";
 import { Meter } from "@/components/charts/meter";
 import { Link } from "@/components/link";
@@ -18,8 +19,9 @@ const item =
   "items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-ink-muted icons:size-4.5 hover:bg-raised hover:text-ink lg:collapsed:size-10 lg:collapsed:justify-center lg:collapsed:p-0";
 const label = "min-w-0 flex-1 truncate lg:collapsed:sr-only";
 
-// The shell outlives pages and not all refresh live, so the sidebar polls slowly.
-const REFRESH = { refetchInterval: 30_000 };
+// The shell outlives pages, so the counts refresh on their own topics.
+const RECENT = { limit: 100 };
+const COUNTED = [["projects"], ["servers"], ["deployments", RECENT]];
 
 // Each keeps only its number so a refetch with the same count doesn't redraw.
 const useCounts = (): Partial<
@@ -27,22 +29,18 @@ const useCounts = (): Partial<
 > => {
   const projects = useQuery({
     ...queries.projects(),
-    ...REFRESH,
     select: (data) => data.projects.length
   });
   const servers = useQuery({
     ...queries.servers(),
-    ...REFRESH,
     select: (data) => data.servers.length
   });
   const silent = useQuery({
     ...queries.servers(),
-    ...REFRESH,
     select: (data) => data.servers.filter((s) => s.reporting && s.stale).length
   }).data;
   const running = useQuery({
-    ...queries.recentDeployments({ limit: 100 }),
-    ...REFRESH,
+    ...queries.recentDeployments(RECENT),
     select: (data) =>
       data.deployments.filter(
         (d) =>
@@ -52,8 +50,7 @@ const useCounts = (): Partial<
       ).length
   }).data;
   const failed = useQuery({
-    ...queries.recentDeployments({ limit: 100 }),
-    ...REFRESH,
+    ...queries.recentDeployments(RECENT),
     select: (data) => {
       const seen = new Set<string>();
       let n = 0;
@@ -146,7 +143,7 @@ const FootMeter = ({
 };
 
 const FleetFoot = () => {
-  const { data } = useQuery({ ...queries.servers(), ...REFRESH });
+  const { data } = useQuery(queries.servers());
   const hour = useFleetHourRead();
   const now = fleetNow(hour.data);
   if (!data) return null;
@@ -249,6 +246,7 @@ export const Sidebar = ({ collapsed: initial }: { collapsed: boolean }) => {
       popover="manual"
       aria-label="Navigation"
     >
+      <AutoRefresh topics={["projects", "fleet"]} keys={COUNTED} />
       <div className="flex h-full flex-col gap-1 p-3 lg:collapsed:items-center">
         <Link
           href="/"

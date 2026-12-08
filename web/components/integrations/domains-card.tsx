@@ -24,18 +24,12 @@ const shortTarget = (target: string): string => {
   return id && id.length > 12 ? `${id.slice(0, 8)}…${rest.join(".")}` : target;
 };
 
-export const DomainsCard = ({
-  target,
-  domains
-}: {
-  target: string | null;
-  domains: Domain[];
-}) => {
+export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
   return (
     <Card as="section" aria-labelledby="dns-records">
       <CardHeader id="dns-records" title="DNS records">
         <span className="text-xs font-normal text-ink-muted">
-          CNAMEs to the meridian tunnel, kept by Meridian
+          CNAMEs to a region's tunnel, kept by Meridian
         </span>
       </CardHeader>
       <TableWrap flush>
@@ -55,6 +49,7 @@ export const DomainsCard = ({
             )}
             {domains.map((d) => {
               const look = d.dns ? dnsLook[d.dns] : null;
+              const target = d.target;
               return (
                 <tr key={`${d.service_id}-${d.name}`}>
                   <td className="font-mono text-sm">{d.name}</td>

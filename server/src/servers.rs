@@ -58,6 +58,8 @@ pub struct Server {
     pub proxy_address: Option<String>,
     pub memory_free: Option<i64>,
     pub collect_health: Option<sqlx::types::Json<serde_json::Value>>,
+    /// Takes public traffic: runs its region's tunnel connector and gets the public routes.
+    pub edge: bool,
     pub deleted_at: Option<OffsetDateTime>,
 }
 
@@ -78,6 +80,20 @@ impl Server {
     pub fn short_name(&self) -> &str {
         short_name(&self.name)
     }
+
+    pub fn is_edge(&self) -> bool {
+        self.is_live_node() && self.edge
+    }
+
+    /// Its `region` label, or its name.
+    pub fn region(&self) -> String {
+        self.labels
+            .get("region")
+            .map(|region| region.trim())
+            .filter(|region| !region.is_empty())
+            .unwrap_or(self.name.trim())
+            .to_owned()
+    }
 }
 
 pub fn short_name(name: &str) -> &str {
@@ -92,7 +108,7 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Server>, sq
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, node_index, mesh_index, wg_key, endpoint, lan_address, public_ip, nat_ip,
-             proxy_address, memory_free, collect_health, deleted_at
+             proxy_address, memory_free, collect_health, edge, deleted_at
            FROM servers WHERE id = $1",
     )
     .bind(id)
@@ -105,7 +121,7 @@ pub async fn live_nodes(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Er
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, node_index, mesh_index, wg_key, endpoint, lan_address, public_ip, nat_ip,
-             proxy_address, memory_free, collect_health, deleted_at
+             proxy_address, memory_free, collect_health, edge, deleted_at
            FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id",
     )
     .fetch_all(db)
@@ -121,7 +137,7 @@ pub async fn alive_in(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, node_index, mesh_index, wg_key, endpoint, lan_address, public_ip, nat_ip,
-             proxy_address, memory_free, collect_health, deleted_at
+             proxy_address, memory_free, collect_health, edge, deleted_at
            FROM servers WHERE deleted_at IS NULL
              AND ($1::uuid[] IS NULL OR id = ANY($1))
            ORDER BY id",

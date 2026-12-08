@@ -45,7 +45,7 @@ export const ServersView = () => {
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
-      <AutoRefresh />
+      <AutoRefresh topics={["fleet"]} />
       <PageHeader
         title="Servers"
         badge={

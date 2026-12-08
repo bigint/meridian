@@ -25,6 +25,7 @@ mod github;
 mod history;
 mod ingest;
 mod join;
+mod leader;
 mod listen;
 mod live;
 mod liveness;

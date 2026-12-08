@@ -196,5 +196,5 @@ async fn deployed(state: &AppState, d: &deployments::Deployment) {
             "place a service"
         );
     }
-    state.changed();
+    state.changed(state.deployment_topics(d.id, d.service_id));
 }

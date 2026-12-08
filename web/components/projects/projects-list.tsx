@@ -45,7 +45,7 @@ export const ProjectsList = () => {
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
-      <AutoRefresh />
+      <AutoRefresh topics={["projects"]} />
       <PageHeader
         title="Projects"
         badge={<Badge>{projects.length}</Badge>}

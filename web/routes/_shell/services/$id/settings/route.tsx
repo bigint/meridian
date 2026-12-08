@@ -22,7 +22,7 @@ const Layout = () => {
       sections={sections}
       label="Service settings sections"
     >
-      <AutoRefresh />
+      <AutoRefresh topics={[`service:${useIdParam()}`, "settings"]} />
       <Outlet />
     </SettingsFrame>
   );

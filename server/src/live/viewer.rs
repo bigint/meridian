@@ -1,5 +1,7 @@
 //! Browsers answer pings even in a hidden tab, so silence for [`SILENCE`] means a dead connection.
 
+use std::collections::BTreeSet;
+
 use axum::extract::ws::{
     Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection,
 };
@@ -10,22 +12,24 @@ use bytes::Bytes;
 use meridian_proto::agent::line::BACKLOG;
 use meridian_proto::runtime::report;
 use sqlx::PgPool;
-use tokio::sync::watch::{self, error::RecvError};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::frames::{confirm, to_page};
+use super::frames::confirm;
 use super::registry::{Outbox, Reader};
+use super::topics::Topic;
 use super::traffic::FLEET;
 use super::{Hub, MAX_PLACEMENTS, Placement, RENEW_EVERY, SILENCE, placements_limit, socket};
 use crate::api::AppState;
 use crate::api::gate::session_token;
 
 const MAX_MESSAGE: usize = 1024;
+/// More than any page names.
+const MAX_TOPICS: usize = 32;
 
 #[derive(Debug)]
 enum Stream {
-    Refresh,
+    Topics(Vec<Topic>),
     Build(Uuid),
     Stats(Uuid),
     Logs(Vec<Placement>),
@@ -116,7 +120,16 @@ impl Hub {
         let id = |key| param(query, key).and_then(|v| v.parse::<Uuid>().ok());
         let db = self.store().read();
         match param(query, "stream").as_deref() {
-            Some("refresh") => Ok(Stream::Refresh),
+            Some("topics") => {
+                let text = param(query, "topics").unwrap_or_default();
+                let topics = text
+                    .split(',')
+                    .map(Topic::parse)
+                    .collect::<Option<BTreeSet<Topic>>>()
+                    .filter(|topics| !topics.is_empty() && topics.len() <= MAX_TOPICS)
+                    .ok_or(Refusal::NotFound)?;
+                Ok(Stream::Topics(topics.into_iter().collect()))
+            }
             Some("build") => {
                 // A build's log, to anyone signed in, as the API serves it.
                 let id = id("deployment_id").ok_or(Refusal::NotFound)?;
@@ -193,7 +206,6 @@ impl Hub {
     async fn view(self, mut ws: WebSocket, stream: Stream, session: Uuid) {
         let id = self.next_id();
         let (outbox, mut outgoing) = Outbox::new(self.shutdown());
-        let mut refreshes = matches!(stream, Stream::Refresh).then(|| self.refreshes());
         self.join(
             id,
             &stream,
@@ -218,11 +230,6 @@ impl Hub {
                 }
                 Some(message) = outgoing.recv() => {
                     if !socket::write(&mut ws, Message::Text(message)).await {
-                        break;
-                    }
-                }
-                Ok(()) = next_refresh(&mut refreshes) => {
-                    if !socket::write(&mut ws, Message::Text(to_page("refresh", true))).await {
                         break;
                     }
                 }
@@ -253,18 +260,18 @@ impl Hub {
 
     fn renew(&self, stream: &Stream, backlog: u32) {
         match stream {
-            Stream::Refresh | Stream::Build(_) => {}
+            Stream::Topics(_) | Stream::Build(_) => {}
             Stream::Stats(server) => self.watch(*server),
             Stream::Traffic { subject, proxies } => {
                 self.watch_traffic(subject, proxies);
                 // Live only: traffic drops history.
                 for proxy in proxies {
-                    self.tail(proxy, 0);
+                    self.tail(proxy, 0, true);
                 }
             }
             Stream::Logs(placements) => {
                 for placement in placements {
-                    self.tail(placement, backlog);
+                    self.tail(placement, backlog, false);
                 }
             }
         }
@@ -273,7 +280,11 @@ impl Hub {
     fn join(&self, id: u64, stream: &Stream, reader: Reader) {
         let mut registry = self.registry();
         match stream {
-            Stream::Refresh => {}
+            Stream::Topics(topics) => {
+                for topic in topics {
+                    registry.topics.add(*topic, id, &reader.outbox);
+                }
+            }
             Stream::Build(deployment) => registry.builds.add(*deployment, id, &reader.outbox),
             Stream::Stats(server) => registry.stats.add(*server, id, &reader.outbox),
             Stream::Traffic { subject, .. } => {
@@ -292,7 +303,11 @@ impl Hub {
         let mut registry = self.registry();
         registry.readers.remove(&id);
         match stream {
-            Stream::Refresh => {}
+            Stream::Topics(topics) => {
+                for topic in topics {
+                    registry.topics.remove(topic, id);
+                }
+            }
             Stream::Build(deployment) => registry.builds.remove(deployment, id),
             Stream::Stats(server) => registry.stats.remove(server, id),
             Stream::Traffic { subject, .. } => registry.traffic.remove(subject.as_str(), id),
@@ -302,13 +317,6 @@ impl Hub {
                 }
             }
         }
-    }
-}
-
-async fn next_refresh(refreshes: &mut Option<watch::Receiver<u64>>) -> Result<(), RecvError> {
-    match refreshes {
-        Some(refreshes) => refreshes.changed().await,
-        None => std::future::pending().await,
     }
 }
 

@@ -72,7 +72,7 @@ async fn upload(
     Path(id): Path<String>,
     body: Body,
 ) -> Response {
-    let (server, _, m, _) = match caller(&state, &headers, &id).await {
+    let (server, service, m, _) = match caller(&state, &headers, &id).await {
         Ok(found) => found,
         Err(refused) => return refused,
     };
@@ -93,7 +93,7 @@ async fn upload(
         return broke("volumes: keep", &err);
     }
     tracing::info!(deployment = %m.deployment, server_id = %server.id, "volumes: arrived");
-    state.changed();
+    state.changed(state.deployment_topics(m.deployment, service));
     // The new node's unit waits on this.
     state.world.nudge();
     StatusCode::NO_CONTENT.into_response()
@@ -157,7 +157,7 @@ async fn failed(
     Path(id): Path<String>,
     body: Body,
 ) -> Response {
-    let (server, _, m, _) = match caller(&state, &headers, &id).await {
+    let (server, service, m, _) = match caller(&state, &headers, &id).await {
         Ok(found) => found,
         Err(refused) => return refused,
     };
@@ -198,7 +198,7 @@ async fn failed(
         return broke("volumes: fail", &err);
     }
     tracing::warn!(deployment = %m.deployment, "volumes: {error}");
-    state.changed();
+    state.changed(state.deployment_topics(m.deployment, service));
     StatusCode::NO_CONTENT.into_response()
 }
 

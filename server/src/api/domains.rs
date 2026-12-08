@@ -8,6 +8,7 @@ use axum::routing::{delete, post};
 use super::model::{DomainInput, IdParams, RemoveServiceDomainParams};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::form::FieldErrors;
+use crate::live::Topic;
 use crate::{service, store};
 
 const MAX_NAME: usize = 253;
@@ -98,7 +99,12 @@ async fn add_service_domain(
         });
     }
     tx.commit().await?;
-    state.changed();
+    state.changed(
+        state
+            .service_topics(id)
+            .into_iter()
+            .chain([Topic::Settings]),
+    );
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -123,6 +129,11 @@ async fn remove_service_domain(
         return Err(not_found());
     }
     tx.commit().await?;
-    state.changed();
+    state.changed(
+        state
+            .service_topics(svc.id)
+            .into_iter()
+            .chain([Topic::Settings]),
+    );
     Ok(StatusCode::NO_CONTENT)
 }

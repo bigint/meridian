@@ -1,6 +1,7 @@
 import { field, Invalid } from "@/lib/api/action";
 import { del, post, put } from "@/lib/api/client";
 import type {
+  EdgeRequest,
   JoinTokenCreated,
   JoinTokenInput,
   LocationRequest
@@ -27,6 +28,12 @@ export const locateServer = async (
     latitude,
     longitude
   } satisfies LocationRequest);
+};
+
+export const setServerEdge = (id: string, form: FormData): Promise<void> => {
+  return put(`/api/servers/${id}/edge`, {
+    edge: form.get("edge") === "1"
+  } satisfies EdgeRequest);
 };
 
 // No control role: that server is set up with install.sh, never from here.

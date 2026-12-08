@@ -169,14 +169,14 @@ impl Presence {
         Ok(())
     }
 
-    /// Judges every server again; true if any went quiet or came back. Drops quiet ones already written.
-    pub fn flips(&self, judge: impl Fn(Seen) -> (bool, bool)) -> bool {
-        let mut flipped = false;
-        self.lock().servers.retain(|_, entry| {
+    /// Judges every server again; the ones that went quiet or came back. Drops quiet ones already written.
+    pub fn flips(&self, judge: impl Fn(Seen) -> (bool, bool)) -> Vec<Uuid> {
+        let mut flipped = Vec::new();
+        self.lock().servers.retain(|id, entry| {
             let live = judge(entry.heard.seen);
             if live != entry.live {
                 entry.live = live;
-                flipped = true;
+                flipped.push(*id);
             }
             live != (false, false) || entry.unwritten()
         });

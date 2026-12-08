@@ -168,6 +168,7 @@ impl AgentLine {
         };
         self.outbox.send(to_agent(&ServerMessage::Ready));
         self.server = Some(server);
+        self.hub.line_here(server).await;
         {
             let mut registry = self.hub.registry();
             registry.agents.add(server, self.id, &self.outbox);
@@ -337,12 +338,17 @@ impl AgentLine {
     }
 
     fn close(self) {
-        {
+        let gone = {
             let mut registry = self.hub.registry();
             registry.tokens.remove(&self.token.id, self.id);
-            if let Some(server) = self.server {
-                registry.agents.remove(&server, self.id);
-            }
+            self.server.filter(|server| {
+                registry.agents.remove(server, self.id);
+                // A line made again before this one closed keeps the row.
+                !registry.agents.any(server)
+            })
+        };
+        if let Some(server) = gone {
+            self.hub.line_gone(server);
         }
         self.outbox.close();
     }

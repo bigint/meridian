@@ -16,8 +16,7 @@ use crate::store::{Store, StoreError};
 use crate::tasks::Tasks;
 use crate::world::Worlds;
 use crate::{
-    block_on, clickhouse, cloudflare, desired, github, ingest, listen, live, liveness, scheduler,
-    vault, world,
+    block_on, clickhouse, desired, github, ingest, leader, listen, live, liveness, vault, world,
 };
 
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -82,11 +81,11 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     // First, so it stops last and writes back what the others heard.
     liveness::spawn(&state, &mut tasks);
     world::spawn(&state, changes, &mut tasks);
-    scheduler::spawn(&state, &mut tasks);
     live::spawn(&state, &mut tasks);
     ingest::spawn(&state, &mut tasks);
-    cloudflare::spawn(&state, &mut tasks);
     clickhouse::spawn(&state, &mut tasks);
+    // Last, so it stops first and no job starts while requests drain.
+    leader::spawn(&state, &mut tasks);
 
     let mut interrupt = signal(SignalKind::interrupt()).context("listen for SIGINT")?;
     let mut terminate = signal(SignalKind::terminate()).context("listen for SIGTERM")?;
@@ -118,8 +117,8 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
         };
     }
     tracing::info!("shutting down");
-    // Stop the scheduler first so no job starts while requests drain.
-    tasks.cancel("scheduler");
+    // Stop the background work first so no job starts while requests drain.
+    tasks.cancel("leader");
     stop.cancel();
     if let Err(err) = served.await {
         tracing::error!(error = %err, "shut down");

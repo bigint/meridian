@@ -8,7 +8,7 @@ export const ServiceView = () => {
   useServiceCrumbs();
   return (
     <>
-      <AutoRefresh />
+      <AutoRefresh topics={[`service:${service.id}`]} />
       <Deployments service={service} deployments={deployments} />
     </>
   );

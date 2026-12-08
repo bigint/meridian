@@ -53,7 +53,7 @@ pub(super) async fn put_service_nodes(
     let staged = (named(&mut tx, id).await? != ids).then_some(ids);
     set_draft_nodes(&mut tx, id, staged.as_deref()).await?;
     tx.commit().await?;
-    state.changed();
+    state.changed(state.service_topics(id));
     Ok(StatusCode::NO_CONTENT)
 }
 

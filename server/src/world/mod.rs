@@ -5,7 +5,7 @@
 mod feed;
 mod load;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use meridian_proto::node::UnitStatus;
@@ -33,7 +33,8 @@ pub struct World {
     reported: Arc<HashMap<Uuid, Arc<Vec<Reported>>>>,
     /// Services deleted with a volume, and when.
     deleted: Arc<HashMap<Uuid, OffsetDateTime>>,
-    tunnel: Option<Arc<Vec<u8>>>,
+    /// Each region's tunnel token, still sealed.
+    tunnels: Arc<BTreeMap<String, Vec<u8>>>,
 }
 
 /// What a node's unit needs of its service.
@@ -92,9 +93,9 @@ impl World {
         out
     }
 
-    /// The tunnel's token, still sealed.
-    pub fn tunnel(&self) -> Option<&[u8]> {
-        self.tunnel.as_deref().map(Vec::as_slice)
+    /// The region's tunnel token, still sealed.
+    pub fn tunnel(&self, region: &str) -> Option<&[u8]> {
+        self.tunnels.get(region).map(Vec::as_slice)
     }
 }
 

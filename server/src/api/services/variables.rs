@@ -72,6 +72,6 @@ pub(super) async fn put_service_variables(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    state.changed();
+    state.changed(state.service_topics(svc.id));
     Ok(StatusCode::NO_CONTENT)
 }

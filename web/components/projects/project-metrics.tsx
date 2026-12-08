@@ -73,7 +73,7 @@ export const ProjectMetrics = () => {
 
   return (
     <div className="flex flex-col gap-5">
-      <AutoRefresh />
+      <AutoRefresh topics={[`project:${id}`]} />
       <div className="flex flex-wrap items-center gap-3">
         <RangePicker value={range} onChange={setRange} />
         <span className="text-xs text-ink-muted">{RANGE_NOTE[range]}</span>

@@ -13,6 +13,7 @@ use crate::api::AppState;
 use crate::desired::{Started, heard_since, node_heard};
 use crate::ingest::{stale_after, stale_at};
 use crate::live::Hub;
+use crate::live::Topic;
 use crate::store::{self, Seen, Store};
 use crate::tasks::Tasks;
 use crate::world::Worlds;
@@ -58,12 +59,20 @@ async fn run(store: Store, hub: Hub, world: Worlds, started: Started, cancel: Ca
             _ = judging.tick() => {
                 let now = store::now();
                 // Routes and private names follow liveness.
-                if presence.flips(|seen| judge(seen, now, started)) {
-                    hub.changed();
+                let flipped = presence.flips(|seen| judge(seen, now, started));
+                if !flipped.is_empty() {
+                    let now = world.now();
+                    hub.publish(flipped.iter().flat_map(|id| Topic::server(&now, *id)));
                     world.nudge();
                 }
             }
-            _ = checkpoint.tick() => write_back(&store).await,
+            _ = checkpoint.tick() => {
+                write_back(&store).await;
+                // Other replicas hear other servers: take what they wrote back.
+                if let Err(err) = presence.seed(&store).await {
+                    tracing::warn!(error = report(&err), "liveness: couldn't read the servers");
+                }
+            }
         }
     }
     // The next start tells when this one went down from these times.

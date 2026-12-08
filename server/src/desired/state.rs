@@ -99,11 +99,15 @@ async fn serve(
     started: Started,
     desired: &mut Desired,
 ) -> Result<(), DesiredError> {
-    desired.tunnel = world
-        .tunnel()
-        .map(|sealed| cloudflare::open_tunnel_token(vault, sealed))
-        .transpose()?
-        .map(|token| Tunnel { token });
+    let region = server.region();
+    // Only an edge takes public traffic, and a tunnel runs at most so many connectors.
+    if connects(&world.targets.fleet.nodes, server, &region) {
+        desired.tunnel = world
+            .tunnel(&region)
+            .map(|sealed| cloudflare::open_tunnel_token(vault, sealed))
+            .transpose()?
+            .map(|token| Tunnel { token });
+    }
     let now = store::now();
     // A node resolves private names only for the projects it runs.
     let targets = &world.targets;
@@ -115,10 +119,12 @@ async fn serve(
         .map(|svc| svc.named.project_id)
         .collect();
     let elsewhere = elsewhere(world, presence, server.id, &projects, now, started);
-    desired.routes = elsewhere.routes;
+    if server.edge {
+        desired.routes = elsewhere.routes;
+    }
     desired.internal = elsewhere.internal;
     desired.proxy_peers = proxy_peers(&world.targets.fleet.nodes, server.id);
-    desired.region = Some(region(server));
+    desired.region = Some(region);
     desired.drop_volumes = world.dropped(now);
     for (service, m) in world.targets.moving_from(server.id) {
         desired.exports.push(Export {
@@ -138,14 +144,14 @@ fn removals(reported: &[Reported], placed: &HashSet<String>) -> Vec<String> {
         .collect()
 }
 
-fn region(server: &Server) -> String {
-    server
-        .labels
-        .get("region")
-        .map(|region| region.trim())
-        .filter(|region| !region.is_empty())
-        .unwrap_or(server.name.trim())
-        .to_owned()
+/// Whether the server runs its region's tunnel connector: an edge among the first of its region by id.
+fn connects(nodes: &[Server], server: &Server, region: &str) -> bool {
+    server.is_edge()
+        && nodes
+            .iter()
+            .filter(|n| n.is_edge() && n.region() == region)
+            .take(cloudflare::MAX_CONNECTORS)
+            .any(|n| n.id == server.id)
 }
 
 /// Each node proxy's own address, since mesh routes don't masquerade; plus a control node's mesh address, which its traffic leaves as.

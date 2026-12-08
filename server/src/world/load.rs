@@ -8,6 +8,8 @@ use uuid::Uuid;
 use super::{Reported, Service, World, targets};
 use crate::cloudflare;
 use crate::deployments::{self, Deployment};
+use crate::desired;
+use crate::live::Topic;
 use crate::placement;
 use crate::servers;
 use crate::service;
@@ -24,6 +26,44 @@ pub(super) struct Changed {
 }
 
 impl Changed {
+    /// What pages show of the changes, by the world before and after them.
+    pub(super) fn topics(&self, worlds: [&World; 2]) -> BTreeSet<Topic> {
+        let mut topics = BTreeSet::new();
+        for world in worlds {
+            for id in &self.services {
+                topics.extend(Topic::service(world, *id));
+            }
+            for id in &self.servers {
+                topics.extend(Topic::server(world, *id));
+            }
+        }
+        // A unit tells of its own service only.
+        let [before, after] = worlds;
+        for id in &self.units {
+            topics.insert(Topic::Server(*id));
+            let (old, new) = (before.reported(*id), after.reported(*id));
+            for unit in old.iter().chain(new) {
+                let same = |other: &[Reported]| {
+                    other.iter().any(|o| {
+                        o.unit_key == unit.unit_key
+                            && o.status == unit.status
+                            && o.address == unit.address
+                    })
+                };
+                if (!same(old) || !same(new))
+                    && let Some(service) = desired::service_of(&unit.unit_key)
+                {
+                    topics.extend(Topic::service(after, service));
+                    topics.extend(Topic::service(before, service));
+                }
+            }
+        }
+        if self.tunnel {
+            topics.insert(Topic::Settings);
+        }
+        topics
+    }
+
     pub(super) fn note(&mut self, topic: &str, key: Option<Uuid>) {
         match (topic, key) {
             ("server", Some(id)) => {
@@ -62,7 +102,7 @@ impl World {
             .collect();
         let reported = reported(&mut tx, None).await?;
         let deleted = deleted(&mut tx, None).await?;
-        let tunnel = cloudflare::sealed_tunnel_token(&mut *tx).await?;
+        let tunnels = cloudflare::sealed_tunnel_tokens(&mut *tx).await?;
         tx.commit().await?;
         Ok(Self {
             version: xmin - 1,
@@ -71,7 +111,7 @@ impl World {
             services: Arc::new(services),
             reported: Arc::new(reported),
             deleted: Arc::new(deleted),
-            tunnel: tunnel.map(Arc::new),
+            tunnels: Arc::new(tunnels),
         })
     }
 
@@ -79,7 +119,7 @@ impl World {
     pub(super) async fn apply(
         &self,
         store: &Store,
-        changed: Changed,
+        changed: &Changed,
         version: i64,
     ) -> Result<Self, sqlx::Error> {
         let mut tx = snapshot(store).await?;
@@ -119,9 +159,7 @@ impl World {
             next.reported = Arc::new(units);
         }
         if changed.tunnel {
-            next.tunnel = cloudflare::sealed_tunnel_token(&mut *tx)
-                .await?
-                .map(Arc::new);
+            next.tunnels = Arc::new(cloudflare::sealed_tunnel_tokens(&mut *tx).await?);
         }
         tx.commit().await?;
         Ok(next)

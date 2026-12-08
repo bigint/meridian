@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::{Builder, image_ref, sweep};
 use crate::api::{ApiError, AppState};
 use crate::deployments::{Deployment, Status};
+use crate::live::Topic;
 use crate::service::Service;
 use crate::store::Store;
 use crate::vault::Vault;
@@ -30,7 +31,8 @@ pub(super) async fn claim(
     let Some(d) = deployments::oldest_queued(&mut *tx).await? else {
         tx.commit().await?;
         if let_go {
-            state.live.changed();
+            // The feed tells the pages: deployments are in it.
+            state.live.publish([Topic::Projects]);
         }
         return Ok(StatusCode::NO_CONTENT.into_response());
     };
@@ -51,7 +53,9 @@ pub(super) async fn claim(
             tracing::warn!(deployment = %d.id, error = %why, "build variables");
             deployments::set_status(&mut *tx, d.id, Status::Failed, Some(&why), now).await?;
             tx.commit().await?;
-            state.live.changed();
+            state
+                .live
+                .publish(state.deployment_topics(d.id, d.service_id));
             return Ok(StatusCode::NO_CONTENT.into_response());
         }
     };
@@ -77,7 +81,9 @@ pub(super) async fn claim(
         image: image_ref(builder.address, svc.project_id, svc.id, d.id),
         build_args,
     };
-    state.live.changed();
+    state
+        .live
+        .publish(state.deployment_topics(d.id, d.service_id));
     Ok(Json(job).into_response())
 }
 

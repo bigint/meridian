@@ -11,7 +11,7 @@ export const ServiceVariablesView = () => {
   const variables = useQuery(queries.variables(service.id));
   return (
     <>
-      <AutoRefresh />
+      <AutoRefresh topics={[`service:${service.id}`]} />
       {variables.data ? (
         <Variables
           service={service}

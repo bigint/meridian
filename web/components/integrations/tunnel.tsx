@@ -13,48 +13,46 @@ const states: Record<string, Omit<Look, "label">> = {
   inactive: { tone: "mute", icon: "unknown" }
 };
 
-export const TunnelFacts = ({ tunnel }: { tunnel: Tunnel | null }) => {
-  if (!tunnel) {
+const look = (tunnel: Tunnel) =>
+  (tunnel.status && states[tunnel.status]) || { tone: "mute", icon: "unknown" };
+
+/** A tunnel per region with edges; its edges run its connectors. */
+export const TunnelFacts = ({ tunnels }: { tunnels: Tunnel[] }) => {
+  if (tunnels.length === 0) {
     return (
       <>
-        <dt>Tunnel</dt>
+        <dt>Tunnels</dt>
         <dd className="text-ink-muted">None yet</dd>
       </>
     );
   }
-  const state = (tunnel.status && states[tunnel.status]) || {
-    tone: "mute",
-    icon: "unknown"
-  };
   return (
     <>
-      <dt>Tunnel</dt>
-      <dd className="flex flex-wrap items-center gap-2">
+      {tunnels.map((tunnel) => (
+        <TunnelFact key={tunnel.region} tunnel={tunnel} />
+      ))}
+    </>
+  );
+};
+
+const TunnelFact = ({ tunnel }: { tunnel: Tunnel }) => (
+  <>
+    <dt>{tunnel.region}</dt>
+    <dd className="flex flex-col gap-1">
+      <span className="flex flex-wrap items-center gap-2">
         <span className="font-mono">{tunnel.name}</span>
         <StatusBadge
-          {...state}
+          {...look(tunnel)}
           label={
             tunnel.status ? sentenceCase(tunnel.status) : "Not checked yet"
           }
         />
-      </dd>
-      <dt>Connections</dt>
-      <dd>
-        {formatNumber(tunnel.connections)}{" "}
-        <span className="text-xs text-ink-muted">
-          open from the servers&apos; connectors
-        </span>
-      </dd>
-      <dt>Checked</dt>
-      <dd>
-        <TimeAgo time={tunnel.checked_at} />
-      </dd>
-      {tunnel.error && (
-        <>
-          <dt>Problem</dt>
-          <dd className="text-bad">{tunnel.error}</dd>
-        </>
-      )}
-    </>
-  );
-};
+      </span>
+      <span className="text-xs text-ink-muted">
+        {formatNumber(tunnel.connections)} open from its edges&apos; connectors,
+        checked <TimeAgo time={tunnel.checked_at} />
+      </span>
+      {tunnel.error && <span className="text-bad">{tunnel.error}</span>}
+    </dd>
+  </>
+);

@@ -8,6 +8,10 @@ use super::common::StringMap;
 use super::field::Field;
 
 #[derive(Debug, Clone, Serialize, TS)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts the page shows"
+)]
 pub struct ServerSummary {
     /// Any of control, builder and node.
     pub roles: Vec<String>,
@@ -31,6 +35,10 @@ pub struct ServerSummary {
     pub stale: bool,
     /// A node, not deleted: a service's nodes are chosen among these.
     pub live_node: bool,
+    /// Takes public traffic: runs its region's tunnel connector and gets the public routes.
+    pub edge: bool,
+    /// Its region label, or its name; a tunnel serves each region.
+    pub region: String,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -85,6 +93,11 @@ pub struct LogShipping {
     pub last_batch_at: Option<OffsetDateTime>,
     pub rows_dropped_1h: i64,
     pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+pub struct EdgeRequest {
+    pub edge: bool,
 }
 
 /// Both keys are required, so a missing key is a 422; null takes the server off the map.

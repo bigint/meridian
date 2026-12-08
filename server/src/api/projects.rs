@@ -20,6 +20,7 @@ use super::services::{MSG_BAD_NAME, is_unique};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::deployments::Status;
 use crate::form::FieldErrors;
+use crate::live::Topic;
 use crate::service::{self, Settings, valid_name};
 use crate::store;
 
@@ -111,7 +112,7 @@ async fn create_project(
         Err(err) => return Err(err.into()),
     };
     tx.commit().await?;
-    state.changed();
+    state.changed([Topic::Project(id), Topic::Projects]);
     Ok((StatusCode::CREATED, Json(Created { id })).into_response())
 }
 
@@ -254,7 +255,7 @@ async fn update_project(
     };
     rename(&mut tx, id, name, now).await?;
     tx.commit().await?;
-    state.changed();
+    state.changed([Topic::Project(id), Topic::Projects]);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -298,6 +299,6 @@ async fn delete_project(
         .await?
         .ok_or_else(|| ApiError::not_found("project"))?;
     tx.commit().await?;
-    state.changed();
+    state.changed([Topic::Project(id), Topic::Projects]);
     Ok(StatusCode::NO_CONTENT)
 }

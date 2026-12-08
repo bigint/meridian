@@ -7,7 +7,7 @@ export const ServiceMetricsView = () => {
   useServiceCrumbs({ label: "Metrics" });
   return (
     <>
-      <AutoRefresh />
+      <AutoRefresh topics={[`service:${service.id}`]} />
       <ServiceMetrics serviceId={service.id} />
     </>
   );

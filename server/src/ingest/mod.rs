@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use self::apply::{IngestError, apply, check};
 use self::snapshot::Snapshot;
 use crate::api::AppState;
-use crate::live::Hub;
+use crate::live::{Hub, Topic};
 use crate::servers::Server;
 use crate::store::Store;
 use crate::tasks::Tasks;
@@ -129,8 +129,8 @@ async fn run(store: Store, hub: Hub, mut jobs: mpsc::Receiver<Job>, cancel: Canc
         };
         let machine_id = job.snapshot.machine_id.as_str();
         match apply(&store, &job.snapshot, job.token_id).await {
-            Ok(true) => hub.changed(),
-            Ok(false) => {}
+            Ok(Some(server)) => hub.publish([Topic::Server(server), Topic::Fleet]),
+            Ok(None) => {}
             Err(IngestError::Rejected(reason)) => {
                 tracing::info!(machine_id, reason, "snapshot rejected");
             }

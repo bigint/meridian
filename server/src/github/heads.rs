@@ -47,6 +47,6 @@ pub(super) async fn consider(
     };
     deployments::queue_tx(&mut tx, &state.vault, &request, now).await?;
     tx.commit().await?;
-    state.live.changed();
+    state.live.publish(state.service_topics(svc.id));
     Ok(())
 }

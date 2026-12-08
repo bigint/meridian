@@ -263,7 +263,7 @@ export const GitHubTab = () => {
   const read = useQuery(queries.github());
   return (
     <SettingsTab title="GitHub">
-      <AutoRefresh />
+      <AutoRefresh topics={["settings"]} />
       {!read.data ? (
         <Pending queries={[read]} />
       ) : read.data.app ? (

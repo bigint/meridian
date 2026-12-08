@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::load::Changed;
 use super::{World, Worlds};
 use crate::api::AppState;
+use crate::live::Hub;
 use crate::store::{self, Store};
 use crate::tasks::Tasks;
 
@@ -43,6 +44,7 @@ pub fn spawn(state: &AppState, listener: PgListener, tasks: &mut Tasks) {
     group.spawn(follow(
         state.store.clone(),
         state.world.clone(),
+        state.live.clone(),
         wake,
         group.token(),
     ));
@@ -67,7 +69,13 @@ async fn hear(mut listener: PgListener, wake: Arc<Notify>, cancel: CancellationT
     }
 }
 
-async fn follow(store: Store, worlds: Worlds, wake: Arc<Notify>, cancel: CancellationToken) {
+async fn follow(
+    store: Store,
+    worlds: Worlds,
+    hub: Hub,
+    wake: Arc<Notify>,
+    cancel: CancellationToken,
+) {
     // Its first tick is at once, for what was sent between the listen and now.
     let mut catch_up = tokio::time::interval(CATCH_UP_EVERY);
     catch_up.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -92,10 +100,12 @@ async fn follow(store: Store, worlds: Worlds, wake: Arc<Notify>, cancel: Cancell
         let taken = if caught_up.elapsed() > RELOAD_AFTER {
             World::load(&store).await.map(|mut next| {
                 next.version = next.version.max(world.version);
+                // What moved isn't known.
+                hub.everyone();
                 (Some(next), true)
             })
         } else {
-            take(&store, &world).await
+            take(&store, &world, &hub).await
         };
         match taken {
             Ok((next, more)) => {
@@ -115,7 +125,11 @@ async fn follow(store: Store, worlds: Worlds, wake: Arc<Notify>, cancel: Cancell
 
 /// Takes changes only from transactions below every running one, so one that commits late can't
 /// leave a change behind the cursor. True if changes remain past the cursor.
-async fn take(store: &Store, world: &World) -> Result<(Option<World>, bool), sqlx::Error> {
+async fn take(
+    store: &Store,
+    world: &World,
+    hub: &Hub,
+) -> Result<(Option<World>, bool), sqlx::Error> {
     let rows = sqlx::query_as::<_, (i64, String, Option<Uuid>)>(
         "SELECT xid::text::bigint, topic, key FROM changes
            WHERE xid > $1::bigint::text::xid8 AND xid < pg_snapshot_xmin(pg_current_snapshot())
@@ -130,7 +144,9 @@ async fn take(store: &Store, world: &World) -> Result<(Option<World>, bool), sql
             for (_, topic, key) in &rows {
                 changed.note(topic, *key);
             }
-            Some(world.apply(store, changed, version).await?)
+            let next = world.apply(store, &changed, version).await?;
+            hub.publish_here(changed.topics([world, &next]));
+            Some(next)
         }
         None => None,
     };

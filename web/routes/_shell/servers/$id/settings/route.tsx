@@ -7,6 +7,7 @@ import { useIdParam } from "@/lib/navigation";
 
 const sections: SettingsSection[] = [
   ["location", "Location", "pin"],
+  ["edge", "Edge", "traffic"],
   ["danger", "Danger zone", "trash"]
 ];
 

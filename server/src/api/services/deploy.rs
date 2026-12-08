@@ -11,6 +11,7 @@ use crate::api::model::{Created, IdParams};
 use crate::api::{ApiError, AppState, Path, SignedIn};
 use crate::deployments::{self, DeployError, Head, Kind, Pulled};
 use crate::githost::GitError;
+use crate::live::Topic;
 use crate::service::{self, SourceKind};
 use crate::store;
 
@@ -202,7 +203,8 @@ pub(super) async fn cancel_deployment(
         .await
         .map_err(|err| deploy_error(err, "deployment"))?;
     tx.commit().await?;
-    state.changed();
+    // The feed tells its service's pages: deployments are in it.
+    state.changed([Topic::Deployment(id)]);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -253,7 +255,7 @@ pub(super) async fn set_service_auto_deploy(
     if let Some(to) = catch_up_to {
         catch_up(&state, id, &to, user.id).await?;
     }
-    state.changed();
+    state.changed(state.service_topics(id));
     Ok(StatusCode::NO_CONTENT)
 }
 

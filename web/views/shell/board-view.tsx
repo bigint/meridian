@@ -72,7 +72,7 @@ export const BoardView = () => {
 
   return (
     <div data-wide="" className="flex flex-col gap-6">
-      <AutoRefresh />
+      <AutoRefresh topics={["fleet", "projects"]} />
       <OverviewHead
         attention={board.attention.length + failed.length}
         services={projects.data?.projects.reduce(

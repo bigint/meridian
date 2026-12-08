@@ -63,7 +63,8 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
             async move {
                 match desired::sweep(&state.store, store::now(), state.started).await {
                     Ok(false) => {}
-                    Ok(true) => state.changed(),
+                    // The feed tells the pages: deployments are in it.
+                    Ok(true) => state.cloudflare.kick(),
                     Err(err) => tracing::warn!(error = report(&err), "settle deployments"),
                 }
             }
@@ -94,10 +95,8 @@ fn sweep_builds(state: &AppState, group: &Group) {
             async move {
                 match buildjobs::fail_quiet_builds(&state.store, up, store::now()).await {
                     Ok(0) => {}
-                    Ok(count) => {
-                        tracing::info!(count, "failed quiet builds");
-                        state.live.changed();
-                    }
+                    // The feed tells the pages: deployments are in it.
+                    Ok(count) => tracing::info!(count, "failed quiet builds"),
                     Err(err) => tracing::warn!(error = report(&err), "fail quiet builds"),
                 }
             }

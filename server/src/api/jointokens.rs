@@ -101,6 +101,6 @@ async fn delete_server(
     for token in revoked {
         state.live.disconnect_token(token);
     }
-    state.changed();
+    state.changed(state.server_topics(id));
     Ok(StatusCode::NO_CONTENT)
 }

@@ -201,6 +201,6 @@ pub(super) async fn delete_service(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    state.changed();
+    state.changed(state.service_topics(svc.id));
     Ok(StatusCode::NO_CONTENT)
 }

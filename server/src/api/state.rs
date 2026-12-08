@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::Notify;
 
 use crate::auth::Auth;
 use crate::clickhouse;
@@ -10,11 +11,12 @@ use crate::config::Config;
 use crate::desired;
 use crate::githost::GitHub;
 use crate::ingest;
-use crate::live::Hub;
+use crate::live::{Hub, Replica, Topic};
 use crate::store::Store;
 use crate::vault::Vault;
 use crate::web::Files;
 use crate::world::Worlds;
+use uuid::Uuid;
 
 pub const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -56,8 +58,21 @@ impl AppState {
             .timeout(HTTP_TIMEOUT)
             .build()
             .map_err(StateError::Http)?;
-        let live = Hub::new(store.clone(), auth.grants().clone());
-        let cloudflare = Reconciler::new(store.clone(), vault.clone(), http.clone());
+        // One kick for both: the hub's signal wakes the leader's Cloudflare pass.
+        let kick = Arc::new(Notify::new());
+        let live = Hub::new(
+            store.clone(),
+            auth.grants().clone(),
+            Replica::new(&config),
+            kick.clone(),
+        );
+        let cloudflare = Reconciler::new(
+            store.clone(),
+            vault.clone(),
+            http.clone(),
+            world.clone(),
+            kick,
+        );
         let clickhouse = clickhouse::Client::new(clickhouse::Conn::from(&config.clickhouse));
         let git = GitHub::new().map_err(StateError::Http)?;
         let web = config.web_dir.as_deref().map(Files::new);
@@ -78,8 +93,21 @@ impl AppState {
         })
     }
 
-    pub fn changed(&self) {
-        self.live.changed();
-        self.cloudflare.kick();
+    /// Pages showing the topics refresh, and Cloudflare looks again.
+    pub fn changed(&self, topics: impl IntoIterator<Item = Topic>) {
+        self.live.publish(topics);
+        self.live.kick_cloudflare();
+    }
+
+    pub fn service_topics(&self, id: Uuid) -> Vec<Topic> {
+        Topic::service(&self.world.now(), id)
+    }
+
+    pub fn server_topics(&self, id: Uuid) -> Vec<Topic> {
+        Topic::server(&self.world.now(), id)
+    }
+
+    pub fn deployment_topics(&self, id: Uuid, service: Uuid) -> Vec<Topic> {
+        Topic::deployment(&self.world.now(), id, service)
     }
 }

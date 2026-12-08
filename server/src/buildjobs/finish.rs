@@ -107,10 +107,14 @@ async fn answer(state: &AppState, d: &deployments::Deployment, outcome: Outcome)
         Outcome::Was(status) => {
             return refuse(StatusCode::CONFLICT, &format!("This build was {status}."));
         }
-        Outcome::Failed => state.live.changed(),
+        Outcome::Failed => state
+            .live
+            .publish(state.deployment_topics(d.id, d.service_id)),
         Outcome::Replaced => {
             state.live.build_log(d.id, REPLACED_LINE);
-            state.live.changed();
+            state
+                .live
+                .publish(state.deployment_topics(d.id, d.service_id));
         }
         Outcome::Deploying => {
             if let Err(err) = placement::place(&state.store, d.service_id).await {
@@ -120,7 +124,7 @@ async fn answer(state: &AppState, d: &deployments::Deployment, outcome: Outcome)
                     "place a service"
                 );
             }
-            state.changed();
+            state.changed(state.deployment_topics(d.id, d.service_id));
         }
     }
     StatusCode::OK.into_response()

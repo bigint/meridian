@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use super::{JoinError, Peer, join};
 use crate::api::AppState;
+use crate::live::Topic;
 
 const MAX_BODY: usize = 16 << 10;
 
@@ -28,7 +29,7 @@ pub async fn serve(
     let seen = super::client_ip(&headers, peer);
     match join(&state.store, &request, seen, crate::store::now()).await {
         Ok(joined) => {
-            state.live.changed();
+            state.live.publish([Topic::Fleet]);
             answer(StatusCode::OK, &joined)
         }
         Err(err @ JoinError::Invalid(_)) => refuse(StatusCode::BAD_REQUEST, &err),

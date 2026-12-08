@@ -45,6 +45,14 @@ impl Tasks {
         &self.groups[index]
     }
 
+    /// Tasks whose panic stops the server as one of these would.
+    pub fn sharing(failed: CancellationToken) -> Self {
+        Self {
+            groups: Vec::new(),
+            failed,
+        }
+    }
+
     pub fn failed(&self) -> CancellationToken {
         self.failed.clone()
     }

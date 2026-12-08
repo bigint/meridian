@@ -11,7 +11,11 @@ use crate::vault::Binding;
 
 impl Pass<'_> {
     /// Old connectors keep their connections, and meridian-node stops the old one only once the new one connects, so no gap.
-    pub(super) async fn rotate(&self, tunnel_id: &str) -> Result<(), CloudflareError> {
+    pub(super) async fn rotate(
+        &self,
+        region: &str,
+        tunnel_id: &str,
+    ) -> Result<(), CloudflareError> {
         let account = &self.settings.account_id;
         let mut secret = [0u8; 32];
         rand::fill(&mut secret);
@@ -21,20 +25,36 @@ impl Pass<'_> {
         let token = self.client.tunnel_token(account, tunnel_id).await?;
         let sealed = self.vault.seal_str(Binding::TunnelToken, &token)?;
         let mut tx = self.store.write().await?;
-        rows::set_tunnel_made(&mut *tx, Some(tunnel_id), Some(&sealed), store::now()).await?;
+        rows::set_tunnel_made(
+            &mut *tx,
+            region,
+            Some(tunnel_id),
+            Some(&sealed),
+            store::now(),
+        )
+        .await?;
         tx.commit().await?;
-        tracing::info!("cloudflare: the tunnel's token changed after a node lost its access");
+        tracing::info!(
+            region,
+            "cloudflare: the tunnel's token changed after a node lost its access"
+        );
         Ok(())
     }
 
     /// Named before Cloudflare makes it, so a pass that crashes after finds it by name.
-    pub(super) async fn new_row(&self) -> Result<TunnelRow, CloudflareError> {
+    pub(super) async fn new_row(&self, region: &str) -> Result<TunnelRow, CloudflareError> {
         let mut suffix = [0u8; 3];
         rand::fill(&mut suffix);
         let name = format!("meridian-{}", hex::encode(suffix));
         let mut tx = self.store.write().await?;
-        let row =
-            rows::create_tunnel(&mut *tx, &self.settings.account_id, &name, store::now()).await?;
+        let row = rows::create_tunnel(
+            &mut *tx,
+            region,
+            &self.settings.account_id,
+            &name,
+            store::now(),
+        )
+        .await?;
         tx.commit().await?;
         Ok(row)
     }
@@ -51,7 +71,14 @@ impl Pass<'_> {
         let token = self.client.tunnel_token(account, &tunnel.id).await?;
         let sealed = self.vault.seal_str(Binding::TunnelToken, &token)?;
         let mut tx = self.store.write().await?;
-        rows::set_tunnel_made(&mut *tx, Some(&tunnel.id), Some(&sealed), store::now()).await?;
+        rows::set_tunnel_made(
+            &mut *tx,
+            &row.region,
+            Some(&tunnel.id),
+            Some(&sealed),
+            store::now(),
+        )
+        .await?;
         tx.commit().await?;
         Ok(tunnel.id)
     }
@@ -76,7 +103,7 @@ impl Pass<'_> {
         if gone {
             self.moved = true;
             let mut tx = self.store.write().await?;
-            rows::set_tunnel_made(&mut *tx, None, None, store::now()).await?;
+            rows::set_tunnel_made(&mut *tx, &row.region, None, None, store::now()).await?;
             tx.commit().await?;
             return Ok(None);
         }
@@ -93,7 +120,15 @@ impl Pass<'_> {
             self.moved = true;
         }
         let mut tx = self.store.write().await?;
-        rows::set_tunnel_status(&mut *tx, status, connections, None, store::now()).await?;
+        rows::set_tunnel_status(
+            &mut *tx,
+            &row.region,
+            status,
+            connections,
+            None,
+            store::now(),
+        )
+        .await?;
         tx.commit().await?;
         Ok(Some(tunnel))
     }
@@ -104,6 +139,7 @@ impl Pass<'_> {
             let mut tx = self.store.write().await?;
             rows::set_tunnel_status(
                 &mut *tx,
+                &row.region,
                 row.status.as_deref(),
                 row.connections,
                 Some(&message),
@@ -123,7 +159,7 @@ impl Pass<'_> {
         }
         self.moved = true;
         let mut tx = self.store.write().await?;
-        rows::delete_tunnel(&mut *tx).await?;
+        rows::delete_tunnel(&mut *tx, &row.region).await?;
         tx.commit().await?;
         Ok(())
     }

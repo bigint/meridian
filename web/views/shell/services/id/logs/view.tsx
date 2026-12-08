@@ -48,7 +48,7 @@ export const ServiceLogsView = () => {
   const streamed = view.sources.length;
   return (
     <>
-      <AutoRefresh />
+      <AutoRefresh topics={[`service:${detail.id}`]} />
       {streamed > 0 ? (
         <LogStream
           view={view}

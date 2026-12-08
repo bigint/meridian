@@ -49,7 +49,7 @@ export const CloudflareTab = () => {
     : ["mute", "unknown"];
   return (
     <SettingsTab title="Cloudflare">
-      <AutoRefresh />
+      <AutoRefresh topics={["settings"]} />
       {!it ? (
         <Pending queries={[read]} />
       ) : (
@@ -60,7 +60,7 @@ export const CloudflareTab = () => {
                 <Title
                   icon="traffic"
                   name="Cloudflare"
-                  purpose="Tunnel and DNS for service domains"
+                  purpose="Tunnels and DNS for service domains"
                 />
               }
             >
@@ -78,7 +78,7 @@ export const CloudflareTab = () => {
                       ? "Set, sealed and never shown again"
                       : "Not set"}
                   </dd>
-                  <TunnelFacts tunnel={it.tunnel} />
+                  <TunnelFacts tunnels={it.tunnels} />
                   {it.problems.length > 0 && (
                     <>
                       <dt>Problems</dt>
@@ -107,7 +107,7 @@ export const CloudflareTab = () => {
                   <>
                     <ConfirmButton
                       message="Remove CLOUDFLARE_API_TOKEN?"
-                      detail="Meridian deletes the tunnel and DNS records it made, and services lose their domains."
+                      detail="Meridian deletes the tunnels and DNS records it made, and services lose their domains."
                       variant="danger"
                       size="small"
                       disabled={remove.isPending}
@@ -128,7 +128,7 @@ export const CloudflareTab = () => {
               onClose={() => setEditing(false)}
             />
           </Card>
-          <DomainsCard target={it.target} domains={it.domains} />
+          <DomainsCard domains={it.domains} />
         </>
       )}
     </SettingsTab>

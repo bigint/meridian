@@ -69,7 +69,7 @@ export const ProjectServices = () => {
 
   return (
     <>
-      <AutoRefresh />
+      <AutoRefresh topics={[`project:${project.id}`, "fleet"]} />
       <section
         ref={canvas}
         aria-label="Services"

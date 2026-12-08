@@ -87,7 +87,7 @@ export const MapView = () => {
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
-      <AutoRefresh />
+      <AutoRefresh topics={["fleet"]} />
       <PageHeader
         title="Map"
         meta={

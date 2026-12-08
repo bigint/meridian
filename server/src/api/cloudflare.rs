@@ -15,6 +15,7 @@ use super::{ApiError, AppState, JsonBody, SignedIn};
 use crate::cloudflare::rows::{self, TunnelRow};
 use crate::cloudflare::{self, CloudflareError, Status};
 use crate::form::FieldErrors;
+use crate::live::Topic;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -25,21 +26,17 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
-/// The token, the tunnel, and every service's domain with its DNS record
+/// The token, the tunnels, and every service's domain with its DNS record
 async fn get_cloudflare(
     State(state): State<AppState>,
     _: SignedIn,
 ) -> Result<Json<Cloudflare>, ApiError> {
     let db = state.store.read();
-    let tunnel = rows::tunnel(db).await?;
+    let tunnels = rows::tunnels(db).await?;
     let token_set = cloudflare::has_token(db)
         .await
         .map_err(ApiError::internal)?;
-    let last = state.cloudflare.last();
-    let target = tunnel
-        .as_ref()
-        .and_then(|t| t.tunnel_id.as_deref())
-        .map(cloudflare::tunnel_target);
+    let last = state.cloudflare.last().await?;
     let made: BTreeMap<String, String> = rows::dns_records(db)
         .await?
         .into_iter()
@@ -49,6 +46,7 @@ async fn get_cloudflare(
         .await?
         .into_iter()
         .map(|d| {
+            let target = last.targets.get(&d.name).cloned();
             let (dns, dns_error) = dns_state(token_set, &last, target.as_ref(), &made, &d.name);
             CloudflareDomain {
                 name: d.name,
@@ -58,23 +56,27 @@ async fn get_cloudflare(
                 project_name: d.project_name,
                 dns,
                 dns_error,
+                target,
             }
         })
         .collect();
-    let (status, tone, problems) = overall(token_set, tunnel.as_ref(), last.problems);
+    let (status, tone, problems) = overall(token_set, &tunnels, last.problems);
     Ok(Json(Cloudflare {
         token_set,
         status,
         tone,
         problems,
-        target,
-        tunnel: tunnel.map(|t| CloudflareTunnel {
-            name: t.name,
-            status: t.status,
-            connections: usize::try_from(t.connections).unwrap_or_default(),
-            error: t.error,
-            checked_at: t.checked_at,
-        }),
+        tunnels: tunnels
+            .into_iter()
+            .map(|t| CloudflareTunnel {
+                region: t.region,
+                name: t.name,
+                status: t.status,
+                connections: usize::try_from(t.connections).unwrap_or_default(),
+                error: t.error,
+                checked_at: t.checked_at,
+            })
+            .collect(),
         domains,
     }))
 }
@@ -101,38 +103,52 @@ fn dns_state(
 
 fn overall(
     token_set: bool,
-    tunnel: Option<&TunnelRow>,
+    tunnels: &[TunnelRow],
     last_problems: Vec<String>,
 ) -> (Option<String>, Option<Tone>, Vec<String>) {
     let (mut status, mut tone, mut problems) = (None, None, Vec::new());
     if token_set {
-        match tunnel {
-            Some(t) if t.tunnel_id.is_some() => {
-                status = Some(tunnel_status(t));
-                tone = Some(if t.status.as_deref() == Some("healthy") {
-                    Tone::Ok
+        let made: Vec<&TunnelRow> = tunnels.iter().filter(|t| t.tunnel_id.is_some()).collect();
+        if made.is_empty() {
+            status = Some("Making the tunnels".to_owned());
+            tone = Some(Tone::Warn);
+        } else {
+            let healthy = made
+                .iter()
+                .filter(|t| t.status.as_deref() == Some("healthy"))
+                .count();
+            let connections: i64 = made.iter().map(|t| t.connections).sum();
+            let plural = |n: i64, word: &str| {
+                if n == 1 {
+                    format!("{n} {word}")
                 } else {
-                    Tone::Warn
-                });
-                problems.extend(t.error.clone());
-            }
-            _ => {
-                status = Some("Making the tunnel".to_owned());
-                tone = Some(Tone::Warn);
-            }
+                    format!("{n} {word}s")
+                }
+            };
+            let count = i64::try_from(made.len()).unwrap_or(i64::MAX);
+            status = Some(format!(
+                "{} healthy of {}, {}",
+                healthy,
+                plural(count, "tunnel"),
+                plural(connections, "connection")
+            ));
+            tone = Some(if healthy == made.len() {
+                Tone::Ok
+            } else {
+                Tone::Warn
+            });
         }
+        problems.extend(
+            tunnels
+                .iter()
+                .filter_map(|t| t.error.as_ref().map(|e| format!("{}: {e}", t.region))),
+        );
         problems.extend(last_problems);
         if !problems.is_empty() {
             tone = Some(Tone::Bad);
         }
     }
     (status, tone, problems)
-}
-
-fn tunnel_status(t: &TunnelRow) -> String {
-    let status = t.status.as_deref().unwrap_or("not checked yet");
-    let plural = if t.connections == 1 { "" } else { "s" };
-    format!("Tunnel {status}, {} connection{plural}", t.connections)
 }
 
 fn value_error(message: impl Into<String>) -> ApiError {
@@ -154,7 +170,7 @@ async fn set_cloudflare_token(
         .save_token(value)
         .await
         .map_err(|err| refused(&err))?;
-    state.changed();
+    state.changed([Topic::Settings]);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -193,6 +209,6 @@ async fn delete_cloudflare_token(
         .disconnect()
         .await
         .map_err(ApiError::internal)?;
-    state.changed();
+    state.changed([Topic::Settings]);
     Ok(Json(CloudflareRemoved { left }))
 }

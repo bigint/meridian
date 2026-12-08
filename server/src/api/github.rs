@@ -12,6 +12,7 @@ use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::form::FieldErrors;
 use crate::githost::{AppKey, GitError, GitErrorKind};
 use crate::github::{self, app};
+use crate::live::Topic;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -98,7 +99,7 @@ async fn save_github_app(
     tx.commit().await?;
     github::use_app(&state.store, &state.vault, &state.git).await;
     tracing::info!(app = info.slug, "kept the GitHub App");
-    state.changed();
+    state.changed([Topic::Settings]);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -111,7 +112,7 @@ async fn delete_github_app(
     app::forget(&mut tx).await.map_err(ApiError::internal)?;
     tx.commit().await?;
     github::use_app(&state.store, &state.vault, &state.git).await;
-    state.changed();
+    state.changed([Topic::Settings]);
     Ok(StatusCode::NO_CONTENT)
 }
 

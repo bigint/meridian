@@ -34,7 +34,7 @@ pub(super) async fn update_service_draft(
     let draft = (changes(&svc.settings, &next) > 0).then_some(Stored(&next));
     set_draft(&mut tx, svc.id, draft).await?;
     tx.commit().await?;
-    state.changed();
+    state.changed(state.service_topics(svc.id));
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -50,7 +50,7 @@ pub(super) async fn discard_service_draft(
     set_draft(&mut tx, svc.id, None).await?;
     nodes::set_draft_nodes(&mut tx, svc.id, None).await?;
     tx.commit().await?;
-    state.changed();
+    state.changed(state.service_topics(svc.id));
     Ok(StatusCode::NO_CONTENT)
 }
 

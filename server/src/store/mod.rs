@@ -73,6 +73,27 @@ pub enum StoreError {
     Migrate(#[source] sqlx::migrate::MigrateError),
 }
 
+/// An advisory lock on its own connection, outside the pool.
+#[derive(Debug)]
+pub struct Held {
+    conn: sqlx::PgConnection,
+}
+
+impl Held {
+    /// Fails once the connection, and so the lock, is gone.
+    pub async fn check(&mut self) -> Result<(), sqlx::Error> {
+        sqlx::query("SELECT 1")
+            .execute(&mut self.conn)
+            .await
+            .map(drop)
+    }
+
+    pub async fn release(self) {
+        use sqlx::Connection as _;
+        let _ = self.conn.close().await;
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Store {
     read: PgPool,
@@ -115,6 +136,43 @@ impl Store {
     // Read-only: writes go through [`Store::write`].
     pub fn read(&self) -> &PgPool {
         &self.read
+    }
+
+    /// Held by one replica at a time until [`Held::release`]; a replica that dies lets go with its
+    /// connection.
+    pub async fn hold(&self, key: i64) -> Result<Held, sqlx::Error> {
+        let mut conn = self.write.acquire().await?.detach();
+        sqlx::query("SELECT pg_advisory_lock($1)")
+            .bind(key)
+            .execute(&mut conn)
+            .await?;
+        Ok(Held { conn })
+    }
+
+    /// Like [`Store::hold`], but `None` at once if another replica holds it.
+    pub async fn try_hold(&self, key: i64) -> Result<Option<Held>, sqlx::Error> {
+        let mut conn = self.write.acquire().await?.detach();
+        let held = sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_lock($1)")
+            .bind(key)
+            .fetch_one(&mut conn)
+            .await?;
+        Ok(held.then_some(Held { conn }))
+    }
+
+    /// A hint to every replica; needs no lock, and the read pool is read only.
+    pub async fn notify(&self, channel: &str, payload: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("SELECT pg_notify($1, $2)")
+            .bind(channel)
+            .bind(payload)
+            .execute(&self.write)
+            .await
+            .map(drop)
+    }
+
+    /// For the replicas' own notes (who is here, which agent lines each holds): no lock, since
+    /// nothing in the change feed reads them.
+    pub fn notes(&self) -> &PgPool {
+        &self.write
     }
 
     pub async fn write(&self) -> Result<Tx, sqlx::Error> {

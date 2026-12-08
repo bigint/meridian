@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import { chipClass } from "@/components/ui/chip";
-import { LivePill, type LiveTone } from "@/components/ui/live-pill";
+import { LiveNote, type LiveTone } from "@/components/ui/live-note";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { formatNumber } from "@/lib/text";
 import type { Filter } from "./model";
@@ -23,24 +23,22 @@ const LEVELS: [string, Filter["level"]][] = [
 
 type State = "rejected" | "connecting" | "live" | "waiting" | "unavailable";
 
-const STATUS: Record<State, string> = {
+const STATUS: Record<Exclude<State, "live">, string> = {
   rejected: "Stopped: reload the page to keep reading",
   connecting: "Connecting…",
-  live: "Live",
   waiting: "Waiting for new lines",
   unavailable: "Not streaming"
 };
 
-const TONE: Record<State, LiveTone> = {
+const TONE: Record<Exclude<State, "live">, LiveTone> = {
   rejected: "stopped",
   connecting: "quiet",
-  live: "live",
   waiting: "quiet",
   unavailable: "stopped"
 };
 
 // Ticks on its own so "live" turns "waiting" without redrawing the lines.
-const StatusPill = ({
+const LiveStatus = ({
   status,
   unavailable,
   heard
@@ -64,7 +62,8 @@ const StatusPill = ({
           : now != null && now - heard > WAITING_AFTER
             ? "waiting"
             : "live";
-  return <LivePill tone={TONE[state]}>{STATUS[state]}</LivePill>;
+  if (state === "live") return null;
+  return <LiveNote tone={TONE[state]}>{STATUS[state]}</LiveNote>;
 };
 
 export const Toolbar = ({
@@ -182,7 +181,7 @@ export const Toolbar = ({
           <Icon name="download" />
           Follow
         </button>
-        <StatusPill {...live} />
+        <LiveStatus {...live} />
       </span>
     </div>
   );

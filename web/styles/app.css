@@ -555,25 +555,6 @@
     }
   }
 
-  /* Exception: live — the pulse on a live dot (components/ui/live-pill.tsx).
-     A keyframe animation has no utilities. The live sparklines are the
-     chart kit's (see "Chart kit" at the end). */
-  [data-pulse]::after {
-    @variant motion-safe {
-      animation: live-pulse 2s ease-out infinite;
-    }
-  }
-  @keyframes live-pulse {
-    0% {
-      opacity: 0.6;
-      scale: 1;
-    }
-    100% {
-      opacity: 0;
-      scale: 2.75;
-    }
-  }
-
   /* Exception: logs — the log viewer (components/logs/). Utilities can't
      express:
      - the page's height, so the viewer fills what the top bar leaves;

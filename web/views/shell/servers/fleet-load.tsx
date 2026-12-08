@@ -62,7 +62,7 @@ export const FleetLoad = ({
         </span>
       </div>
       <HistoryState query={trend}>
-        <ChartGrid label="Fleet load charts">
+        <ChartGrid label="Fleet load charts" count={2}>
           <Chart
             title="CPU"
             value={

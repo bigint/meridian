@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Chart, type ChartSeries } from "@/components/charts/chart";
 import { RANGE_MS } from "@/components/charts/format";
+import { ChartGrid } from "@/components/charts/stat-tile";
 import { shortId } from "@/lib/uuid";
 import {
   type Deployment,
@@ -151,12 +152,9 @@ export const DeployTrends = ({
   active: Deployment | null;
 }) => {
   return (
-    <section
-      className="grid grid-cols-auto-md gap-4"
-      aria-label="Deploy trends"
-    >
+    <ChartGrid label="Deploy trends" count={2}>
       <DeploysChart deployments={deployments} />
       <DurationChart deployments={deployments} active={active} />
-    </section>
+    </ChartGrid>
   );
 };

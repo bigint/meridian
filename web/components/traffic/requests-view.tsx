@@ -5,7 +5,7 @@ import { historyCode } from "@/components/charts/history-state";
 import { countryOf } from "@/components/fleet";
 import { Section, SectionHeader, SectionTitle } from "@/components/page";
 import { Button } from "@/components/ui/button";
-import { LivePill, type LiveTone } from "@/components/ui/live-pill";
+import { LiveNote, type LiveTone } from "@/components/ui/live-note";
 import { ApiError, isStatus } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
 import type { TrafficView } from "@/lib/api/types";
@@ -69,15 +69,9 @@ const liveStatus = ({
 }) => {
   const tone: LiveTone = failed
     ? "stopped"
-    : paused != null || !view
+    : paused != null || !view || live === "connecting"
       ? "quiet"
-      : n === 0
-        ? "stopped"
-        : live === "connected"
-          ? "live"
-          : live === "connecting"
-            ? "quiet"
-            : "stopped";
+      : "stopped";
   const said = failed
     ? `Not streaming: ${error instanceof Error ? error.message : "Meridian couldn't start it"}`
     : !view
@@ -87,7 +81,7 @@ const liveStatus = ({
         : paused != null
           ? `Paused at ${clockSeconds(paused)} UTC`
           : live === "connected"
-            ? "Streaming"
+            ? null
             : live === "connecting"
               ? "Connecting…"
               : live === "rejected"
@@ -161,7 +155,7 @@ export const RequestsView = ({
     <Section aria-labelledby="traffic-requests">
       <SectionHeader>
         <SectionTitle id="traffic-requests">Requests</SectionTitle>
-        <LivePill tone={tone}>{said}</LivePill>
+        {said && <LiveNote tone={tone}>{said}</LiveNote>}
         {failed && onRetry && (
           <Button type="button" size="small" onClick={onRetry}>
             Try again

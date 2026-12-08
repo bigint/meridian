@@ -57,7 +57,7 @@ export const FleetCharts = ({
   const latency = useMemo(() => latencySeries(series), [series]);
 
   return (
-    <ChartGrid label="Fleet charts" pairs>
+    <ChartGrid label="Fleet charts" count={4}>
       <Chart
         title="Requests"
         value={`${formatValue(requests ? averagePerMinute(countOf(requests.points, series.step), windowOf(range, series)) : null, "req/min")} avg`}

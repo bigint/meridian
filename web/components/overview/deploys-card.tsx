@@ -5,7 +5,6 @@ import { PinnedImage } from "@/components/deployment/image";
 import { Link } from "@/components/link";
 import { median, took } from "@/components/service/deployment";
 import { CardHeader } from "@/components/ui/card";
-import { LivePill } from "@/components/ui/live-pill";
 import { StatusBadge } from "@/components/ui/status";
 import { Truncate } from "@/components/ui/text";
 import { cx } from "@/lib/cx";
@@ -192,22 +191,13 @@ export const DeploysCard = ({
   };
   const done = recent.filter((d) => !isBusy(d.status)).slice(0, 4);
   const w = week(recent, now);
-  const live = running.filter((d) => d.status !== "queued").length;
 
   return (
     <section
       className="min-w-0 rounded-card border border-line bg-canvas"
       aria-labelledby="deploying-now"
     >
-      <CardHeader
-        id="deploying-now"
-        title={
-          <>
-            Deploying now
-            {live > 0 && <LivePill tone="live">{live} running</LivePill>}
-          </>
-        }
-      >
+      <CardHeader id="deploying-now" title="Deploying now">
         <Legend
           items={[
             { label: "Queued", tone: "line" },

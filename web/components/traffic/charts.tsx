@@ -175,7 +175,7 @@ export const TrafficCharts = ({
   p95: number | null;
 }) => {
   return (
-    <ChartGrid label="Traffic charts">
+    <ChartGrid label="Traffic charts" count={4}>
       <HistoryState query={status}>
         {(data) => <StatusChart data={data} range={range} />}
       </HistoryState>

@@ -94,7 +94,7 @@ export const ProjectMetrics = () => {
           </HistoryState>
 
           {historyCode(summary.error) === null && (
-            <ChartGrid label="Project charts">
+            <ChartGrid label="Project charts" count={CHARTS.length}>
               <HistoryState query={series}>
                 {(data) => (
                   <>

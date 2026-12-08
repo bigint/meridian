@@ -8,6 +8,7 @@ import {
   lineOf,
   statusSeries
 } from "@/components/charts/history";
+import { ChartGrid } from "@/components/charts/stat-tile";
 import { byReplica, counts, marks } from "./metric-series";
 
 // focus is undefined for the summed view, null in the replica view with none picked.
@@ -52,7 +53,7 @@ export const MetricCharts = ({
   const requestsIdle = useMemo(() => counts(data), [data]);
 
   return (
-    <div className="grid grid-cols-charts gap-4">
+    <ChartGrid label="Service charts" count={6}>
       {many && each ? (
         <>
           <Chart
@@ -130,6 +131,6 @@ export const MetricCharts = ({
         suffix=" p95"
         {...common}
       />
-    </div>
+    </ChartGrid>
   );
 };

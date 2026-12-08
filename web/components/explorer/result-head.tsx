@@ -1,6 +1,5 @@
 import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
-import { LivePill } from "@/components/ui/live-pill";
 import { pluralize } from "@/lib/text";
 import { useCopy } from "@/lib/use-copy";
 import { LIVE_EVERY } from "./use-live";
@@ -46,9 +45,9 @@ export const ResultHead = ({
       </span>
       <span className="inline-flex items-center gap-2">
         {following && (
-          <LivePill tone="live">
-            Live · read again every {LIVE_EVERY / 1000} s
-          </LivePill>
+          <span className="text-xs text-ink-muted">
+            Read again every {LIVE_EVERY / 1000} s
+          </span>
         )}
         <Button
           type="button"

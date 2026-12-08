@@ -4,7 +4,7 @@ import { Meter } from "@/components/charts/meter";
 import { Sparkline } from "@/components/charts/sparkline";
 import { Icon, type IconName } from "@/components/icon";
 import { Section, SectionHeader, SectionTitle } from "@/components/page";
-import { LivePill, type LiveTone } from "@/components/ui/live-pill";
+import { LiveNote } from "@/components/ui/live-note";
 import { SplitMain } from "@/components/ui/split";
 import { cx } from "@/lib/cx";
 import {
@@ -27,12 +27,6 @@ const TILES: [MetricName, string, IconName][] = [
   ["load", "Load", "load"],
   ["disk", "Disk", "disk"]
 ];
-
-const TONE: Record<ReturnType<typeof status>, LiveTone> = {
-  connecting: "quiet",
-  live: "live",
-  paused: "stopped"
-};
 
 const LEVEL: Record<string, string> = {
   none: "text-ink",
@@ -102,10 +96,14 @@ export const LiveServer = ({
   return (
     <SplitMain data-live={state}>
       <Section aria-labelledby="section-host-live" className="@container">
-        {/* By the title, not right-aligned, so the pill doesn't jump as its words change. */}
+        {/* By the title, not right-aligned, so the note doesn't jump as its words change. */}
         <SectionHeader align="start">
           <SectionTitle id="section-host-live">Host</SectionTitle>
-          <LivePill tone={TONE[state]}>{STATUS[state]}</LivePill>
+          {state !== "live" && (
+            <LiveNote tone={state === "paused" ? "stopped" : "quiet"}>
+              {STATUS[state]}
+            </LiveNote>
+          )}
         </SectionHeader>
         <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
           {TILES.map(([metric, label, icon]) => {

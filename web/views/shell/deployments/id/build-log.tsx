@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 import type { Deployment } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
-import { LivePill } from "@/components/ui/live-pill";
+import { LiveNote } from "@/components/ui/live-note";
 import { Rows, useVirtualRows } from "@/components/ui/virtual";
 import { queries } from "@/lib/api/queries";
 import { pluralize } from "@/lib/text";
@@ -157,15 +157,11 @@ const LiveLog = ({
   useEffect(() => onText(text), [text, onText]);
   return (
     <div className="flex flex-col gap-2">
-      <div>
-        {status === "connected" ? (
-          <LivePill tone="live">Live</LivePill>
-        ) : status === "rejected" ? (
-          <LivePill tone="stopped">Stopped: reload to try again</LivePill>
-        ) : (
-          <LivePill tone="quiet">Connecting…</LivePill>
-        )}
-      </div>
+      {status === "rejected" ? (
+        <LiveNote tone="stopped">Stopped: reload to try again</LiveNote>
+      ) : status !== "connected" ? (
+        <LiveNote tone="quiet">Connecting…</LiveNote>
+      ) : null}
       {trimmed && (
         <p className="text-xs text-ink-muted">
           The start of this log was let go: the page keeps its last 1 MB while

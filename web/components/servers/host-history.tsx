@@ -13,7 +13,7 @@ import {
 } from "@/components/charts/history";
 import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { Sparkline } from "@/components/charts/sparkline";
-import { StatGrid, StatTile } from "@/components/charts/stat-tile";
+import { ChartGrid, StatGrid, StatTile } from "@/components/charts/stat-tile";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { NoValue } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
@@ -140,7 +140,7 @@ const HostChartGrid = ({
     to: series.to
   };
   return (
-    <section className="grid grid-cols-auto-md gap-4" aria-label="Host charts">
+    <ChartGrid label="Host charts" count={6}>
       <Chart
         title="CPU"
         value={formatValue(h.cpuPercent, "percent")}
@@ -191,7 +191,7 @@ const HostChartGrid = ({
         from={series.from}
         to={series.to}
       />
-    </section>
+    </ChartGrid>
   );
 };
 

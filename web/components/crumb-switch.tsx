@@ -118,6 +118,16 @@ const ChoiceList = ({
     </div>
   );
 
+// Up and down move through the filter, the choices and New; Enter follows a link as usual.
+const moveFocus = (box: HTMLElement, event: KeyboardEvent) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const stops = [...box.querySelectorAll<HTMLElement>("input, a")];
+  const at = stops.indexOf(document.activeElement as HTMLElement);
+  stops[(at + step + stops.length) % stops.length]?.focus();
+};
+
 export const CrumbSwitch = ({
   of,
   anchor
@@ -147,6 +157,13 @@ export const CrumbSwitch = ({
 
   const wasOpen = useRef(false);
   const { ref: box } = menu;
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const key = (event: KeyboardEvent) => moveFocus(el, event);
+    el.addEventListener("keydown", key);
+    return () => el.removeEventListener("keydown", key);
+  }, [box]);
   useEffect(() => {
     if (menu.open) {
       wasOpen.current = true;

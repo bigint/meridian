@@ -8,7 +8,6 @@ import {
   wentLive
 } from "@/components/service/deployment";
 import { Card, CardHeader } from "@/components/ui/card";
-import { IconButton } from "@/components/ui/icon-button";
 import type { ServiceDetail } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import {
@@ -18,9 +17,7 @@ import {
   shortDate,
   timeAgoInWords
 } from "@/lib/time";
-import { useCopy } from "@/lib/use-copy";
 import { shortId } from "@/lib/uuid";
-import { PinnedImage } from "./image";
 
 type Service = ServiceDetail;
 
@@ -221,18 +218,6 @@ export const Progress = ({
   );
 };
 
-const CopyImage = ({ image }: { image: string }) => {
-  const { copied, copy } = useCopy();
-  return (
-    <IconButton
-      icon={copied ? "copied" : "copy"}
-      label={copied ? "Copied" : "Copy image"}
-      dense
-      onClick={() => void copy(image)}
-    />
-  );
-};
-
 export const SourceCard = ({
   d,
   service,
@@ -293,14 +278,6 @@ export const SourceCard = ({
       )
     ]);
   }
-  if (d.image)
-    rows.push([
-      "Image",
-      <span key="image" className="-my-1 flex min-w-0 items-center gap-1">
-        <PinnedImage image={d.image} className="text-xs" />
-        <CopyImage image={d.image} />
-      </span>
-    ]);
   rows.push(["Made", utcDay(d.created_at)]);
   if (before)
     rows.push([

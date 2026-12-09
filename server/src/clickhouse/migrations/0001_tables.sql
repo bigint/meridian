@@ -3,6 +3,9 @@
 -- floats as Gorilla and their integers as T64, text ZSTD; each then ZSTD.
 -- Search: each searched column has an n-gram bloom filter on its lowercased
 -- text, which MQL's `lowerUTF8(col) LIKE '%word%'` uses to skip granules.
+-- Retention: each day is its own partition, so a day goes whole once all of
+-- it is past the TTL, instead of its parts being rewritten as its rows
+-- expire (ttl_only_drop_parts).
 
 CREATE TABLE IF NOT EXISTS host_metrics
 (
@@ -22,7 +25,7 @@ ENGINE = MergeTree
 PARTITION BY toDate(ts)
 ORDER BY (server_id, ts)
 TTL toDateTime(ts) + INTERVAL 7 DAY
-SETTINGS non_replicated_deduplication_window = 1000;
+SETTINGS non_replicated_deduplication_window = 1000, ttl_only_drop_parts = 1;
 
 CREATE TABLE IF NOT EXISTS container_metrics
 (
@@ -45,7 +48,7 @@ ENGINE = MergeTree
 PARTITION BY toDate(ts)
 ORDER BY (project_id, service_id, ts)
 TTL toDateTime(ts) + INTERVAL 7 DAY
-SETTINGS non_replicated_deduplication_window = 1000;
+SETTINGS non_replicated_deduplication_window = 1000, ttl_only_drop_parts = 1;
 
 CREATE TABLE IF NOT EXISTS logs
 (
@@ -65,7 +68,7 @@ ENGINE = MergeTree
 PARTITION BY toDate(ts)
 ORDER BY (project_id, service_id, ts)
 TTL toDateTime(ts) + INTERVAL 14 DAY
-SETTINGS non_replicated_deduplication_window = 1000;
+SETTINGS non_replicated_deduplication_window = 1000, ttl_only_drop_parts = 1;
 
 CREATE TABLE IF NOT EXISTS http
 (
@@ -88,13 +91,14 @@ CREATE TABLE IF NOT EXISTS http
     user_agent String CODEC(ZSTD(3)),
     proto String CODEC(ZSTD(3)),
     cf_ray String CODEC(ZSTD(3)),
+    trace String CODEC(ZSTD(3)),
     INDEX path_ngrams lowerUTF8(path) TYPE ngrambf_v1(3, 32768, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toDate(ts)
 ORDER BY (project_id, service_id, ts)
 TTL toDateTime(ts) + INTERVAL 14 DAY
-SETTINGS non_replicated_deduplication_window = 1000;
+SETTINGS non_replicated_deduplication_window = 1000, ttl_only_drop_parts = 1;
 
 CREATE TABLE IF NOT EXISTS host_metrics_1m
 (
@@ -119,7 +123,7 @@ ENGINE = AggregatingMergeTree
 PARTITION BY toDate(ts)
 ORDER BY (server_id, ts)
 TTL toDateTime(ts) + INTERVAL 90 DAY
-SETTINGS non_replicated_deduplication_window = 1000;
+SETTINGS non_replicated_deduplication_window = 1000, ttl_only_drop_parts = 1;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS host_metrics_1m_mv TO host_metrics_1m AS
 SELECT
@@ -169,7 +173,7 @@ ENGINE = AggregatingMergeTree
 PARTITION BY toDate(ts)
 ORDER BY (project_id, service_id, ts, server_id, deployment_id, replica)
 TTL toDateTime(ts) + INTERVAL 90 DAY
-SETTINGS non_replicated_deduplication_window = 1000;
+SETTINGS non_replicated_deduplication_window = 1000, ttl_only_drop_parts = 1;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS container_metrics_1m_mv TO container_metrics_1m AS
 SELECT
@@ -214,7 +218,7 @@ ENGINE = AggregatingMergeTree
 PARTITION BY toDate(ts)
 ORDER BY (project_id, service_id, ts, server_id, deployment_id)
 TTL toDateTime(ts) + INTERVAL 90 DAY
-SETTINGS non_replicated_deduplication_window = 1000;
+SETTINGS non_replicated_deduplication_window = 1000, ttl_only_drop_parts = 1;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS http_1m_mv TO http_1m AS
 SELECT
@@ -231,3 +235,37 @@ SELECT
     quantilesState(0.5, 0.95, 0.99)(duration_us) AS duration_us_q
 FROM http
 GROUP BY ts, server_id, project_id, service_id, deployment_id;
+
+-- Requests a minute by status and country: the status chart and the top
+-- lists read it for ranges the raw requests are too many for.
+CREATE TABLE IF NOT EXISTS http_split_1m
+(
+    ts DateTime CODEC(DoubleDelta, ZSTD(1)),
+    server_id UUID,
+    project_id UUID,
+    service_id UUID,
+    status UInt16,
+    country LowCardinality(String),
+    requests SimpleAggregateFunction(sum, UInt64),
+    tx_bytes SimpleAggregateFunction(sum, UInt64),
+    duration_us_q AggregateFunction(quantiles(0.5, 0.95, 0.99), UInt64)
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toDate(ts)
+ORDER BY (project_id, service_id, ts, server_id, status, country)
+TTL toDateTime(ts) + INTERVAL 90 DAY
+SETTINGS non_replicated_deduplication_window = 1000, ttl_only_drop_parts = 1;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS http_split_1m_mv TO http_split_1m AS
+SELECT
+    toStartOfMinute(toDateTime(ts)) AS ts,
+    server_id,
+    project_id,
+    service_id,
+    status,
+    country,
+    count() AS requests,
+    sum(tx_bytes) AS tx_bytes,
+    quantilesState(0.5, 0.95, 0.99)(duration_us) AS duration_us_q
+FROM http
+GROUP BY ts, server_id, project_id, service_id, status, country;

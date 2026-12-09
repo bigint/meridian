@@ -9,9 +9,7 @@ import { PageHeader, TimeAgo } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status";
-import { NoValue } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
-import type { Deployment } from "@/lib/api/types";
 import { useIdParam } from "@/lib/navigation";
 import type { Look } from "@/lib/states";
 import { formatNumber, sentenceCase } from "@/lib/text";
@@ -39,22 +37,6 @@ const containerLook = (state: string | null): Look => {
   );
 };
 
-// For containers from before Meridian recorded it: the one with its image, else the newest before it started.
-const guessBuilder = (
-  deployments: Deployment[] | undefined,
-  info: { image: string | null; started_at: string | null } | undefined
-): Deployment | "unclear" | null => {
-  if (!deployments || !info?.image) return null;
-  const same = deployments.filter((d) => d.image === info.image);
-  if (same.length <= 1) return same[0] ?? null;
-  const started = info.started_at ? Date.parse(info.started_at) : Number.NaN;
-  if (Number.isNaN(started)) return "unclear";
-  const before = same
-    .filter((d) => Date.parse(d.created_at) <= started)
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  return before[0] ?? "unclear";
-};
-
 export const PlacementLogsView = () => {
   const id = useIdParam();
   const read = useQuery(queries.placementLogs(id));
@@ -66,10 +48,6 @@ export const PlacementLogsView = () => {
   const serviceId = p?.service?.id;
   const service = useQuery({
     ...queries.service(serviceId ?? ""),
-    enabled: serviceId != null
-  });
-  const list = useQuery({
-    ...queries.deployments(serviceId ?? ""),
     enabled: serviceId != null
   });
   // A container's name embeds its service's and deployment's ids.
@@ -90,10 +68,8 @@ export const PlacementLogsView = () => {
     );
   }
   const info = server.data?.placements.find((x) => x.id === p.id);
-  const deploymentId = p.deployment_id ?? info?.deployment_id ?? null;
-  const guess =
-    deploymentId == null ? guessBuilder(list.data?.deployments, info) : null;
-  const state = p.state ?? info?.state ?? null;
+  const deploymentId = p.deployment_id;
+  const state = p.state;
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
@@ -115,31 +91,13 @@ export const PlacementLogsView = () => {
               <span>
                 <Link href={`/services/${p.service.id}`}>{p.service.name}</Link>
                 {service.data && <> in {service.data.project.name}</>}
-                {deploymentId != null ? (
+                {deploymentId != null && (
                   <>
                     {" · "}
                     <Link href={`/deployments/${deploymentId}`}>
                       deployment #{shortId(deploymentId)}
                     </Link>
                   </>
-                ) : guess === "unclear" ? (
-                  <span
-                    data-tooltip="Several deployments built this image"
-                    // biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reads the tooltip
-                    tabIndex={0}
-                  >
-                    {" · "}built by deployment <NoValue label="unclear" />
-                  </span>
-                ) : (
-                  guess && (
-                    <span data-tooltip="This container's placement doesn't name its deployment: this one built the same image">
-                      {" · "}built by{" "}
-                      <Link href={`/deployments/${guess.id}`}>
-                        deployment #{shortId(guess.id)}
-                      </Link>{" "}
-                      (matched by image)
-                    </span>
-                  )
                 )}
               </span>
             )}

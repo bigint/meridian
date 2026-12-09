@@ -17,33 +17,11 @@ struct Migration {
     sql: &'static str,
 }
 
-const MIGRATIONS: [Migration; 5] = [
-    Migration {
-        version: 1,
-        name: "0001_tables.sql",
-        sql: include_str!("migrations/0001_tables.sql"),
-    },
-    Migration {
-        version: 2,
-        name: "0002_http_trace.sql",
-        sql: include_str!("migrations/0002_http_trace.sql"),
-    },
-    Migration {
-        version: 3,
-        name: "0003_drop_build_logs.sql",
-        sql: include_str!("migrations/0003_drop_build_logs.sql"),
-    },
-    Migration {
-        version: 4,
-        name: "0004_http_split.sql",
-        sql: include_str!("migrations/0004_http_split.sql"),
-    },
-    Migration {
-        version: 5,
-        name: "0005_ttl_only_drop_parts.sql",
-        sql: include_str!("migrations/0005_ttl_only_drop_parts.sql"),
-    },
-];
+const MIGRATIONS: [Migration; 1] = [Migration {
+    version: 1,
+    name: "0001_tables.sql",
+    sql: include_str!("migrations/0001_tables.sql"),
+}];
 
 const RAW_METRICS_DAYS: i64 = 7;
 

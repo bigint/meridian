@@ -172,7 +172,7 @@ async fn ensure_chain(chain: &Chain, shutdown: &CancellationToken) -> Result<(),
     } = *chain;
     new_chain(table, name, shutdown).await?;
     if !holds_just(chain, shutdown).await? {
-        // Emptying first also drops rules an older meridian-node added.
+        // Emptied first, so rules it held before go.
         iptables(&["-t", table, "-F", name], shutdown).await?;
         for rule in rules {
             let rule: Vec<&str> = rule.iter().map(String::as_str).collect();

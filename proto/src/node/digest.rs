@@ -23,11 +23,9 @@ impl Desired {
 
         let mut input = Vec::with_capacity(256);
         push_line(&mut input, &["server", &self.server.to_string()]);
-        // An empty subnet line for none keeps the revisions nodes hold.
-        push_line(
-            &mut input,
-            &["subnet", self.subnet.as_deref().unwrap_or("")],
-        );
+        if let Some(subnet) = &self.subnet {
+            push_line(&mut input, &["subnet", subnet]);
+        }
         if let Some(tunnel) = &self.tunnel {
             push_line(
                 &mut input,
@@ -52,10 +50,10 @@ impl Desired {
             }
         }
         for server in &self.servers {
-            push_line(&mut input, &["server", &server.to_string()]);
+            push_line(&mut input, &["private_address", &server.to_string()]);
         }
         for subnet in &self.subnets {
-            push_line(&mut input, &["subnet", subnet]);
+            push_line(&mut input, &["node_subnet", subnet]);
         }
         for unit in units {
             push_line(&mut input, &["unit", &unit.key, &unit.fingerprint]);

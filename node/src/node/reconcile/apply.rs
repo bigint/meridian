@@ -107,21 +107,12 @@ impl Node {
         }
     }
 
-    // A unit whose app isn't a service's is only forgotten: its containers are someone else's.
     pub(super) async fn remove(
         &mut self,
         key: &str,
         mut record: UnitRecord,
     ) -> Result<(), PassError> {
-        let removed = if record
-            .app
-            .starts_with(meridian_proto::container::APP_PREFIX)
-        {
-            deploy::remove(&self.engine, self.proxy(), &record.app).await
-        } else {
-            tracing::info!(unit = %key, "not a service's (app {:?}); forgotten, left running", record.app);
-            Ok(())
-        };
+        let removed = deploy::remove(&self.engine, self.proxy(), &record.app).await;
         self.check_cancelled()?;
         match removed {
             Ok(()) => {

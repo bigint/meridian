@@ -1,6 +1,9 @@
 mod create;
 mod inspect;
 mod run;
+mod swap;
+
+pub use self::swap::Swap;
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};

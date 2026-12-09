@@ -3,7 +3,7 @@ import { DeploymentStatus } from "@/components/deployment-status";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { PageHeader } from "@/components/page";
-import { type Deployment, shownStatus } from "@/components/service/deployment";
+import type { Deployment } from "@/components/service/deployment";
 import { NodeLinks } from "@/components/service/node-links";
 import { Button } from "@/components/ui/button";
 import { NoValue } from "@/components/ui/text";
@@ -40,9 +40,8 @@ export const ServiceHeader = ({
   service: Service;
   deployments: Deployment[];
 }) => {
-  const activeId = service.active?.id ?? null;
   const newest = deployments[0];
-  const status = newest ? shownStatus(newest, activeId) : null;
+  const status = newest?.status ?? null;
   const again = useAction({
     run: () => redeploy(service.id),
     done: (deployment) => ({ to: `/deployments/${deployment.id}` }),

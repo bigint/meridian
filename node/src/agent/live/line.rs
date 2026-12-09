@@ -1,48 +1,30 @@
-use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::{SinkExt as _, StreamExt as _};
+use futures_util::StreamExt as _;
 use meridian_proto::agent::line::{Hello, LINE_PATH, LINE_PROTOCOL, ServerMessage};
-use meridian_proto::duration::format_duration;
-use meridian_proto::runtime::report;
-use meridian_proto::tls::{self, TlsError};
-use tokio::net::TcpStream;
+use meridian_proto::tls::TlsError;
 use tokio::sync::{mpsc, watch};
-use tokio::time::{Instant, sleep, sleep_until, timeout};
-use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
-use tokio_tungstenite::tungstenite::http::header::{
-    AUTHORIZATION, HeaderValue, SEC_WEBSOCKET_PROTOCOL, USER_AGENT,
-};
-use tokio_tungstenite::tungstenite::http::{Request, StatusCode};
-use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
-use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
-use tokio_tungstenite::tungstenite::{self, Message};
-use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
+use tokio::time::{Instant, sleep, sleep_until};
 use tokio_util::sync::CancellationToken;
 
 use super::outbox::Outbox;
 use crate::agent::config::Config;
 use crate::agent::containers::is_container_id;
-use crate::backoff::{MAX_BACKOFF, doubled, jittered, unit};
 use crate::meridian;
-use crate::node::user_agent;
+use crate::ws::{self, Backoff, Dialer, Socket, WsError};
 
 /// Meridian pings every 3 s, so this much silence means the line is dead.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(15);
-const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
-const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const BACKOFF_BASE: Duration = Duration::from_secs(5);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
 const MAX_INBOUND: usize = 1 << 20;
-pub const MAX_BACKLOG: u32 = 1000;
+const MAX_BACKLOG: u32 = 1000;
 
 /// Past this, leases are dropped; the next renewal does the job.
 const WATCHES_WAITING: usize = 8;
 const TAILS_WAITING: usize = 32;
 const FRAMES_WAITING: usize = 64;
-
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 #[derive(Debug)]
 pub struct TailRequest {
@@ -53,14 +35,8 @@ pub struct TailRequest {
 
 #[derive(Debug, thiserror::Error)]
 pub enum LineError {
-    #[error("dial")]
-    Dial(#[source] tungstenite::Error),
-    #[error("dial: no answer within {}s", DIAL_TIMEOUT.as_secs())]
-    DialTimeout,
-    #[error("websocket upgrade refused: HTTP {0}")]
-    Upgrade(StatusCode),
-    #[error("dial: server chose subprotocol {0:?}, want {LINE_PROTOCOL:?}")]
-    Subprotocol(String),
+    #[error(transparent)]
+    Ws(#[from] WsError),
     #[error("refused by Meridian: {0}")]
     Refused(&'static str),
     #[error("meridian doesn't know this server yet")]
@@ -69,35 +45,21 @@ pub enum LineError {
     ConfirmTimeout,
     #[error("no frame from the server before the read timeout")]
     ReadTimeout,
-    #[error("a write didn't finish within {}s", WRITE_TIMEOUT.as_secs())]
-    WriteTimeout,
-    #[error("server closed the websocket: {code} {reason}")]
-    Closed { code: u16, reason: String },
-    #[error("the connection closed")]
-    Eof,
-    #[error("websocket")]
-    Socket(#[source] tungstenite::Error),
-    #[error("shutting down")]
-    Shutdown,
 }
 
 impl LineError {
     fn refused(&self) -> bool {
         match self {
             Self::Refused(_) => true,
-            Self::Upgrade(status) => {
-                matches!(*status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
-            }
+            Self::Ws(err) => err.refused(),
             _ => false,
         }
     }
 }
 
 pub struct Line {
-    endpoint: String,
-    token: String,
+    dialer: Dialer,
     hello: String,
-    connector: Connector,
     ready: watch::Sender<bool>,
     frames: mpsc::Receiver<String>,
     watches: mpsc::Sender<u32>,
@@ -112,8 +74,6 @@ pub struct Leases {
 
 impl Line {
     pub fn new(config: &Config, server: &meridian::Config) -> Result<(Self, Leases), TlsError> {
-        let connector = Connector::Rustls(Arc::new(tls::client_config()?));
-        let base = server.url.as_str().trim_end_matches('/');
         // Strings only: it always serializes.
         let hello = serde_json::to_string(&Hello {
             machine_id: config.machine_id.clone(),
@@ -124,10 +84,8 @@ impl Line {
         let (watches, watches_rx) = mpsc::channel(WATCHES_WAITING);
         let (tails, tails_rx) = mpsc::channel(TAILS_WAITING);
         let line = Self {
-            endpoint: format!("ws{}{LINE_PATH}", base.trim_start_matches("http")),
-            token: server.token.clone(),
+            dialer: Dialer::new(server, LINE_PATH, LINE_PROTOCOL, MAX_INBOUND)?,
             hello,
-            connector,
             ready,
             frames,
             watches,
@@ -142,7 +100,7 @@ impl Line {
     }
 
     pub async fn run(mut self, shutdown: CancellationToken) {
-        let mut failures = 0u32;
+        let mut backoff = Backoff::new("live line", "agent", BACKOFF_BASE, BACKOFF_MAX);
         while !shutdown.is_cancelled() {
             let mut confirmed = false;
             let err = self.session(&shutdown, &mut confirmed).await;
@@ -150,29 +108,8 @@ impl Line {
             if shutdown.is_cancelled() {
                 return;
             }
-            let delay = if err.refused() {
-                failures = 0;
-                let delay = jittered(MAX_BACKOFF, unit());
-                tracing::error!(
-                    error = report(&err),
-                    retry_in = format_duration(Duration::from_secs(delay.as_secs())),
-                    "meridian refused the live line; is the agent token valid?"
-                );
-                delay
-            } else {
-                // A session that got as far as ready resets the backoff.
-                if confirmed {
-                    failures = 0;
-                }
-                failures = failures.saturating_add(1);
-                let delay = jittered(doubled(BACKOFF_BASE, BACKOFF_MAX, failures - 1), unit());
-                tracing::warn!(
-                    error = report(&err),
-                    retry_in = format_duration(round_to_millis(delay)),
-                    "live line down"
-                );
-                delay
-            };
+            // A session that got as far as ready resets the backoff.
+            let delay = backoff.after(&err, err.refused(), confirmed);
             self.pause(&shutdown, delay).await;
         }
     }
@@ -191,65 +128,15 @@ impl Line {
 
     async fn session(&mut self, shutdown: &CancellationToken, confirmed: &mut bool) -> LineError {
         let mut socket = tokio::select! {
-            () = shutdown.cancelled() => return LineError::Shutdown,
-            socket = self.dial() => match socket {
+            () = shutdown.cancelled() => return WsError::Shutdown.into(),
+            socket = self.dialer.dial() => match socket {
                 Ok(socket) => socket,
-                Err(err) => return err,
+                Err(err) => return err.into(),
             },
         };
         let err = self.serve(&mut socket, shutdown, confirmed).await;
-        // Say goodbye, but never wait long for it.
-        let goodbye = socket.close(Some(tungstenite::protocol::CloseFrame {
-            code: CloseCode::Normal,
-            reason: "".into(),
-        }));
-        let _ = timeout(Duration::from_secs(1), goodbye).await;
+        ws::close(socket).await;
         err
-    }
-
-    async fn dial(&self) -> Result<Socket, LineError> {
-        let request = self.request().map_err(LineError::Dial)?;
-        let config = WebSocketConfig::default()
-            .max_message_size(Some(MAX_INBOUND))
-            .max_frame_size(Some(MAX_INBOUND));
-        let connect = tokio_tungstenite::connect_async_tls_with_config(
-            request,
-            Some(config),
-            true,
-            Some(self.connector.clone()),
-        );
-        let (socket, response) = match timeout(DIAL_TIMEOUT, connect).await {
-            Err(_) => return Err(LineError::DialTimeout),
-            Ok(Err(tungstenite::Error::Http(response))) => {
-                return Err(LineError::Upgrade(response.status()));
-            }
-            Ok(Err(err)) => return Err(LineError::Dial(err)),
-            Ok(Ok(connected)) => connected,
-        };
-        let chosen = response
-            .headers()
-            .get(SEC_WEBSOCKET_PROTOCOL)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default();
-        if chosen != LINE_PROTOCOL {
-            return Err(LineError::Subprotocol(chosen.to_owned()));
-        }
-        Ok(socket)
-    }
-
-    fn request(&self) -> Result<Request<()>, tungstenite::Error> {
-        let mut request = self.endpoint.as_str().into_client_request()?;
-        let headers = request.headers_mut();
-        let value = |text: &str| {
-            HeaderValue::from_str(text).map_err(|err| tungstenite::Error::HttpFormat(err.into()))
-        };
-        headers.insert(AUTHORIZATION, value(&format!("Bearer {}", self.token))?);
-        headers.insert(USER_AGENT, value(&user_agent())?);
-        headers.insert(
-            SEC_WEBSOCKET_PROTOCOL,
-            HeaderValue::from_static(LINE_PROTOCOL),
-        );
-        Ok(request)
     }
 
     async fn serve(
@@ -258,39 +145,29 @@ impl Line {
         shutdown: &CancellationToken,
         confirmed: &mut bool,
     ) -> LineError {
-        if let Err(err) = write(socket, self.hello.clone()).await {
-            return err;
+        if let Err(err) = ws::send(socket, self.hello.clone()).await {
+            return err.into();
         }
         let confirm_by = Instant::now() + CONFIRM_TIMEOUT;
         let mut silent_until = Instant::now() + READ_TIMEOUT;
         loop {
             tokio::select! {
-                () = shutdown.cancelled() => return LineError::Shutdown,
+                () = shutdown.cancelled() => return WsError::Shutdown.into(),
                 () = sleep_until(confirm_by), if !*confirmed => return LineError::ConfirmTimeout,
                 () = sleep_until(silent_until) => return LineError::ReadTimeout,
                 Some(frame) = self.frames.recv() => {
                     // Frames from before this session was ready are stale.
-                    if *confirmed && let Err(err) = write(socket, frame).await {
-                        return err;
+                    if *confirmed && let Err(err) = ws::send(socket, frame).await {
+                        return err.into();
                     }
                 }
                 message = socket.next() => {
                     // Any message, pings included, shows Meridian is alive.
                     silent_until = Instant::now() + READ_TIMEOUT;
-                    let text = match message {
-                        None => return LineError::Eof,
-                        Some(Err(err)) => return LineError::Socket(err),
-                        Some(Ok(Message::Close(frame))) => {
-                            let (code, reason) = frame.map_or((1000, String::new()), |frame| {
-                                (u16::from(frame.code), frame.reason.to_string())
-                            });
-                            return LineError::Closed { code, reason };
-                        }
-                        Some(Ok(Message::Text(text))) => text.to_string(),
-                        Some(Ok(Message::Binary(bytes))) => {
-                            String::from_utf8_lossy(&bytes).into_owned()
-                        }
-                        Some(Ok(_)) => continue,
+                    let text = match ws::text(message) {
+                        Err(err) => return err.into(),
+                        Ok(None) => continue,
+                        Ok(Some(text)) => text,
                     };
                     if let Err(err) = self.handle(&text, confirmed) {
                         return err;
@@ -339,16 +216,4 @@ impl Line {
         }
         Ok(())
     }
-}
-
-async fn write(socket: &mut Socket, text: String) -> Result<(), LineError> {
-    match timeout(WRITE_TIMEOUT, socket.send(Message::text(text))).await {
-        Err(_) => Err(LineError::WriteTimeout),
-        Ok(Err(err)) => Err(LineError::Socket(err)),
-        Ok(Ok(())) => Ok(()),
-    }
-}
-
-fn round_to_millis(delay: Duration) -> Duration {
-    Duration::from_millis(u64::try_from(delay.as_millis()).unwrap_or(u64::MAX))
 }

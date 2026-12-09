@@ -5,11 +5,14 @@ use meridian_proto::sha256_hex;
 use tokio_util::sync::CancellationToken;
 
 use super::{DIR, DnsError, INSTANCE_ENV, ready_path};
-use crate::node::docker::{Engine, Limits, Restart, Spec, State};
+use crate::node::docker::{Engine, Limits, Restart, Spec, State, Swap};
 
 pub const NAME: &str = "meridian-dns";
-const NEXT_NAME: &str = "meridian-dns-next";
-const OLD_NAME: &str = "meridian-dns-old";
+const SWAP: Swap = Swap {
+    name: NAME,
+    next: "meridian-dns-next",
+    old: "meridian-dns-old",
+};
 const HASH_LABEL: &str = "meridian.dns.hash";
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) const READY_TIMEOUT: Duration = Duration::from_secs(15);
@@ -20,7 +23,7 @@ pub(super) async fn keep(
     image: &str,
     shutdown: &CancellationToken,
 ) -> Result<(), DnsError> {
-    recover(engine).await?;
+    engine.recover(SWAP).await?;
     match engine.inspect(NAME).await? {
         Some(running) if running.state == State::Running => Ok(()),
         Some(stopped) => {
@@ -37,7 +40,7 @@ pub(super) async fn upgrade(
     image: &str,
     shutdown: &CancellationToken,
 ) -> Result<(), DnsError> {
-    recover(engine).await?;
+    engine.recover(SWAP).await?;
     let Some(old) = engine.inspect(NAME).await? else {
         return Ok(());
     };
@@ -52,40 +55,21 @@ pub(super) async fn upgrade(
         engine.remove(&old.id).await?;
         return create(engine, NAME, image, shutdown).await;
     }
-    if let Err(err) = create(engine, NEXT_NAME, image, shutdown).await {
-        engine.remove(NEXT_NAME).await?;
+    if let Err(err) = create(engine, SWAP.next, image, shutdown).await {
+        engine.remove(SWAP.next).await?;
         return Err(err);
     }
-    engine.rename(&old.id, OLD_NAME).await?;
-    engine.rename(NEXT_NAME, NAME).await?;
-    engine.stop(&old.id, STOP_TIMEOUT).await?;
-    engine.remove(&old.id).await?;
-    tracing::info!("the new {NAME} took over");
-    Ok(())
+    Ok(engine.take_over(SWAP, &old.id, STOP_TIMEOUT).await?)
 }
 
 pub(super) async fn remove(engine: &Engine) -> Result<bool, DnsError> {
-    recover(engine).await?;
+    engine.recover(SWAP).await?;
     let Some(container) = engine.inspect(NAME).await? else {
         return Ok(false);
     };
     engine.stop(&container.id, STOP_TIMEOUT).await?;
     engine.remove(&container.id).await?;
     Ok(true)
-}
-
-async fn recover(engine: &Engine) -> Result<(), DnsError> {
-    if let Some(next) = engine.inspect(NEXT_NAME).await? {
-        if engine.inspect(NAME).await?.is_some() {
-            engine.remove(&next.id).await?;
-        } else {
-            engine.rename(&next.id, NAME).await?;
-        }
-    }
-    if let Some(old) = engine.inspect(OLD_NAME).await? {
-        engine.remove(&old.id).await?;
-    }
-    Ok(())
 }
 
 async fn create(

@@ -75,7 +75,7 @@ pub async fn join(
     if used.rows_affected() == 0 {
         return Err(JoinError::Gone);
     }
-    let (agent, agent_token) = agents::create(&mut *tx, host, now).await?;
+    let (agent, agent_token) = agents::create(&mut *tx, now).await?;
     sqlx::query("UPDATE agent_tokens SET server_id = $1, updated_at = $2 WHERE id = $3")
         .bind(id)
         .bind(now)
@@ -136,7 +136,7 @@ async fn others(tx: &mut Tx, except: Option<Uuid>) -> Result<Vec<Other>, sqlx::E
 }
 
 /// Once there are two builders or nodes, each needs a private address. A server `joining` waits
-/// for every other to have one; one already joined (upgrading from the mesh) sets its own first.
+/// for every other to have one; one already joined sets its own first.
 fn on_the_network(
     address: Option<Ipv4Addr>,
     serves: bool,

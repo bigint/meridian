@@ -11,8 +11,7 @@ import {
   canRollBack,
   type Deployment,
   duration,
-  kindWords,
-  shownStatus
+  kindWords
 } from "@/components/service/deployment";
 import { Button, buttonClass } from "@/components/ui/button";
 import { NoValue } from "@/components/ui/text";
@@ -61,7 +60,7 @@ export const DeploymentRow = ({
   longest: number;
   actions: RowActions;
 }) => {
-  const shown = shownStatus(d, activeId);
+  const shown = d.status;
   const actor = d.actor ?? "Meridian";
   return (
     <tr>

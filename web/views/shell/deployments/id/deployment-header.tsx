@@ -6,7 +6,6 @@ import {
   type Deployment,
   kindWords,
   median,
-  shownStatus,
   toLive,
   took
 } from "@/components/service/deployment";
@@ -26,13 +25,11 @@ export const DeploymentHeader = ({
   d,
   service,
   deployments,
-  activeId,
   children
 }: {
   d: Deployment;
   service: ServiceDetail;
   deployments: Deployment[];
-  activeId: string | null;
   children: React.ReactNode;
 }) => {
   const [subject = "", ...rest] = (d.commit_message ?? "").split("\n");
@@ -44,7 +41,7 @@ export const DeploymentHeader = ({
     <header className="flex flex-wrap items-start gap-x-6 gap-y-4">
       <div className="flex min-w-0 flex-1 basis-120 flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <DeploymentStatus status={shownStatus(d, activeId)} />
+          <DeploymentStatus status={d.status} />
           <Badge>{kindWords[d.kind]}</Badge>
           {subject && (
             <span className="font-mono text-xs text-ink-muted">

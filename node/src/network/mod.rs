@@ -7,7 +7,7 @@ use std::fmt;
 use std::net::Ipv4Addr;
 
 use std::time::Duration;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -69,14 +69,7 @@ impl Firewall {
     ) -> Result<bool, NetworkError> {
         firewall::ensure_rules(dns_bridge, isolation.interface.as_deref(), &self.shutdown).await?;
         let isolation = self.with_admitted(isolation.clone());
-        let mut isolated = self.isolated.lock().await;
-        firewall::isolate(&isolation, &self.shutdown).await?;
-        let left = isolated
-            .as_ref()
-            .map_or_else(Vec::new, |have| have.left(&isolation));
-        *isolated = Some(isolation);
-        drop(isolated);
-        firewall::cut(&left, &self.shutdown).await;
+        self.put(self.isolated.lock().await, isolation).await?;
         Ok(firewall::filters_bridge().await)
     }
 
@@ -114,7 +107,7 @@ impl Firewall {
     /// Makes the rules from those in force, under one lock: no change is written over by one
     /// made from what was in force before it.
     async fn change(&self, next: impl FnOnce(&Isolation) -> Isolation) -> Result<(), NetworkError> {
-        let mut isolated = self.isolated.lock().await;
+        let isolated = self.isolated.lock().await;
         let Some(have) = isolated.as_ref() else {
             return Ok(());
         };
@@ -122,7 +115,19 @@ impl Firewall {
         if *have == isolation {
             return Ok(());
         }
-        let left = have.left(&isolation);
+        self.put(isolated, isolation).await
+    }
+
+    /// Writes `isolation`, keeps it as the rules in force, then cuts the connections of addresses
+    /// that left a project or this server.
+    async fn put(
+        &self,
+        mut isolated: MutexGuard<'_, Option<Isolation>>,
+        isolation: Isolation,
+    ) -> Result<(), NetworkError> {
+        let left = isolated
+            .as_ref()
+            .map_or_else(Vec::new, |have| have.left(&isolation));
         self.write(&isolation).await?;
         *isolated = Some(isolation);
         drop(isolated);
@@ -149,21 +154,7 @@ impl Firewall {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(address, (project, Instant::now()));
-        let mut isolated = self.isolated.lock().await;
-        let Some(have) = isolated.as_ref() else {
-            return Ok(());
-        };
-        if have.local.get(&address) == Some(&project) {
-            return Ok(());
-        }
-        let mut isolation = have.clone();
-        isolation.local.insert(address, project);
-        let left = have.left(&isolation);
-        self.write(&isolation).await?;
-        *isolated = Some(isolation);
-        drop(isolated);
-        self.cut(&left).await;
-        Ok(())
+        self.change(Isolation::clone).await
     }
 
     #[cfg(target_os = "linux")]

@@ -18,9 +18,11 @@ That one server runs everything. The installer prints Meridian's URL and a setup
 
 The line installs the latest release, with the images that release built; add `--version` and a tag, such as `--version v1.2.3`, for another.
 
+Add `--labels` to give a server a region and a place on the map, such as `--labels region=eu,lat=52.37,lng=4.9`. Servers in one region share its Cloudflare Tunnel; servers without one share `global`. The installer remembers them, and `--labels ''` clears them.
+
 ## Private network
 
-A fleet of more than one server needs a WireGuard network of yours: [Tailscale](https://tailscale.com), or [NetBird](https://netbird.io) to self-host it. Meridian doesn't manage it. It encrypts the traffic between servers and ties each address to a machine, which Meridian's isolation relies on. A server on its own needs none.
+A fleet of more than one server needs a WireGuard network of yours: [Tailscale](https://tailscale.com), or [NetBird](https://netbird.io) to self-host it. Meridian doesn't manage it. It encrypts the traffic between servers and ties each address to a machine, which Meridian's isolation relies on. A server on its own needs none. A fleet can't run over the public internet alone: containers on different servers reach each other at private addresses, which only such a network routes.
 
 1. Put every server on it.
 2. Install each one with `--private-address` and its address there, such as `--private-address 100.64.0.2`. Addresses in `10.0.0.0/8` are refused: containers use that range. The installer remembers the address. Run the first server's line again with it before you add a second.
@@ -39,15 +41,6 @@ curl -fsSL https://github.com/bigint/meridian/releases/download/v1.2.3/install.s
 ```
 
 Servers don't update themselves. Every other server then shows as **Behind** under **Servers**, with what to run on it: the same line with that server's roles. A server keeps its identity, and the images it was installed from, when you run it, and stays on the release it last installed until you do.
-
-### Upgrading from the WireGuard mesh (v0.12/v0.13)
-
-Those releases made their own WireGuard mesh, `meridian0`. Meridian no longer does: the installer stops on a server that was on the mesh until you give it `--private-address`.
-
-1. Put every server on your private network, and route each node's subnet to it, as [Private network](#private-network) says. A node's subnet is `MERIDIAN_SUBNET` in its `/etc/meridian/meridian.env`. Keep the mesh running meanwhile.
-2. Upgrade every server, one soon after another, with `--private-address`, builders first: nodes pull images from a builder's private address, which it has only once upgraded. Once Meridian takes a server's new identity, the installer removes the mesh from it: `meridian-mesh.service`, `meridian0` and `/etc/meridian/mesh.key`.
-
-Traffic between servers can drop while some are upgraded and others aren't, so don't leave long between them.
 
 ## Principles
 
@@ -83,7 +76,7 @@ Traffic between servers can drop while some are upgraded and others aren't, so d
 - **Services:** a project groups services. A service is a GitHub repo and branch, or an image.
 - **Builds:** `meridian-builder` on the builder builds each push with BuildKit: the repo's `Dockerfile` if it has one, otherwise a Railpack plan. Logs stream live. A newer commit replaces a queued build, and `[skip ci]` skips one.
 - **Deploys:** a service is built once, then each node it runs on pulls the image from the builder's registry, and its `meridian-node` starts the new container beside the old one; `meridian-proxy` switches traffic once it's healthy. A service runs on one node by default, which Meridian picks on its first deploy; its Deploy settings can add more, to run a copy in each place. A service with a volume, such as a database, runs on one node only, and a deploy stops the old container before starting the new one. A new container has its health check timeout to pass, 60 s unless set, up to 10 minutes, and may have CPU and memory limits. A deployment is active once every node it targets has succeeded, and failed as soon as one fails.
-- **Domains:** with `CLOUDFLARE_API_TOKEN` set under **Settings → Cloudflare**, a service is served on the domains you add to it, such as a client's, in any zone the token sees; the first is its public one. Every node runs a connector of one Cloudflare Tunnel beside its proxy, and each domain's DNS record points at that tunnel. A request can reach any node; that node's proxy serves its own copy of the service, and sends the request over the private network to another node's copy when its own can't be reached or the service doesn't run there. Cloudflare serves HTTPS.
+- **Domains:** with `CLOUDFLARE_API_TOKEN` set under **Settings → Cloudflare**, a service is served on the domains you add to it, such as a client's, in any zone the token sees; the first is its public one. Each region, a server's `region` label or `global` without one, has a Cloudflare Tunnel of its own. Every edge node, which a node is until you turn that off in its settings, runs a connector of its region's tunnel beside its proxy, and each domain's DNS record points at the tunnel of a region its service runs in. A request can reach any edge node there; that node's proxy serves its own copy of the service, and sends the request over the private network to another node's copy when its own can't be reached or the service doesn't run there. Cloudflare serves HTTPS.
 - **Changes:** saving a setting stages it. **Deploy** applies the staged changes, building only when the source or build changed. Rollback restores an earlier deployment exactly and pauses auto-deploy.
 - **Board:** what needs attention first, in plain sentences; then services × servers, with each cell's drift state.
 

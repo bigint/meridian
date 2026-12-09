@@ -22,7 +22,7 @@ pub fn plan(name: &str, image_id: &str, hash: &str, mut existing: Vec<Summary>) 
             let same_spec = container
                 .labels
                 .get(SPEC_HASH_LABEL)
-                .is_none_or(|have| have == hash);
+                .is_some_and(|have| have == hash);
             if container.state == State::Running && container.image_id == image_id && same_spec {
                 plan.keep = Some(container.id);
                 continue;

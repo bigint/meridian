@@ -23,6 +23,5 @@ export const stateTone: Record<string, Tone> = {
   missing: "bad",
   stray: "info",
   stale: "mute",
-  unknown: "mute",
-  deploying: "info"
+  unknown: "mute"
 };

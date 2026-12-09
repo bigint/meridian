@@ -31,14 +31,14 @@ use crate::remote::Remote;
 use crate::state::{self, StateError};
 use crate::table::Table;
 use crate::trace::Region;
-use crate::trust::{Connector, MeshPeers, Trust};
+use crate::trust::{Connector, Trust, TrustedPeers};
 use meridian_proto::node::PROXY_PEER_PORT;
 use meridian_proto::proxy::{INSTANCE_ENV, SHUTDOWN_GRACE, SOCKET};
 use meridian_proto::runtime::{report, version};
 
 const TUNNEL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 8080);
 /// Serves only this node's own services, so a forwarded request never goes round.
-const MESH: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), PROXY_PEER_PORT);
+const PEERS: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), PROXY_PEER_PORT);
 /// Also closes an idle keep-alive connection.
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// So a vanished client gives back an idle WebSocket's two connections in minutes.
@@ -67,14 +67,14 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
 
     let budget = Budget::raise();
     let tunnel = bind(TUNNEL)?;
-    let mesh = bind(MESH)?;
+    let peer = bind(PEERS)?;
     // Last: once it answers here, it takes connections.
     let (control, socket) = bind_socket(Path::new(SOCKET)).await?;
 
     let backends = Arc::new(Semaphore::new(budget.backends));
     let client = upstream_client(backends);
     let listening = Listening::new(budget, shutdown.child_token());
-    let (tunnel_proxy, mesh_proxy) = loaded.proxies(client, log);
+    let (tunnel_proxy, peer_proxy) = loaded.proxies(client, log);
 
     let control_state = loaded.control_state();
     let mut control = tokio::spawn(
@@ -86,7 +86,7 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
     tracing::info!(
         version = version(),
         tunnel = %TUNNEL,
-        mesh = %MESH,
+        peers = %PEERS,
         socket = SOCKET,
         clients = budget.clients,
         backends = budget.backends,
@@ -95,7 +95,7 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
 
     // Stop on shutdown or when the control server stops; connections finish what's in flight.
     let control_ended = {
-        let serving = listening.serve((tunnel, tunnel_proxy), (mesh, mesh_proxy));
+        let serving = listening.serve((tunnel, tunnel_proxy), (peer, peer_proxy));
         tokio::pin!(serving);
         tokio::select! {
             () = &mut serving => None,
@@ -119,7 +119,7 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
 struct Loaded {
     table: Arc<Table>,
     remote: Arc<Remote>,
-    peers: Arc<MeshPeers>,
+    peers: Arc<TrustedPeers>,
     region: Arc<Region>,
 }
 
@@ -129,11 +129,11 @@ async fn load() -> Result<Loaded, ServeError> {
     for service in state::load_services().await? {
         table.swap(service);
     }
-    let mesh = state::load_mesh().await?;
+    let peering = state::load_peering().await?;
     let remote = Arc::new(Remote::new());
-    remote.set(mesh.routes);
-    let peers = Arc::new(MeshPeers::new(mesh.peers));
-    let region = Arc::new(Region::new(mesh.region.as_deref()));
+    remote.set(peering.routes);
+    let peers = Arc::new(TrustedPeers::new(peering.peers));
+    let region = Arc::new(Region::new(peering.region.as_deref()));
     Ok(Loaded {
         table,
         remote,
@@ -154,14 +154,14 @@ impl Loaded {
             )
             .with_remote(Arc::clone(&self.remote)),
         );
-        let mesh_proxy = Arc::new(Proxy::new(
+        let peer_proxy = Arc::new(Proxy::new(
             Arc::clone(&self.table),
             Arc::clone(&self.region),
             client,
             log,
-            Trust::Mesh(Arc::clone(&self.peers)),
+            Trust::Peers(Arc::clone(&self.peers)),
         ));
-        (tunnel_proxy, mesh_proxy)
+        (tunnel_proxy, peer_proxy)
     }
 
     fn control_state(self) -> ControlState {
@@ -272,13 +272,13 @@ async fn remove_socket(path: &Path, ours: SocketId) {
     }
 }
 
-/// Three quarters of slots for the tunnel, a quarter for the mesh, so a flood can't shut out the other.
+/// Three quarters of slots for the tunnel, a quarter for other nodes, so a flood can't shut out the other.
 struct Listening {
     builder: http1::Builder,
     conns: TaskTracker,
     stop: CancellationToken,
     tunnel: Arc<Semaphore>,
-    mesh: Arc<Semaphore>,
+    peers: Arc<Semaphore>,
 }
 
 impl Listening {
@@ -288,18 +288,18 @@ impl Listening {
             conns: TaskTracker::new(),
             stop,
             tunnel: Arc::new(Semaphore::new(budget.clients - budget.clients / 4)),
-            mesh: Arc::new(Semaphore::new(budget.clients / 4)),
+            peers: Arc::new(Semaphore::new(budget.clients / 4)),
         }
     }
 
     async fn serve(
         &self,
         (tunnel, tunnel_proxy): (TcpListener, Arc<Proxy>),
-        (mesh, mesh_proxy): (TcpListener, Arc<Proxy>),
+        (peer, peer_proxy): (TcpListener, Arc<Proxy>),
     ) {
         tokio::join!(
             self.accept(tunnel, tunnel_proxy, Arc::clone(&self.tunnel)),
-            self.accept(mesh, mesh_proxy, Arc::clone(&self.mesh)),
+            self.accept(peer, peer_proxy, Arc::clone(&self.peers)),
         );
     }
 
@@ -401,13 +401,13 @@ mod tests {
 
     const PEER: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 4, 254));
 
-    fn mesh_proxy(peers: Vec<IpAddr>) -> Arc<Proxy> {
+    fn peer_proxy(peers: Vec<IpAddr>) -> Arc<Proxy> {
         Arc::new(Proxy::new(
             Arc::new(Table::new()),
             Arc::new(Region::new(None)),
             upstream_client(Arc::new(Semaphore::new(1))),
             AccessLog::new(Stdout::start().unwrap()),
-            Trust::Mesh(Arc::new(MeshPeers::new(peers))),
+            Trust::Peers(Arc::new(TrustedPeers::new(peers))),
         ))
     }
 
@@ -431,7 +431,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_peer_the_listener_trusts_is_answered() {
-        let answered = answer(mesh_proxy(vec![PEER]), PEER).await;
+        let answered = answer(peer_proxy(vec![PEER]), PEER).await;
         assert!(answered.starts_with("HTTP/1.1 404"), "{answered}");
     }
 
@@ -439,6 +439,6 @@ mod tests {
     #[tokio::test]
     async fn a_peer_the_listener_does_not_trust_is_closed_unanswered() {
         let stranger = IpAddr::V4(Ipv4Addr::new(10, 0, 4, 7));
-        assert_eq!(answer(mesh_proxy(vec![PEER]), stranger).await, "");
+        assert_eq!(answer(peer_proxy(vec![PEER]), stranger).await, "");
     }
 }

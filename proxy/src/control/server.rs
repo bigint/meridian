@@ -21,20 +21,19 @@ use crate::service::{Service, valid_name};
 use crate::state::{self, StateError};
 use crate::table::{Table, Target, normalize_host};
 use crate::trace::Region;
-use crate::trust::MeshPeers;
+use crate::trust::TrustedPeers;
 use meridian_proto::duration::format_duration;
-use meridian_proto::proxy::{DRAIN_TIMEOUT, DeployRequest, ErrorBody, Mesh};
+use meridian_proto::proxy::{DRAIN_TIMEOUT, DeployRequest, ErrorBody, Peering};
 use meridian_proto::runtime::report;
 
 const BODY_LIMIT: usize = 1 << 20;
-const DEFAULT_HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
 const HEALTH_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone)]
 pub struct ControlState {
     pub table: Arc<Table>,
     pub remote: Arc<Remote>,
-    pub peers: Arc<MeshPeers>,
+    pub peers: Arc<TrustedPeers>,
     pub region: Arc<Region>,
     pub health: HealthClient,
     /// Never held across a health check or a drain.
@@ -113,7 +112,7 @@ pub fn router(ctx: ControlState) -> Router {
     Router::new()
         .route("/services", get(list))
         .route("/services/{name}", put(deploy).delete(remove))
-        .route("/mesh", put(set_mesh))
+        .route("/peering", put(set_peering))
         .route("/instance", get(instance))
         .with_state(ctx)
 }
@@ -159,10 +158,6 @@ async fn read_json<T: DeserializeOwned>(body: Body, what: &str) -> ApiResult<T> 
     serde_json::from_slice(&bytes).map_err(|err| ApiError::bad_request(format!("{what}: {err}")))
 }
 
-fn duration(millis: Option<u64>) -> Option<Duration> {
-    millis.filter(|&ms| ms != 0).map(Duration::from_millis)
-}
-
 /// Stopping the old container is the caller's job either way.
 async fn drain(service: &str, old: &Target, timeout: Duration) {
     if let Err(err) = old.drain(timeout).await {
@@ -191,8 +186,8 @@ async fn deploy(
     if req.hosts.iter().all(|host| normalize_host(host).is_empty()) {
         return Err(ApiError::bad_request("at least one host is required"));
     }
-    let health_timeout = duration(req.health_timeout_ms).unwrap_or(DEFAULT_HEALTH_TIMEOUT);
-    let wait = duration(req.wait_ms);
+    let health_timeout = Duration::from_millis(req.health_timeout_ms);
+    let wait = Duration::from_millis(req.wait_ms);
     let probe = health_probe(&req)?;
     let service = Service {
         name,
@@ -223,10 +218,9 @@ async fn deploy(
 /// No path checks only a connect; a path is asked by the first host, as a visitor would.
 fn health_probe(req: &DeployRequest) -> ApiResult<Probe> {
     let probe = match req.health_path.as_deref() {
-        None | Some("") => Probe::Connect(req.target.clone()),
+        None => Probe::Connect(req.target.clone()),
         Some(path) => {
-            let slash = if path.starts_with('/') { "" } else { "/" };
-            let url = format!("http://{}{slash}{path}", req.target);
+            let url = format!("http://{}{path}", req.target);
             let uri = url.parse().map_err(|err| {
                 ApiError::bad_request(format!("invalid health URL {url:?}: {err}"))
             })?;
@@ -248,11 +242,11 @@ async fn wait_ready(
     name: &str,
     probe: &Probe,
     health_timeout: Duration,
-    wait: Option<Duration>,
+    wait: Duration,
 ) -> ApiResult<(ServiceGuard, OwnedMutexGuard<()>)> {
     let not_switched =
         || ApiError::new(StatusCode::GATEWAY_TIMEOUT, "not switched: the wait passed");
-    let deadline = wait.and_then(|wait| Instant::now().checked_add(wait));
+    let deadline = Instant::now().checked_add(wait);
     let ready = async {
         let in_order = ctx.services.lock(name).await;
         wait_healthy(&ctx.health, probe, HEALTH_INTERVAL, health_timeout).await?;
@@ -310,23 +304,23 @@ async fn instance(State(ctx): State<ControlState>) -> Json<String> {
     Json(ctx.instance.to_string())
 }
 
-async fn set_mesh(State(ctx): State<ControlState>, body: Body) -> ApiResult<StatusCode> {
-    let mesh: Mesh = read_json(body, "invalid mesh").await?;
+async fn set_peering(State(ctx): State<ControlState>, body: Body) -> ApiResult<StatusCode> {
+    let peering: Peering = read_json(body, "invalid peering").await?;
     let guard = ctx.lock().await;
-    ctx.remote.set(mesh.routes);
-    ctx.peers.set(mesh.peers);
-    ctx.region.set(mesh.region.as_deref());
-    let mesh = Mesh {
+    ctx.remote.set(peering.routes);
+    ctx.peers.set(peering.peers);
+    ctx.region.set(peering.region.as_deref());
+    let peering = Peering {
         routes: ctx.remote.routes(),
         peers: ctx.peers.get(),
         region: ctx.region.get().map(|region| String::clone(&region)),
     };
-    persist(guard, async move { state::save_mesh(&mesh).await })
+    persist(guard, async move { state::save_peering(&peering).await })
         .await
         .map_err(|err| {
             ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("mesh set but not persisted: {}", report(&err)),
+                format!("peering set but not persisted: {}", report(&err)),
             )
         })?;
     Ok(StatusCode::NO_CONTENT)

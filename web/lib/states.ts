@@ -40,7 +40,6 @@ export const isFailed = (
 };
 
 export const driftLook = (state: string): Look => {
-  if (state === "deploying") return DEPLOYMENT.deploying;
   const label = LABELS[state];
   if (!label) return unknownLook(state);
   return { tone: stateTone[state] ?? "mute", icon: iconOf(state), label };

@@ -5,13 +5,6 @@ export type { Deployment };
 
 type Service = ServiceDetail;
 
-// An older one still reading active after a newer took over is superseded.
-type Shown = Deployment["status"] | "superseded";
-
-export const shownStatus = (d: Deployment, activeId: string | null): Shown => {
-  return d.status === "active" && d.id !== activeId ? "superseded" : d.status;
-};
-
 export const kindWords: Record<Deployment["kind"], string> = {
   push: "push",
   manual: "deploy",

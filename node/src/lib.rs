@@ -6,6 +6,7 @@ mod docker;
 mod meridian;
 mod network;
 mod node;
+mod ws;
 
 pub use cli::builder::main as builder_main;
 pub use cli::node::main as node_main;

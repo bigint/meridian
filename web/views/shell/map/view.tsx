@@ -175,9 +175,8 @@ export const MapView = () => {
             <>
               {pluralize(map.unlocated.length, "server")} without a location (
               {map.unlocated.slice(0, 5).join(", ")}
-              {map.unlocated.length > 5 && "…"}). Add <code>lat=…,lng=…</code>{" "}
-              to <code>MERIDIAN_LABELS</code> on their agent, or set it on the
-              server page.
+              {map.unlocated.length > 5 && "…"}). Run their install line again
+              with <code>--labels lat=…,lng=…</code>.
             </>
           ) : (
             "Every server has one."

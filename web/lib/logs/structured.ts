@@ -34,9 +34,9 @@ const REQUEST_DRAWN = [
   "path",
   "duration",
   "remote_addr",
-  "req_cf_connecting_ip",
-  "req_cf_ipcountry",
-  "req_cf_ray"
+  "client_ip",
+  "country",
+  "cf_ray"
 ];
 
 export type JSONObject = Record<string, unknown>;
@@ -200,12 +200,10 @@ const requestSegments = (
   }
 
   const edge =
-    typeof object.req_cf_ray === "string"
-      ? object.req_cf_ray.split("-")[1]
-      : null;
+    typeof object.cf_ray === "string" ? object.cf_ray.split("-")[1] : null;
   const from = [
-    object.req_cf_connecting_ip || object.remote_addr,
-    object.req_cf_ipcountry,
+    object.client_ip || object.remote_addr,
+    object.country,
     edge && `via ${edge}`
   ]
     .filter(Boolean)

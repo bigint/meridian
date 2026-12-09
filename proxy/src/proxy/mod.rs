@@ -90,7 +90,7 @@ impl Proxy {
         self
     }
 
-    /// Whether this listener serves `peer` at all: the connector on the tunnel's, other nodes' proxies on the mesh's.
+    /// Whether this listener serves `peer` at all: the connector on the tunnel's, other nodes' proxies on the peer listener.
     pub async fn trusts(&self, peer: SocketAddr) -> bool {
         self.trust.trusts(peer.ip()).await
     }
@@ -153,11 +153,11 @@ impl Proxy {
         }
     }
 
-    /// Starts from `CF-Ray` on the tunnel listener, the peer's trace on the mesh listener.
+    /// Starts from `CF-Ray` on the tunnel listener, the peer's trace on the peer listener.
     fn trace(&self, headers: &HeaderMap) -> Option<HeaderValue> {
         let so_far = match &*self.trust {
             Trust::Connector(_) => Trace::from_cf_ray(header(headers, &CF_RAY)),
-            Trust::Mesh(_) => Trace::parse(header(headers, &X_MERIDIAN_TRACE)),
+            Trust::Peers(_) => Trace::parse(header(headers, &X_MERIDIAN_TRACE)),
         };
         so_far
             .then(self.region.get().as_deref().map(String::as_str))

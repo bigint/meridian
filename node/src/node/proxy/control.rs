@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use meridian_proto::proxy::client::ControlError;
-use meridian_proto::proxy::{DRAIN_TIMEOUT as DRAIN, DeployRequest, Mesh, Service};
+use meridian_proto::proxy::{DRAIN_TIMEOUT as DRAIN, DeployRequest, Peering, Service};
 use reqwest::StatusCode;
 use tokio_util::sync::CancellationToken;
 
@@ -24,8 +24,8 @@ impl Proxy<'_> {
             target: switch.target.to_owned(),
             hosts: switch.hosts.to_vec(),
             health_path: switch.health_path.map(str::to_owned),
-            health_timeout_ms: Some(millis(switch.health_timeout)),
-            wait_ms: Some(millis(bound.saturating_sub(DRAIN + WAIT_MARGIN))),
+            health_timeout_ms: millis(switch.health_timeout),
+            wait_ms: millis(bound.saturating_sub(DRAIN + WAIT_MARGIN)),
         };
         let service = || switch.service.to_owned();
         let call = tokio::time::timeout(bound, self.control.deploy(switch.service, &request));
@@ -85,9 +85,13 @@ impl Proxy<'_> {
         Ok(())
     }
 
-    pub async fn set_mesh(&self, mesh: &Mesh) -> Result<(), ProxyError> {
-        self.control("mesh", CONTROL_TIMEOUT, self.control.set_mesh(mesh))
-            .await
+    pub async fn set_peering(&self, peering: &Peering) -> Result<(), ProxyError> {
+        self.control(
+            "peering",
+            CONTROL_TIMEOUT,
+            self.control.set_peering(peering),
+        )
+        .await
     }
 
     async fn control<T>(

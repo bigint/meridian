@@ -11,15 +11,18 @@ use meridian_proto::container::PROXY_NAME;
 use meridian_proto::duration::format_duration;
 use meridian_proto::proxy::client::{ControlClient, ControlError};
 
-use super::docker::{DockerError, Engine, last_host};
+use super::docker::{DockerError, Engine, Swap, last_host};
 use super::state::Offline;
 
 pub const NETWORK: &str = "meridian";
 pub const HOLDER_NAME: &str = "meridian-proxy-net";
 const HOLDER_LABEL: &str = "meridian.proxy.holder";
 const HOLDER_STOP_TIMEOUT: Duration = Duration::from_secs(5);
-const NEXT_NAME: &str = "meridian-proxy-next";
-const OLD_NAME: &str = "meridian-proxy-old";
+const SWAP: Swap = Swap {
+    name: PROXY_NAME,
+    next: "meridian-proxy-next",
+    old: "meridian-proxy-old",
+};
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const READY_INTERVAL: Duration = Duration::from_millis(500);

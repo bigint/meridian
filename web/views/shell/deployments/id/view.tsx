@@ -102,12 +102,7 @@ export const DeploymentView = () => {
           ...(serviceId ? [`service:${serviceId}`] : [])
         ]}
       />
-      <DeploymentHeader
-        d={d}
-        service={service}
-        deployments={deployments}
-        activeId={activeId}
-      >
+      <DeploymentHeader d={d} service={service} deployments={deployments}>
         <DeploymentActions
           d={d}
           service={service}

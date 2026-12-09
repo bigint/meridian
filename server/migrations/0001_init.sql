@@ -19,8 +19,8 @@
 --   stored.
 -- * Every foreign key is indexed and says what a delete does: CASCADE where
 --   the row means nothing without its parent, SET NULL where it outlives it.
--- * Tables holding one row (the account, the GitHub App, Cloudflare, the
---   tunnel, retention) have `id = 1`.
+-- * Tables holding one row (the account, the GitHub App, Cloudflare,
+--   retention) have `id = 1`; cloudflare_status has `id = true`.
 
 -- The account. secrets_key_check is a value sealed with
 -- MERIDIAN_SECRETS_KEY when Meridian first starts with it, so a later start
@@ -67,17 +67,18 @@ CREATE INDEX sessions_last_used_at ON sessions (last_used_at);
 --   former_node_index is the one a deleted server gave up: its machine,
 --   joining again, gets it back while no other node holds it, so the units'
 --   network on the machine stays on its subnet.
--- * Every server is on the tailnet: the others reach it at tailnet_name, its
---   MagicDNS name, and each node advertises its container subnet to the
---   tailnet as a subnet route. tailscale_id is the Tailscale
---   node it joined from, which it proves it is the same machine with when it
---   joins again. Names come from the server itself, in its join or its next
---   report.
+-- * private_address: where the others reach it on the operator's own
+--   private network, Tailscale or NetBird, which routes each node's
+--   container subnet through that node.
+-- * server_key: a key the server made itself, which proves a rejoining
+--   server is the same machine.
 -- * node_seen_at: when the server's meridian-node last fetched its desired
 --   state, kept at most every 15 seconds: a deployment waits only for the
 --   nodes whose meridian-node is fetching, whatever their snapshots say. NULL
 --   until it first does.
 -- * collect_health: the agent's last collect report.
+-- * edge: takes public traffic, running its region's tunnel connector and
+--   getting the public routes. Every node is one until it's turned off.
 CREATE TABLE servers (
   id UUID PRIMARY KEY DEFAULT uuidv7(),
   machine_id TEXT UNIQUE,
@@ -90,43 +91,41 @@ CREATE TABLE servers (
   interval_seconds BIGINT CHECK (interval_seconds > 0),
   last_seen_at TIMESTAMPTZ,
   roles JSONB NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(roles) = 'array'),
-  node_index BIGINT UNIQUE CHECK (node_index BETWEEN 1 AND 254),
-  former_node_index BIGINT CHECK (former_node_index BETWEEN 1 AND 254),
+  node_index BIGINT UNIQUE CHECK (node_index BETWEEN 1 AND 16383),
+  former_node_index BIGINT CHECK (former_node_index BETWEEN 1 AND 16383),
   proxy_address TEXT,
   memory_free BIGINT CHECK (memory_free >= 0),
   collect_health JSONB CHECK (collect_health IS NULL OR jsonb_typeof(collect_health) = 'object'),
-  tailnet_name TEXT,
-  tailscale_id TEXT,
-  tailnet_ip TEXT,
   node_seen_at TIMESTAMPTZ,
   deleted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL,
+  server_key TEXT,
+  edge BOOLEAN NOT NULL DEFAULT TRUE,
+  private_address TEXT,
   CHECK (deleted_at IS NULL OR node_index IS NULL),
   CHECK (deleted_at IS NOT NULL OR former_node_index IS NULL)
 );
 
 CREATE INDEX servers_name ON servers (name, id);
 CREATE INDEX servers_hostname ON servers (hostname);
-CREATE UNIQUE INDEX servers_live_tailscale_id ON servers (tailscale_id)
-  WHERE deleted_at IS NULL AND tailscale_id IS NOT NULL;
+CREATE UNIQUE INDEX servers_live_server_key ON servers (server_key)
+  WHERE deleted_at IS NULL AND server_key IS NOT NULL;
+CREATE UNIQUE INDEX servers_live_private_address ON servers (private_address)
+  WHERE deleted_at IS NULL AND private_address IS NOT NULL;
 
--- The bearer tokens agents report with. A fleet token may be bound to many
--- servers over time; a server's own token names it.
+-- The bearer token each server reports with, which names it. A server joins
+-- with a join token and gets its own.
 CREATE TABLE agent_tokens (
   id UUID PRIMARY KEY DEFAULT uuidv7(),
   server_id UUID REFERENCES servers (id) ON DELETE SET NULL,
-  label TEXT NOT NULL,
   digest BYTEA NOT NULL UNIQUE CHECK (octet_length(digest) = 32),
-  fleet BOOLEAN NOT NULL DEFAULT false,
-  last_used_at TIMESTAMPTZ,
   revoked_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL
 );
 
 CREATE INDEX agent_tokens_server_id ON agent_tokens (server_id);
-CREATE INDEX agent_tokens_listing ON agent_tokens ((revoked_at IS NOT NULL), revoked_at DESC, created_at DESC, id DESC);
 
 -- One-use tokens a server joins with. Expired tokens are deleted as new ones
 -- are made, by expires_at.
@@ -151,7 +150,10 @@ CREATE TABLE projects (
 );
 
 -- A service's settings are what runs; its draft is what the UI has changed
--- and not applied yet. Both are service::Settings as JSON.
+-- and not applied yet. Both are service::Settings as JSON. draft_nodes are
+-- the nodes it is set to run on, staged with its other changes: the
+-- deployment that applies them runs there, and they become its
+-- service_nodes once it goes live. NULL is no change.
 CREATE TABLE services (
   id UUID PRIMARY KEY DEFAULT uuidv7(),
   project_id UUID NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
@@ -163,6 +165,7 @@ CREATE TABLE services (
   variables_changed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL,
+  draft_nodes UUID[] CHECK (draft_nodes IS NULL OR cardinality(draft_nodes) > 0),
   UNIQUE (project_id, name)
 );
 
@@ -220,6 +223,13 @@ CREATE TABLE registry_credentials (
 -- its builder to delete; from then on it no longer deploys. Set on every
 -- deployment with that image, a rollback's or a redeploy's included.
 -- image_pruned_at: when the builder said the image is gone from its registry.
+-- nodes: the nodes it runs on: the staged ones for the deployment that
+-- applies them, else its service's service_nodes as they were when it
+-- started deploying, so an earlier deployment keeps its own nodes while a
+-- later one moves. NULL, or none of them live, is the service's
+-- service_nodes.
+-- build_log_bytes: the total of its build_log_chunks; past
+-- MAX_BUILD_LOG_BYTES the oldest go, and build_log_cut is set.
 CREATE TABLE deployments (
   id UUID PRIMARY KEY DEFAULT uuidv7(),
   service_id UUID NOT NULL REFERENCES services (id) ON DELETE CASCADE,
@@ -234,7 +244,6 @@ CREATE TABLE deployments (
     status IN ('queued', 'building', 'deploying', 'active', 'failed', 'cancelled', 'removed')
   ),
   error TEXT,
-  build_log TEXT NOT NULL DEFAULT '',
   build_log_cut BOOLEAN NOT NULL DEFAULT false,
   builder_id UUID REFERENCES servers (id) ON DELETE SET NULL,
   image_removed_at TIMESTAMPTZ,
@@ -242,7 +251,9 @@ CREATE TABLE deployments (
   created_at TIMESTAMPTZ NOT NULL,
   started_at TIMESTAMPTZ,
   finished_at TIMESTAMPTZ,
-  heard_at TIMESTAMPTZ
+  heard_at TIMESTAMPTZ,
+  nodes UUID[],
+  build_log_bytes BIGINT NOT NULL DEFAULT 0 CHECK (build_log_bytes >= 0)
 );
 
 CREATE INDEX deployments_service_id ON deployments (service_id, id);
@@ -251,6 +262,46 @@ CREATE INDEX deployments_status_created_at ON deployments (status, created_at, i
 CREATE INDEX deployments_status_finished_at ON deployments (status, finished_at);
 CREATE INDEX deployments_actor_id ON deployments (actor_id);
 CREATE INDEX deployments_builder_id ON deployments (builder_id);
+
+-- A deployment's status moves only forward, so a bug can't bring a finished
+-- deployment back or skip a step:
+--
+--   queued     → building, failed, cancelled
+--   building   → queued (its builder went away), deploying, failed, cancelled
+--   deploying  → active, failed, cancelled
+--   active     → removed
+--
+-- failed, cancelled and removed are final. Any other move fails the
+-- statement with check_violation, and its transaction rolls back.
+CREATE FUNCTION deployment_status_moves() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.status = OLD.status OR (OLD.status, NEW.status) IN (
+    ('queued', 'building'), ('queued', 'failed'), ('queued', 'cancelled'),
+    ('building', 'queued'), ('building', 'deploying'), ('building', 'failed'), ('building', 'cancelled'),
+    ('deploying', 'active'), ('deploying', 'failed'), ('deploying', 'cancelled'),
+    ('active', 'removed')
+  ) THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'deployment % can''t go from % to %', OLD.id, OLD.status, NEW.status
+    USING ERRCODE = 'check_violation';
+END;
+$$;
+
+CREATE TRIGGER deployment_status_moves
+  BEFORE UPDATE OF status ON deployments
+  FOR EACH ROW EXECUTE FUNCTION deployment_status_moves();
+
+-- A build's log is kept as the builder posted it, one row a post, so a post
+-- adds a row instead of rewriting the whole log.
+CREATE TABLE build_log_chunks (
+  id UUID PRIMARY KEY DEFAULT uuidv7(),
+  deployment_id UUID NOT NULL REFERENCES deployments (id) ON DELETE CASCADE,
+  text TEXT NOT NULL
+);
+
+CREATE INDEX build_log_chunks_deployment_id ON build_log_chunks (deployment_id, id);
 
 -- What each server reports running: one row per container. The deployment
 -- is the server's word and may name one since deleted, so it is no key.
@@ -327,10 +378,10 @@ CREATE TABLE github_app (
   updated_at TIMESTAMPTZ NOT NULL
 );
 
--- The one Cloudflare tunnel every node's connector serves. Its status is
--- Cloudflare's word, kept as given.
-CREATE TABLE tunnel (
-  id BIGINT PRIMARY KEY CHECK (id = 1),
+-- A Cloudflare Tunnel per region, a region being a server's region label, or
+-- global for every server without one. Every edge in the region runs a
+-- connector of it. Its status is Cloudflare's word, kept as given.
+CREATE TABLE tunnels (
   account_id TEXT NOT NULL,
   name TEXT NOT NULL,
   tunnel_id TEXT,
@@ -341,12 +392,13 @@ CREATE TABLE tunnel (
   checked_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL,
+  region TEXT PRIMARY KEY,
   CHECK (token IS NULL OR tunnel_id IS NOT NULL)
 );
 
 -- The tunnel connectors each node last reported running: Cloudflare's
 -- client id for each (the connector id its cloudflared run made) and the
--- SHA-256 of the token it runs. The reconciler tells whose each of the
+-- SHA-256 of the token it runs. The reconciler tells whose each of a
 -- tunnel's connectors is, and whether it runs the tunnel's token now, by
 -- these.
 CREATE TABLE tunnel_connectors (
@@ -403,3 +455,148 @@ CREATE TABLE retention (
 );
 
 INSERT INTO retention (id, updated_at) VALUES (1, date_trunc('second', now()));
+
+-- Every change desired state reads leaves a row here, in its own transaction,
+-- and wakes the control planes listening on "changes". A reader takes only
+-- rows whose transaction (xid) is below every running one, so a transaction
+-- that commits late can't leave a row behind one already taken.
+CREATE TABLE changes (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  xid XID8 NOT NULL DEFAULT pg_current_xact_id(),
+  topic TEXT NOT NULL,
+  key UUID,
+  at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX changes_xid ON changes (xid, id);
+CREATE INDEX changes_at ON changes (at);
+
+-- Arguments: the topic, then the column holding the key ('' for none).
+CREATE FUNCTION note_change() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  key_column TEXT := NULLIF(TG_ARGV[1], '');
+  old_key UUID;
+  new_key UUID;
+BEGIN
+  IF TG_OP <> 'INSERT' THEN
+    old_key := (to_jsonb(OLD) ->> key_column)::uuid;
+    INSERT INTO changes (topic, key) VALUES (TG_ARGV[0], old_key);
+  END IF;
+  IF TG_OP <> 'DELETE' THEN
+    new_key := (to_jsonb(NEW) ->> key_column)::uuid;
+    IF TG_OP = 'INSERT' OR new_key IS DISTINCT FROM old_key THEN
+      INSERT INTO changes (topic, key) VALUES (TG_ARGV[0], new_key);
+    END IF;
+  END IF;
+  PERFORM pg_notify('changes', '');
+  RETURN NULL;
+END
+$$;
+
+-- Updates count only when a column other than the ignored ones moved, so
+-- liveness checkpoints, build log posts and report heartbeats write none.
+CREATE TRIGGER servers_added_or_removed AFTER INSERT OR DELETE ON servers
+  FOR EACH ROW EXECUTE FUNCTION note_change('server', 'id');
+CREATE TRIGGER servers_changed AFTER UPDATE ON servers
+  FOR EACH ROW WHEN (
+    (to_jsonb(OLD) - '{last_seen_at,node_seen_at,memory_free,collect_health,updated_at}'::text[])
+      IS DISTINCT FROM
+    (to_jsonb(NEW) - '{last_seen_at,node_seen_at,memory_free,collect_health,updated_at}'::text[])
+  ) EXECUTE FUNCTION note_change('server', 'id');
+
+CREATE TRIGGER services_added_or_removed AFTER INSERT OR DELETE ON services
+  FOR EACH ROW EXECUTE FUNCTION note_change('service', 'id');
+CREATE TRIGGER services_changed AFTER UPDATE ON services
+  FOR EACH ROW WHEN (
+    (to_jsonb(OLD) - '{draft,draft_nodes,updated_at,last_head,variables_changed_at,auto_deploy_paused_at}'::text[])
+      IS DISTINCT FROM
+    (to_jsonb(NEW) - '{draft,draft_nodes,updated_at,last_head,variables_changed_at,auto_deploy_paused_at}'::text[])
+  ) EXECUTE FUNCTION note_change('service', 'id');
+
+CREATE TRIGGER deployments_added_or_removed AFTER INSERT OR DELETE ON deployments
+  FOR EACH ROW EXECUTE FUNCTION note_change('service', 'service_id');
+CREATE TRIGGER deployments_changed AFTER UPDATE ON deployments
+  FOR EACH ROW WHEN (
+    (to_jsonb(OLD) - '{heard_at,build_log_bytes,build_log_cut,image_pruned_at}'::text[])
+      IS DISTINCT FROM
+    (to_jsonb(NEW) - '{heard_at,build_log_bytes,build_log_cut,image_pruned_at}'::text[])
+  ) EXECUTE FUNCTION note_change('service', 'service_id');
+
+CREATE TRIGGER service_nodes_added_or_removed AFTER INSERT OR DELETE ON service_nodes
+  FOR EACH ROW EXECUTE FUNCTION note_change('service', 'service_id');
+CREATE TRIGGER service_nodes_changed AFTER UPDATE ON service_nodes
+  FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION note_change('service', 'service_id');
+
+CREATE TRIGGER service_domains_added_or_removed AFTER INSERT OR DELETE ON service_domains
+  FOR EACH ROW EXECUTE FUNCTION note_change('service', 'service_id');
+CREATE TRIGGER service_domains_changed AFTER UPDATE ON service_domains
+  FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION note_change('service', 'service_id');
+
+CREATE TRIGGER registry_credentials_added_or_removed AFTER INSERT OR DELETE ON registry_credentials
+  FOR EACH ROW EXECUTE FUNCTION note_change('service', 'service_id');
+CREATE TRIGGER registry_credentials_changed AFTER UPDATE ON registry_credentials
+  FOR EACH ROW WHEN (
+    (to_jsonb(OLD) - 'updated_at') IS DISTINCT FROM (to_jsonb(NEW) - 'updated_at')
+  ) EXECUTE FUNCTION note_change('service', 'service_id');
+
+CREATE TRIGGER deleted_services_added_or_removed AFTER INSERT OR DELETE ON deleted_services
+  FOR EACH ROW EXECUTE FUNCTION note_change('service', 'service_id');
+CREATE TRIGGER deleted_services_changed AFTER UPDATE ON deleted_services
+  FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION note_change('service', 'service_id');
+
+CREATE TRIGGER unit_reports_added_or_removed AFTER INSERT OR DELETE ON unit_reports
+  FOR EACH ROW EXECUTE FUNCTION note_change('unit', 'server_id');
+CREATE TRIGGER unit_reports_changed AFTER UPDATE ON unit_reports
+  FOR EACH ROW WHEN (
+    (to_jsonb(OLD) - 'reported_at') IS DISTINCT FROM (to_jsonb(NEW) - 'reported_at')
+  ) EXECUTE FUNCTION note_change('unit', 'server_id');
+
+CREATE TRIGGER tunnel_added_or_removed AFTER INSERT OR DELETE ON tunnels
+  FOR EACH ROW EXECUTE FUNCTION note_change('tunnel', '');
+CREATE TRIGGER tunnel_changed AFTER UPDATE ON tunnels
+  FOR EACH ROW WHEN (
+    (to_jsonb(OLD) - '{status,connections,error,checked_at,updated_at}'::text[])
+      IS DISTINCT FROM
+    (to_jsonb(NEW) - '{status,connections,error,checked_at,updated_at}'::text[])
+  ) EXECUTE FUNCTION note_change('tunnel', '');
+
+-- More than one Meridian may serve the same records. Each says where its
+-- peers reach it, and which agents' live lines it holds, so a replica whose
+-- browser wants an agent's live data asks the replica that has its line.
+CREATE TABLE replicas (
+  id UUID PRIMARY KEY,
+  url TEXT NOT NULL,
+  seen_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE agent_lines (
+  server_id UUID PRIMARY KEY REFERENCES servers (id) ON DELETE CASCADE,
+  replica_id UUID NOT NULL,
+  at TIMESTAMPTZ NOT NULL
+);
+
+-- What the last Cloudflare pass found, for every replica's settings page:
+-- only the leader runs the pass.
+CREATE TABLE cloudflare_status (
+  id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+  status JSONB NOT NULL,
+  at TIMESTAMPTZ NOT NULL
+);
+
+-- A volume on its way to a new node waits on the disk of the replica the old
+-- node sent it to. Every replica reads here whether it has arrived, and which
+-- replica to fetch it from.
+CREATE TABLE volume_archives (
+  deployment_id UUID PRIMARY KEY REFERENCES deployments (id) ON DELETE CASCADE,
+  replica_id UUID NOT NULL,
+  at TIMESTAMPTZ NOT NULL
+);
+
+-- Wrong passwords by email address, so every replica refuses an address that
+-- has had too many in a short time.
+CREATE TABLE sign_in_failures (
+  email_address TEXT PRIMARY KEY,
+  failures INTEGER NOT NULL CHECK (failures > 0),
+  first_at TIMESTAMPTZ NOT NULL
+);

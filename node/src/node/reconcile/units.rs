@@ -36,7 +36,6 @@ impl Node {
             .values()
             .filter(|record| !self.state.exporting.contains_key(&record.service))
             .map(|record| record.app.as_str())
-            .filter(|app| app.starts_with(meridian_proto::container::APP_PREFIX))
             .collect();
         if apps.is_empty() && units.is_empty() {
             return BTreeSet::new();

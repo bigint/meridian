@@ -41,17 +41,15 @@ pub fn generate(prefix: &str) -> String {
 
 pub async fn create(
     db: impl PgExecutor<'_>,
-    label: &str,
     now: OffsetDateTime,
 ) -> Result<(AgentToken, String), AgentTokenError> {
     let token = generate(PREFIX);
     let digest = digest(&token).to_vec();
     let row = sqlx::query_as::<_, AgentToken>(
-        "INSERT INTO agent_tokens (label, digest, created_at, updated_at)
-         VALUES ($1, $2, $3, $4)
+        "INSERT INTO agent_tokens (digest, created_at, updated_at)
+         VALUES ($1, $2, $3)
          RETURNING id, server_id, revoked_at, created_at",
     )
-    .bind(label)
     .bind(digest)
     .bind(now)
     .bind(now)

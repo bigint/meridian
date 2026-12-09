@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use meridian_proto::node::PROXY_PEER_PORT;
-use meridian_proto::proxy::Mesh;
+use meridian_proto::proxy::Peering;
 use meridian_proto::runtime::report;
 
 use super::{Node, PassError};
@@ -78,14 +78,14 @@ impl Node {
     }
 
     pub(super) async fn push_routes(&mut self, offline: &Offline) -> Result<(), PassError> {
-        if let Err(err) = self.apply_routes(offline.mesh()).await {
+        if let Err(err) = self.apply_routes(offline.peering()).await {
             self.check_cancelled()?;
             tracing::warn!("routes: {}", report(&err));
         }
         Ok(())
     }
 
-    async fn apply_routes(&mut self, mesh: Mesh) -> Result<(), ProxyError> {
+    async fn apply_routes(&mut self, peering: Peering) -> Result<(), ProxyError> {
         let Some(ip) = self.proxy().listener().await? else {
             return Ok(());
         };
@@ -94,15 +94,15 @@ impl Node {
             self.state.proxy = Some(listener);
             self.state.proxy_sent = false;
         }
-        if self.mesh_applied.as_ref() != Some(&mesh) {
-            self.proxy().set_mesh(&mesh).await?;
+        if self.peering_applied.as_ref() != Some(&peering) {
+            self.proxy().set_peering(&peering).await?;
             tracing::info!(
-                region = mesh.region,
+                region = peering.region,
                 "the proxy routes {} domain(s) to other nodes and trusts {} address(es) of theirs",
-                mesh.routes.len(),
-                mesh.peers.len()
+                peering.routes.len(),
+                peering.peers.len()
             );
-            self.mesh_applied = Some(mesh);
+            self.peering_applied = Some(peering);
         }
         Ok(())
     }

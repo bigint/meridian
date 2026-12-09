@@ -19,8 +19,7 @@
 **/node_modules/
 **/.DS_Store
 
-# Not part of the build: the API contract and other images' files.
-/server/api/
+# Not part of the build: other images' files.
 /*/Dockerfile
 /*/Dockerfile.dockerignore
 

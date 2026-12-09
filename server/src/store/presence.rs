@@ -12,9 +12,6 @@ use uuid::Uuid;
 use super::{Store, Tx, WRITE_LOCK};
 use crate::servers::Server;
 
-// Nothing reads a token's last use closer than the minute.
-const TOKEN_EVERY: time::Duration = time::Duration::minutes(1);
-
 /// What is known of a server's liveness.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Seen {
@@ -60,23 +57,9 @@ impl Entry {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Used {
-    at: OffsetDateTime,
-    written: Option<OffsetDateTime>,
-}
-
-impl Used {
-    fn due(self) -> bool {
-        self.written
-            .is_none_or(|written| self.at - written >= TOKEN_EVERY)
-    }
-}
-
 #[derive(Debug, Default)]
 struct Inner {
     servers: HashMap<Uuid, Entry>,
-    tokens: HashMap<Uuid, Used>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -112,15 +95,6 @@ impl Presence {
         self.hear(server, |heard| {
             heard.connectors = later(heard.connectors, Some(at));
         });
-    }
-
-    pub fn token_used(&self, token: Uuid, at: OffsetDateTime) {
-        let mut inner = self.lock();
-        let used = inner
-            .tokens
-            .entry(token)
-            .or_insert(Used { at, written: None });
-        used.at = used.at.max(at);
     }
 
     pub fn seen(&self, server: Uuid) -> Seen {
@@ -188,54 +162,34 @@ impl Presence {
     /// never runs beside it. Only what changed since the last one is written; what changes while it runs
     /// waits for the next one.
     pub async fn write_back(&self, store: &Store) -> Result<(), sqlx::Error> {
-        let (mut servers, mut tokens) = {
-            let inner = self.lock();
-            let servers: Vec<(Uuid, Heard, bool)> = inner
-                .servers
-                .iter()
-                .filter(|(_, entry)| entry.unwritten())
-                .map(|(id, entry)| {
-                    let connectors = entry.heard.connectors != entry.written.connectors;
-                    (*id, entry.heard.clone(), connectors)
-                })
-                .collect();
-            let tokens: Vec<(Uuid, OffsetDateTime)> = inner
-                .tokens
-                .iter()
-                .filter(|(_, used)| used.due())
-                .map(|(id, used)| (*id, used.at))
-                .collect();
-            (servers, tokens)
-        };
-        if servers.is_empty() && tokens.is_empty() {
+        let mut servers: Vec<(Uuid, Heard, bool)> = self
+            .lock()
+            .servers
+            .iter()
+            .filter(|(_, entry)| entry.unwritten())
+            .map(|(id, entry)| {
+                let connectors = entry.heard.connectors != entry.written.connectors;
+                (*id, entry.heard.clone(), connectors)
+            })
+            .collect();
+        if servers.is_empty() {
             return Ok(());
         }
         // One order for every writer of these rows, so two never wait on each other in a ring.
         servers.sort_unstable_by_key(|(id, _, _)| *id);
-        tokens.sort_unstable_by_key(|(id, _)| *id);
 
         let mut tx = store.write.begin().await?;
         sqlx::query("SELECT pg_advisory_xact_lock_shared($1)")
             .bind(WRITE_LOCK)
             .execute(&mut *tx)
             .await?;
-        if !servers.is_empty() {
-            write_servers(&mut tx, &servers).await?;
-        }
-        if !tokens.is_empty() {
-            write_tokens(&mut tx, &tokens).await?;
-        }
+        write_servers(&mut tx, &servers).await?;
         tx.commit().await?;
 
         let mut inner = self.lock();
         for (id, written, _) in servers {
             if let Some(entry) = inner.servers.get_mut(&id) {
                 entry.written = written;
-            }
-        }
-        for (id, at) in tokens {
-            if let Some(used) = inner.tokens.get_mut(&id) {
-                used.written = Some(at);
             }
         }
         Ok(())
@@ -296,20 +250,6 @@ async fn write_servers(tx: &mut Tx, servers: &[(Uuid, Heard, bool)]) -> Result<(
          ORDER BY h.id
          ON CONFLICT (server_id) DO UPDATE
            SET reported_at = GREATEST(tunnel_reports.reported_at, excluded.reported_at)",
-    )
-    .bind(&ids)
-    .bind(&ats)
-    .execute(&mut **tx)
-    .await
-    .map(drop)
-}
-
-async fn write_tokens(tx: &mut Tx, tokens: &[(Uuid, OffsetDateTime)]) -> Result<(), sqlx::Error> {
-    let (ids, ats): (Vec<Uuid>, Vec<OffsetDateTime>) = tokens.iter().copied().unzip();
-    sqlx::query(
-        "UPDATE agent_tokens SET last_used_at = GREATEST(agent_tokens.last_used_at, t.at)
-         FROM UNNEST($1::UUID[], $2::TIMESTAMPTZ[]) AS t (id, at)
-         WHERE agent_tokens.id = t.id",
     )
     .bind(&ids)
     .bind(&ats)

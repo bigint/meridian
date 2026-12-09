@@ -24,14 +24,14 @@ const KEPT_UNSEEN: Duration = Duration::from_secs(15);
 #[derive(Debug)]
 pub enum Trust {
     Connector(Connector),
-    Mesh(Arc<MeshPeers>),
+    Peers(Arc<TrustedPeers>),
 }
 
 impl Trust {
     pub async fn trusts(&self, peer: IpAddr) -> bool {
         match self {
             Self::Connector(connector) => connector.is(peer).await,
-            Self::Mesh(peers) => peers.has(peer),
+            Self::Peers(peers) => peers.has(peer),
         }
     }
 }
@@ -101,11 +101,11 @@ impl Connector {
 
 /// A fresh proxy trusts none until meridian-node sets them, right after making it.
 #[derive(Debug, Default)]
-pub struct MeshPeers {
+pub struct TrustedPeers {
     addrs: ArcSwap<HashSet<IpAddr>>,
 }
 
-impl MeshPeers {
+impl TrustedPeers {
     pub fn new(saved: Peers) -> Self {
         let peers = Self::default();
         peers.set(saved);

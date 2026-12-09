@@ -1,1 +1,0 @@
-ALTER TABLE http ADD COLUMN IF NOT EXISTS trace String CODEC(ZSTD(3)) AFTER cf_ray;

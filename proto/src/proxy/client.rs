@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::net::UnixStream;
 
-use super::{DeployRequest, ErrorBody, Mesh, Service};
+use super::{DeployRequest, ErrorBody, Peering, Service};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ControlError {
@@ -62,8 +62,10 @@ impl ControlClient {
         decode(&self.call::<()>(Method::GET, "/instance", None).await?)
     }
 
-    pub async fn set_mesh(&self, mesh: &Mesh) -> Result<(), ControlError> {
-        self.call(Method::PUT, "/mesh", Some(mesh)).await.map(drop)
+    pub async fn set_peering(&self, peering: &Peering) -> Result<(), ControlError> {
+        self.call(Method::PUT, "/peering", Some(peering))
+            .await
+            .map(drop)
     }
 
     async fn call<T: Serialize + ?Sized>(

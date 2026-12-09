@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use meridian_proto::node::{self, Desired, Unit};
 use meridian_proto::proxy::client::ControlClient;
-use meridian_proto::proxy::{Mesh, SOCKET};
+use meridian_proto::proxy::{Peering, SOCKET};
 use meridian_proto::runtime::report;
 use tokio_util::sync::CancellationToken;
 
@@ -69,7 +69,7 @@ pub struct Node {
     pub(super) reports_held: bool,
     pub(super) connectors_sent: Option<(Vec<node::Connector>, tokio::time::Instant)>,
     firewall_applied: Option<(Option<&'static str>, tokio::time::Instant)>,
-    mesh_applied: Option<Mesh>,
+    peering_applied: Option<Peering>,
     /// When the node was first told to run no tunnel connector while one still ran.
     tunnel_unwanted: Option<tokio::time::Instant>,
     dns: Dns,
@@ -122,7 +122,7 @@ impl Node {
             reports_held: false,
             connectors_sent: None,
             firewall_applied: None,
-            mesh_applied: None,
+            peering_applied: None,
             tunnel_unwanted: None,
         })
     }

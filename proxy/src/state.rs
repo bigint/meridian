@@ -2,14 +2,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use meridian_proto::fs::write_atomic;
-use meridian_proto::proxy::Mesh;
+use meridian_proto::proxy::Peering;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::service::Service;
 
 const SERVICES: &str = "/var/lib/meridian-proxy/state.json";
-const MESH: &str = "/var/lib/meridian-proxy/mesh.json";
+const PEERING: &str = "/var/lib/meridian-proxy/peering.json";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StateError {
@@ -36,12 +36,12 @@ pub async fn save_services(services: &[Service]) -> Result<(), StateError> {
     save(Path::new(SERVICES), &services).await
 }
 
-pub async fn load_mesh() -> Result<Mesh, StateError> {
-    load(Path::new(MESH)).await
+pub async fn load_peering() -> Result<Peering, StateError> {
+    load(Path::new(PEERING)).await
 }
 
-pub async fn save_mesh(mesh: &Mesh) -> Result<(), StateError> {
-    save(Path::new(MESH), mesh).await
+pub async fn save_peering(peering: &Peering) -> Result<(), StateError> {
+    save(Path::new(PEERING), peering).await
 }
 
 async fn load<T: DeserializeOwned + Default>(path: &Path) -> Result<T, StateError> {

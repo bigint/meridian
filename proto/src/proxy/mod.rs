@@ -19,12 +19,12 @@ pub const STOP_TIMEOUT: Duration = Duration::from_secs(35);
 
 pub type Routes = HashMap<String, Vec<String>>;
 
-/// Until set, the mesh listener trusts no peer's forwarding headers.
+/// Until set, the peer listener trusts no peer's forwarding headers.
 pub type Peers = Vec<IpAddr>;
 
 /// Replaces all its fields as a whole.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Mesh {
+pub struct Peering {
     #[serde(default)]
     pub routes: Routes,
     #[serde(default)]
@@ -40,20 +40,17 @@ pub struct Service {
     pub hosts: Vec<String>,
 }
 
-/// Durations in milliseconds; missing or zero means the default.
+/// Durations in milliseconds.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeployRequest {
-    #[serde(default)]
     pub target: String,
-    #[serde(default)]
     pub hosts: Vec<String>,
+    /// Starts with `/`; without one, a connect is the health check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health_path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub health_timeout_ms: Option<u64>,
+    pub health_timeout_ms: u64,
     /// Once it passes, the service is never switched to this target.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub wait_ms: Option<u64>,
+    pub wait_ms: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

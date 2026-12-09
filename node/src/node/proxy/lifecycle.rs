@@ -5,21 +5,15 @@ use tokio_util::sync::CancellationToken;
 
 use super::spec::made;
 use super::{
-    HOLDER_LABEL, HOLDER_NAME, NETWORK, NEXT_NAME, OLD_NAME, Proxy, ProxyError, READY_INTERVAL,
-    READY_TIMEOUT, Upgrade,
+    HOLDER_LABEL, HOLDER_NAME, NETWORK, Proxy, ProxyError, READY_INTERVAL, READY_TIMEOUT, SWAP,
+    Upgrade,
 };
 use crate::node::docker::{Details, DockerError, State};
 
 impl Proxy<'_> {
     pub async fn ensure(&self, shutdown: &CancellationToken) -> Result<(), ProxyError> {
-        self.recover().await?;
+        self.engine.recover(SWAP).await?;
         let proxy = self.engine.inspect(PROXY_NAME).await?;
-        if let Some(proxy) = &proxy
-            && proxy.state == State::Running
-            && !joined(proxy)
-        {
-            return self.wait_ready(None, shutdown).await;
-        }
         let holder = self.holder(shutdown).await?;
         if let Some(proxy) = proxy {
             if joins(&proxy, &holder) {
@@ -35,20 +29,6 @@ impl Proxy<'_> {
         self.engine.pull(self.image, None, shutdown).await?;
         self.create(PROXY_NAME, self.image, &holder.id, shutdown)
             .await
-    }
-
-    async fn recover(&self) -> Result<(), ProxyError> {
-        if let Some(next) = self.engine.inspect(NEXT_NAME).await? {
-            if self.engine.inspect(PROXY_NAME).await?.is_some() {
-                self.engine.remove(&next.id).await?;
-            } else {
-                self.engine.rename(&next.id, PROXY_NAME).await?;
-            }
-        }
-        if let Some(old) = self.engine.inspect(OLD_NAME).await? {
-            self.engine.remove(&old.id).await?;
-        }
-        Ok(())
     }
 
     async fn holder(&self, shutdown: &CancellationToken) -> Result<Details, ProxyError> {
@@ -148,24 +128,22 @@ impl Proxy<'_> {
             .inspect(PROXY_NAME)
             .await?
             .ok_or(ProxyError::Gone(PROXY_NAME))?;
-        if let Some(next) = self.engine.inspect(NEXT_NAME).await? {
+        if let Some(next) = self.engine.inspect(SWAP.next).await? {
             self.engine.remove(&next.id).await?;
         }
         if let Err(err) = self
-            .create(NEXT_NAME, self.image, &holder.id, shutdown)
+            .create(SWAP.next, self.image, &holder.id, shutdown)
             .await
         {
-            if let Err(gone) = self.engine.remove(NEXT_NAME).await {
+            if let Err(gone) = self.engine.remove(SWAP.next).await {
                 tracing::warn!("{}", report(&gone));
             }
             return Err(err);
         }
-        self.engine.rename(&old.id, OLD_NAME).await?;
-        self.engine.rename(NEXT_NAME, PROXY_NAME).await?;
-        tracing::info!("the new {PROXY_NAME} took over: stopping the old one");
-        self.engine.stop(&old.id, PROXY_STOP_TIMEOUT).await?;
-        self.engine.remove(&old.id).await?;
-        Ok(())
+        Ok(self
+            .engine
+            .take_over(SWAP, &old.id, PROXY_STOP_TIMEOUT)
+            .await?)
     }
 
     async fn replace(&self, image: &str, shutdown: &CancellationToken) -> Result<(), ProxyError> {
@@ -195,7 +173,7 @@ impl Proxy<'_> {
         tracing::info!("started {name} ({image})");
         self.wait_ready(Some(&instance), shutdown).await?;
         if let Some(offline) = self.offline {
-            self.set_mesh(&offline.mesh()).await?;
+            self.set_peering(&offline.peering()).await?;
         }
         Ok(())
     }
@@ -207,12 +185,8 @@ impl Proxy<'_> {
         if proxy.state != State::Running {
             return Ok(None);
         }
-        let on_network = if joined(&proxy) {
-            self.engine.inspect(HOLDER_NAME).await?
-        } else {
-            Some(proxy)
-        };
-        Ok(on_network.and_then(|container| container.addresses.get(NETWORK).cloned()))
+        let holder = self.engine.inspect(HOLDER_NAME).await?;
+        Ok(holder.and_then(|holder| holder.addresses.get(NETWORK).cloned()))
     }
 
     // Matching `instance` keeps the old proxy from passing for the new one.
@@ -258,10 +232,6 @@ impl Proxy<'_> {
                 .ok_or(ProxyError::Cancelled)?;
         }
     }
-}
-
-fn joined(proxy: &Details) -> bool {
-    proxy.network_mode.starts_with("container:")
 }
 
 fn joins(proxy: &Details, holder: &Details) -> bool {

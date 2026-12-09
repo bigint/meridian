@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use meridian_proto::fs::write_atomic;
 use meridian_proto::node::{Desired, UnitReport, UnitStatus};
-use meridian_proto::proxy::Mesh;
+use meridian_proto::proxy::Peering;
 use meridian_proto::runtime::report;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -41,13 +41,10 @@ pub enum StateError {
 pub struct State {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<Uuid>,
-    #[serde(default)]
     pub units: BTreeMap<String, UnitRecord>,
-    #[serde(default)]
     pub unsent: BTreeMap<String, UnitReport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<String>,
-    #[serde(default)]
     pub proxy_sent: bool,
     // Noted before they stop, so none stays out of the tunnel if the upgrade fails midway.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -65,19 +62,15 @@ pub struct State {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Offline {
-    #[serde(default)]
     pub subnet: Option<String>,
     pub routes: BTreeMap<String, Vec<String>>,
     pub proxy_peers: Vec<IpAddr>,
-    #[serde(default)]
     pub region: Option<String>,
     pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
     pub private: BTreeMap<Uuid, Private>,
     /// Every server's private address.
-    #[serde(default)]
     pub servers: Vec<IpAddr>,
     /// Every other node's containers' subnet.
-    #[serde(default)]
     pub subnets: Vec<String>,
 }
 
@@ -88,8 +81,8 @@ pub struct Private {
 }
 
 impl Offline {
-    pub fn mesh(&self) -> Mesh {
-        Mesh {
+    pub fn peering(&self) -> Peering {
+        Peering {
             routes: self.routes.clone().into_iter().collect(),
             peers: self.proxy_peers.clone(),
             region: self.region.clone(),

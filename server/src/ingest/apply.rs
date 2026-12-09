@@ -90,7 +90,7 @@ pub async fn apply(
         && !placements::diff(&mut db, snapshot, server.id).await?;
     drop(db);
     if unchanged {
-        hear(presence, &server, &token, snapshot, now);
+        hear(presence, &server, snapshot, now);
         return Ok(was_quiet.then_some(server.id));
     }
 
@@ -104,7 +104,7 @@ pub async fn apply(
     let server_changed = note(&mut tx, &server, snapshot, now).await?;
     let placements_changed = placements::record(&mut tx, snapshot, server.id).await?;
     tx.commit().await?;
-    hear(presence, &server, &token, snapshot, now);
+    hear(presence, &server, snapshot, now);
     Ok((server_changed || placements_changed || was_quiet).then_some(server.id))
 }
 
@@ -124,7 +124,7 @@ async fn apply_claimed(
     let server_changed = note(&mut tx, &server, snapshot, now).await?;
     let placements_changed = placements::record(&mut tx, snapshot, server.id).await?;
     tx.commit().await?;
-    hear(presence, &server, &token, snapshot, now);
+    hear(presence, &server, snapshot, now);
     Ok((placements_changed || server_changed || was_quiet || took_over).then_some(server.id))
 }
 
@@ -165,13 +165,7 @@ async fn routine(
 }
 
 /// Liveness, free memory and collection health live in memory until the next checkpoint.
-fn hear(
-    presence: &Presence,
-    server: &Server,
-    token: &AgentToken,
-    snapshot: &Snapshot,
-    now: OffsetDateTime,
-) {
+fn hear(presence: &Presence, server: &Server, snapshot: &Snapshot, now: OffsetDateTime) {
     let collect = snapshot.collect.clone().map(Value::Object);
     presence.heard_agent(
         server.id,
@@ -180,7 +174,6 @@ fn hear(
         snapshot.memory_free,
         collect,
     );
-    presence.token_used(token.id, now);
 }
 
 /// What the agent says of its server, as the servers row keeps it.

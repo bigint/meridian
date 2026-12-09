@@ -3,6 +3,7 @@ mod backoff;
 mod build;
 mod cli;
 mod docker;
+mod link;
 mod meridian;
 mod network;
 mod node;

@@ -1,5 +1,4 @@
 mod api;
-mod control;
 mod deploy;
 mod dns;
 mod docker;
@@ -16,15 +15,14 @@ mod volumes;
 use std::time::Duration;
 
 use meridian_proto::runtime::report;
-use meridian_proto::tls::TlsError;
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
-use self::control::Control;
 use self::reconcile::{Node, PassError};
 use self::state::StateError;
 
 use crate::env_or;
+use crate::link::Latest;
 use crate::meridian::{self, MeridianError};
 
 const INTERVAL: Duration = Duration::from_secs(5);
@@ -75,23 +73,21 @@ pub enum NodeError {
     Meridian(#[from] MeridianError),
     #[error(transparent)]
     State(#[from] StateError),
-    #[error("TLS for the control socket")]
-    Tls(#[from] TlsError),
 }
 
 pub async fn dns(shutdown: CancellationToken) {
     dns::run(shutdown).await;
 }
 
+/// `latest` is the desired state as the link last had it.
 pub async fn run(
     config: Config,
     docker: bollard::Docker,
+    mut latest: Latest,
     shutdown: CancellationToken,
 ) -> Result<(), NodeError> {
-    let (control, mut latest) = Control::new(&config.meridian)?;
     let mut node = Node::open(config, docker, shutdown.clone()).await?;
     node.start().await;
-    tokio::spawn(control.run(shutdown.clone()));
     tokio::spawn(reconcile::watch(
         node.engine.clone(),
         node.firewall.clone(),

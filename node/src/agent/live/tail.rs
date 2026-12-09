@@ -35,7 +35,7 @@ pub struct TailContext {
 impl TailContext {
     async fn send(&self, batch: LogBatch) {
         self.outbox
-            .send(&AgentFrame::Logs(LogsFrame::Batch(batch)))
+            .send(AgentFrame::Logs(LogsFrame::Batch(batch)))
             .await;
     }
 
@@ -52,9 +52,7 @@ pub async fn refuse(outbox: &Outbox, container: &str, why: &str) {
         container: container.to_owned(),
         refused: Some(why.to_owned()),
     };
-    outbox
-        .send(&AgentFrame::Logs(LogsFrame::Reply(reply)))
-        .await;
+    outbox.send(AgentFrame::Logs(LogsFrame::Reply(reply))).await;
 }
 
 pub async fn follow(cx: TailContext, backlog: u32, admitted: watch::Sender<bool>) {

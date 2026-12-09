@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use axum::Router;
 use axum::routing::get;
-use meridian_proto::agent::line::ServerMessage;
+use meridian_proto::node::control::ToNode;
 use meridian_proto::runtime::report;
 use tokio::sync::{Notify, mpsc};
 use tokio::time::{Instant, MissedTickBehavior};
@@ -34,6 +34,7 @@ use crate::auth::grants::Grants;
 use crate::store::Store;
 use crate::tasks::Tasks;
 
+pub(crate) use self::agent::AgentLine;
 pub use self::peers::Replica;
 pub use self::topics::Topic;
 
@@ -397,21 +398,21 @@ fn refresh<'a>(lines: impl Iterator<Item = &'a registry::Outbox>) {
 }
 
 fn refuse(outbox: registry::Outbox) {
-    outbox.send(to_agent(&ServerMessage::Refused));
+    outbox.send(to_agent(&ToNode::Refused));
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(200)).await;
         outbox.close();
     });
 }
 
-fn watch_message(left: Duration) -> ServerMessage {
-    ServerMessage::Watch {
+fn watch_message(left: Duration) -> ToNode {
+    ToNode::Watch {
         seconds: whole_seconds(left),
     }
 }
 
-fn tail_message(container: &str, left: Duration, backlog: u32) -> ServerMessage {
-    ServerMessage::Tail {
+fn tail_message(container: &str, left: Duration, backlog: u32) -> ToNode {
+    ToNode::Tail {
         container: container.to_owned(),
         seconds: whole_seconds(left),
         backlog,
@@ -420,7 +421,6 @@ fn tail_message(container: &str, left: Duration, backlog: u32) -> ServerMessage 
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route(meridian_proto::agent::line::LINE_PATH, get(agent::serve))
         .route("/live", get(viewer::serve))
         .route(peers::PEER_PATH, get(peers::serve))
 }

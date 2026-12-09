@@ -1,11 +1,4 @@
-use std::time::Duration;
-
 use serde::{Deserialize, Serialize};
-
-pub const LINE_PATH: &str = "/agent/live";
-pub const LINE_PROTOCOL: &str = "meridian-agent.v1";
-pub const PING_INTERVAL: Duration = Duration::from_secs(3);
-pub const MAX_FRAME_BYTES: usize = 4 << 20;
 
 pub const MAX_MESSAGE_BYTES: usize = 8192;
 pub const ELLIPSIS: &str = "…";
@@ -13,47 +6,10 @@ pub const MAX_LIVE_CONTAINERS: usize = 500;
 pub const MAX_BATCH_LINES: usize = 1000;
 pub const BACKLOG: u32 = 200;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename = "hello", from = "HelloMessage")]
-pub struct Hello {
-    pub machine_id: String,
-}
-
-/// A struct's serde tag is only written, so this enum checks `type` is `hello` on read.
-#[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
-enum HelloMessage {
-    Hello { machine_id: String },
-}
-
-impl From<HelloMessage> for Hello {
-    fn from(message: HelloMessage) -> Self {
-        let HelloMessage::Hello { machine_id } = message;
-        Self { machine_id }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
-pub enum ServerMessage {
-    Ready,
-    /// Unknown server: its next snapshot registers it, so retry soon.
-    Rejected,
-    /// Bad token: the agent backs off a long time.
-    Refused,
-    Ping,
-    Watch {
-        seconds: u32,
-    },
-    Tail {
-        container: String,
-        seconds: u32,
-        backlog: u32,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "lowercase")]
+/// One live frame, as the sampler and tails make it; on the wire it is a [`FromNode`].
+///
+/// [`FromNode`]: crate::node::control::FromNode
+#[derive(Debug, Clone, PartialEq)]
 pub enum AgentFrame {
     Stats(StatsFrame),
     Logs(LogsFrame),

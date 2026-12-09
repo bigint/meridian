@@ -1,8 +1,9 @@
 use std::time::Duration;
 
-use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
+use axum::extract::ws::{Message, Utf8Bytes};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use futures_util::{Sink, SinkExt as _};
 use tokio::sync::mpsc;
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -27,14 +28,15 @@ pub fn check_origin(headers: &HeaderMap, allowed: &str) -> Result<(), Response> 
     }
 }
 
-pub async fn write(ws: &mut WebSocket, message: Message) -> bool {
+/// A websocket, or the half of one that writes.
+pub async fn write<S: Sink<Message> + Unpin>(ws: &mut S, message: Message) -> bool {
     matches!(
         tokio::time::timeout(WRITE_TIMEOUT, ws.send(message)).await,
         Ok(Ok(()))
     )
 }
 
-pub async fn flush(ws: &mut WebSocket, outbox: &mut mpsc::Receiver<Utf8Bytes>) {
+pub async fn flush<S: Sink<Message> + Unpin>(ws: &mut S, outbox: &mut mpsc::Receiver<Utf8Bytes>) {
     while let Ok(message) = outbox.try_recv() {
         let sent = tokio::time::timeout(FLUSH_TIMEOUT, ws.send(Message::Text(message))).await;
         if !matches!(sent, Ok(Ok(()))) {

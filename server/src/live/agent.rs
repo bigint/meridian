@@ -1,73 +1,45 @@
-//! An `Authorization` header means an agent, with no cookie fallback, so no Origin check: a site can't make a browser send the token.
+//! An agent's live line. It rides the node's control socket, which drives an [`AgentLine`].
 
 use std::collections::HashMap;
 use std::time::Duration;
 use uuid::Uuid;
 
-use axum::extract::State;
-use axum::extract::ws::{
-    Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection,
-};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
-use bytes::Bytes;
-use meridian_proto::agent::line::{
-    AgentFrame, BACKLOG, Hello, LINE_PROTOCOL, MAX_FRAME_BYTES, PING_INTERVAL, ServerMessage,
-};
+use axum::extract::ws::Utf8Bytes;
+use meridian_proto::agent::line::{AgentFrame, BACKLOG};
 use meridian_proto::agent::snapshot::ContainerKind;
-use meridian_proto::runtime::report;
+use meridian_proto::node::control::ToNode;
 use sqlx::PgPool;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
 use super::frames::{Sourced, parse_logs, parse_stats, to_agent, to_page};
 use super::registry::{ConnId, Outbox};
 use super::traffic::FLEET;
-use super::{Hub, refuse, socket, tail_message, watch_message};
+use super::{Hub, refuse, tail_message, watch_message};
 use crate::agents::{self, AgentToken};
-use crate::api::AppState;
 
 const MIN_FRAME_GAP: Duration = Duration::from_millis(500);
-const RECHECK_TOKEN: Duration = Duration::from_mins(1);
 const MAX_MACHINE_ID: usize = 128;
-const SILENT_FOR: Duration = PING_INTERVAL.saturating_mul(10);
 const KNOWN_FOR: Duration = Duration::from_secs(10);
 const MAX_KNOWN: usize = 64;
 
-pub async fn serve(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
-) -> Response {
-    let hub = state.live;
-    let Some(bearer) = crate::join::bearer(&headers) else {
-        return StatusCode::UNAUTHORIZED.into_response();
-    };
-    let token = match agents::find(hub.store().read(), bearer).await {
-        Ok(Some(token)) => token,
-        Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
-        Err(err) => {
-            tracing::error!(error = report(&err), "agent line token check failed");
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-        }
-    };
-    let upgrade = match upgrade {
-        Ok(upgrade) => upgrade,
-        Err(rejection) => return rejection.into_response(),
-    };
-    upgrade
-        .protocols([LINE_PROTOCOL])
-        .max_message_size(MAX_FRAME_BYTES)
-        .max_frame_size(MAX_FRAME_BYTES)
-        .on_upgrade(move |ws| AgentLine::open(hub, token).run(ws))
+/// Tells the agent its token was revoked, then closes its line; kept by whoever handed the line on.
+pub(crate) struct Refuser(Outbox);
+
+impl Refuser {
+    pub(crate) fn refuse(&self) {
+        refuse(self.0.clone());
+    }
 }
 
-struct AgentLine {
+/// One agent's live line, whichever socket carries it. What it sends the agent goes through its
+/// outbox, so the hub can reach it too; [`AgentLine::open`] hands back the other end.
+pub(crate) struct AgentLine {
     hub: Hub,
     id: ConnId,
     token: AgentToken,
     outbox: Outbox,
-    outgoing: mpsc::Receiver<axum::extract::ws::Utf8Bytes>,
     server: Option<Uuid>,
     last_stats: Option<Instant>,
     /// Cached so log frames don't each ask Postgres.
@@ -75,98 +47,43 @@ struct AgentLine {
 }
 
 impl AgentLine {
-    fn open(hub: Hub, token: AgentToken) -> Self {
+    pub(crate) fn open(hub: Hub, token: AgentToken) -> (Self, mpsc::Receiver<Utf8Bytes>) {
         let (outbox, outgoing) = Outbox::new(hub.shutdown());
         let id = hub.next_id();
         hub.registry().tokens.add(token.id, id, &outbox);
-        Self {
+        let line = Self {
             hub,
             id,
             token,
             outbox,
-            outgoing,
             server: None,
             last_stats: None,
             known: HashMap::new(),
-        }
+        };
+        (line, outgoing)
     }
 
-    async fn run(mut self, mut ws: WebSocket) {
-        let start = Instant::now();
-        let mut ping = tokio::time::interval_at(start + PING_INTERVAL, PING_INTERVAL);
-        let mut recheck = tokio::time::interval_at(start + RECHECK_TOKEN, RECHECK_TOKEN);
-        let mut rechecking = true;
-        let mut heard = start;
-        let closed = self.outbox.closed().clone();
-        loop {
-            tokio::select! {
-                () = closed.cancelled() => {
-                    socket::flush(&mut ws, &mut self.outgoing).await;
-                    break;
-                }
-                Some(message) = self.outgoing.recv() => {
-                    if !socket::write(&mut ws, Message::Text(message)).await {
-                        break;
-                    }
-                }
-                _ = ping.tick() => {
-                    if heard.elapsed() >= SILENT_FOR {
-                        break;
-                    }
-                    let message = to_agent(&ServerMessage::Ping);
-                    if !socket::write(&mut ws, Message::Text(message)).await
-                        || !socket::write(&mut ws, Message::Ping(Bytes::new())).await
-                    {
-                        break;
-                    }
-                }
-                _ = recheck.tick(), if rechecking => {
-                    if !self.token_stands().await {
-                        rechecking = false;
-                        refuse(self.outbox.clone());
-                    }
-                }
-                received = ws.recv() => {
-                    heard = Instant::now();
-                    match received {
-                        Some(Ok(Message::Text(text))) => self.receive(text.as_bytes()).await,
-                        Some(Ok(Message::Binary(bytes))) => self.receive(&bytes).await,
-                        Some(Ok(_)) => {}
-                        Some(Err(_)) | None => break,
-                    }
-                },
-            }
-        }
-        self.close();
+    /// Cancelled once the line is done: refused, or Meridian shutting down.
+    pub(crate) fn closed(&self) -> &CancellationToken {
+        self.outbox.closed()
     }
 
-    /// A failed check is no reason to hang up.
-    async fn token_stands(&self) -> bool {
-        match agents::get(self.db(), self.token.id).await {
-            Ok(token) => token.is_some_and(|t| t.revoked_at.is_none()),
-            Err(_) => true,
-        }
+    pub(crate) fn refuser(&self) -> Refuser {
+        Refuser(self.outbox.clone())
     }
 
-    async fn receive(&mut self, raw: &[u8]) {
-        match self.server {
-            Some(server) => self.frame(server, raw).await,
-            None => {
-                if let Ok(Hello { machine_id }) = serde_json::from_slice(raw) {
-                    self.hello(&machine_id).await;
-                }
-            }
+    /// Leases sent while the agent was away were lost, so the running ones go out again. Once
+    /// taken, a hello again changes nothing.
+    pub(crate) async fn hello(&mut self, machine_id: &str) {
+        if self.server.is_some() {
+            return;
         }
-    }
-
-    /// Leases sent while the agent was away were lost, so the running ones go out again.
-    async fn hello(&mut self, machine_id: &str) {
         let machine: String = machine_id.trim().chars().take(MAX_MACHINE_ID).collect();
         let Ok(Some(server)) = self.find_server(&machine).await else {
-            self.outbox.send(to_agent(&ServerMessage::Rejected));
+            self.outbox.send(to_agent(&ToNode::Rejected));
             return;
         };
-        self.outbox.send(to_agent(&ServerMessage::Ready));
+        self.outbox.send(to_agent(&ToNode::Ready));
         self.server = Some(server);
         self.hub.line_here(server).await;
         {
@@ -246,8 +163,9 @@ impl AgentLine {
         Ok(Some(id))
     }
 
-    async fn frame(&mut self, server: Uuid, raw: &[u8]) {
-        let Ok(frame) = serde_json::from_slice::<AgentFrame>(raw) else {
+    /// Dropped until the hello is taken.
+    pub(crate) async fn frame(&mut self, frame: AgentFrame) {
+        let Some(server) = self.server else {
             return;
         };
         let now = Instant::now();
@@ -337,7 +255,7 @@ impl AgentLine {
         self.hub.store().read()
     }
 
-    fn close(self) {
+    pub(crate) fn close(self) {
         let gone = {
             let mut registry = self.hub.registry();
             registry.tokens.remove(&self.token.id, self.id);

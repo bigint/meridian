@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use meridian_proto::agent::line::AgentFrame;
+use meridian_proto::node::control::FromNode;
 use tokio::sync::{mpsc, watch};
 
 /// As long as a write on the wire may take before the line gives up on it.
@@ -17,11 +18,11 @@ impl Outbox {
         Self { ready, frames }
     }
 
-    pub async fn send(&self, frame: &AgentFrame) -> bool {
+    pub async fn send(&self, frame: AgentFrame) -> bool {
         if !*self.ready.borrow() {
             return false;
         }
-        let text = match serde_json::to_string(frame) {
+        let text = match serde_json::to_string(&FromNode::from(frame)) {
             Ok(text) => text,
             Err(err) => {
                 tracing::error!(error = %err, "live line: cannot encode a frame");

@@ -68,7 +68,7 @@ impl Sampler {
             .collect();
         containers.sort_by(|a, b| a.id.cmp(&b.id));
         self.outbox
-            .send(&AgentFrame::Stats(StatsFrame { host, containers }))
+            .send(AgentFrame::Stats(StatsFrame { host, containers }))
             .await;
     }
 }

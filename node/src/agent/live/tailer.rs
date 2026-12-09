@@ -11,8 +11,8 @@ use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use super::TailRequest;
 use super::lease::Lease;
-use super::line::TailRequest;
 use super::outbox::Outbox;
 use super::tail::{self, TailContext};
 use crate::agent::docker::Docker;

@@ -1,5 +1,5 @@
-//! A websocket to Meridian, dialed again with backoff whenever it drops: what the node's control
-//! socket and the agent's live line share. Each speaks its own protocol over it.
+//! A websocket to Meridian, dialed again with backoff whenever it drops: what the node's link
+//! dials.
 
 use std::error::Error;
 use std::sync::Arc;

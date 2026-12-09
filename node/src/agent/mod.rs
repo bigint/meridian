@@ -14,8 +14,10 @@ use anyhow::Context as _;
 use tokio_util::sync::CancellationToken;
 
 pub use self::config::Config;
+pub use self::containers::is_container_id;
 use self::docker::Docker;
 use self::hub::StatsHub;
+pub use self::live::{Leases, LineEnd, TailRequest, line};
 use self::reporter::Reporter;
 use crate::meridian;
 
@@ -25,14 +27,22 @@ pub struct Agent {
     config: Config,
     server: meridian::Config,
     docker: Docker,
+    leases: Leases,
 }
 
 impl Agent {
-    pub fn new(config: Config, server: meridian::Config, docker: bollard::Docker) -> Self {
+    /// The link to Meridian carries the live line: `leases` is this side of it.
+    pub fn new(
+        config: Config,
+        server: meridian::Config,
+        docker: bollard::Docker,
+        leases: Leases,
+    ) -> Self {
         Self {
             config,
             server,
             docker: Docker::new(docker),
+            leases,
         }
     }
 
@@ -41,6 +51,7 @@ impl Agent {
             config,
             server,
             docker,
+            leases,
         } = self;
         tracing::info!(
             machine_id = config.machine_id,
@@ -49,8 +60,7 @@ impl Agent {
         );
 
         let hub = StatsHub::new(docker.clone());
-        let live = live::start(&config, &server, docker.clone(), hub, shutdown.clone())
-            .context("start the live line")?;
+        let live = live::start(leases, docker.clone(), hub, shutdown.clone());
         let (collection, collecting) =
             collect::start(&config, &server, docker.clone(), shutdown.clone())
                 .await
@@ -61,7 +71,7 @@ impl Agent {
             .run(shutdown)
             .await;
 
-        // Let the live line say goodbye, but never hold up shutdown.
+        // Let the sampler and tails stop, but never hold up shutdown.
         let _ = tokio::time::timeout(LIVE_GOODBYE, live).await;
         // Saves the shipped positions.
         collecting.await.context("collection")?;

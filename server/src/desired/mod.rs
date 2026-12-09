@@ -1,6 +1,7 @@
 //! A node's silence and a deployment's wait count from no earlier than when this process started ([`heard_since`]).
 
 mod control;
+mod link;
 mod report;
 mod state;
 mod volumes;

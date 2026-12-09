@@ -3,8 +3,9 @@
 use axum::extract::ws::Utf8Bytes;
 use meridian_proto::agent::line::{
     self as wire, LineStream, LogsFrame, MAX_BATCH_LINES, MAX_LIVE_CONTAINERS, MAX_MESSAGE_BYTES,
-    ServerMessage, StatsFrame,
+    StatsFrame,
 };
+use meridian_proto::node::control::ToNode;
 use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -255,7 +256,7 @@ pub fn confirm() -> Utf8Bytes {
     })
 }
 
-pub fn to_agent(message: &ServerMessage) -> Utf8Bytes {
+pub fn to_agent(message: &ToNode) -> Utf8Bytes {
     encode(message)
 }
 

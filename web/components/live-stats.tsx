@@ -175,7 +175,7 @@ export const LiveServer = ({
           Host numbers need the agent&apos;s /proc mount.
         </p>
         <p className="text-xs text-ink-muted" hidden={!waiting}>
-          Nothing yet. The agent needs to reach /agent/live.
+          Nothing yet. The node needs to reach /agent/control.
         </p>
       </Section>
       <Latest value={latest}>{children}</Latest>

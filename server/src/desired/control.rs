@@ -1,6 +1,6 @@
 //! A node's one socket. The node says which desired state it holds; it gets the whole state when
 //! that isn't the current one, then a [`Change`] whenever its state moves. Every message or pong
-//! from it marks it heard.
+//! from it marks it heard. The agent's live line shares it: see [`super::link`].
 //!
 //! [`Change`]: meridian_proto::node::control::Change
 
@@ -8,30 +8,23 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use axum::extract::State;
-use axum::extract::ws::{
-    Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection,
-};
+use axum::extract::ws::{WebSocketUpgrade, rejection::WebSocketUpgradeRejection};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use bytes::Bytes;
 use meridian_proto::node::Desired;
-use meridian_proto::node::control::{
-    CONTROL_PROTOCOL, ControlMessage, MAX_CONTROL_BYTES, NodeMessage, PING_EVERY, SILENT_FOR,
-};
+use meridian_proto::node::control::{CONTROL_PROTOCOL, MAX_CONTROL_BYTES, ToNode};
 use meridian_proto::runtime::report;
-use tokio::time::{Instant, MissedTickBehavior};
 
-use super::{DesiredError, desired_for};
+use super::{DesiredError, desired_for, link};
 use crate::agents::{self, AgentToken};
 use crate::api::AppState;
 use crate::join;
-use crate::live::socket;
 use crate::servers;
 use crate::store;
 
-const RECHECK_TOKEN: Duration = Duration::from_mins(1);
+pub(super) const RECHECK_TOKEN: Duration = Duration::from_mins(1);
 /// Desired state also moves with time: drops expire and a quiet node's units leave the routes.
-const LOOK_AGAIN: Duration = Duration::from_secs(30);
+pub(super) const LOOK_AGAIN: Duration = Duration::from_secs(30);
 
 pub async fn serve(
     State(state): State<AppState>,
@@ -68,22 +61,21 @@ pub async fn serve(
         .protocols([CONTROL_PROTOCOL])
         .max_message_size(MAX_CONTROL_BYTES)
         .max_frame_size(MAX_CONTROL_BYTES)
-        .on_upgrade(move |ws| {
-            Control {
-                state,
-                token,
-                server,
-                sent: None,
-                asked: false,
-            }
-            .run(ws)
-        })
+        .on_upgrade(move |ws| link::run(Control::new(state, token, server), ws))
 }
 
-struct Control {
-    state: AppState,
-    token: AgentToken,
-    server: Uuid,
+/// What a [`Control`] wants sent after a pass.
+pub(super) enum Push {
+    Nothing,
+    Send(ToNode),
+    /// Its server was removed and the node wasn't waiting for anything: let it go.
+    Close,
+}
+
+pub(super) struct Control {
+    pub(super) state: AppState,
+    pub(super) token: AgentToken,
+    pub(super) server: Uuid,
     /// What the node holds, as far as this socket knows.
     sent: Option<Desired>,
     /// The node asked and hasn't had its state yet: a new server may not be in the world yet.
@@ -91,99 +83,73 @@ struct Control {
 }
 
 impl Control {
-    async fn run(mut self, mut ws: WebSocket) {
-        let start = Instant::now();
-        let mut ping = tokio::time::interval_at(start + PING_EVERY, PING_EVERY);
-        let mut recheck = tokio::time::interval_at(start + RECHECK_TOKEN, RECHECK_TOKEN);
-        let mut again = tokio::time::interval_at(start + LOOK_AGAIN, LOOK_AGAIN);
-        again.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        let mut moved = self.state.world.watch();
-        moved.mark_unchanged();
-        let mut heard = start;
-        loop {
-            // Whether to keep the socket.
-            let keep = tokio::select! {
-                _ = ping.tick() => {
-                    if heard.elapsed() >= SILENT_FOR {
-                        break;
-                    }
-                    socket::write(&mut ws, Message::Ping(Bytes::new())).await
-                }
-                _ = recheck.tick() => {
-                    self.token_stands().await
-                }
-                changed = moved.changed() => {
-                    if changed.is_err() {
-                        break;
-                    }
-                    self.push(&mut ws).await
-                }
-                _ = again.tick() => self.push(&mut ws).await,
-                received = ws.recv() => {
-                    heard = Instant::now();
-                    self.state.store.presence().heard_node(self.server, store::now());
-                    match received {
-                        Some(Ok(Message::Text(text))) => self.receive(&mut ws, text.as_bytes()).await,
-                        Some(Ok(Message::Binary(bytes))) => self.receive(&mut ws, &bytes).await,
-                        Some(Ok(Message::Close(_)) | Err(_)) | None => false,
-                        Some(Ok(_)) => true,
-                    }
-                }
-            };
-            if !keep {
-                break;
-            }
+    fn new(state: AppState, token: AgentToken, server: Uuid) -> Self {
+        Self {
+            state,
+            token,
+            server,
+            sent: None,
+            asked: false,
+        }
+    }
+
+    /// What marks the node heard where the rest of this isn't.
+    pub(super) fn hearer(&self) -> Hearer {
+        Hearer {
+            state: self.state.clone(),
+            server: self.server,
         }
     }
 
     /// A failed check is no reason to hang up.
-    async fn token_stands(&self) -> bool {
+    pub(super) async fn token_stands(&self) -> bool {
         match agents::get(self.state.store.read(), self.token.id).await {
             Ok(token) => token.is_some_and(|t| t.revoked_at.is_none()),
             Err(_) => true,
         }
     }
 
-    async fn receive(&mut self, ws: &mut WebSocket, raw: &[u8]) -> bool {
-        let Ok(NodeMessage::Have { revision }) = serde_json::from_slice(raw) else {
-            return true;
-        };
+    /// The node says which revision it holds.
+    pub(super) async fn have(&mut self, revision: Option<String>) -> Push {
         self.asked = true;
         self.sent = None;
         let Some(desired) = self.desired().await else {
-            return true;
+            return Push::Nothing;
         };
         self.asked = false;
         if revision.as_deref() == Some(desired.revision.as_str()) {
             self.sent = Some(desired);
-            return true;
+            return Push::Nothing;
         }
-        let kept = send(ws, &ControlMessage::Desired(Box::new(desired.clone()))).await;
+        let message = ToNode::Desired(Box::new(desired.clone()));
         self.sent = Some(desired);
-        kept
+        Push::Send(message)
     }
 
-    /// Sends what moved, if anything did.
-    async fn push(&mut self, ws: &mut WebSocket) -> bool {
+    /// What moved, if anything did.
+    pub(super) async fn push(&mut self) -> Push {
         if self.sent.is_none() && !self.asked {
-            return true;
+            return Push::Nothing;
         }
         if self.state.world.now().server(self.server).is_none() {
             // Its server was removed: the node keeps what it runs.
-            return self.asked;
+            return if self.asked {
+                Push::Nothing
+            } else {
+                Push::Close
+            };
         }
         let Some(desired) = self.desired().await else {
-            return true;
+            return Push::Nothing;
         };
         let message = match &self.sent {
-            Some(sent) if sent.revision == desired.revision => return true,
-            Some(sent) => ControlMessage::Change(Box::new(desired.change_from(sent))),
-            None => ControlMessage::Desired(Box::new(desired.clone())),
+            Some(sent) if sent.revision == desired.revision => return Push::Nothing,
+            Some(sent) => ToNode::Change(Box::new(desired.change_from(sent))),
+            None => ToNode::Desired(Box::new(desired.clone())),
         };
         self.asked = false;
-        let kept = send(ws, &message).await;
         self.sent = Some(desired);
-        kept
+        Push::Send(message)
     }
 
     /// None while the world doesn't have the server, or its state can't be built now.
@@ -210,13 +176,21 @@ impl Control {
     }
 }
 
-fn warn(server: Uuid, err: &DesiredError) {
-    tracing::warn!(server_id = %server, error = report(err), "control: desired state");
+/// Marks the node heard: any message or pong from it.
+pub(super) struct Hearer {
+    state: AppState,
+    server: Uuid,
 }
 
-async fn send(ws: &mut WebSocket, message: &ControlMessage) -> bool {
-    let Ok(text) = serde_json::to_string(message) else {
-        return true;
-    };
-    socket::write(ws, Message::Text(text.into())).await
+impl Hearer {
+    pub(super) fn heard(&self) {
+        self.state
+            .store
+            .presence()
+            .heard_node(self.server, store::now());
+    }
+}
+
+fn warn(server: Uuid, err: &DesiredError) {
+    tracing::warn!(server_id = %server, error = report(err), "control: desired state");
 }

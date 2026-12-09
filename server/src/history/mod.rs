@@ -1,6 +1,7 @@
 //! SQL is built only from constants here; every value goes as a query parameter.
 
 mod deploys;
+mod heaviest;
 mod labels;
 mod metrics;
 mod ranges;
@@ -15,6 +16,7 @@ use time::OffsetDateTime;
 
 use crate::api::model::HistoryWarning;
 
+pub use self::heaviest::heaviest;
 pub use self::labels::Labeler;
 pub use self::ranges::Scope;
 pub use self::series::{SeriesQuery, series};

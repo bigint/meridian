@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use meridian_proto::agent::snapshot::ContainerKind;
 use sqlx::PgPool;
+use time::OffsetDateTime;
 
 use super::traffic::FLEET;
 use super::{Hub, placements_limit};
@@ -31,6 +32,13 @@ struct Row {
     service_id: Option<Uuid>,
     service_name: Option<String>,
     server_name: String,
+    /// Only one container's row reads these.
+    #[sqlx(default)]
+    health: Option<String>,
+    #[sqlx(default)]
+    image: Option<String>,
+    #[sqlx(default)]
+    started_at: Option<OffsetDateTime>,
     /// Only a service's rows count them.
     #[sqlx(default)]
     total: i64,
@@ -74,7 +82,8 @@ impl Hub {
         let db = self.store().read();
         let Some(row) = sqlx::query_as::<_, Row>(
             "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-                 p.deployment_id, p.service_id, sv.name AS service_name, s.name AS server_name
+                 p.deployment_id, p.service_id, sv.name AS service_name, s.name AS server_name,
+                 p.health, p.image, p.started_at
                FROM placements p JOIN servers s ON s.id = p.server_id
                LEFT JOIN services sv ON sv.id = p.service_id WHERE p.id = $1",
         )
@@ -95,10 +104,14 @@ impl Hub {
         };
         let placement = LogPlacement {
             id: row.id,
+            container_id: row.container_id.clone(),
             deployment_id: row.deployment_id,
             name: row.name.clone(),
             running: row.state.as_deref() == Some("running"),
             state: row.state.clone(),
+            health: row.health.clone(),
+            image: row.image.clone(),
+            started_at: row.started_at,
             server: NamedRef {
                 id: row.server_id,
                 name: row.server_name.clone(),

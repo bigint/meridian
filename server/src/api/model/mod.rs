@@ -60,8 +60,8 @@ pub use projects::{
     ServiceLink,
 };
 pub use servers::{
-    EdgeRequest, LocationRequest, LogShipping, PlacementInfo, ServerDetail, ServerList,
-    ServerSummary,
+    EdgeRequest, HeaviestBy, HeavyContainer, LocationRequest, LogShipping, PlacementInfo,
+    ServerDetail, ServerHeaviest, ServerHeaviestParams, ServerList, ServerSummary,
 };
 pub use services::{
     DomainInput, DraftInput, RegistryCredentials, RegistrySignIn, RemoveServiceDomainParams,
@@ -116,7 +116,8 @@ decls! {
     GetMapParams, MapHub, MapPath, MapSite, WorldMap,
     LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList, ProjectUpdate,
     ServiceLink,
-    EdgeRequest, LocationRequest, LogShipping, PlacementInfo, ServerDetail, ServerList, ServerSummary,
+    EdgeRequest, HeaviestBy, HeavyContainer, LocationRequest, LogShipping, PlacementInfo,
+    ServerDetail, ServerHeaviest, ServerHeaviestParams, ServerList, ServerSummary,
     DomainInput, DraftInput, RegistryCredentials, RegistrySignIn, RestartPolicy, ServiceDetail,
     ServiceInput, ServiceNodesInput, ServiceSummary, Variables,
     FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User,

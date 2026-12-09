@@ -10,6 +10,7 @@ import {
 import { Alert } from "@/components/ui/alert";
 import { formatNumber } from "@/lib/text";
 import { useServer, useServerCrumbs } from "./frame";
+import { HeaviestContainers } from "./heaviest";
 import { sourceTrouble } from "./log-shipping";
 
 export const ServerView = () => {
@@ -54,6 +55,11 @@ export const ServerView = () => {
           <HostTiles id={server.id} range={range} />
           <HostCharts id={server.id} range={range} />
           <TrafficCard id={server.id} range={range} />
+          <HeaviestContainers
+            id={server.id}
+            running={server.running}
+            range={range}
+          />
         </>
       ) : (
         <Spinner />

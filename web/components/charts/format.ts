@@ -149,10 +149,6 @@ const bytes = (v: number, whole: boolean): string => {
   return `${text} ${BYTE_UNITS[step]}`;
 };
 
-export const formatBytes = (v: number): string => {
-  return bytes(v, false);
-};
-
 const percent = (v: number): string => {
   const a = Math.abs(v);
   if (a === 0) return "0%";

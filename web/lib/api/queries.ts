@@ -32,6 +32,8 @@ import type {
   QueryResult,
   RecentDeploymentList,
   ServerDetail,
+  ServerHeaviest,
+  ServerHeaviestParams,
   ServerList,
   ServiceDetail,
   SessionInfo,
@@ -189,6 +191,13 @@ export const queries = {
     queryOptions({
       queryKey: ["servers", id],
       queryFn: () => get<ServerDetail>(`/api/servers/${id}`)
+    }),
+  serverHeaviest: (id: string, query: ServerHeaviestParams) =>
+    queryOptions({
+      queryKey: ["servers", id, "heaviest", query],
+      placeholderData: keepPreviousData,
+      queryFn: () => get<ServerHeaviest>(`/api/servers/${id}/heaviest`, query),
+      ...polled
     }),
   settings: () =>
     queryOptions({

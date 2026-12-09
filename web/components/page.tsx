@@ -2,7 +2,6 @@ import { Icon, type IconName } from "@/components/icon";
 import { badgeClass } from "@/components/ui/badge";
 import type { Tone } from "@/components/ui/tone";
 import { cx } from "@/lib/cx";
-import { parameterize } from "@/lib/text";
 import { longTime, timeAgoInWords } from "@/lib/time";
 
 export const PageHeader = ({
@@ -115,28 +114,6 @@ export const SectionTitle = ({
         </span>
       )}
     </h2>
-  );
-};
-
-export const TitledSection = ({
-  title,
-  count,
-  children
-}: {
-  title: string;
-  count?: number;
-  children: React.ReactNode;
-}) => {
-  const id = `section-${parameterize(title)}`;
-  return (
-    <Section aria-labelledby={id}>
-      <SectionHeader>
-        <SectionTitle id={id} count={count}>
-          {title}
-        </SectionTitle>
-      </SectionHeader>
-      {children}
-    </Section>
   );
 };
 

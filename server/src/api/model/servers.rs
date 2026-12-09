@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::board::ServerBoard;
 use super::common::StringMap;
 use super::field::Field;
+use super::history::{HistoryRange, HistoryWarning};
 
 #[derive(Debug, Clone, Serialize, TS)]
 #[expect(
@@ -71,7 +72,6 @@ pub struct PlacementInfo {
 pub struct ServerDetail {
     #[serde(flatten)]
     pub server: ServerSummary,
-    pub placements: Vec<PlacementInfo>,
     pub board: ServerBoard,
     /// Null for a server that runs alone.
     pub private_address: Option<String>,
@@ -79,6 +79,38 @@ pub struct ServerDetail {
     pub subnet: Option<String>,
     /// Log shipping to history, as its agent last reported; null before.
     pub log_shipping: Option<LogShipping>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum HeaviestBy {
+    Cpu,
+    Memory,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+pub struct ServerHeaviestParams {
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub range: HistoryRange,
+    pub by: HeaviestBy,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct HeavyContainer {
+    #[serde(flatten)]
+    pub placement: PlacementInfo,
+    /// Cores busy, averaged over the range; null when it wasn't measured then.
+    pub cpu_cores: Option<f64>,
+    /// Bytes, averaged over the range; null when it wasn't measured then.
+    pub mem_used: Option<i64>,
+}
+
+/// A server's unhealthy containers, then its heaviest running ones.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct ServerHeaviest {
+    pub rows: Vec<HeavyContainer>,
+    pub warnings: Vec<HistoryWarning>,
 }
 
 // A blank error is null.

@@ -41,10 +41,6 @@ export const PlacementLogsView = () => {
   const id = useIdParam();
   const read = useQuery(queries.placementLogs(id));
   const p = read.data?.placement;
-  const server = useQuery({
-    ...queries.server(p?.server.id ?? ""),
-    enabled: p != null
-  });
   const serviceId = p?.service?.id;
   const service = useQuery({
     ...queries.service(serviceId ?? ""),
@@ -67,7 +63,6 @@ export const PlacementLogsView = () => {
       </div>
     );
   }
-  const info = server.data?.placements.find((x) => x.id === p.id);
   const deploymentId = p.deployment_id;
   const state = p.state;
   return (
@@ -79,7 +74,7 @@ export const PlacementLogsView = () => {
         badge={
           <>
             <StatusBadge {...containerLook(state)} />
-            {info?.health && <StatusBadge {...containerLook(info.health)} />}
+            {p.health && <StatusBadge {...containerLook(p.health)} />}
           </>
         }
         meta={
@@ -101,11 +96,11 @@ export const PlacementLogsView = () => {
                 )}
               </span>
             )}
-            {info?.image && <PinnedImage image={info.image} />}
-            {info?.started_at && (
+            {p.image && <PinnedImage image={p.image} />}
+            {p.started_at && (
               <span>
-                started {clockUtc(info.started_at)},{" "}
-                <TimeAgo time={info.started_at} />
+                started {clockUtc(p.started_at)},{" "}
+                <TimeAgo time={p.started_at} />
               </span>
             )}
           </>
@@ -122,11 +117,8 @@ export const PlacementLogsView = () => {
           </ButtonLink>
         )}
       </PageHeader>
-      {info?.container_id && p.running && (
-        <ContainerStats
-          serverId={p.server.id}
-          containerId={info.container_id}
-        />
+      {p.running && (
+        <ContainerStats serverId={p.server.id} containerId={p.container_id} />
       )}
       <LogStream
         view={view}

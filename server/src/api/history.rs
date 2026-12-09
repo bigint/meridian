@@ -12,9 +12,10 @@ use uuid::Uuid;
 
 use super::model::{
     HistoryError, HistoryErrorCode, HistorySeries, HistorySeriesParams, HistorySummary,
-    HistorySummaryParams, HistoryTop, HistoryTopParams,
+    HistorySummaryParams, HistoryTop, HistoryTopParams, IdParams, ServerHeaviest,
+    ServerHeaviestParams,
 };
-use super::{ApiError, AppState, SignedIn};
+use super::{ApiError, AppState, Path, SignedIn};
 use crate::clickhouse::{ClickHouseError, Client};
 use crate::history::{self, ReadError, Scope, SeriesQuery};
 
@@ -23,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/history/series", get(history_series))
         .route("/api/history/summary", get(history_summary))
         .route("/api/history/top", get(history_top))
+        .route("/api/servers/{id}/heaviest", get(server_heaviest))
 }
 
 const MSG_UNAVAILABLE: &str = "History isn't available: ClickHouse isn't answering.";
@@ -167,4 +169,18 @@ async fn history_top(
     .await
     .map(Json)
     .map_err(|err| HistoryFailure::read(&state.clickhouse, err))
+}
+
+/// A server's unhealthy containers, then its heaviest running ones over a range
+async fn server_heaviest(
+    State(state): State<AppState>,
+    _: SignedIn,
+    Path(IdParams { id }): Path<IdParams>,
+    Params(params): Params<ServerHeaviestParams>,
+) -> Result<Json<ServerHeaviest>, HistoryFailure> {
+    HistoryFailure::check(&state.clickhouse)?;
+    history::heaviest(&state.clickhouse, &state.store, id, params.range, params.by)
+        .await
+        .map(Json)
+        .map_err(|err| HistoryFailure::read(&state.clickhouse, err))
 }

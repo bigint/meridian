@@ -220,6 +220,30 @@ app: GitHubApp | null,
  */
 webhook_url: string, };
 
+export type HeaviestBy = "cpu" | "memory";
+
+export type HeavyContainer = { 
+/**
+ * Cores busy, averaged over the range; null when it wasn't measured then.
+ */
+cpu_cores: number | null, 
+/**
+ * Bytes, averaged over the range; null when it wasn't measured then.
+ */
+mem_used: number | null, container_id: string, 
+/**
+ * From the meridian.deployment label; null when the container has none.
+ */
+deployment_id: string | null, id: string, service_id: string | null, name: string, 
+/**
+ * A service's container (app), or one of Meridian's own.
+ */
+kind: string, 
+/**
+ * The service name its labels give.
+ */
+service: string | null, image: string | null, version: string | null, state: string | null, health: string | null, started_at: string | null, };
+
 export type HistoryError = { code: HistoryErrorCode, message: string, };
 
 export type HistoryErrorCode = "E_HISTORY_UNAVAILABLE" | "E_PARAM";
@@ -426,11 +450,11 @@ export type LogContainers = {
  */
 ids: Array<string>, };
 
-export type LogPlacement = { id: string, 
+export type LogPlacement = { id: string, container_id: string, 
 /**
  * From the meridian.deployment label; null when the container has none.
  */
-deployment_id: string | null, name: string, state: string | null, running: boolean, server: NamedRef, service: NamedRef | null, };
+deployment_id: string | null, name: string, state: string | null, health: string | null, image: string | null, started_at: string | null, running: boolean, server: NamedRef, service: NamedRef | null, };
 
 export type LogShipping = { last_batch_at: string | null, rows_dropped_1h: number, last_error: string | null, };
 
@@ -650,7 +674,7 @@ export type SeriesBy = "service" | "server" | "replica" | "status_class";
 
 export type ServerBoard = { cells: Array<BoardCell>, services: Array<BoardService>, };
 
-export type ServerDetail = { placements: Array<PlacementInfo>, board: ServerBoard, 
+export type ServerDetail = { board: ServerBoard, 
 /**
  * Null for a server that runs alone.
  */
@@ -687,6 +711,10 @@ edge: boolean,
  * Its region label, or `global`; a tunnel serves each region.
  */
 region: string, };
+
+export type ServerHeaviest = { rows: Array<HeavyContainer>, warnings: Array<HistoryWarning>, };
+
+export type ServerHeaviestParams = { range?: HistoryRange, by: HeaviestBy, };
 
 export type ServerList = { servers: Array<ServerSummary>, };
 

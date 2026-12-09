@@ -1,4 +1,5 @@
 use serde::Serialize;
+use time::OffsetDateTime;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -27,10 +28,16 @@ pub enum LogStream {
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct LogPlacement {
     pub id: Uuid,
+    pub container_id: String,
     /// From the meridian.deployment label; null when the container has none.
     pub deployment_id: Option<Uuid>,
     pub name: String,
     pub state: Option<String>,
+    pub health: Option<String>,
+    pub image: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[ts(as = "Option<String>")]
+    pub started_at: Option<OffsetDateTime>,
     pub running: bool,
     pub server: NamedRef,
     pub service: Option<NamedRef>,

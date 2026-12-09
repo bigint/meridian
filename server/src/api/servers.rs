@@ -12,8 +12,8 @@ use time::OffsetDateTime;
 
 use super::board::server_board_json;
 use super::model::{
-    EdgeRequest, IdParams, LocationRequest, LogShipping, PlacementInfo, ServerDetail, ServerList,
-    ServerSummary, StringMap,
+    EdgeRequest, IdParams, LocationRequest, LogShipping, ServerDetail, ServerList, ServerSummary,
+    StringMap,
 };
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::fleet::{Board, Filters, Host};
@@ -48,7 +48,7 @@ async fn list_servers(State(state): State<AppState>) -> Result<Json<ServerList>,
     Ok(Json(ServerList { servers }))
 }
 
-/// One server, what runs on it, and its cells
+/// One server and its cells
 async fn get_server(
     State(state): State<AppState>,
     Path(IdParams { id }): Path<IdParams>,
@@ -60,23 +60,11 @@ async fn get_server(
         .filter(|server| server.deleted_at.is_none())
         .ok_or_else(|| ApiError::not_found("server"))?;
     state.store.presence().overlay(&mut server);
-    // Every running container, else the newest stopped one per service; one with no start time is the oldest.
-    let rows = sqlx::query_as::<_, PlacementRow>(
-        "SELECT p.id, p.service_id, p.container_id, p.name, p.kind, p.service, p.image,
-           p.version, p.state, p.health, p.started_at, p.deployment_id
-         FROM placements p
-         WHERE p.server_id = $1 AND (p.state = 'running' OR NOT EXISTS (
-           SELECT 1 FROM placements newer
-           WHERE newer.server_id = p.server_id AND newer.kind = p.kind
-             AND newer.service IS NOT DISTINCT FROM p.service AND newer.id != p.id
-             AND (newer.state = 'running'
-               OR COALESCE(newer.started_at, '-infinity') > COALESCE(p.started_at, '-infinity')
-               OR (COALESCE(newer.started_at, '-infinity') = COALESCE(p.started_at, '-infinity')
-                 AND newer.id > p.id))))
-         ORDER BY p.service, p.name",
+    let running = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM placements WHERE server_id = $1 AND state = 'running'",
     )
     .bind(id)
-    .fetch_all(&mut *db)
+    .fetch_one(&mut *db)
     .await?;
     let filters = Filters {
         server_id: Some(id),
@@ -94,36 +82,16 @@ async fn get_server(
     .map_err(ApiError::internal)?;
     drop(db);
 
-    let mut running = 0;
-    let placements = rows
-        .into_iter()
-        .map(|p| {
-            if p.state.as_deref() == Some("running") {
-                running += 1;
-            }
-            PlacementInfo {
-                service_id: p.service_id.filter(|sid| board.apps.contains_key(sid)),
-                container_id: p.container_id,
-                deployment_id: p.deployment_id,
-                id: p.id,
-                name: p.name,
-                kind: p.kind,
-                service: p.service,
-                image: p.image,
-                version: p.version,
-                state: p.state,
-                health: p.health,
-                started_at: p.started_at,
-            }
-        })
-        .collect();
     let stray = board.stray_counts().get(&id).copied().unwrap_or_default();
     let private_address = server.private_address.clone();
     let subnet = server.node_index.map(join::subnet);
     let log_shipping = log_shipping(&server);
     Ok(Json(ServerDetail {
-        server: summary(&Host::new(server, now), running, stray),
-        placements,
+        server: summary(
+            &Host::new(server, now),
+            usize::try_from(running).unwrap_or_default(),
+            stray,
+        ),
         board: server_board_json(&board),
         private_address,
         subnet,
@@ -145,22 +113,6 @@ fn log_shipping(server: &servers::Server) -> Option<LogShipping> {
         rows_dropped_1h: i64::try_from(logs.rows_dropped_1h).unwrap_or(i64::MAX),
         last_error: logs.last_error,
     })
-}
-
-#[derive(sqlx::FromRow)]
-struct PlacementRow {
-    id: Uuid,
-    service_id: Option<Uuid>,
-    container_id: String,
-    name: String,
-    kind: String,
-    service: Option<String>,
-    image: Option<String>,
-    version: Option<String>,
-    state: Option<String>,
-    health: Option<String>,
-    started_at: Option<OffsetDateTime>,
-    deployment_id: Option<Uuid>,
 }
 
 /// Place a server on the map; null latitude and longitude take it off

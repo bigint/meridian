@@ -39,7 +39,6 @@ import { Route as ShellProjectsIdTabsRouteRouteImport } from './routes/_shell/pr
 import { Route as ShellProjectsIdNewRouteImport } from './routes/_shell/projects/$id/new'
 import { Route as ShellServersIdIndexRouteImport } from './routes/_shell/servers/$id/index'
 import { Route as ShellServersIdAppsRouteImport } from './routes/_shell/servers/$id/apps'
-import { Route as ShellServersIdContainersRouteImport } from './routes/_shell/servers/$id/containers'
 import { Route as ShellServersIdSettingsRouteRouteImport } from './routes/_shell/servers/$id/settings/route'
 import { Route as ShellServicesIdIndexRouteImport } from './routes/_shell/services/$id/index'
 import { Route as ShellServicesIdLogsRouteImport } from './routes/_shell/services/$id/logs'
@@ -215,12 +214,6 @@ const ShellServersIdAppsRoute = ShellServersIdAppsRouteImport.update({
   path: '/apps',
   getParentRoute: () => ShellServersIdRouteRoute,
 } as any)
-const ShellServersIdContainersRoute =
-  ShellServersIdContainersRouteImport.update({
-    id: '/containers',
-    path: '/containers',
-    getParentRoute: () => ShellServersIdRouteRoute,
-  } as any)
 const ShellServersIdSettingsRouteRoute =
   ShellServersIdSettingsRouteRouteImport.update({
     id: '/settings',
@@ -399,7 +392,6 @@ export interface FileRoutesByFullPath {
   '/placements/$id/logs': typeof ShellPlacementsIdLogsRoute
   '/projects/$id/new': typeof ShellProjectsIdNewRoute
   '/servers/$id/apps': typeof ShellServersIdAppsRoute
-  '/servers/$id/containers': typeof ShellServersIdContainersRoute
   '/services/$id/logs': typeof ShellServicesIdLogsRoute
   '/services/$id/metrics': typeof ShellServicesIdMetricsRoute
   '/services/$id/variables': typeof ShellServicesIdVariablesRoute
@@ -449,7 +441,6 @@ export interface FileRoutesByTo {
   '/placements/$id/logs': typeof ShellPlacementsIdLogsRoute
   '/projects/$id/new': typeof ShellProjectsIdNewRoute
   '/servers/$id/apps': typeof ShellServersIdAppsRoute
-  '/servers/$id/containers': typeof ShellServersIdContainersRoute
   '/services/$id/logs': typeof ShellServicesIdLogsRoute
   '/services/$id/metrics': typeof ShellServicesIdMetricsRoute
   '/services/$id/variables': typeof ShellServicesIdVariablesRoute
@@ -507,7 +498,6 @@ export interface FileRoutesById {
   '/_shell/placements/$id/logs': typeof ShellPlacementsIdLogsRoute
   '/_shell/projects/$id/new': typeof ShellProjectsIdNewRoute
   '/_shell/servers/$id/apps': typeof ShellServersIdAppsRoute
-  '/_shell/servers/$id/containers': typeof ShellServersIdContainersRoute
   '/_shell/services/$id/logs': typeof ShellServicesIdLogsRoute
   '/_shell/services/$id/metrics': typeof ShellServicesIdMetricsRoute
   '/_shell/services/$id/variables': typeof ShellServicesIdVariablesRoute
@@ -565,7 +555,6 @@ export interface FileRouteTypes {
     | '/placements/$id/logs'
     | '/projects/$id/new'
     | '/servers/$id/apps'
-    | '/servers/$id/containers'
     | '/services/$id/logs'
     | '/services/$id/metrics'
     | '/services/$id/variables'
@@ -615,7 +604,6 @@ export interface FileRouteTypes {
     | '/placements/$id/logs'
     | '/projects/$id/new'
     | '/servers/$id/apps'
-    | '/servers/$id/containers'
     | '/services/$id/logs'
     | '/services/$id/metrics'
     | '/services/$id/variables'
@@ -672,7 +660,6 @@ export interface FileRouteTypes {
     | '/_shell/placements/$id/logs'
     | '/_shell/projects/$id/new'
     | '/_shell/servers/$id/apps'
-    | '/_shell/servers/$id/containers'
     | '/_shell/services/$id/logs'
     | '/_shell/services/$id/metrics'
     | '/_shell/services/$id/variables'
@@ -916,13 +903,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellServersIdAppsRouteImport
       parentRoute: typeof ShellServersIdRouteRoute
     }
-    '/_shell/servers/$id/containers': {
-      id: '/_shell/servers/$id/containers'
-      path: '/containers'
-      fullPath: '/servers/$id/containers'
-      preLoaderRoute: typeof ShellServersIdContainersRouteImport
-      parentRoute: typeof ShellServersIdRouteRoute
-    }
     '/_shell/servers/$id/settings': {
       id: '/_shell/servers/$id/settings'
       path: '/settings'
@@ -1163,7 +1143,6 @@ const ShellServersIdSettingsRouteRouteWithChildren =
 interface ShellServersIdRouteRouteChildren {
   ShellServersIdSettingsRouteRoute: typeof ShellServersIdSettingsRouteRouteWithChildren
   ShellServersIdAppsRoute: typeof ShellServersIdAppsRoute
-  ShellServersIdContainersRoute: typeof ShellServersIdContainersRoute
   ShellServersIdIndexRoute: typeof ShellServersIdIndexRoute
 }
 
@@ -1171,7 +1150,6 @@ const ShellServersIdRouteRouteChildren: ShellServersIdRouteRouteChildren = {
   ShellServersIdSettingsRouteRoute:
     ShellServersIdSettingsRouteRouteWithChildren,
   ShellServersIdAppsRoute: ShellServersIdAppsRoute,
-  ShellServersIdContainersRoute: ShellServersIdContainersRoute,
   ShellServersIdIndexRoute: ShellServersIdIndexRoute,
 }
 

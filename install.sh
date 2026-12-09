@@ -579,14 +579,20 @@ run_clickhouse() {
   save MERIDIAN_CLICKHOUSE_DB meridian
   # Its own logs at warning, and none of its trace or profile tables:
   # at trace it logs every insert and merge, into tables that it merges too.
+  # Its caches default to 5–8 GiB each, more than its whole limit, so full
+  # caches left inserts and merges no room; they are held to 256 MiB each.
   printf '%s\n' '<clickhouse>' '  <logger><level>warning</level></logger>' \
     '  <text_log remove="1"/>' '  <trace_log remove="1"/>' '  <processors_profile_log remove="1"/>' \
+    '  <mark_cache_size>268435456</mark_cache_size>' \
+    '  <index_mark_cache_size>268435456</index_mark_cache_size>' \
+    '  <primary_index_cache_size>268435456</primary_index_cache_size>' \
+    '  <uncompressed_cache_size>0</uncompressed_cache_size>' \
     '</clickhouse>' >"$CLICKHOUSE_XML"
   chmod 0644 "$CLICKHOUSE_XML"
-  # A quarter of the machine's memory. ClickHouse sizes itself from its
+  # Half of the machine's memory. ClickHouse sizes itself from its
   # container's limit; without one it takes the whole host's memory as its
   # own, which in a container is more than the machine has.
-  memory="$(awk '/^MemTotal:/ { print int($2 / 4) "k" }' /proc/meminfo)"
+  memory="$(awk '/^MemTotal:/ { print int($2 / 2) "k" }' /proc/meminfo)"
   unit clickhouse meridian-clickhouse --stop 60 -- --network meridian-control --env-file "$CLICKHOUSE_ENV" \
     --memory "$memory" --ulimit nofile=262144:262144 -v meridian_clickhouse:/var/lib/clickhouse \
     -v "$CLICKHOUSE_XML:/etc/clickhouse-server/config.d/meridian.xml:ro" "$CLICKHOUSE_IMAGE"

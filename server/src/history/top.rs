@@ -1,15 +1,15 @@
 use serde::Deserialize;
 
 use super::metrics::Family;
-use super::ranges::{Scope, Window};
+use super::ranges::{Scope, Window, whole_minutes};
 use super::{Labeler, ParamError, ReadError, fill_in, retention, shorten_secs};
 use crate::api::model::{HistoryRange, HistoryTop, HistoryTopRow, TopBy};
-use crate::clickhouse::{Client, Params, TABLE_HTTP, TABLE_HTTP_1M, TABLE_HTTP_SPLIT_1M, set};
+use crate::clickhouse::{Client, Params, TABLE_HTTP_1M, TABLE_HTTP_SPLIT_1M, set};
 use crate::store::Store;
 
 pub const MAX_TOP: i64 = 50;
 
-const TOP: &str = "SELECT $key AS key, toInt64($count) AS requests, $latency AS p95
+const TOP: &str = "SELECT $key AS key, toInt64(sum(requests)) AS requests, $latency AS p95
 FROM $table
 WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
 GROUP BY key ORDER BY requests DESC, key LIMIT {limit:UInt32}";
@@ -35,34 +35,25 @@ pub async fn top(
     };
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let window = Window::new(range, now);
-    // Only the status list shows a p95. Longer ranges read the rollups.
+    // Only the status list shows a p95. A whole range needs no finer than the minute rollups.
     let none = "CAST(NULL AS Nullable(Float64))";
-    let (table, key, count, latency) = match (by, window.rollup) {
-        (TopBy::Service, false) => (TABLE_HTTP, "toString(service_id)", "count()", none),
-        (TopBy::Service, true) => (TABLE_HTTP_1M, "toString(service_id)", "sum(requests)", none),
-        (TopBy::Country, false) => (TABLE_HTTP, "country", "count()", none),
-        (TopBy::Country, true) => (TABLE_HTTP_SPLIT_1M, "country", "sum(requests)", none),
-        (TopBy::Status, false) => (
-            TABLE_HTTP,
-            "toString(status)",
-            "count()",
-            "toNullable(quantile(0.95)(duration_us) / 1000)",
-        ),
-        (TopBy::Status, true) => (
+    let (table, key, latency) = match by {
+        TopBy::Service => (TABLE_HTTP_1M, "toString(service_id)", none),
+        TopBy::Country => (TABLE_HTTP_SPLIT_1M, "country", none),
+        TopBy::Status => (
             TABLE_HTTP_SPLIT_1M,
             "toString(status)",
-            "sum(requests)",
             "toNullable(quantilesMerge(0.5, 0.95, 0.99)(duration_us_q)[2] / 1000)",
         ),
     };
     let retention = retention(store).await?;
     let (from, warnings) = shorten_secs(&[table], window.from, now, window.step, retention);
+    let (from, to) = whole_minutes(from, window.to);
     let filter = scope.filter(Family::Http).unwrap_or("1");
     let sql = fill_in(
         TOP,
         &[
             ("key", key),
-            ("count", count),
             ("latency", latency),
             ("table", table),
             ("filter", filter),
@@ -70,7 +61,7 @@ pub async fn top(
     );
     let mut params = Params::new();
     set(&mut params, "from", from);
-    set(&mut params, "to", window.to);
+    set(&mut params, "to", to);
     set(&mut params, "limit", limit);
     scope.bind(&mut params);
     let rows: Vec<Row> = clickhouse.query(&sql, &params).await?;

@@ -1,7 +1,7 @@
 use futures_util::future::try_join_all;
 
 use super::metrics::Metric;
-use super::ranges::{Scope, Window};
+use super::ranges::{Scope, Window, whole_minutes};
 use super::series::Read;
 use super::{ReadError, kept_days, retention, shorten_secs};
 use crate::api::model::{
@@ -42,8 +42,8 @@ pub async fn summary(
     let window = Window::new(range, now);
     let retention = retention(store).await?;
     let reads = TILES.into_iter().filter_map(|(key, metric)| {
-        // Every tile's metric has a table for every scope ungrouped.
-        let table = metric.table(scope, None, window.rollup).ok()?;
+        // Every tile's metric has a rollup for every scope ungrouped; a tile is one figure, so minutes are fine enough.
+        let table = metric.table(scope, None, true).ok()?;
         let read = Read {
             scope,
             metric,
@@ -108,11 +108,12 @@ async fn single(
     if from >= to {
         return Ok(None);
     }
+    let (from, to) = whole_minutes(from, to);
     let window = Window {
         from,
         to,
         step: to - from,
-        rollup: false,
+        rollup: true,
     };
     let cells = read.cells(clickhouse, window).await?;
     Ok(match cells.into_iter().next() {

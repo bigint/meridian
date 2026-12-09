@@ -4,8 +4,8 @@ use crate::api::model::{HistoryRange, HistoryScope};
 use crate::clickhouse::{Params, set};
 use uuid::Uuid;
 
-/// Longer ranges read the `_1m` rollups.
-const ROLLUP_PAST: i64 = 6 * 3600;
+/// Steps of a minute or more read the `_1m` rollups.
+const ROLLUP_STEP: i64 = 60;
 
 /// `to` is past now, so the current step is in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,9 +31,14 @@ impl Window {
             from: to - span,
             to,
             step,
-            rollup: span > ROLLUP_PAST,
+            rollup: step >= ROLLUP_STEP,
         }
     }
+}
+
+/// The `_1m` rollups hold whole minutes, so a range read from them starts and ends on one.
+pub(super) fn whole_minutes(from: i64, to: i64) -> (i64, i64) {
+    (super::truncate(from, 60), super::truncate(to + 59, 60))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

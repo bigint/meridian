@@ -9,9 +9,8 @@ import {
 } from "@/components/service/deployment";
 import { Card, CardHeader } from "@/components/ui/card";
 import { IconButton } from "@/components/ui/icon-button";
-import type { LogSource, ServiceDetail } from "@/lib/api/types";
+import type { ServiceDetail } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
-import { pluralize } from "@/lib/text";
 import {
   clockSeconds,
   duration,
@@ -219,37 +218,6 @@ export const Progress = ({
         </div>
       )}
     </section>
-  );
-};
-
-export const ServersCard = ({ containers }: { containers: LogSource[] }) => {
-  return (
-    <Card as="section" aria-labelledby="h-servers">
-      <CardHeader
-        title={`Running on ${pluralize(new Set(containers.map((c) => c.server)).size, "server")}`}
-        id="h-servers"
-      />
-      <ul>
-        {containers.map((c) => (
-          <li
-            key={c.id}
-            className="grid grid-cols-[auto_minmax(0,8rem)_minmax(0,1fr)_auto] items-center gap-3 border-b border-line px-4 py-2.5 text-sm last:border-b-0"
-          >
-            <Icon name="check" className="size-3.5 text-ok" />
-            <span className="truncate font-medium">{c.server}</span>
-            <span className="truncate font-mono text-xs text-ink-muted">
-              {c.name}
-            </span>
-            <Link
-              href={`/placements/${c.id}/logs`}
-              className="text-xs text-ink-muted"
-            >
-              Logs
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </Card>
   );
 };
 

@@ -3,11 +3,7 @@ import { useEffect, useState } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { type Crumb, useCrumbs } from "@/components/crumbs";
 import { RuntimeLogs } from "@/components/deployment/runtime-logs";
-import {
-  Progress,
-  ServersCard,
-  SourceCard
-} from "@/components/deployment/summary";
+import { Progress, SourceCard } from "@/components/deployment/summary";
 import { cancellable } from "@/components/deployment-status";
 import { Pending, settled } from "@/components/pending";
 import { rollbackTarget } from "@/components/service/deployment";
@@ -92,7 +88,6 @@ export const DeploymentView = () => {
   // Until a tab is picked, a build in progress or a failed one opens on its build log.
   const shownTab: LogTab =
     tab ?? (building || d.status === "failed" ? "build" : "runtime");
-  const sources = live?.sources ?? [];
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
@@ -124,7 +119,6 @@ export const DeploymentView = () => {
         }}
       />
       <div className="grid grid-cols-auto-lg items-start gap-5">
-        {sources.length > 0 && <ServersCard containers={sources} />}
         <SourceCard d={d} service={service} deployments={deployments} />
       </div>
       <LogsCard

@@ -3,19 +3,21 @@ import {
   SettingsFrame,
   type SettingsSection
 } from "@/components/settings/layout";
-import { useIdParam } from "@/lib/navigation";
-
-const sections: SettingsSection[] = [
-  ["info", "Info", "info"],
-  ["location", "Location", "pin"],
-  ["edge", "Edge", "traffic"],
-  ["danger", "Danger zone", "trash"]
-];
+import { useServer } from "@/views/shell/servers/id/frame";
 
 const Layout = () => {
+  const server = useServer();
+  const sections: SettingsSection[] = [
+    ["info", "Info", "info"],
+    ["location", "Location", "pin"],
+    ...(server.roles.includes("node")
+      ? [["edge", "Edge", "traffic"] satisfies SettingsSection]
+      : []),
+    ["danger", "Danger zone", "trash"]
+  ];
   return (
     <SettingsFrame
-      base={`/servers/${useIdParam()}/settings`}
+      base={`/servers/${server.id}/settings`}
       sections={sections}
       label="Server settings sections"
     >

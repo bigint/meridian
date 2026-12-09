@@ -48,11 +48,15 @@ export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
   }
   const tabs: PathTab[] = [
     { path: "", label: "Overview" },
-    {
-      path: "apps",
-      label: "Services",
-      count: server.board.cells.length
-    },
+    ...(server.roles.includes("node")
+      ? [
+          {
+            path: "apps",
+            label: "Services",
+            count: server.board.cells.length
+          }
+        ]
+      : []),
     { path: "settings", label: "Settings" }
   ];
   const place = [

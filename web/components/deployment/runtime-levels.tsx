@@ -1,22 +1,17 @@
 import type { Dispatch, SetStateAction } from "react";
 import { Chart } from "@/components/charts/chart";
-import type { Range } from "@/components/charts/format";
+import { RANGE_MS, RANGES, type Range } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import type { Level } from "@/components/logs/levels";
 import { levelSeries } from "@/components/logs/volume";
 import { chipClass } from "@/components/ui/chip";
 import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/text";
-import type { Span, useRuntimeLines } from "./use-runtime-lines";
+import type { useRuntimeLines } from "./use-runtime-lines";
 
-const chartRange: Record<Span, Range> = {
-  "15m": "1h",
-  "1h": "1h",
-  "6h": "6h",
-  "24h": "24h",
-  "7d": "7d",
-  "30d": "30d"
-};
+// The chart's labels follow the nearest range at least as long as the deployment's life.
+const chartRange = (seconds: number): Range =>
+  RANGES.find((r) => RANGE_MS[r] >= seconds * 1000) ?? "30d";
 
 const keyTone: Record<string, string> = {
   info: "bg-chart-1",
@@ -27,12 +22,12 @@ const keyTone: Record<string, string> = {
 
 export const RuntimeLevels = ({
   first,
-  span,
+  seconds,
   hide,
   setHide
 }: {
   first: ReturnType<typeof useRuntimeLines>["first"];
-  span: Span;
+  seconds: number;
   hide: ReadonlySet<Level>;
   setHide: Dispatch<SetStateAction<ReadonlySet<Level>>>;
 }) => (
@@ -46,7 +41,7 @@ export const RuntimeLevels = ({
             kind="bars"
             unit="count"
             series={series.filter((s) => !hide.has(s.key as Level))}
-            range={chartRange[span]}
+            range={chartRange(seconds)}
             from={result.from}
             to={result.to}
             height={56}

@@ -1,5 +1,6 @@
 import type { QueryFilters } from "@/lib/api/queries";
 import { asId } from "@/lib/uuid";
+import { toParam } from "./model";
 
 export type Filters = QueryFilters;
 export type Source = Filters["source"];
@@ -60,10 +61,15 @@ export const filtersKey = (f: Filters): string => {
 export const explorerHref = (
   projectId: string,
   f: Filters,
-  range: string
+  range: string,
+  window?: { from: number; to: number }
 ): string => {
   const params = new URLSearchParams();
   writeFilters(params, f);
   params.set("range", range);
+  if (window) {
+    params.set("from", toParam(window.from));
+    params.set("to", toParam(window.to));
+  }
   return `/projects/${projectId}/observability?${params.toString()}`;
 };

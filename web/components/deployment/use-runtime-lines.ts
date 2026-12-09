@@ -9,15 +9,6 @@ import type { Batch } from "@/lib/logs/book";
 import { useTail } from "@/lib/logs/tail";
 import { lineIdentity, stamp } from "@/lib/logs/time";
 
-export type Span = "15m" | "1h" | "6h" | "24h" | "7d" | "30d";
-export const SPANS: [Span, string, number][] = [
-  ["15m", "15 min", 900],
-  ["1h", "1 hour", 3600],
-  ["6h", "6 hours", 6 * 3600],
-  ["24h", "24 hours", 86_400],
-  ["7d", "7 days", 7 * 86_400],
-  ["30d", "30 days", 30 * 86_400]
-];
 const PAGE = 100;
 
 export type Line = {
@@ -29,15 +20,20 @@ export type Line = {
   message: string;
 };
 
-const spanFor = (d: Deployment): Span => {
-  const ago = (Date.now() - Date.parse(d.created_at)) / 1000;
-  return SPANS.find(([, , s]) => s >= ago)?.[0] ?? "30d";
-};
+// Still running or on its way: its life runs up to now.
+const ongoing = (d: Deployment): boolean =>
+  d.status === "active" ||
+  d.status === "queued" ||
+  d.status === "building" ||
+  d.status === "deploying";
 
-const windowOf = (span: Span): { from: number; to: number } => {
-  const seconds = SPANS.find(([s]) => s === span)?.[2] ?? 3600;
-  const to = Math.ceil(Date.now() / 1000) + 1;
-  return { from: to - seconds, to };
+// The deployment's own life: from its start to when it was replaced, removed or failed.
+const windowOf = (d: Deployment): { from: number; to: number } => {
+  const from = Math.floor(Date.parse(d.created_at) / 1000);
+  const end = ongoing(d) ? null : Date.parse(d.finished_at ?? "");
+  const to =
+    Math.ceil((end && Number.isFinite(end) ? end : Date.now()) / 1000) + 1;
+  return { from, to: Math.max(to, from + 1) };
 };
 
 export const useRuntimeLines = ({
@@ -51,17 +47,13 @@ export const useRuntimeLines = ({
   filters: Filters;
   live: LogView | null;
 }) => {
-  const [span, setSpan] = useState<Span>(() => spanFor(d));
-  // Fixed until Refresh or another span, so a refocus or refresh doesn't shift the pages.
+  // Fixed until Refresh, so a refocus or refresh doesn't shift the pages.
   const [pageWindow, setPageWindow] = useState(() => ({
-    ...windowOf(spanFor(d)),
+    ...windowOf(d),
     generation: 0
   }));
-  const pick = (next: Span) => {
-    setSpan(next);
-    setPageWindow((w) => ({ ...windowOf(next), generation: w.generation + 1 }));
-  };
-  const refresh = () => pick(span);
+  const refresh = () =>
+    setPageWindow((w) => ({ ...windowOf(d), generation: w.generation + 1 }));
 
   const body = {
     ...filters,
@@ -135,7 +127,16 @@ export const useRuntimeLines = ({
       )
     : null;
 
-  return { span, pick, refresh, first, lines, total, tail };
+  return {
+    refresh,
+    first,
+    lines,
+    total,
+    tail,
+    from: pageWindow.from,
+    to: pageWindow.to,
+    ongoing: ongoing(d)
+  };
 };
 
 const lineOf = (raw: Record<string, unknown>): Line | null => {

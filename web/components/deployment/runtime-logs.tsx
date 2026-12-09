@@ -8,10 +8,11 @@ import { Button } from "@/components/ui/button";
 import type { LogView } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { formatNumber, pluralize } from "@/lib/text";
+import { sameDay } from "@/lib/time";
 import { RuntimeControls } from "./runtime-controls";
 import { RuntimeLevels } from "./runtime-levels";
 import { RuntimeRows } from "./runtime-rows";
-import { SPANS, useRuntimeLines } from "./use-runtime-lines";
+import { useRuntimeLines } from "./use-runtime-lines";
 
 export const RuntimeLogs = ({
   d,
@@ -32,14 +33,14 @@ export const RuntimeLogs = ({
     filters,
     live
   });
-  const { span, first, total, tail } = lines;
+  const { first, total, tail, from: start, to: end } = lines;
   const following = !tail.paused;
   const all = lines.lines;
   const shown = useMemo(
     () => (hide.size ? all.filter((l) => !hide.has(l.level)) : all),
     [all, hide]
   );
-  const long = (SPANS.find(([s]) => s === span)?.[2] ?? 0) >= 86_400;
+  const long = !sameDay(start * 1000, end * 1000);
 
   // Spinner until the first page answers, so the chart doesn't push the table down.
   const [ready, setReady] = useState(false);
@@ -62,7 +63,12 @@ export const RuntimeLogs = ({
       >
         Refresh
       </Button>
-      <ExplorerLink href={explorerHref(service.project.id, filters, span)} />
+      <ExplorerLink
+        href={explorerHref(service.project.id, filters, "custom", {
+          from: start,
+          to: end
+        })}
+      />
     </span>
   );
 
@@ -82,7 +88,7 @@ export const RuntimeLogs = ({
         />
         <RuntimeLevels
           first={first}
-          span={span}
+          seconds={end - start}
           hide={hide}
           setHide={setHide}
         />

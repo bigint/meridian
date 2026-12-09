@@ -55,8 +55,8 @@ export const RuntimeRows = ({
             pending
               ? "Reading the stored lines…"
               : live
-                ? "No lines in this range yet. New lines show here as they come."
-                : "No lines in this range."
+                ? "No lines from this deployment yet. New lines show here as they come."
+                : "No lines from this deployment."
           }
         />
         {tail.cut && (

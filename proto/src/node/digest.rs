@@ -51,21 +51,11 @@ impl Desired {
                 push_line(&mut input, &["internal", &project, name, &addrs.join(",")]);
             }
         }
-        // No line without one, so a server outside the mesh keeps its revision.
-        if let Some(wg) = &self.wireguard {
-            let address = wg.address.map_or_default(|a| a.to_string());
-            push_line(&mut input, &["wg_address", &address]);
-            for peer in &wg.peers {
-                push_line(
-                    &mut input,
-                    &[
-                        "wg_peer",
-                        &peer.key,
-                        peer.endpoint.as_deref().unwrap_or(""),
-                        &peer.allowed.join(","),
-                    ],
-                );
-            }
+        for server in &self.servers {
+            push_line(&mut input, &["server", &server.to_string()]);
+        }
+        for subnet in &self.subnets {
+            push_line(&mut input, &["subnet", subnet]);
         }
         for unit in units {
             push_line(&mut input, &["unit", &unit.key, &unit.fingerprint]);

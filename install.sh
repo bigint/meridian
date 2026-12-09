@@ -11,18 +11,10 @@
 #
 #   curl -fsSL …/install.sh | MERIDIAN_JOIN_TOKEN=meridian_join_… sh -s -- --role node --join https://meridian.example.com
 #
-# The servers reach one another over Meridian's own WireGuard mesh,
-# meridian0, which every server's installer makes with a key of its own
-# (/etc/meridian/mesh.key) and Meridian keeps: each server has an address
-# in 10.0.0.0/22, and each node's containers a subnet of their own, a /22
-# of 10.0.0.0/8. Keep 10.0.0.0/8 off the servers' own networks: this
-# refuses a server whose network holds any of 10.0.0.0/22. A server
-# whose own address the internet reaches, or that names one with
-# --endpoint, is dialled on UDP 51820: let it in, in its firewall and its
-# cloud's. A server behind NAT dials those, and servers behind the same NAT
-# dial each other on their LAN addresses; any other two reach each other
-# through the first server that has an endpoint, so put one with an
-# endpoint in the fleet if any two sit behind different NATs.
+# Servers reach one another over your own WireGuard network, Tailscale or
+# NetBird: put each on it and pass --private-address. Each node's container
+# subnet, which this prints, must be routed to it without SNAT. A server on
+# the old Meridian mesh leaves it once Meridian takes its private address.
 #
 # Meridian speaks plain HTTP, on the control server's 127.0.0.1:80. A
 # control server names, with --url, the HTTPS address in front of it on
@@ -35,10 +27,9 @@
 #                     server joins
 #   --url URL         a control server: where people and servers reach
 #                     Meridian, required the first time; remembered
-#   --endpoint H[:P]  where other servers dial this one, an address or
-#                     name and a UDP port (default 51820) forwarded to it;
-#                     remembered. Without it, a server dialled at its own
-#                     address when that is public, and nowhere behind NAT
+#   --private-address IP
+#                     this server's address on the private network;
+#                     remembered
 #   --join URL        Meridian's address (not with --role control)
 #   --version V       the release to run, default DEFAULT_VERSION below;
 #                     remembered, so a later run without it stays on V
@@ -117,25 +108,19 @@ BUILDER_DIGEST=
 # and its group: neither runs as root. They read the files of the
 # installer's they need through that group.
 UNPRIVILEGED=65532
-# Where a builder's registry is served, on its mesh address, as
-# meridian_proto::node::REGISTRY_PORT has it; the builder pushes to it on
-# its loopback.
+# meridian_proto::node::REGISTRY_PORT.
 REGISTRY_PORT=5000
-# The units' network's MTU, as meridian-node makes it: under meridian0's,
-# so a container's packet for another node crosses the mesh whole.
+# As meridian-node makes it: fits inside Tailscale's and NetBird's 1280.
 NETWORK_MTU=1280
-# The mesh, as meridian_proto::node::mesh has it.
-MESH_INTERFACE=meridian0
-MESH_KEY=$ETC_DIR/mesh.key
-MESH_PORT=51820
-MESH_RANGE=10.0.0.0/22
-MESH_PREFIX=22
-MESH_ROUTE=10.0.0.0/8
-MESH_MTU=1420
+# Meridian knows the server by its SHA-256.
+SERVER_KEY=$ETC_DIR/server.key
+# Docker pulls from the builders' registries over plain HTTP.
+TRUSTED_REGISTRIES='["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","100.64.0.0/10","127.0.0.0/8"]'
 # BuildKit's socket, in the volume buildkitd and meridian-builder share.
 BUILDKIT_HOST=unix:///run/buildkit/buildkitd.sock
 
-roles="" join_url="" url="" version="" endpoint="" lan="" mesh_key=""
+roles="" join_url="" url="" version="" private_address="" interface="" server_key=""
+from_mesh=no accepted=no
 token="${MERIDIAN_JOIN_TOKEN:-}"
 # Read once: no command the installer runs needs it in its environment.
 unset MERIDIAN_JOIN_TOKEN
@@ -146,7 +131,7 @@ step() { printf '\n== %s\n' "$*"; }
 die() { printf 'meridian install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--url URL | --join URL] [--endpoint HOST[:PORT]] [--version V], with MERIDIAN_JOIN_TOKEN to join"
+  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--url URL | --join URL] [--private-address IP] [--version V], with MERIDIAN_JOIN_TOKEN to join"
 }
 
 has_role() {
@@ -192,7 +177,6 @@ packages() {
   command -v openssl >/dev/null || missing="$missing openssl"
   command -v jq >/dev/null || missing="$missing jq"
   command -v ss >/dev/null && command -v ip >/dev/null || missing="$missing iproute2"
-  command -v wg >/dev/null || missing="$missing wireguard-tools"
   [ -s /etc/ssl/certs/ca-certificates.crt ] || missing="$missing ca-certificates"
   if [ -n "$missing" ]; then
     apt_get update
@@ -298,15 +282,18 @@ password() {
   setting "$1" "${2:-}"
 }
 
-# public ADDRESS: whether ADDRESS, an IPv4 address, is one the internet
-# reaches: none of the private, CGNAT, loopback or link-local ranges.
-public() {
-  case "$1" in
-    '' | 10.* | 127.* | 169.254.* | 192.168.* | 0.*) return 1 ;;
-    172.1[6-9].* | 172.2[0-9].* | 172.3[01].*) return 1 ;;
-    100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*) return 1 ;;
-  esac
-  return 0
+# ipv4 ADDRESS: whether ADDRESS is a dotted IPv4 address.
+ipv4() {
+  case "$1" in '' | *[!0-9.]*) return 1 ;; esac
+  v4_ifs=$IFS
+  IFS=.
+  # shellcheck disable=SC2086 # split on the dots; no glob can match
+  set -- $1
+  IFS=$v4_ifs
+  [ $# -eq 4 ] || return 1
+  for v4_octet in "$@"; do
+    [ -n "$v4_octet" ] && [ ${#v4_octet} -le 3 ] && [ "$v4_octet" -le 255 ] || return 1
+  done
 }
 
 # ipv4_number ADDRESS: ADDRESS, dotted, as one number.
@@ -317,122 +304,126 @@ ipv4_number() {
   echo $(((n_a << 24) + (n_b << 16) + (n_c << 8) + n_d))
 }
 
-# mesh_room: dies when a route of this server's own network holds any of
-# MESH_RANGE, the servers' mesh addresses. A home router's 10.0.0.0/24, or
-# a cloud's default 10.0.0.0/24 subnet, would take them off meridian0, and
-# could give a server the router's own address.
-mesh_room() {
-  mr_start=$(ipv4_number "${MESH_RANGE%/*}")
-  mr_end=$((mr_start + (1 << (32 - MESH_PREFIX)) - 1))
-  mr_routes="$(ip -4 -o route show table main | awk -v mesh="$MESH_INTERFACE" '
+# on_mesh: whether this server is on the old Meridian mesh.
+on_mesh() {
+  if [ -n "$(setting MERIDIAN_MESH_ADDRESS)" ] || [ -f /etc/systemd/system/meridian-mesh.service ]; then
+    from_mesh=yes
+  fi
+  [ "$from_mesh" = yes ] || return 0
+  [ -z "$private_address" ] && [ -z "$(setting MERIDIAN_PRIVATE_ADDRESS)" ] || return 0
+  cat >&2 <<'EOF'
+meridian install: this server is on Meridian's WireGuard mesh, and Meridian
+no longer makes its own network. Put this server on Tailscale or NetBird,
+route its containers' subnet to it there, and run this again with
+--private-address, its address there. Nothing has changed yet.
+EOF
+  exit 1
+}
+
+# private_network: sets address, --private-address or the saved one, and
+# interface, the one that holds it.
+private_network() {
+  [ -n "$private_address" ] || private_address="$(setting MERIDIAN_PRIVATE_ADDRESS)"
+  if [ -z "$private_address" ]; then
+    forget MERIDIAN_PRIVATE_INTERFACE
+    return 0
+  fi
+  ipv4 "$private_address" || die "--private-address must be an IPv4 address, not $private_address"
+  case "$private_address" in
+    10.*) die "--private-address can't be in 10.0.0.0/8, which containers use: give its Tailscale or NetBird address" ;;
+    127.* | 0.0.0.0 | 169.254.*) die "$private_address can't be this server's private address: give its address on the private network its servers share" ;;
+  esac
+  interface="$(ip -o -4 address show | awk -v a="$private_address" '{ split($4, p, "/") } p[1] == a { n = $2; sub(/@.*/, "", n); print n; exit }')"
+  [ -n "$interface" ] ||
+    die "no interface on this server holds $private_address: put this server on your private network first, then run this again"
+  case "$interface" in
+    meridian0) die "$private_address is this server's address on Meridian's old mesh: give its address on your own private network" ;;
+    *[!A-Za-z0-9._-]*) die "$interface, which holds $private_address, isn't a name Meridian takes: give an address on another interface" ;;
+  esac
+  save MERIDIAN_PRIVATE_ADDRESS "$private_address"
+  save MERIDIAN_PRIVATE_INTERFACE "$interface"
+}
+
+# server_identity: sets server_key, the SHA-256 of this server's secret.
+server_identity() {
+  if [ ! -s "$SERVER_KEY" ]; then
+    rm -f "$SERVER_KEY.tmp"
+    secret="$(openssl rand -hex 32)" || die "can't make this server's key: openssl rand"
+    printf '%s' "$secret" >"$SERVER_KEY.tmp"
+    mv "$SERVER_KEY.tmp" "$SERVER_KEY"
+  fi
+  chmod 0600 "$SERVER_KEY"
+  server_key="$(sha256sum <"$SERVER_KEY" | cut -d' ' -f1)"
+}
+
+# subnet_room: dies when another route of this server's overlaps
+# MERIDIAN_SUBNET: the containers' traffic would take it.
+subnet_room() {
+  sr_subnet="$(setting MERIDIAN_SUBNET)"
+  [ -n "$sr_subnet" ] || return 0
+  case "$sr_subnet" in
+    *[!0-9./]* | */*/*) die "Meridian gave this node a subnet that isn't one: $sr_subnet" ;;
+    *.*.*.*/?*) ;;
+    *) die "Meridian gave this node a subnet that isn't one: $sr_subnet" ;;
+  esac
+  sr_start=$(ipv4_number "${sr_subnet%/*}")
+  sr_end=$((sr_start + (1 << (32 - ${sr_subnet#*/})) - 1))
+  sr_routes="$(ip -4 -o route show table main | awk '
     { prefix = $1; dev = "-" }
     prefix ~ /^(blackhole|unreachable|prohibit|throw)$/ { dev = prefix; prefix = $2 }
     prefix == "default" { next }
     { for (i = 1; i < NF; i++) if ($i == "dev") dev = $(i + 1) }
-    dev == mesh { next }
+    dev == "meridian" || dev == "meridian0" { next }
     { print prefix "@" dev }')"
-  for mr_route in $mr_routes; do
-    mr_dev=${mr_route#*@} mr_net=${mr_route%@*}
-    case "$mr_net" in */*) mr_bits=${mr_net#*/} mr_net=${mr_net%/*} ;; *) mr_bits=32 ;; esac
-    case "$mr_net" in *.*.*.*) ;; *) continue ;; esac
-    case "$mr_net$mr_bits" in *[!0-9.]*) continue ;; esac
-    mr_size=$((1 << (32 - mr_bits)))
-    mr_low=$(($(ipv4_number "$mr_net") & ~(mr_size - 1) & 0xffffffff))
-    [ "$mr_low" -le "$mr_end" ] && [ $((mr_low + mr_size - 1)) -ge "$mr_start" ] || continue
-    die "this server's network $mr_net/$mr_bits, on $mr_dev, overlaps $MESH_RANGE, the addresses Meridian's mesh gives its servers: move that network off $MESH_RANGE (in the router's or the cloud network's settings), then run this again"
+  for sr_route in $sr_routes; do
+    sr_dev=${sr_route#*@} sr_net=${sr_route%@*}
+    case "$sr_net" in */*) sr_bits=${sr_net#*/} sr_net=${sr_net%/*} ;; *) sr_bits=32 ;; esac
+    case "$sr_net" in *.*.*.*) ;; *) continue ;; esac
+    case "$sr_net$sr_bits" in *[!0-9.]*) continue ;; esac
+    sr_size=$((1 << (32 - sr_bits)))
+    sr_low=$(($(ipv4_number "$sr_net") & ~(sr_size - 1) & 0xffffffff))
+    [ "$sr_low" -le "$sr_end" ] && [ $((sr_low + sr_size - 1)) -ge "$sr_start" ] || continue
+    die "this server's route to $sr_net/$sr_bits, on $sr_dev, overlaps $sr_subnet, the subnet Meridian gives this node's containers: your private network, and this server's own, must not use $sr_subnet. Move that route off it, then run this again"
   done
 }
 
-# mesh_identity: this server's WireGuard key, made once and kept in
-# MESH_KEY, whose public half is mesh_key; endpoint, where other servers
-# dial it: --endpoint, else its own address when the internet reaches it,
-# else none, behind NAT, where it dials them; and lan, its private
-# address, which a server behind the same NAT dials.
-mesh_identity() {
-  mesh_room
-  if [ ! -s "$MESH_KEY" ]; then
-    rm -f "$MESH_KEY.tmp"
-    wg genkey >"$MESH_KEY.tmp" || die "can't make this server's WireGuard key: wg genkey"
-    mv "$MESH_KEY.tmp" "$MESH_KEY"
-  fi
-  chmod 0600 "$MESH_KEY"
-  mesh_key="$(wg pubkey <"$MESH_KEY")" || die "$MESH_KEY isn't a WireGuard key: move it away, then run this again"
-  if [ -n "$endpoint" ]; then
-    case "$endpoint" in *:*) ;; *) endpoint="$endpoint:$MESH_PORT" ;; esac
-    save MERIDIAN_ENDPOINT "$endpoint"
-  fi
-  endpoint="$(setting MERIDIAN_ENDPOINT)"
-  # The address its traffic to the internet leaves from: asking sends
-  # nothing.
-  source_address="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1)"
-  if public "$source_address"; then
-    [ -n "$endpoint" ] || endpoint="$source_address:$MESH_PORT"
-  else
-    case "$source_address" in 10.*) ;; *) lan="$source_address" ;; esac
-  fi
-}
-
-# mesh_up: meridian-mesh.service, which makes meridian0 at boot with this
-# server's key and its mesh address, MERIDIAN_MESH_ADDRESS, before Docker
-# and meridian-node: the registry is published on it, and meridian-node
-# sets its peers, as Meridian says, and keeps them while Meridian is out of
-# reach. A restart keeps the peers it has.
-mesh_up() {
-  address="$(setting MERIDIAN_MESH_ADDRESS)"
-  [ -n "$address" ] || die "Meridian gave this server no mesh address: run this again"
-  ip_command="$(command -v ip)" wg_command="$(command -v wg)"
-  file=/etc/systemd/system/meridian-mesh.service
-  text="$(
-    printf '[Unit]\nDescription=Meridian: the mesh, %s\n' "$MESH_INTERFACE"
-    printf 'Wants=network-online.target\nAfter=network-online.target\nBefore=docker.service\n'
-    printf '\n[Service]\nType=oneshot\nRemainAfterExit=yes\n'
-    printf 'ExecStartPre=-%s link add %s type wireguard\n' "$ip_command" "$MESH_INTERFACE"
-    printf 'ExecStart=%s set %s listen-port %s private-key %s\n' "$wg_command" "$MESH_INTERFACE" "$MESH_PORT" "$MESH_KEY"
-    printf 'ExecStart=%s address replace %s/%s dev %s\n' "$ip_command" "$address" "$MESH_PREFIX" "$MESH_INTERFACE"
-    printf 'ExecStart=%s link set %s mtu %s up\n' "$ip_command" "$MESH_INTERFACE" "$MESH_MTU"
-    printf 'ExecStart=%s -4 route replace %s dev %s\n' "$ip_command" "$MESH_ROUTE" "$MESH_INTERFACE"
-    # Ahead of the rules a VPN on this server adds: no route another table
-    # holds for part of 10.0.0.0/8 takes the mesh's traffic.
-    printf 'ExecStart=-%s -4 rule del pref 5200\n' "$ip_command"
-    printf 'ExecStart=%s -4 rule add pref 5200 to %s lookup main\n' "$ip_command" "$MESH_ROUTE"
-    printf '\n[Install]\nWantedBy=multi-user.target\n'
-  )"
-  if [ "$(cat "$file" 2>/dev/null || true)" != "$text" ]; then
-    printf '%s\n' "$text" >"$file"
-    chmod 0644 "$file"
+# leave_mesh: removes the old Meridian mesh, after Meridian took the new
+# identity. meridian-node stops first so it doesn't make meridian0 again.
+leave_mesh() {
+  [ "$from_mesh" = yes ] || return 0
+  [ "$accepted" = yes ] || die "Meridian hasn't taken this server's new identity, and it is still on the mesh: run this again once Meridian answers"
+  step "Leaving Meridian's mesh"
+  pull "$NODE_IMAGE"
+  systemctl stop meridian-node.service 2>/dev/null || true
+  if [ -f /etc/systemd/system/meridian-mesh.service ]; then
+    systemctl disable --now meridian-mesh.service >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/meridian-mesh.service
     systemctl daemon-reload
-    systemctl enable meridian-mesh.service >/dev/null 2>&1 || die "can't enable meridian-mesh.service: systemctl status meridian-mesh.service"
-    systemctl restart meridian-mesh.service || mesh_failed
-  else
-    systemctl start meridian-mesh.service || mesh_failed
   fi
-  # An address it had before joining again goes.
-  for old in $(ip -4 -o address show dev "$MESH_INTERFACE" | awk '{ print $4 }'); do
-    [ "$old" = "$address/$MESH_PREFIX" ] || ip address del "$old" dev "$MESH_INTERFACE"
-  done
-  say "This server is $address on the mesh${endpoint:+, dialled at $endpoint}."
+  if ip link show meridian0 >/dev/null 2>&1; then
+    ip link del meridian0 || die "can't remove meridian0, the old mesh's interface: ip link del meridian0"
+  fi
+  while ip -4 rule del pref 5200 to 10.0.0.0/8 2>/dev/null; do :; done
+  rm -f "$ETC_DIR/mesh.key"
+  forget MERIDIAN_MESH_ADDRESS
+  forget MERIDIAN_ENDPOINT
+  from_mesh=no
+  say "This server left Meridian's mesh: it reaches the others over your private network now."
 }
 
-mesh_failed() {
-  if [ "$in_lxc" = yes ]; then
-    die "this LXC container can't make a WireGuard interface: its host's kernel needs WireGuard (Linux 5.6 or later), and the container NET_ADMIN. journalctl -u meridian-mesh"
-  fi
-  die "can't make $MESH_INTERFACE, Meridian's WireGuard interface: journalctl -u meridian-mesh"
-}
-
-# trust_registries: Docker pulls from the builders' registries over plain
-# HTTP, on their mesh addresses: WireGuard encrypts the way, and only the
-# servers reach them, never a container. Docker takes the setting again on
-# a reload, which restarts no container.
+# trust_registries: lets Docker pull from the builders' registries over
+# plain HTTP. A reload, only on a change, restarts no container.
 trust_registries() {
   daemon=/etc/docker/daemon.json
   config="$(cat "$daemon" 2>/dev/null || true)"
   [ -n "$config" ] || config='{}'
-  printf '%s' "$config" | jq -e --arg r "$MESH_RANGE" '(."insecure-registries" // []) | index($r)' >/dev/null 2>&1 && return 0
-  config="$(printf '%s' "$config" | jq --arg r "$MESH_RANGE" '."insecure-registries" = ((."insecure-registries" // []) + [$r])')" ||
+  old="$(printf '%s' "$config" | jq -c . 2>/dev/null)" || die "$daemon isn't JSON: fix it, then run this again"
+  new="$(printf '%s' "$old" | jq -c --argjson want "$TRUSTED_REGISTRIES" \
+    '(."insecure-registries" // [] | . - ["10.0.0.0/22"]) as $have | ."insecure-registries" = $have + ($want - $have)')" ||
     die "$daemon isn't JSON: fix it, then run this again"
+  [ "$new" != "$old" ] || return 0
   rm -f "$daemon.tmp"
-  printf '%s\n' "$config" >"$daemon.tmp"
+  printf '%s' "$new" | jq . >"$daemon.tmp"
   chmod 0644 "$daemon.tmp"
   mv "$daemon.tmp" "$daemon"
   systemctl reload docker || die "Docker won't take $daemon: journalctl -u docker"
@@ -718,33 +709,41 @@ identity() {
   fi
 }
 
-# enter_mesh: tells Meridian this server's mesh key and endpoints, and
-# saves the mesh address and container subnet Meridian has for it now over
-# the ones it joined with, since a release may number the subnets anew;
-# replace_network then moves the units' network to it. Kept while Meridian
-# doesn't answer, once known. The token reaches curl on stdin, never in its
-# arguments.
-enter_mesh() {
-  answer="$(printf 'header = "Authorization: Bearer %s"\n' "$(setting MERIDIAN_TOKEN)" |
-    curl -sS --fail --max-time 15 -K - -X PUT -H 'Content-Type: application/json' \
-      --data-raw "$(mesh_body)" "$(setting MERIDIAN_URL)/agent/node" 2>/dev/null)" || answer=""
-  if [ -z "$answer" ]; then
-    [ -n "$(setting MERIDIAN_MESH_ADDRESS)" ] ||
-      die "Meridian at $(setting MERIDIAN_URL) didn't answer, and this server has no mesh address yet: run this again once it does"
-    say "Meridian didn't answer: keeping this server's mesh address and subnet."
-    return 0
-  fi
-  address="$(printf '%s' "$answer" | jq -r '.address // ""')"
-  [ -n "$address" ] || die "Meridian gave this server no mesh address"
-  save MERIDIAN_MESH_ADDRESS "$address"
+# enter_network: sends Meridian this server's identity and saves the
+# subnet Meridian has for it. Meridian's 400 or 409 stops the run. The token
+# reaches curl on stdin, never in its arguments.
+enter_network() {
+  en_answer="$(mktemp)"
+  en_status="$(printf 'header = "Authorization: Bearer %s"\n' "$(setting MERIDIAN_TOKEN)" |
+    curl -sS -o "$en_answer" -w '%{http_code}' --max-time 15 -K - -X PUT -H 'Content-Type: application/json' \
+      --data-raw "$(identity_body)" "$(setting MERIDIAN_URL)/agent/node" 2>/dev/null)" || en_status=""
+  answer="$(cat "$en_answer")"
+  rm -f "$en_answer"
+  case "$en_status" in
+    2??) ;;
+    400 | 409)
+      reason="$(printf '%s' "$answer" | jq -r '.error // empty' 2>/dev/null || true)"
+      reason="${reason%.}"
+      die "Meridian at $(setting MERIDIAN_URL) didn't take this server: ${reason:-HTTP $en_status}"
+      ;;
+    *)
+      [ "$from_mesh" = no ] ||
+        die "Meridian at $(setting MERIDIAN_URL) didn't answer, and this server is still on the mesh: run this again once it does"
+      say "Meridian didn't answer: keeping this server's subnet."
+      return 0
+      ;;
+  esac
+  [ -n "$(printf '%s' "$answer" | jq -r '.server // empty' 2>/dev/null)" ] ||
+    die "Meridian at $(setting MERIDIAN_URL) answered, but not as Meridian does: run this again"
+  accepted=yes
   fresh="$(printf '%s' "$answer" | jq -r '.subnet // ""')"
   if [ -n "$fresh" ]; then save MERIDIAN_SUBNET "$fresh"; else forget MERIDIAN_SUBNET; fi
 }
 
-# mesh_body: this server's mesh identity, as Meridian reads it.
-mesh_body() {
-  jq -nc --arg k "$mesh_key" --arg e "$endpoint" --arg l "$lan" \
-    '{key: $k, endpoint: (if $e == "" then null else $e end), lan: (if $l == "" then null else $l end)}'
+# identity_body: this server's identity as JSON.
+identity_body() {
+  jq -nc --arg k "$server_key" --arg p "$private_address" \
+    '{key: $k} + (if $p == "" then {} else {private_address: $p} end)'
 }
 
 join() {
@@ -754,7 +753,7 @@ join() {
   elif joined; then
     say "Already joined as server $(setting MERIDIAN_SERVER_ID); keeping that identity."
     save MERIDIAN_ROLES "$role_set"
-    enter_mesh
+    enter_network
     return
   fi
   [ -n "$join_url" ] && [ -n "$token" ] || die "--join and MERIDIAN_JOIN_TOKEN are required to join"
@@ -763,8 +762,8 @@ join() {
   chmod 0700 "$NODE_STATE"
   machine_id="$(cat /etc/machine-id)"
   # The token reaches jq in its environment, never its arguments.
-  body="$(MERIDIAN_JOIN_TOKEN="$token" jq -nc --arg h "$(hostname)" --arg m "$machine_id" --argjson mesh "$(mesh_body)" \
-    '{token: env.MERIDIAN_JOIN_TOKEN, hostname: $h, machine_id: $m, mesh: $mesh}')"
+  body="$(MERIDIAN_JOIN_TOKEN="$token" jq -nc --arg h "$(hostname)" --arg m "$machine_id" --argjson identity "$(identity_body)" \
+    '{token: env.MERIDIAN_JOIN_TOKEN, hostname: $h, machine_id: $m, identity: $identity}')"
   # The body, with the token, goes on stdin: never in the process list.
   errors="$(mktemp)"
   if ! result="$(printf '%s' "$body" | curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data-binary @- "$join_url/agent/join" 2>"$errors")"; then
@@ -772,14 +771,14 @@ join() {
     [ -n "$reason" ] || reason="$(cat "$errors")"
     rm -f "$errors"
     reason="${reason%.}"
-    die "Meridian at $join_url didn't take this server: ${reason:-no answer}. A join line works once, for an hour."
+    die "Meridian at $join_url didn't take this server: ${reason:-no answer}"
   fi
   rm -f "$errors"
   save MERIDIAN_URL "$join_url"
   save MERIDIAN_TOKEN "$(printf '%s' "$result" | jq -r .agent_token)"
   save MERIDIAN_SERVER_ID "$(printf '%s' "$result" | jq -r .server_id)"
   save MERIDIAN_ROLES "$role_set"
-  save MERIDIAN_MESH_ADDRESS "$(printf '%s' "$result" | jq -r .address)"
+  accepted=yes
   # A server joined again may be a node no longer: it has no subnet then.
   subnet="$(printf '%s' "$result" | jq -r '.subnet // ""')"
   if [ -n "$subnet" ]; then save MERIDIAN_SUBNET "$subnet"; else forget MERIDIAN_SUBNET; fi
@@ -852,15 +851,12 @@ run_on_every_server() {
   step "meridian-node"
   pull "$NODE_IMAGE"
   write_client_env
-  mesh_up
   bridge_filter
   trust_registries
   subnet="$(setting MERIDIAN_SUBNET)"
   replace_network
   if [ -n "$subnet" ] && ! docker network inspect meridian >/dev/null 2>&1; then
-    # Its bridge is named for it, as meridian-node makes it: the firewall
-    # lets in DNS from that bridge alone. Its MTU is under meridian0's, so
-    # a container's packet for another node crosses the mesh whole.
+    # Named and sized as meridian-node makes it.
     docker network create --subnet "$subnet" -o com.docker.network.bridge.name=meridian \
       -o com.docker.network.driver.mtu="$NETWORK_MTU" meridian >/dev/null
   fi
@@ -871,9 +867,11 @@ run_on_every_server() {
   # /proc/meminfo for the cgroup of the reader's PID-namespace init: in a
   # namespace of its own, meridian-node would read its own memory as the
   # server's. It routes services through the proxy's control socket, in the volume
-  # both mount, and sets meridian0's peers.
-  unit node meridian-node --wants meridian-mesh.service --pre "$(dns_ready)" --stop 30 -- --network host --pid host --cap-add NET_ADMIN \
-    --env-file "$CLIENT_ENV" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" -e MERIDIAN_NODE_IMAGE="$NODE_IMAGE" \
+  # both mount.
+  set --
+  [ -z "$interface" ] || set -- -e MERIDIAN_PRIVATE_INTERFACE="$interface"
+  unit node meridian-node --pre "$(dns_ready)" --stop 30 -- --network host --pid host --cap-add NET_ADMIN \
+    --env-file "$CLIENT_ENV" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" -e MERIDIAN_NODE_IMAGE="$NODE_IMAGE" "$@" \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$NODE_STATE:$NODE_STATE" \
     -v meridian_proxy_run:/run/meridian-proxy \
     -v /proc:/host/proc:ro \
@@ -907,18 +905,18 @@ builder() {
   unit buildkitd meridian-buildkitd -- --privileged --network meridian-build --dns 1.1.1.1 --dns 9.9.9.9 \
     -v meridian_buildkit:/var/lib/buildkit -v meridian_buildkit_run:/run/buildkit \
     "$BUILDKIT_IMAGE" --addr "$BUILDKIT_HOST" --group "$UNPRIVILEGED"
-  # The registry listens on this server's loopback, where meridian-builder
-  # pushes, and on its mesh address, where the nodes pull: no other
-  # network reaches it, and meridian-node's firewall keeps every container
-  # off it. It
-  # deletes the tags meridian-builder lets go of; its garbage collector, on
+  # The registry listens on loopback, where meridian-builder pushes, and on
+  # the private address, where nodes pull; until that address is up, as at
+  # boot, the unit restarts it. It deletes the tags meridian-builder lets
+  # go of; its garbage collector, on
   # a timer, frees their disk. It keeps no cache of which layers it holds
   # (and warns of an unknown cache type at start): the collector deletes
   # layers under the running registry, whose cache would go on taking them
   # as there, accept a pushed manifest that names one and so leave an image
   # no server can pull.
-  unit registry meridian-registry --wants meridian-mesh.service -- \
-    -p "127.0.0.1:$REGISTRY_PORT:5000" -p "$(setting MERIDIAN_MESH_ADDRESS):$REGISTRY_PORT:5000" \
+  set -- -p "127.0.0.1:$REGISTRY_PORT:5000"
+  [ -z "$private_address" ] || set -- "$@" -p "$private_address:$REGISTRY_PORT:5000"
+  unit registry meridian-registry -- "$@" \
     -e REGISTRY_STORAGE_DELETE_ENABLED=true \
     -e REGISTRY_STORAGE_CACHE_BLOBDESCRIPTOR=none \
     -v "$REGISTRY_DIR:/var/lib/registry" "$REGISTRY_IMAGE"
@@ -969,10 +967,7 @@ registry_gc() {
 }
 
 # no_builder: removes the builder's units from a server that is no longer
-# a builder, as one joined again without the role is: its registry would
-# go on being served on the mesh, and its builder on asking Meridian for
-# builds it no longer gets. The images and the cache they kept stay on
-# disk.
+# a builder. The images and the cache stay on disk.
 no_builder() {
   removed=""
   for gone in meridian-registry-gc.timer meridian-registry-gc.service meridian-builder.service meridian-registry.service meridian-buildkitd.service; do
@@ -1000,7 +995,7 @@ main() {
       --role) [ $# -ge 2 ] || usage; roles="$2"; shift 2 ;;
       --join) [ $# -ge 2 ] || usage; join_url="${2%/}"; shift 2 ;;
       --url) [ $# -ge 2 ] || usage; url="${2%/}"; shift 2 ;;
-      --endpoint) [ $# -ge 2 ] || usage; endpoint="$2"; shift 2 ;;
+      --private-address) [ $# -ge 2 ] || usage; private_address="$2"; shift 2 ;;
       --version) [ $# -ge 2 ] || usage; version="$2"; shift 2 ;;
       -h | --help) usage ;;
       *) die "unknown flag $1" ;;
@@ -1023,9 +1018,11 @@ main() {
   chmod 0700 "$ETC_DIR"
   role_set="$(printf '%s' "$roles" | tr ',' '\n' | sort -u | paste -sd, -)"
 
+  on_mesh
   check_system
   packages
-  mesh_identity
+  private_network
+  server_identity
   identity
   if [ -n "$version" ]; then
     save MERIDIAN_RELEASE "$version"
@@ -1043,6 +1040,8 @@ main() {
   check_ports
   if has_role control; then control; fi
   join
+  subnet_room
+  leave_mesh
   run_on_every_server
   if has_role builder; then builder; else no_builder; fi
 
@@ -1061,12 +1060,19 @@ main() {
   else
     say "This server joined $(setting MERIDIAN_URL) as $roles."
   fi
-  say "The other servers reach this one at $(setting MERIDIAN_MESH_ADDRESS), over Meridian's mesh."
-  if [ -n "$endpoint" ]; then
-    say "They dial it at $endpoint: let UDP ${endpoint##*:} in, in this server's firewall and its cloud's."
-  else
-    say "It is behind NAT: it dials the servers that have an endpoint."
+  if [ -z "$private_address" ]; then
+    say ""
+    say "This server has no private address: it runs alone. To add another server,"
+    say "run this again on every server with --private-address, its Tailscale or"
+    say "NetBird address."
+    return 0
   fi
+  say "The other servers reach this one at $private_address, on $interface."
+  subnet="$(setting MERIDIAN_SUBNET)"
+  [ -n "$subnet" ] || return 0
+  say ""
+  say "Route $subnet, this server's containers, to it without SNAT, and accept"
+  say "the other servers' routes: https://github.com/bigint/meridian#private-network"
 }
 
 main "$@"

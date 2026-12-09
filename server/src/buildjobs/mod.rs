@@ -38,13 +38,27 @@ pub fn routes() -> Router<AppState> {
         .route(PRUNED_PATH, post(prune::pruned))
 }
 
-/// The builder's registry, on its mesh address over plain HTTP: WireGuard already encrypts the way.
 pub fn image_ref(builder: Ipv4Addr, project: Uuid, service: Uuid, deployment: Uuid) -> String {
     format!(
         "{builder}:{REGISTRY_PORT}/{}:{}",
         repository(project, service),
         tag(deployment)
     )
+}
+
+/// A built image at its builder's current address; any other image as it is.
+pub fn pull_from(image: &str, builder: Ipv4Addr) -> String {
+    let Some((host, rest)) = image.split_once('/') else {
+        return image.to_owned();
+    };
+    let ours = host.rsplit_once(':').is_some_and(|(ip, port)| {
+        ip.parse::<Ipv4Addr>().is_ok() && port == REGISTRY_PORT.to_string()
+    });
+    if ours {
+        format!("{builder}:{REGISTRY_PORT}/{rest}")
+    } else {
+        image.to_owned()
+    }
 }
 
 fn repository(project: Uuid, service: Uuid) -> String {
@@ -89,13 +103,8 @@ impl FromRequestParts<AppState> for Builder {
                 "This server isn't a builder.",
             ));
         }
-        match server.mesh_address() {
-            Some(address) => Ok(Self { server, address }),
-            None => Err(refuse(
-                StatusCode::CONFLICT,
-                "This builder isn't on the mesh yet: run the installer again.",
-            )),
-        }
+        let address = server.private_address().unwrap_or(Ipv4Addr::LOCALHOST);
+        Ok(Self { server, address })
     }
 }
 
@@ -107,5 +116,39 @@ async fn claimed(state: &AppState, builder: &Builder, id: &str) -> Result<Deploy
         Ok(Some(d)) if d.builder_id == Some(builder.server.id) => Ok(d),
         Ok(_) => Err(no_such()),
         Err(err) => Err(ApiError::internal(err).into_response()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PROJECT: Uuid = Uuid::from_u128(1);
+    const SERVICE: Uuid = Uuid::from_u128(2);
+    const DEPLOYMENT: Uuid = Uuid::from_u128(3);
+
+    #[test]
+    fn an_image_is_pulled_from_where_its_builder_is_now() {
+        let now = Ipv4Addr::new(100, 64, 0, 7);
+        for then in [Ipv4Addr::new(10, 0, 0, 1), Ipv4Addr::LOCALHOST] {
+            let built = image_ref(then, PROJECT, SERVICE, DEPLOYMENT);
+            assert_eq!(
+                pull_from(&built, now),
+                image_ref(now, PROJECT, SERVICE, DEPLOYMENT)
+            );
+        }
+    }
+
+    #[test]
+    fn an_image_of_another_registry_is_left_as_it_is() {
+        let now = Ipv4Addr::new(100, 64, 0, 7);
+        for image in [
+            "postgres:17",
+            "ghcr.io/acme/api:1",
+            "10.0.0.1:5001/acme/api:1",
+            "registry.example.com:5000/acme/api:1",
+        ] {
+            assert_eq!(pull_from(image, now), image);
+        }
     }
 }

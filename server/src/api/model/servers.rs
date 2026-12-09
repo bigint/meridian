@@ -73,12 +73,8 @@ pub struct ServerDetail {
     pub server: ServerSummary,
     pub placements: Vec<PlacementInfo>,
     pub board: ServerBoard,
-    /// Its WireGuard mesh address, where other servers reach it; null until its installer put it on the mesh.
-    pub mesh_address: Option<String>,
-    /// Where other servers dial it, as host:port; null behind NAT, where it dials them.
-    pub endpoint: Option<String>,
-    /// Its LAN address, for servers behind the same NAT; null until reported.
-    pub lan_address: Option<String>,
+    /// Null for a server that runs alone.
+    pub private_address: Option<String>,
     /// Such as 10.0.8.0/22 on a node; null otherwise.
     pub subnet: Option<String>,
     /// Log shipping to history, as its agent last reported; null before.

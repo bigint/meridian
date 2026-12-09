@@ -46,7 +46,7 @@ impl Engine {
             options: Some(
                 [(BRIDGE_NAME, name.to_owned())]
                     .into_iter()
-                    .chain(subnet.map(|_| (MTU_OPTION, MESH_MTU.to_owned())))
+                    .chain(subnet.map(|_| (MTU_OPTION, MTU.to_string())))
                     .map(|(key, value)| (key.to_owned(), value))
                     .collect::<HashMap<_, _>>(),
             ),
@@ -76,9 +76,8 @@ impl Engine {
 
 const BRIDGE_NAME: &str = "com.docker.network.bridge.name";
 const MTU_OPTION: &str = "com.docker.network.driver.mtu";
-// Under meridian0's 1420 with room to spare, so a container's packet for another node crosses whole,
-// even through a relay or over PPPoE.
-const MESH_MTU: &str = "1280";
+// Fits inside Tailscale's and NetBird's tunnels.
+const MTU: u16 = meridian_proto::node::network::MTU;
 
 fn configs(network: NetworkInspect) -> Vec<IpamConfig> {
     network

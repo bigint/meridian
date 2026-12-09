@@ -82,7 +82,7 @@ pub fn parse_loadavg(text: &str) -> Result<f64, Malformed> {
 }
 
 /// Links whose bytes cross a physical interface too, or never leave the host.
-const SKIPPED_INTERFACES: [&str; 5] = ["docker", "veth", "br-", "wg", "meridian0"];
+const SKIPPED_INTERFACES: [&str; 4] = ["docker", "veth", "br-", "wg"];
 
 pub fn parse_net_dev(text: &str) -> Result<(u64, u64), Malformed> {
     let (mut rx, mut tx, mut found) = (0u64, 0u64, false);

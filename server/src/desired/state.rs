@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use uuid::Uuid;
 
 use meridian_proto::node::{self, Desired, Export, Restart, Tunnel, Unit, UnitStatus};
@@ -7,8 +7,7 @@ use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 
 use super::{
-    CONTAINERS, DesiredError, Started, contains, heard_since, key, mesh, node_heard, service_of,
-    volumes,
+    CONTAINERS, DesiredError, Started, contains, heard_since, key, node_heard, service_of, volumes,
 };
 use crate::cloudflare;
 use crate::deployments::Deployment;
@@ -38,16 +37,8 @@ pub async fn desired_for(
         subnet: server.node_index.map(join::subnet),
         ..Desired::default()
     };
-    let now = store::now();
-    let members: Vec<mesh::Member<'_>> = world
-        .servers()
-        .filter_map(|s| {
-            let seen = presence.seen(s.id).over(s.last_seen_at, s.node_seen_at);
-            let (agent, node) = crate::liveness::judge(seen, now, started);
-            mesh::Member::of(s, agent || node)
-        })
-        .collect();
-    desired.wireguard = mesh::wireguard(server.id, &members);
+    desired.servers = private_addresses(world.servers());
+    desired.subnets = subnets(world.servers(), server.id);
     let targets = &world.targets;
     // Only a node serves: a builder runs no connector.
     if server.is_live_node() {
@@ -69,10 +60,15 @@ pub async fn desired_for(
         let Some(d) = &svc.current else {
             continue;
         };
+        let registry = d
+            .builder_id
+            .and_then(|id| world.servers().find(|s| s.id == id))
+            .map(|builder| builder.private_address().unwrap_or(Ipv4Addr::LOCALHOST));
         let found = Found {
             domains: svc.domains.clone(),
             credentials: svc.credentials.as_ref(),
             volume_from,
+            registry,
         };
         match unit(vault, server, &svc.named, d, found) {
             Ok(Some(unit)) => {
@@ -155,7 +151,26 @@ fn connects(nodes: &[Server], server: &Server, region: &str) -> bool {
             .any(|n| n.id == server.id)
 }
 
-/// Each node proxy's own address, since mesh routes don't masquerade; plus a control node's mesh address, which its traffic leaves as.
+/// Every server's private address, sorted.
+fn private_addresses<'a>(servers: impl Iterator<Item = &'a Server>) -> Vec<IpAddr> {
+    let addresses: BTreeSet<IpAddr> = servers
+        .filter_map(Server::private_address)
+        .map(IpAddr::V4)
+        .collect();
+    addresses.into_iter().collect()
+}
+
+/// Every other node's containers' subnet, sorted.
+fn subnets<'a>(servers: impl Iterator<Item = &'a Server>, server_id: Uuid) -> Vec<String> {
+    let subnets: BTreeSet<String> = servers
+        .filter(|s| s.id != server_id)
+        .filter_map(|s| s.node_index)
+        .map(join::subnet)
+        .collect();
+    subnets.into_iter().collect()
+}
+
+/// Each node proxy's address, plus a control node's private address.
 fn proxy_peers(nodes: &[Server], server_id: Uuid) -> Vec<IpAddr> {
     let mut peers = BTreeSet::new();
     for node in nodes {
@@ -163,7 +178,7 @@ fn proxy_peers(nodes: &[Server], server_id: Uuid) -> Vec<IpAddr> {
             continue;
         }
         if node.has_role(Role::Control)
-            && let Some(ip) = node.mesh_address()
+            && let Some(ip) = node.private_address()
         {
             peers.insert(IpAddr::V4(ip));
         }
@@ -280,6 +295,7 @@ struct Found<'a> {
     domains: Vec<String>,
     credentials: Option<&'a Sealed>,
     volume_from: Option<Uuid>,
+    registry: Option<Ipv4Addr>,
 }
 
 fn unit(
@@ -300,6 +316,7 @@ fn unit(
         domains,
         credentials,
         volume_from,
+        registry,
     } = found;
     let settings = &d.settings;
     // Credentials go only with an image from their own registry; a node never hands them to another.
@@ -349,5 +366,11 @@ fn unit(
         fingerprint: String::new(),
     };
     unit.fingerprint = unit.compute_fingerprint();
+    // After the fingerprint, so a builder that moves doesn't redeploy everything.
+    if let Some(registry) = registry
+        && settings.source.kind != SourceKind::Image
+    {
+        unit.image = crate::buildjobs::pull_from(&unit.image, registry);
+    }
     Ok(Some(unit))
 }

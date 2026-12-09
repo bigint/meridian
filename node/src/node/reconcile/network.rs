@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use meridian_proto::node::PROXY_PEER_PORT;
-use meridian_proto::node::mesh::WireGuard;
 use meridian_proto::proxy::Mesh;
 use meridian_proto::runtime::report;
 
@@ -9,7 +8,7 @@ use super::{Node, PassError};
 use crate::node::proxy::{NETWORK, ProxyError};
 use crate::node::state::Offline;
 
-// Reapplied so rules lost to Docker or ufw restarts, and peers lost with meridian0, come back.
+// Reapplied so rules lost to Docker or ufw restarts come back.
 const FIREWALL_REAPPLY: Duration = Duration::from_secs(60);
 
 impl Node {
@@ -54,46 +53,6 @@ impl Node {
             tracing::warn!(
                 "projects are kept apart between servers only: this server's kernel doesn't show iptables what passes between its own containers; load br_netfilter and set net.bridge.bridge-nf-call-iptables=1, which running the installer again does"
             );
-        }
-        Ok(())
-    }
-
-    /// A mesh that won't apply is only logged: the servers it already reaches stay reached.
-    pub(super) async fn keep_mesh(
-        &mut self,
-        wireguard: Option<&WireGuard>,
-    ) -> Result<(), PassError> {
-        let Some(wireguard) = wireguard else {
-            return Ok(());
-        };
-        let changed = self
-            .wireguard_applied
-            .as_ref()
-            .is_none_or(|(applied, _)| applied != wireguard);
-        let due = changed
-            || self
-                .wireguard_applied
-                .as_ref()
-                .is_some_and(|(_, at)| at.elapsed() >= FIREWALL_REAPPLY);
-        if !due {
-            return Ok(());
-        }
-        let previous = self.wireguard_applied.as_ref().map(|(applied, _)| applied);
-        match self.firewall.join_mesh(wireguard, previous).await {
-            Ok(()) => {
-                if changed {
-                    tracing::info!(
-                        address = ?wireguard.address,
-                        "the mesh has {} peer(s)",
-                        wireguard.peers.len()
-                    );
-                }
-                self.wireguard_applied = Some((wireguard.clone(), tokio::time::Instant::now()));
-            }
-            Err(err) => {
-                self.check_cancelled()?;
-                tracing::warn!("mesh: {}", report(&err));
-            }
         }
         Ok(())
     }

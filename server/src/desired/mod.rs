@@ -1,7 +1,6 @@
 //! A node's silence and a deployment's wait count from no earlier than when this process started ([`heard_since`]).
 
 mod control;
-mod mesh;
 mod report;
 mod state;
 mod volumes;
@@ -68,7 +67,7 @@ pub fn service_of(key: &str) -> Option<Uuid> {
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(CONTROL_PATH, get(control::serve))
-        .route(NODE_PATH, get(node).put(enter_mesh))
+        .route(NODE_PATH, get(node).put(enter))
         .route(REPORTS_PATH, post(reports))
         .merge(volumes::routes())
 }
@@ -78,7 +77,6 @@ async fn node(State(state): State<AppState>, headers: HeaderMap) -> Response {
         Ok(Some(server)) => Json(Placed {
             server: server.id,
             subnet: server.node_index.map(join::subnet),
-            address: server.mesh_address(),
         })
         .into_response(),
         Ok(None) => StatusCode::UNAUTHORIZED.into_response(),
@@ -86,13 +84,8 @@ async fn node(State(state): State<AppState>, headers: HeaderMap) -> Response {
     }
 }
 
-/// The installer says the server's mesh key and endpoints, and learns its mesh address.
-async fn enter_mesh(
-    State(state): State<AppState>,
-    join::Peer(peer): join::Peer,
-    headers: HeaderMap,
-    body: Body,
-) -> Response {
+/// The installer sends the server's key and private address, and gets its subnet.
+async fn enter(State(state): State<AppState>, headers: HeaderMap, body: Body) -> Response {
     let server = match join::server_for(&headers, &state.store).await {
         Ok(Some(server)) => server,
         Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
@@ -101,23 +94,23 @@ async fn enter_mesh(
     let body = body::to_bytes(body, MAX_REPORT_BYTES)
         .await
         .unwrap_or_default();
-    let Ok(identity) = serde_json::from_slice::<meridian_proto::node::mesh::Identity>(&body) else {
+    let Ok(identity) = serde_json::from_slice::<meridian_proto::node::network::Identity>(&body)
+    else {
         return refuse(
             StatusCode::BAD_REQUEST,
-            "The mesh identity couldn't be read.",
+            "The server's identity couldn't be read.",
         );
     };
-    let seen = join::client_ip(&headers, peer);
-    match join::enter_mesh(&state.store, &server, &identity, seen, store::now()).await {
+    match join::enter(&state.store, &server, &identity, store::now()).await {
         Ok(placed) => {
             state.live.publish(state.server_topics(server.id));
             Json(placed).into_response()
         }
         Err(err @ join::JoinError::Invalid(_)) => refuse(StatusCode::BAD_REQUEST, &err.to_string()),
-        Err(err @ (join::JoinError::Taken | join::JoinError::Full)) => {
+        Err(err @ (join::JoinError::Taken | join::JoinError::Full | join::JoinError::Alone(_))) => {
             refuse(StatusCode::CONFLICT, &err.to_string())
         }
-        Err(err) => failed("node: enter the mesh", &err),
+        Err(err) => failed("node: enter", &err),
     }
 }
 
@@ -195,12 +188,7 @@ pub(crate) fn node_heard(
         && !ingest::stale_at(heard_since(node_seen_at, started, window), None, now)
 }
 
-async fn reports(
-    State(state): State<AppState>,
-    join::Peer(peer): join::Peer,
-    headers: HeaderMap,
-    body: Body,
-) -> Response {
+async fn reports(State(state): State<AppState>, headers: HeaderMap, body: Body) -> Response {
     let server = match join::server_for(&headers, &state.store).await {
         Ok(Some(server)) => server,
         Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
@@ -215,18 +203,7 @@ async fn reports(
     else {
         return refuse(StatusCode::BAD_REQUEST, "The report couldn't be read.");
     };
-    let seen = join::client_ip(&headers, peer);
-    match record(
-        &state.store,
-        &server,
-        &state.world.now(),
-        &report,
-        seen,
-        store::now(),
-        state.started,
-    )
-    .await
-    {
+    match record(&state.store, &server, &report, store::now(), state.started).await {
         Ok(moved) => {
             // Units are in the feed; this is the server's own row and its connectors.
             if moved {
@@ -256,7 +233,7 @@ fn failed(what: &'static str, err: &(dyn std::error::Error + 'static)) -> Respon
     refuse(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong.")
 }
 
-fn contains(subnet: &str, ip: IpAddr) -> bool {
+pub(crate) fn contains(subnet: &str, ip: IpAddr) -> bool {
     let IpAddr::V4(ip) = ip else { return false };
     let Some((network, bits)) = subnet.split_once('/') else {
         return false;

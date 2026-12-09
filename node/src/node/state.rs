@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use meridian_proto::fs::write_atomic;
-use meridian_proto::node::mesh::WireGuard;
 use meridian_proto::node::{Desired, UnitReport, UnitStatus};
 use meridian_proto::proxy::Mesh;
 use meridian_proto::runtime::report;
@@ -74,9 +73,12 @@ pub struct Offline {
     pub region: Option<String>,
     pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
     pub private: BTreeMap<Uuid, Private>,
-    /// Kept so the mesh comes back after a reboot while Meridian is out of reach.
+    /// Every server's private address.
     #[serde(default)]
-    pub wireguard: Option<WireGuard>,
+    pub servers: Vec<IpAddr>,
+    /// Every other node's containers' subnet.
+    #[serde(default)]
+    pub subnets: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -103,7 +105,8 @@ impl From<&Desired> for Offline {
             proxy_peers: desired.proxy_peers.clone(),
             region: desired.region.clone(),
             internal: desired.internal.clone(),
-            wireguard: desired.wireguard.clone(),
+            servers: desired.servers.clone(),
+            subnets: desired.subnets.clone(),
             private: desired
                 .units
                 .iter()

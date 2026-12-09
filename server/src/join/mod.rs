@@ -1,7 +1,6 @@
 mod admit;
 mod handler;
 
-use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -13,7 +12,7 @@ use sqlx::PgConnection;
 use sqlx::types::Json;
 use time::OffsetDateTime;
 
-pub use self::admit::enter_mesh;
+pub use self::admit::enter;
 use self::admit::join;
 pub(crate) use self::handler::answer as json_line;
 use crate::agents;
@@ -35,7 +34,7 @@ pub enum JoinError {
     #[error("join: {0}")]
     Invalid(&'static str),
     #[error(
-        "join: a server with this machine-id, or this mesh key, already joined as another machine; remove it first"
+        "join: a server with this machine-id, or this server key, already joined as another machine; remove it first"
     )]
     Taken,
     #[error(
@@ -46,6 +45,8 @@ pub enum JoinError {
     Full,
     #[error("join: no such server")]
     NotFound,
+    #[error("join: {0}")]
+    Alone(String),
     #[error(transparent)]
     Roles(#[from] RoleError),
     #[error("join")]
@@ -143,7 +144,7 @@ pub async fn delete(
         return Err(JoinError::NotFound);
     }
     sqlx::query(
-        "UPDATE servers SET deleted_at = $1, node_index = NULL, mesh_index = NULL,
+        "UPDATE servers SET deleted_at = $1, node_index = NULL, private_address = NULL,
            former_node_index = node_index, updated_at = $2
          WHERE id = $3",
     )
@@ -194,44 +195,6 @@ pub async fn server_for(headers: &HeaderMap, store: &Store) -> Result<Option<Ser
     Ok(servers::get(store.read(), server_id)
         .await?
         .filter(|s| s.deleted_at.is_none()))
-}
-
-/// The connection's peer, which [`crate::listen`] puts on every request.
-#[derive(Debug, Clone, Copy)]
-pub struct Peer(pub Option<SocketAddr>);
-
-impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Peer {
-    type Rejection = std::convert::Infallible;
-
-    fn from_request_parts(
-        parts: &mut axum::http::request::Parts,
-        _state: &S,
-    ) -> impl Future<Output = Result<Self, Self::Rejection>> {
-        std::future::ready(Ok(Self(
-            parts
-                .extensions
-                .get::<axum::extract::ConnectInfo<SocketAddr>>()
-                .map(|info| info.0),
-        )))
-    }
-}
-
-/// Where a request came from: what the HTTPS in front says, else the connection's peer. Only
-/// pairs servers behind one NAT, so a server lying about itself only misleads its own peers.
-pub fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>) -> Option<IpAddr> {
-    let said = |name: &str| {
-        let value = headers.get(name)?.to_str().ok()?;
-        value.split(',').next()?.trim().parse::<IpAddr>().ok()
-    };
-    said("cf-connecting-ip")
-        .or_else(|| said("x-forwarded-for"))
-        .or_else(|| peer.map(|peer| peer.ip()))
-        .map(|ip| match ip {
-            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
-            IpAddr::V4(_) => ip,
-        })
-        // A proxy on Meridian's own server that says nothing: every server would look alike.
-        .filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
 }
 
 pub fn bearer(headers: &HeaderMap) -> Option<&str> {

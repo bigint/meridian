@@ -44,6 +44,8 @@ pub struct Config {
     pub proxy_image: String,
     pub node_image: String,
     pub hostname: String,
+    /// The private network's interface; none for a server alone.
+    pub private_interface: Option<String>,
 }
 
 impl Config {
@@ -59,6 +61,10 @@ impl Config {
                 &format!("{NODE_REPO}:{}", crate::version()),
             ),
             hostname: hostname(),
+            private_interface: std::env::var("MERIDIAN_PRIVATE_INTERFACE")
+                .ok()
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty()),
         })
     }
 }

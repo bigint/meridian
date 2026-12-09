@@ -8,14 +8,13 @@ mod serving;
 pub(super) use self::serving::watch;
 mod units;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::net::{IpAddr, Ipv4Addr};
+use std::collections::{BTreeSet, HashMap};
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
-use meridian_proto::node::mesh::WireGuard;
 use meridian_proto::node::{self, Desired, Unit};
 use meridian_proto::proxy::client::ControlClient;
 use meridian_proto::proxy::{Mesh, SOCKET};
@@ -69,18 +68,13 @@ pub struct Node {
     offline_store: Store,
     pub(super) reports_held: bool,
     pub(super) connectors_sent: Option<(Vec<node::Connector>, tokio::time::Instant)>,
-    pub(super) lan: Option<String>,
-    pub(super) lan_at: Option<tokio::time::Instant>,
-    /// Where mesh peers' handshakes come from, and what Meridian last took of it.
-    pub(super) peers_from: BTreeMap<String, IpAddr>,
-    pub(super) peers_from_sent: BTreeMap<String, IpAddr>,
     firewall_applied: Option<(Option<&'static str>, tokio::time::Instant)>,
-    wireguard_applied: Option<(WireGuard, tokio::time::Instant)>,
     mesh_applied: Option<Mesh>,
     /// When the node was first told to run no tunnel connector while one still ran.
     tunnel_unwanted: Option<tokio::time::Instant>,
     dns: Dns,
     gateway: Option<Ipv4Addr>,
+    private_interface: Option<String>,
     pub(super) volumes_dropped: BTreeSet<Uuid>,
     pub(super) volumes_kept: HashMap<Uuid, String>,
     pub(super) sweep_at: tokio::time::Instant,
@@ -111,6 +105,7 @@ impl Node {
             firewall: Arc::new(Firewall::new(shutdown.clone())),
             dns: Dns::new(config.node_image, shutdown.clone()),
             gateway: None,
+            private_interface: config.private_interface,
             volumes_dropped: BTreeSet::new(),
             volumes_kept: HashMap::new(),
             sweep_at: tokio::time::Instant::now() + sweep::SWEEP_FIRST,
@@ -126,12 +121,7 @@ impl Node {
             offline_store,
             reports_held: false,
             connectors_sent: None,
-            lan: None,
-            lan_at: None,
-            peers_from: BTreeMap::new(),
-            peers_from_sent: BTreeMap::new(),
             firewall_applied: None,
-            wireguard_applied: None,
             mesh_applied: None,
             tunnel_unwanted: None,
         })
@@ -179,7 +169,6 @@ impl Node {
         let fresh = self.applied.as_deref() != Some(desired.revision.as_str());
 
         self.apply_network(offline.subnet.as_deref()).await?;
-        self.keep_mesh(offline.wireguard.as_ref()).await?;
         // A proxy made before its address was known moves to it.
         if proxy_moved && let Err(err) = self.upgrade_proxy().await {
             self.check_cancelled()?;

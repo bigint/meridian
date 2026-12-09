@@ -135,8 +135,21 @@ impl Node {
             .copied()
             .filter_map(v4)
             .collect();
+        let servers = offline
+            .into_iter()
+            .flat_map(|offline| &offline.servers)
+            .copied()
+            .filter_map(v4)
+            .collect();
+        let others = offline
+            .into_iter()
+            .flat_map(|offline| offline.subnets.iter().cloned())
+            .collect();
         Isolation {
             subnet,
+            others,
+            interface: self.private_interface.clone(),
+            servers,
             proxies: meant.into_iter().chain(listens).collect(),
             peers,
             local: serving.members.clone(),

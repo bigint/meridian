@@ -14,7 +14,6 @@ workspace = true
 [dependencies]
 # SHA-256 from the crypto library rustls already runs on.
 aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
-base64.workspace = true
 bytes.workspace = true
 http.workspace = true
 http-body-util.workspace = true

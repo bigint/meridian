@@ -1,23 +1,18 @@
 use axum::body::{Body, to_bytes};
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use meridian_proto::node::JoinRequest;
 use meridian_proto::runtime::report;
 use serde::Serialize;
 
-use super::{JoinError, Peer, join};
+use super::{JoinError, join};
 use crate::api::AppState;
 use crate::live::Topic;
 
 const MAX_BODY: usize = 16 << 10;
 
-pub async fn serve(
-    State(state): State<AppState>,
-    Peer(peer): Peer,
-    headers: HeaderMap,
-    body: Body,
-) -> Response {
+pub async fn serve(State(state): State<AppState>, body: Body) -> Response {
     let Some(request) = read(body).await else {
         return answer(
             StatusCode::BAD_REQUEST,
@@ -26,17 +21,16 @@ pub async fn serve(
             },
         );
     };
-    let seen = super::client_ip(&headers, peer);
-    match join(&state.store, &request, seen, crate::store::now()).await {
+    match join(&state.store, &request, crate::store::now()).await {
         Ok(joined) => {
             state.live.publish([Topic::Fleet]);
             answer(StatusCode::OK, &joined)
         }
         Err(err @ JoinError::Invalid(_)) => refuse(StatusCode::BAD_REQUEST, &err),
         Err(err @ JoinError::Gone) => refuse(StatusCode::GONE, &err),
-        Err(err @ (JoinError::Full | JoinError::Taken | JoinError::Reporting)) => {
-            refuse(StatusCode::CONFLICT, &err)
-        }
+        Err(
+            err @ (JoinError::Full | JoinError::Taken | JoinError::Reporting | JoinError::Alone(_)),
+        ) => refuse(StatusCode::CONFLICT, &err),
         Err(err) => {
             tracing::error!(error = report(&err), "join failed");
             answer(

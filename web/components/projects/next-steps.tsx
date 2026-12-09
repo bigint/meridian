@@ -12,7 +12,7 @@ const steps = {
     [
       "3",
       "Start on every node",
-      "Each node the project uses pulls the image over Meridian's mesh and starts a copy."
+      "Each node the project uses pulls the image over your private network and starts a copy."
     ],
     ["4", "Health check", "Traffic switches to it once it is healthy."]
   ],

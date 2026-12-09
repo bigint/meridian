@@ -9,8 +9,8 @@ use tokio::io::AsyncWriteExt as _;
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
-use super::isolation::{FORWARD, Isolation};
-use super::{BUILD_BRIDGE, CONTAINER_RANGE, INTERFACE, MESH_RANGE};
+use super::isolation::{FORWARD, Isolation, KEEP, SERVERS};
+use super::{BUILD_BRIDGE, CONTAINER_RANGE};
 
 // Docker drops forwarded traffic between a bridge and another interface; `DOCKER-USER` runs first.
 const FORWARD_FROM: &str = "DOCKER-USER";
@@ -18,46 +18,78 @@ const FORWARD_FROM: &str = "DOCKER-USER";
 const BRIDGE_FILTERED: &str = "/proc/sys/net/bridge/bridge-nf-call-iptables";
 
 // Rules are written as `iptables -S` lists them, so the listing can be checked line for line.
-struct Chain<'a> {
+struct Chain {
     table: &'static str,
     from: &'static str,
     name: &'static str,
-    rules: Vec<Vec<&'a str>>,
+    rules: Vec<Vec<String>>,
 }
 
-fn chains(dns_bridge: Option<&str>) -> [Chain<'_>; 4] {
-    let rules = |rules: &[&[&'static str]]| -> Vec<Vec<&'static str>> {
-        rules.iter().map(|rule| rule.to_vec()).collect()
-    };
-    let mut input = rules(&[&BUILD_TO_HOST_RULE, &MESH_TO_HOST_RULE]);
+/// The rules that change only with the server's own settings; [`isolate`] writes the rest.
+fn chains(dns_bridge: Option<&str>, private: Option<&str>) -> [Chain; 2] {
+    let rule = |words: &[&str]| words.iter().map(|&w| w.to_owned()).collect::<Vec<_>>();
+    let mut raw: Vec<Vec<String>> = Vec::new();
+    let mut input = vec![rule(&["-i", BUILD_BRIDGE, "-j", "DROP"])];
+    if let Some(private) = private {
+        // Docker 28+ drops, in raw, container packets not from their bridge.
+        raw.push(rule(&[
+            "-d",
+            CONTAINER_RANGE,
+            "-i",
+            private,
+            "-j",
+            "ACCEPT",
+        ]));
+        // Other servers reach this one's containers, never the bridge's own address.
+        input.push(rule(&[
+            "-d",
+            CONTAINER_RANGE,
+            "-i",
+            private,
+            "-m",
+            "conntrack",
+            "!",
+            "--ctstate",
+            "RELATED,ESTABLISHED",
+            "-j",
+            "DROP",
+        ]));
+    }
+    // Builds run untrusted repo code: keep them off every private, CGNAT and link-local address.
+    for range in [
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "100.64.0.0/10",
+        "169.254.0.0/16",
+    ] {
+        raw.push(rule(&["-d", range, "-i", BUILD_BRIDGE, "-j", "DROP"]));
+    }
+    // ufw drops unasked host traffic; match by bridge, not source, which can be forged.
     if let Some(bridge) = dns_bridge {
-        input.extend(["udp", "tcp"].map(|protocol| dns_rule(bridge, protocol)));
+        for protocol in ["udp", "tcp"] {
+            input.push(rule(&[
+                "-d",
+                CONTAINER_RANGE,
+                "-i",
+                bridge,
+                "-p",
+                protocol,
+                "-m",
+                protocol,
+                "--dport",
+                "53",
+                "-j",
+                "ACCEPT",
+            ]));
+        }
     }
     [
         Chain {
             table: "raw",
             from: "PREROUTING",
             name: "MERIDIAN-PREROUTING",
-            rules: rules(&[
-                &MESH_IN_RULE,
-                &BUILD_TO_PRIVATE_RULES[0],
-                &BUILD_TO_PRIVATE_RULES[1],
-                &BUILD_TO_PRIVATE_RULES[2],
-                &BUILD_TO_PRIVATE_RULES[3],
-                &BUILD_TO_PRIVATE_RULES[4],
-            ]),
-        },
-        Chain {
-            table: "mangle",
-            from: "PREROUTING",
-            name: "MERIDIAN-PREROUTING",
-            rules: rules(&[&SERVERS_RULE, &CONTAINERS_TO_SERVERS_RULE]),
-        },
-        Chain {
-            table: "nat",
-            from: "POSTROUTING",
-            name: "MERIDIAN-POSTROUTING",
-            rules: rules(&[&KEEP_ADDRESS_RULE]),
+            rules: raw,
         },
         Chain {
             table: "filter",
@@ -67,83 +99,6 @@ fn chains(dns_bridge: Option<&str>) -> [Chain<'_>; 4] {
         },
     ]
 }
-
-// Docker 28+ drops, in raw, container packets not from their bridge; accept the mesh's first.
-const MESH_IN_RULE: [&str; 6] = ["-d", CONTAINER_RANGE, "-i", INTERFACE, "-j", "ACCEPT"];
-
-// Builds run untrusted repo code: keep them off every private, CGNAT and link-local address.
-const BUILD_TO_PRIVATE_RULES: [[&str; 6]; 5] = [
-    ["-d", "10.0.0.0/8", "-i", BUILD_BRIDGE, "-j", "DROP"],
-    ["-d", "172.16.0.0/12", "-i", BUILD_BRIDGE, "-j", "DROP"],
-    ["-d", "192.168.0.0/16", "-i", BUILD_BRIDGE, "-j", "DROP"],
-    ["-d", "100.64.0.0/10", "-i", BUILD_BRIDGE, "-j", "DROP"],
-    ["-d", "169.254.0.0/16", "-i", BUILD_BRIDGE, "-j", "DROP"],
-];
-
-const BUILD_TO_HOST_RULE: [&str; 4] = ["-i", BUILD_BRIDGE, "-j", "DROP"];
-
-// Other servers reach this one's containers and registry, both forwarded, never the host's sshd and the like.
-const MESH_TO_HOST_RULE: [&str; 11] = [
-    "-d",
-    CONTAINER_RANGE,
-    "-i",
-    INTERFACE,
-    "-m",
-    "conntrack",
-    "!",
-    "--ctstate",
-    "RELATED,ESTABLISHED",
-    "-j",
-    "DROP",
-];
-
-// ufw drops unasked host traffic; match by bridge, not source, since the LAN can forge a container's address.
-fn dns_rule<'a>(bridge: &'a str, protocol: &'static str) -> Vec<&'a str> {
-    vec![
-        "-d",
-        CONTAINER_RANGE,
-        "-i",
-        bridge,
-        "-p",
-        protocol,
-        "-m",
-        protocol,
-        "--dport",
-        "53",
-        "-j",
-        "ACCEPT",
-    ]
-}
-
-// Other servers, which WireGuard says are who they are, pass the drop below.
-const SERVERS_RULE: [&str; 6] = ["-s", MESH_RANGE, "-i", INTERFACE, "-j", "RETURN"];
-
-// The registry has no auth and hosts run sshd: containers must not reach any server's own address.
-const CONTAINERS_TO_SERVERS_RULE: [&str; 11] = [
-    "-s",
-    CONTAINER_RANGE,
-    "-d",
-    MESH_RANGE,
-    "-m",
-    "conntrack",
-    "!",
-    "--ctstate",
-    "RELATED,ESTABLISHED",
-    "-j",
-    "DROP",
-];
-
-// Skip Docker's masquerade so other nodes' proxies see the container's own address.
-const KEEP_ADDRESS_RULE: [&str; 8] = [
-    "-s",
-    CONTAINER_RANGE,
-    "-d",
-    CONTAINER_RANGE,
-    "-o",
-    INTERFACE,
-    "-j",
-    "ACCEPT",
-];
 
 const LOCK_WAIT: &str = "10";
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -170,9 +125,11 @@ pub enum FirewallError {
 
 pub(super) async fn ensure_rules(
     dns_bridge: Option<&str>,
+    private: Option<&str>,
     shutdown: &CancellationToken,
 ) -> Result<(), FirewallError> {
-    for chain in &chains(dns_bridge) {
+    let private = private.filter(|name| super::isolation::interface(name));
+    for chain in &chains(dns_bridge, private) {
         ensure_chain(chain, shutdown).await?;
     }
     Ok(())
@@ -193,6 +150,9 @@ pub(super) async fn isolate(
         shutdown,
     )
     .await?;
+    ensure_jump("mangle", "PREROUTING", SERVERS, shutdown).await?;
+    ensure_jump("mangle", "FORWARD", FORWARD, shutdown).await?;
+    ensure_jump("nat", "POSTROUTING", KEEP, shutdown).await?;
     ensure_jump("filter", FORWARD_FROM, FORWARD, shutdown).await
 }
 
@@ -203,10 +163,7 @@ pub(super) async fn filters_bridge() -> bool {
         .is_ok_and(|value| value.trim() == "1")
 }
 
-async fn ensure_chain(
-    chain: &Chain<'_>,
-    shutdown: &CancellationToken,
-) -> Result<(), FirewallError> {
+async fn ensure_chain(chain: &Chain, shutdown: &CancellationToken) -> Result<(), FirewallError> {
     let Chain {
         table,
         from,
@@ -218,6 +175,7 @@ async fn ensure_chain(
         // Emptying first also drops rules an older meridian-node added.
         iptables(&["-t", table, "-F", name], shutdown).await?;
         for rule in rules {
+            let rule: Vec<&str> = rule.iter().map(String::as_str).collect();
             iptables(&[&["-t", table, "-A", name], &rule[..]].concat(), shutdown).await?;
         }
     }
@@ -243,10 +201,7 @@ async fn ensure_jump(
     Ok(())
 }
 
-async fn holds_just(
-    chain: &Chain<'_>,
-    shutdown: &CancellationToken,
-) -> Result<bool, FirewallError> {
+async fn holds_just(chain: &Chain, shutdown: &CancellationToken) -> Result<bool, FirewallError> {
     let listed = iptables(&["-t", chain.table, "-S", chain.name], shutdown).await?;
     let have = listed.lines().filter(|line| line.starts_with("-A "));
     let want = chain

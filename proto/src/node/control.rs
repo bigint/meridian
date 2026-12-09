@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Desired, Export, Tunnel, Unit, mesh};
+use super::{Desired, Export, Tunnel, Unit};
 
 pub const CONTROL_PATH: &str = "/agent/control";
 pub const CONTROL_PROTOCOL: &str = "meridian.control.v1";
@@ -59,8 +59,10 @@ pub struct Rest {
     pub proxy_peers: Vec<IpAddr>,
     pub region: Option<String>,
     pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub wireguard: Option<mesh::WireGuard>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub servers: Vec<IpAddr>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subnets: Vec<String>,
     pub remove: Vec<String>,
     pub drop_volumes: Vec<Uuid>,
     pub exports: Vec<Export>,
@@ -75,7 +77,8 @@ impl Desired {
             proxy_peers: self.proxy_peers.clone(),
             region: self.region.clone(),
             internal: self.internal.clone(),
-            wireguard: self.wireguard.clone(),
+            servers: self.servers.clone(),
+            subnets: self.subnets.clone(),
             remove: self.remove.clone(),
             drop_volumes: self.drop_volumes.clone(),
             exports: self.exports.clone(),
@@ -147,7 +150,8 @@ impl Desired {
             proxy_peers: rest.proxy_peers,
             region: rest.region,
             internal: rest.internal,
-            wireguard: rest.wireguard,
+            servers: rest.servers,
+            subnets: rest.subnets,
             units: units.into_values().collect(),
             remove: rest.remove,
             drop_volumes: rest.drop_volumes,

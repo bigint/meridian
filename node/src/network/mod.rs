@@ -1,14 +1,11 @@
 #[cfg(target_os = "linux")]
 mod firewall;
 mod isolation;
-#[cfg(target_os = "linux")]
-mod mesh;
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::Ipv4Addr;
 
-use meridian_proto::node::mesh::WireGuard;
 use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
@@ -18,17 +15,10 @@ use uuid::Uuid;
 #[cfg(target_os = "linux")]
 pub use self::firewall::FirewallError;
 pub use self::isolation::Isolation;
-#[cfg(target_os = "linux")]
-pub use self::mesh::MeshError;
 
+/// Every node's containers.
 #[cfg(any(target_os = "linux", test))]
-pub const INTERFACE: &str = meridian_proto::node::mesh::INTERFACE;
-/// Every node's containers, and the servers' own addresses on the mesh.
-#[cfg(any(target_os = "linux", test))]
-pub const CONTAINER_RANGE: &str = meridian_proto::node::mesh::ROUTE;
-/// The servers' own addresses on the mesh, where the registry is served.
-#[cfg(any(target_os = "linux", test))]
-pub const MESH_RANGE: &str = meridian_proto::node::mesh::RANGE;
+pub const CONTAINER_RANGE: &str = meridian_proto::node::network::CONTAINER_RANGE;
 // Matched by interface, not address: a privileged build can forge its source.
 #[cfg(target_os = "linux")]
 pub const BUILD_BRIDGE: &str = "meridian-build";
@@ -41,9 +31,6 @@ pub enum NetworkError {
     #[cfg(target_os = "linux")]
     #[error(transparent)]
     Firewall(#[from] FirewallError),
-    #[cfg(target_os = "linux")]
-    #[error(transparent)]
-    Mesh(#[from] MeshError),
 }
 
 pub struct Firewall {
@@ -80,8 +67,7 @@ impl Firewall {
         dns_bridge: Option<&str>,
         isolation: &Isolation,
     ) -> Result<bool, NetworkError> {
-        mesh::ensure_rules(&self.shutdown).await?;
-        firewall::ensure_rules(dns_bridge, &self.shutdown).await?;
+        firewall::ensure_rules(dns_bridge, isolation.interface.as_deref(), &self.shutdown).await?;
         let isolation = self.with_admitted(isolation.clone());
         let mut isolated = self.isolated.lock().await;
         firewall::isolate(&isolation, &self.shutdown).await?;
@@ -207,48 +193,6 @@ impl Firewall {
     )]
     async fn write(&self, isolation: &Isolation) -> Result<(), NetworkError> {
         let _ = (isolation, &self.shutdown);
-        Err(NetworkError::NeedsLinux)
-    }
-
-    /// `meridian0`'s address, route and peers; `previous` is what was last applied in full.
-    #[cfg(target_os = "linux")]
-    pub async fn join_mesh(
-        &self,
-        wireguard: &WireGuard,
-        previous: Option<&WireGuard>,
-    ) -> Result<(), NetworkError> {
-        Ok(mesh::apply(wireguard, previous, &self.shutdown).await?)
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    #[expect(
-        clippy::unused_async,
-        clippy::unused_async_trait_impl,
-        reason = "the same signature as Linux's, which awaits ip and wg"
-    )]
-    pub async fn join_mesh(
-        &self,
-        wireguard: &WireGuard,
-        previous: Option<&WireGuard>,
-    ) -> Result<(), NetworkError> {
-        let _ = (wireguard, previous, &self.shutdown);
-        Err(NetworkError::NeedsLinux)
-    }
-
-    /// The public address each mesh peer's handshakes last came from, by key.
-    #[cfg(target_os = "linux")]
-    pub async fn peers_from(&self) -> Result<BTreeMap<String, IpAddr>, NetworkError> {
-        Ok(mesh::peers_from(&self.shutdown).await?)
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    #[expect(
-        clippy::unused_async,
-        clippy::unused_async_trait_impl,
-        reason = "the same signature as Linux's, which awaits wg"
-    )]
-    pub async fn peers_from(&self) -> Result<BTreeMap<String, IpAddr>, NetworkError> {
-        let _ = &self.shutdown;
         Err(NetworkError::NeedsLinux)
     }
 }

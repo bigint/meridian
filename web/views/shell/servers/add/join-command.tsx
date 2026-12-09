@@ -15,10 +15,10 @@ export const JoinCommand = ({
       <p className="text-xs text-ink-muted">As root.</p>
       <CodeBlock code={join.command} label="Join command" />
       <p className="text-xs text-ink-muted">
-        The server joins Meridian&apos;s own WireGuard mesh. With a public
-        address it is dialled on UDP 51820, so let that in; behind NAT it dials
-        the others, or add <code>--endpoint host:port</code> for a port you
-        forward to it.
+        Servers reach one another over your Tailscale or NetBird network. Put
+        the server on it and add <code>--private-address IP</code>, its address
+        there; the installer prints the subnet to route to it. A second server
+        joins only once every server has one, the first included.
       </p>
       <Alert
         tone="warn"

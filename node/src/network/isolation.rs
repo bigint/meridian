@@ -5,7 +5,9 @@ use std::net::Ipv4Addr;
 use uuid::Uuid;
 
 #[cfg(any(target_os = "linux", test))]
-use super::{CONTAINER_RANGE, INTERFACE, MESH_RANGE};
+use super::CONTAINER_RANGE;
+#[cfg(any(target_os = "linux", test))]
+use meridian_proto::node::REGISTRY_PORT;
 
 #[cfg(any(target_os = "linux", test))]
 pub(super) const FORWARD: &str = "MERIDIAN-FORWARD";
@@ -19,26 +21,36 @@ const ARRIVALS: &str = "MERIDIAN-ARRIVALS";
 const ARRIVAL_PREFIX: &str = "MERIDIAN-A-";
 #[cfg(any(target_os = "linux", test))]
 const CLAIMED: &str = "MERIDIAN-CLAIMED";
+/// In `mangle` PREROUTING: what reaches a server's own address.
+#[cfg(any(target_os = "linux", test))]
+pub(super) const SERVERS: &str = "MERIDIAN-PREROUTING";
+/// In `nat` POSTROUTING: what keeps a container's own address.
+#[cfg(any(target_os = "linux", test))]
+pub(super) const KEEP: &str = "MERIDIAN-POSTROUTING";
 
-/// What the forwarding rules are written from; equal values write the same rules.
+/// What the rules are written from; equal values write the same rules.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Isolation {
-    /// This server's containers' own network.
+    /// This server's containers' subnet.
     pub subnet: Option<String>,
-    /// This server's proxy, which every request from outside comes through; it vets its own peers.
+    /// Every other node's containers' subnet.
+    pub others: BTreeSet<String>,
+    /// The private network's interface; none for a server alone.
+    pub interface: Option<String>,
+    /// Every server's private address.
+    pub servers: BTreeSet<Ipv4Addr>,
+    /// This server's proxy.
     pub proxies: BTreeSet<Ipv4Addr>,
-    /// Other servers' proxies, which pass requests on to this server's containers.
+    /// Other servers' proxies.
     pub peers: BTreeSet<Ipv4Addr>,
     /// This server's containers, each with its project.
     pub local: BTreeMap<Ipv4Addr, Uuid>,
-    /// Other servers' containers, by project, of every project: a container here reaches its
-    /// own project's, and nothing arrives here from another project's.
+    /// Other servers' containers, by project.
     pub remote: BTreeMap<Uuid, BTreeSet<Ipv4Addr>>,
 }
 
 impl Isolation {
-    /// This server's addresses that, in `next`, are gone or belong to another project: their
-    /// open connections were let through for a project that no longer holds them.
+    /// Addresses here that, in `next`, are gone or belong to another project.
     pub(super) fn left(&self, next: &Self) -> Vec<Ipv4Addr> {
         self.local
             .iter()
@@ -50,11 +62,35 @@ impl Isolation {
 
 #[cfg(any(target_os = "linux", test))]
 impl Isolation {
-    /// What `iptables-restore --noflush` reads: the chains named change in one step, so no packet
-    /// meets half of them. `stale` are chains of projects no longer here, emptied and removed.
+    /// What `iptables-restore --noflush` reads, so no packet meets half the rules. `stale` are
+    /// chains of projects no longer here, removed.
+    ///
+    /// The forwarding chain goes in `mangle` too: Tailscale and NetBird accept their interface's
+    /// traffic at the top of `filter` FORWARD, before Docker's chain.
     pub(super) fn rules(&self, stale: &[String]) -> String {
+        let private = self.interface.as_deref().filter(|name| interface(name));
+        let others: Vec<String> = self.others.iter().filter_map(|s| range(s)).collect();
+        let forward = self.forward_rules(stale, private, &others);
+        let mut lines = vec!["*mangle".to_owned()];
+        lines.extend(self.servers_rules(private));
+        lines.extend(forward.iter().cloned());
+        lines.push("COMMIT".to_owned());
+        lines.extend(keep_rules(private, &others));
+        lines.push("*filter".to_owned());
+        lines.extend(forward);
+        lines.push("COMMIT".to_owned());
+        lines.join("\n") + "\n"
+    }
+
+    fn forward_rules(
+        &self,
+        stale: &[String],
+        private: Option<&str>,
+        others: &[String],
+    ) -> Vec<String> {
+        let all = CONTAINER_RANGE;
+        let mut lines = Vec::new();
         let projects = self.projects();
-        let mut lines = vec!["*filter".to_owned()];
         let chains = [
             FORWARD.to_owned(),
             PROJECTS.to_owned(),
@@ -72,46 +108,34 @@ impl Isolation {
             lines.push(format!(":{name} - [0:0]"));
         }
 
-        let all = CONTAINER_RANGE;
         lines.push(format!(
-            "-A {FORWARD} -s {all} -d {all} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+            "-A {FORWARD} -d {all} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
         ));
         for proxy in &self.proxies {
             lines.push(format!("-A {FORWARD} -s {proxy}/32 -d {all} -j ACCEPT"));
             lines.push(format!("-A {FORWARD} -s {all} -d {proxy}/32 -j ACCEPT"));
         }
-        // What arrives from another server: from the server itself or its proxy, or from a
-        // container that isn't another project's. Each server checks what leaves it; this one
-        // checks again against what it was told, which catches an address that changed project
-        // here before the sender heard. One that started since Meridian last said is let in: its
-        // own server already held it to its project.
-        // What a server with an endpoint relays between two without: both ends check it.
-        lines.push(format!(
-            "-A {FORWARD} -s {all} -d {all} -i {INTERFACE} -o {INTERFACE} -j ACCEPT"
-        ));
-        lines.push(format!(
-            "-A {FORWARD} -s {MESH_RANGE} -d {all} -i {INTERFACE} -j ACCEPT"
-        ));
-        for peer in &self.peers {
-            lines.push(format!(
-                "-A {FORWARD} -s {peer}/32 -d {all} -i {INTERFACE} -j ACCEPT"
-            ));
+        // From the private network: servers, their proxies, and other nodes' containers of the
+        // same project. Nothing else.
+        if let Some(private) = private {
+            for source in self.servers.iter().chain(&self.peers) {
+                lines.push(format!(
+                    "-A {FORWARD} -s {source}/32 -d {all} -i {private} -j ACCEPT"
+                ));
+            }
+            for subnet in others {
+                lines.push(format!(
+                    "-A {FORWARD} -s {subnet} -d {all} -i {private} -j {ARRIVALS}"
+                ));
+            }
+            lines.push(format!("-A {FORWARD} -d {all} -i {private} -j DROP"));
         }
-        lines.push(format!(
-            "-A {FORWARD} -s {all} -d {all} -i {INTERFACE} -j {ARRIVALS}"
-        ));
-        lines.push(format!(
-            "-A {FORWARD} -s {all} -d {all} -i {INTERFACE} -j DROP"
-        ));
         lines.push(format!("-A {FORWARD} -s {all} -d {all} -j {PROJECTS}"));
-        // Only what stays among containers is dropped: a private address on the server's own
-        // network, such as a database beside it, is Docker's to decide as before.
-        if let Some(subnet) = self.subnet.as_deref().and_then(range) {
+        // Only traffic among containers: other private addresses are Docker's to decide.
+        let subnet = self.subnet.as_deref().and_then(range);
+        for subnet in subnet.iter().chain(others) {
             lines.push(format!("-A {FORWARD} -s {all} -d {subnet} -j DROP"));
         }
-        lines.push(format!(
-            "-A {FORWARD} -s {all} -d {all} -o {INTERFACE} -j DROP"
-        ));
 
         for (name, (here, everyone)) in &projects {
             let arrival = arrival(name);
@@ -127,6 +151,7 @@ impl Isolation {
             }
             lines.push(format!("-A {arrival} -j {CLAIMED}"));
         }
+        // A container another node started since Meridian last said is let in.
         let claimed: BTreeSet<&Ipv4Addr> = self.remote.values().flatten().collect();
         for address in claimed {
             lines.push(format!("-A {CLAIMED} -s {address}/32 -j DROP"));
@@ -135,8 +160,30 @@ impl Isolation {
         for name in stale {
             lines.push(format!("-X {name}"));
         }
-        lines.push("COMMIT".to_owned());
-        lines.join("\n") + "\n"
+        lines
+    }
+
+    /// Only servers reach the registry, and containers reach no server's address. Before
+    /// Docker's DNAT, so a published port is caught too.
+    fn servers_rules(&self, private: Option<&str>) -> Vec<String> {
+        let all = CONTAINER_RANGE;
+        let mut lines = vec![format!(":{SERVERS} - [0:0]")];
+        if let Some(private) = private {
+            for server in &self.servers {
+                lines.push(format!(
+                    "-A {SERVERS} -s {server}/32 -i {private} -j RETURN"
+                ));
+            }
+        }
+        for server in &self.servers {
+            lines.push(format!(
+                "-A {SERVERS} -d {server}/32 -p tcp -m tcp --dport {REGISTRY_PORT} -j DROP"
+            ));
+            lines.push(format!(
+                "-A {SERVERS} -s {all} -d {server}/32 -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP"
+            ));
+        }
+        lines
     }
 
     /// The project chains in `iptables -S`'s listing that no project here has any more.
@@ -182,11 +229,37 @@ fn chain(project: Uuid) -> String {
     format!("{PROJECT_PREFIX}{:016x}", project.as_u64_pair().1)
 }
 
-/// The chain that checks what arrives for the project of chain `project`.
 #[cfg(any(target_os = "linux", test))]
 fn arrival(project: &str) -> String {
     let hex = project.strip_prefix(PROJECT_PREFIX).unwrap_or(project);
     format!("{ARRIVAL_PREFIX}{hex}")
+}
+
+/// No masquerade to other nodes' containers, which check the sender's own address.
+#[cfg(any(target_os = "linux", test))]
+fn keep_rules(private: Option<&str>, others: &[String]) -> Vec<String> {
+    let all = CONTAINER_RANGE;
+    let mut lines = vec!["*nat".to_owned(), format!(":{KEEP} - [0:0]")];
+    if let Some(private) = private {
+        for subnet in others {
+            lines.push(format!(
+                "-A {KEEP} -s {all} -d {subnet} -o {private} -j ACCEPT"
+            ));
+        }
+    }
+    lines.push("COMMIT".to_owned());
+    lines
+}
+
+/// A network card's name, as Linux takes one.
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn interface(name: &str) -> bool {
+    (1..16).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        && name != "."
+        && name != ".."
 }
 
 // Written out again from its parts, so nothing but a range reaches a rule.
@@ -206,7 +279,7 @@ mod tests {
 
     const SUBNET: &str = "10.0.4.0/22";
     const BRIDGE: &str = "meridian";
-    const MESH: &str = "meridian0";
+    const PRIVATE: &str = "tailscale0";
     const PROXY: Ipv4Addr = Ipv4Addr::new(10, 0, 7, 254);
     const SHOP: Uuid = Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_00a1);
     const BLOG: Uuid = Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_00b2);
@@ -217,7 +290,10 @@ mod tests {
     const SHOP_DB_ELSEWHERE: Ipv4Addr = Ipv4Addr::new(10, 0, 8, 2);
     const BLOG_DB_ELSEWHERE: Ipv4Addr = Ipv4Addr::new(10, 0, 8, 3);
     const PROXY_ELSEWHERE: Ipv4Addr = Ipv4Addr::new(10, 0, 11, 254);
-    const SERVER_ELSEWHERE: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 3);
+    const SERVER_ELSEWHERE: Ipv4Addr = Ipv4Addr::new(100, 64, 0, 3);
+    const THIS_SERVER: Ipv4Addr = Ipv4Addr::new(100, 64, 0, 2);
+    /// A host on the private network that is no server, such as a laptop or a database.
+    const DATABASE: Ipv4Addr = Ipv4Addr::new(100, 64, 0, 9);
     /// A project with nothing on this server.
     const MAIL: Uuid = Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_00c3);
     const MAIL_ELSEWHERE: Ipv4Addr = Ipv4Addr::new(10, 0, 8, 4);
@@ -227,6 +303,9 @@ mod tests {
     fn isolation() -> Isolation {
         Isolation {
             subnet: Some(SUBNET.to_owned()),
+            others: BTreeSet::from(["10.0.8.0/22".to_owned(), "10.0.12.0/22".to_owned()]),
+            interface: Some(PRIVATE.to_owned()),
+            servers: BTreeSet::from([THIS_SERVER, SERVER_ELSEWHERE]),
             proxies: BTreeSet::from([PROXY]),
             peers: BTreeSet::from([PROXY_ELSEWHERE]),
             local: BTreeMap::from([(SHOP_WEB, SHOP), (SHOP_API, SHOP), (BLOG_WEB, BLOG)]),
@@ -253,6 +332,7 @@ mod tests {
         arrives: &'static str,
         leaves: &'static str,
         answer: bool,
+        port: u16,
     }
 
     /// A new connection between two of this server's containers.
@@ -263,13 +343,14 @@ mod tests {
             arrives: BRIDGE,
             leaves: BRIDGE,
             answer: false,
+            port: 80,
         }
     }
 
     /// A new connection from one of this server's containers to another server's.
     fn away(from: Ipv4Addr, to: Ipv4Addr) -> Packet {
         Packet {
-            leaves: MESH,
+            leaves: PRIVATE,
             ..here(from, to)
         }
     }
@@ -284,8 +365,20 @@ mod tests {
 
     /// What iptables would do with the packet, walking the rules as `iptables-restore` reads them.
     fn verdict(rules: &str, packet: Packet) -> Verdict {
+        verdict_in(rules, "filter", FORWARD, packet)
+    }
+
+    fn verdict_in(rules: &str, table: &str, from: &str, packet: Packet) -> Verdict {
         let mut chains: HashMap<&str, Vec<Vec<&str>>> = HashMap::new();
+        let mut current = "";
         for line in rules.lines() {
+            if let Some(name) = line.strip_prefix('*') {
+                current = name;
+                continue;
+            }
+            if current != table {
+                continue;
+            }
             let words: Vec<&str> = line.split_whitespace().collect();
             match words.as_slice() {
                 ["-A", chain, rule @ ..] => chains.entry(chain).or_default().push(rule.to_vec()),
@@ -295,7 +388,7 @@ mod tests {
                 _ => {}
             }
         }
-        walk(&chains, FORWARD, packet).unwrap_or(Verdict::Dockers)
+        walk(&chains, from, packet).unwrap_or(Verdict::Dockers)
     }
 
     fn walk(
@@ -314,10 +407,17 @@ mod tests {
                     "-d" => matches &= within(packet.to, value()),
                     "-i" => matches &= packet.arrives == value(),
                     "-o" => matches &= packet.leaves == value(),
-                    "-m" => assert_eq!(value(), "conntrack"),
+                    "-m" => assert!(matches!(value(), "conntrack" | "tcp")),
+                    "-p" => assert_eq!(value(), "tcp"),
+                    "--dport" => matches &= value() == packet.port.to_string(),
                     "--ctstate" => {
                         assert_eq!(value(), "RELATED,ESTABLISHED");
                         matches &= packet.answer;
+                    }
+                    "!" => {
+                        assert_eq!(value(), "--ctstate");
+                        assert_eq!(value(), "RELATED,ESTABLISHED");
+                        matches &= !packet.answer;
                     }
                     "-j" => target = Some(value()),
                     other => panic!("a rule this test can't read: {other}"),
@@ -329,6 +429,7 @@ mod tests {
             match target.unwrap() {
                 "ACCEPT" => return Some(Verdict::Accept),
                 "DROP" => return Some(Verdict::Drop),
+                "RETURN" => return None,
                 jump => {
                     assert!(chains.contains_key(jump), "a jump to no chain: {jump}");
                     if let Some(verdict) = walk(chains, jump, packet) {
@@ -408,7 +509,7 @@ mod tests {
     #[test]
     fn another_server_reaches_this_ones_containers() {
         let arriving = Packet {
-            arrives: MESH,
+            arrives: PRIVATE,
             ..here(SHOP_DB_ELSEWHERE, SHOP_API)
         };
         assert_eq!(verdict(&rules(), arriving), Verdict::Accept);
@@ -417,7 +518,7 @@ mod tests {
     /// A new connection from another server's container to one of this server's.
     fn arriving(from: Ipv4Addr, to: Ipv4Addr) -> Packet {
         Packet {
-            arrives: MESH,
+            arrives: PRIVATE,
             ..here(from, to)
         }
     }
@@ -475,16 +576,197 @@ mod tests {
         );
     }
 
-    /// A server with an endpoint relays between servers that have none: each of those checks
-    /// what leaves it and what arrives for it.
+    /// The private network carries what passes between two other servers: this one relays none.
     #[test]
-    fn what_this_server_relays_between_two_others_passes() {
+    fn what_passes_between_two_other_servers_is_not_relayed() {
         let relayed = Packet {
-            arrives: MESH,
-            leaves: MESH,
+            arrives: PRIVATE,
+            leaves: PRIVATE,
             ..here(BLOG_DB_ELSEWHERE, Ipv4Addr::new(10, 0, 12, 2))
         };
-        assert_eq!(verdict(&rules(), relayed), Verdict::Accept);
+        assert_eq!(verdict(&rules(), relayed), Verdict::Drop);
+    }
+
+    #[test]
+    fn a_host_on_the_private_network_that_is_no_node_does_not_reach_containers() {
+        assert_eq!(
+            verdict(&rules(), arriving(DATABASE, SHOP_API)),
+            Verdict::Drop
+        );
+    }
+
+    /// Replies can come back on the private interface, as through an exit node.
+    #[test]
+    fn the_answer_from_beyond_the_containers_range_reaches_the_container() {
+        let rules = rules();
+        for from in [Ipv4Addr::new(1, 1, 1, 1), Ipv4Addr::new(100, 64, 9, 9)] {
+            let answer = Packet {
+                answer: true,
+                ..arriving(from, SHOP_API)
+            };
+            assert_eq!(verdict(&rules, answer), Verdict::Accept, "{from}");
+            assert_eq!(
+                verdict_in(&rules, "mangle", FORWARD, answer),
+                Verdict::Accept,
+                "{from}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_host_on_the_private_network_is_left_to_docker() {
+        assert_eq!(
+            verdict(&rules(), away(SHOP_API, DATABASE)),
+            Verdict::Dockers
+        );
+    }
+
+    #[test]
+    fn a_server_alone_names_no_private_network() {
+        let alone = Isolation {
+            interface: None,
+            others: BTreeSet::new(),
+            ..isolation()
+        };
+        let rules = alone.rules(&[]);
+        assert!(!rules.contains(" -i "), "{rules}");
+        assert_eq!(verdict(&rules, here(SHOP_WEB, SHOP_API)), Verdict::Accept);
+        assert_eq!(verdict(&rules, here(SHOP_WEB, BLOG_WEB)), Verdict::Drop);
+        assert_eq!(
+            verdict(&rules, arriving(SHOP_DB_ELSEWHERE, SHOP_API)),
+            Verdict::Drop
+        );
+    }
+
+    #[test]
+    fn an_interface_that_is_not_one_is_never_written_into_a_rule() {
+        for name in ["x -j ACCEPT", "a\nb", "..", "", "0123456789abcdef"] {
+            let isolation = Isolation {
+                interface: Some(name.to_owned()),
+                ..isolation()
+            };
+            let rules = isolation.rules(&[]);
+            assert!(!rules.contains(" -i "), "{name:?}: {rules}");
+        }
+        assert!(interface("tailscale0") && interface("wt0") && interface("enp7s0.100"));
+    }
+
+    /// What reaches a server's own address: the registry has no auth, and hosts run sshd.
+    fn to_server(packet: Packet) -> Verdict {
+        verdict_in(&rules(), "mangle", SERVERS, packet)
+    }
+
+    #[test]
+    fn a_container_does_not_reach_any_servers_own_address() {
+        for server in [THIS_SERVER, SERVER_ELSEWHERE] {
+            assert_eq!(to_server(here(SHOP_API, server)), Verdict::Drop, "{server}");
+            assert_eq!(
+                to_server(arriving(SHOP_DB_ELSEWHERE, server)),
+                Verdict::Drop
+            );
+        }
+    }
+
+    #[test]
+    fn a_server_reaches_another_servers_own_address() {
+        let from_a_server = Packet {
+            arrives: PRIVATE,
+            ..here(SERVER_ELSEWHERE, THIS_SERVER)
+        };
+        assert_eq!(to_server(from_a_server), Verdict::Dockers);
+    }
+
+    /// Whether Docker's masquerade is skipped, so the other end sees the container's own address.
+    fn keeps_address(rules: &str, packet: Packet) -> bool {
+        verdict_in(rules, "nat", KEEP, packet) == Verdict::Accept
+    }
+
+    #[test]
+    fn a_container_keeps_its_address_to_another_nodes_containers() {
+        assert!(keeps_address(&rules(), away(SHOP_API, SHOP_DB_ELSEWHERE)));
+    }
+
+    /// A host on the private network routes no container's subnet back: it sees this server.
+    #[test]
+    fn a_container_is_masqueraded_to_a_host_on_the_private_network() {
+        assert!(!keeps_address(&rules(), away(SHOP_API, DATABASE)));
+        let to_the_internet = Packet {
+            leaves: "eth0",
+            ..here(SHOP_API, Ipv4Addr::new(1, 1, 1, 1))
+        };
+        assert!(!keeps_address(&rules(), to_the_internet));
+    }
+
+    #[test]
+    fn a_host_on_the_private_network_reaches_a_servers_own_address() {
+        let ssh = Packet {
+            port: 22,
+            ..arriving(DATABASE, THIS_SERVER)
+        };
+        assert_eq!(to_server(ssh), Verdict::Dockers);
+    }
+
+    /// The registry has no auth: only servers pull from it.
+    #[test]
+    fn only_servers_reach_the_registry() {
+        let registry = |from| Packet {
+            port: meridian_proto::node::REGISTRY_PORT,
+            ..arriving(from, THIS_SERVER)
+        };
+        let laptop = Ipv4Addr::new(100, 64, 9, 9);
+        assert_eq!(to_server(registry(laptop)), Verdict::Drop);
+        assert_eq!(to_server(registry(DATABASE)), Verdict::Drop);
+        assert_eq!(to_server(registry(SERVER_ELSEWHERE)), Verdict::Dockers);
+        let ssh = Packet {
+            port: 22,
+            ..arriving(laptop, THIS_SERVER)
+        };
+        assert_eq!(to_server(ssh), Verdict::Dockers);
+    }
+
+    /// Tailscale may accept in `filter` before Docker's chain; `mangle` decides first.
+    #[test]
+    fn mangle_decides_what_filter_does_first() {
+        let packets = [
+            here(SHOP_WEB, SHOP_API),
+            here(SHOP_WEB, BLOG_WEB),
+            away(SHOP_API, SHOP_DB_ELSEWHERE),
+            away(BLOG_WEB, SHOP_DB_ELSEWHERE),
+            arriving(SHOP_DB_ELSEWHERE, SHOP_API),
+            arriving(BLOG_DB_ELSEWHERE, SHOP_API),
+            arriving(MAIL_ELSEWHERE, SHOP_API),
+            arriving(STARTING_ELSEWHERE, SHOP_API),
+            arriving(DATABASE, SHOP_API),
+            arriving(SERVER_ELSEWHERE, SHOP_API),
+            arriving(PROXY, SHOP_API),
+            away(SHOP_API, DATABASE),
+        ];
+        let rules = rules();
+        for packet in packets {
+            assert_eq!(
+                verdict_in(&rules, "mangle", FORWARD, packet),
+                verdict(&rules, packet),
+                "{packet:?}"
+            );
+        }
+        assert_eq!(
+            verdict_in(
+                &rules,
+                "mangle",
+                FORWARD,
+                arriving(BLOG_DB_ELSEWHERE, SHOP_API)
+            ),
+            Verdict::Drop
+        );
+    }
+
+    #[test]
+    fn the_answer_from_a_servers_own_address_passes() {
+        let answer = Packet {
+            answer: true,
+            ..here(SHOP_API, SERVER_ELSEWHERE)
+        };
+        assert_eq!(to_server(answer), Verdict::Dockers);
     }
 
     #[test]
@@ -501,7 +783,7 @@ mod tests {
     #[test]
     fn what_another_server_sends_for_somewhere_beyond_the_containers_is_left_to_docker() {
         let beyond = Packet {
-            arrives: MESH,
+            arrives: PRIVATE,
             leaves: "eth0",
             ..here(SHOP_DB_ELSEWHERE, Ipv4Addr::new(1, 1, 1, 1))
         };
@@ -518,7 +800,7 @@ mod tests {
     }
 
     #[test]
-    fn a_private_address_beyond_the_mesh_is_left_to_docker() {
+    fn a_private_address_beyond_the_containers_is_left_to_docker() {
         let database_on_the_lan = Packet {
             leaves: "eth0",
             ..here(SHOP_API, Ipv4Addr::new(10, 20, 0, 9))
@@ -578,12 +860,15 @@ mod tests {
     }
 
     #[test]
-    fn the_rules_are_one_whole_change_to_the_filter_table() {
+    fn the_rules_are_one_whole_change_to_each_table() {
         let rules = rules();
-        assert_eq!(rules.lines().next(), Some("*filter"));
+        assert_eq!(rules.lines().next(), Some("*mangle"));
         assert_eq!(rules.lines().last(), Some("COMMIT"));
         assert!(rules.ends_with('\n'));
-        assert_eq!(rules.matches("COMMIT").count(), 1);
+        assert_eq!(rules.matches("COMMIT").count(), 3);
+        assert_eq!(rules.matches("*mangle\n").count(), 1);
+        assert_eq!(rules.matches("*nat\n").count(), 1);
+        assert_eq!(rules.matches("*filter\n").count(), 1);
     }
 
     #[test]
@@ -600,6 +885,8 @@ mod tests {
             .filter_map(|line| line.split_whitespace().next())
             .collect();
         assert!(filled.contains(FORWARD));
+        assert!(filled.contains(SERVERS));
+        assert!(filled.contains(KEEP));
         assert_eq!(declared, filled);
     }
 

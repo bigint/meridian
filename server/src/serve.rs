@@ -82,6 +82,7 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     liveness::spawn(&state, &mut tasks);
     world::spawn(&state, changes, &mut tasks);
     live::spawn(&state, &mut tasks);
+    github::app::spawn(&state, &mut tasks);
     ingest::spawn(&state, &mut tasks);
     clickhouse::spawn(&state, &mut tasks);
     // Last, so it stops first and no job starts while requests drain.

@@ -9,6 +9,7 @@ use uuid::Uuid;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
+use crate::desired::Started;
 use crate::ingest;
 use crate::store::{self, Presence, Store};
 
@@ -65,9 +66,16 @@ async fn settled(
     Ok((!svc.needs_pin(&fleet)).then(|| svc.targets(&fleet)))
 }
 
-pub async fn repin(store: &Store, now: OffsetDateTime) -> Result<u64, PlacementError> {
+/// Pins again the services with no node left, or whose every node is dead.
+pub async fn repin(
+    store: &Store,
+    now: OffsetDateTime,
+    started: Started,
+) -> Result<u64, PlacementError> {
     let mut conn = store.read().acquire().await?;
-    let fleet = Fleet::load(&mut conn).await?;
+    let mut fleet = Fleet::load(&mut conn).await?;
+    store.presence().overlay_all(&mut fleet.nodes);
+    fleet.mark_dead(now, started);
     let any = placed(&mut conn, None)
         .await?
         .iter()
@@ -77,22 +85,25 @@ pub async fn repin(store: &Store, now: OffsetDateTime) -> Result<u64, PlacementE
         return Ok(0);
     }
     let mut tx = store.write().await?;
-    let moved = repin_tx(&mut tx, store.presence(), now).await?;
+    let moved = repin_tx(&mut tx, store.presence(), now, started).await?;
     tx.commit().await?;
     Ok(moved)
 }
 
-pub async fn repin_tx(
+async fn repin_tx(
     conn: &mut PgConnection,
     presence: &Presence,
     now: OffsetDateTime,
+    started: Started,
 ) -> Result<u64, PlacementError> {
     let mut fleet = Fleet::load(&mut *conn).await?;
     presence.overlay_all(&mut fleet.nodes);
+    fleet.mark_dead(now, started);
     let mut moved = 0;
     for svc in placed(&mut *conn, None).await? {
         if svc.needs_pin(&fleet) {
-            pin(&mut *conn, &fleet, &svc, now).await?;
+            let to = pin(&mut *conn, &fleet, &svc, now).await?;
+            tracing::info!(service_id = %svc.id, server_id = %to, "placement: moved a service off nodes that are gone");
             moved += 1;
         }
     }
@@ -111,7 +122,13 @@ async fn pin(
         .nodes
         .iter()
         .rev()
-        .max_by_key(|n| (!ingest::stale(n, now), n.memory_free.unwrap_or(0)))
+        .max_by_key(|n| {
+            (
+                !fleet.dead.contains(&n.id),
+                !ingest::stale(n, now),
+                n.memory_free.unwrap_or(0),
+            )
+        })
         .ok_or(PlacementError::NoNode)?;
     sqlx::query("DELETE FROM service_nodes WHERE service_id = $1")
         .bind(svc.id)

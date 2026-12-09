@@ -193,6 +193,7 @@ impl Control {
         let presence = self.state.store.presence();
         match desired_for(
             &world,
+            &self.state.store,
             presence,
             &self.state.vault,
             server,

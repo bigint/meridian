@@ -1,14 +1,60 @@
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
-use std::net::Ipv4Addr;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use uuid::Uuid;
 
+use meridian_proto::container::PROJECT_ID_LABEL;
 use meridian_proto::runtime::report;
 
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio_util::sync::CancellationToken;
+
 use super::Node;
-use crate::node::docker::State as ContainerState;
-use crate::node::proxy::NETWORK;
+use crate::network::{Firewall, Isolation};
+use crate::node::docker::{Engine, State as ContainerState, Summary};
+use crate::node::proxy::{self, NETWORK};
 use crate::node::state::Offline;
+
+/// How often the firewall takes up who runs here, between passes too.
+const WATCH_EVERY: Duration = Duration::from_secs(2);
+
+/// Each running container's address, with its project.
+fn members(containers: &[Summary]) -> BTreeMap<Ipv4Addr, Uuid> {
+    containers
+        .iter()
+        .filter(|container| container.state == ContainerState::Running)
+        .filter_map(|container| {
+            let address = container.addresses.get(NETWORK)?.parse::<Ipv4Addr>().ok()?;
+            // The node sets this label on every container it makes, over any the image carries.
+            let project = container.labels.get(PROJECT_ID_LABEL)?.parse().ok()?;
+            Some((address, project))
+        })
+        .collect()
+}
+
+/// Keeps the firewall's rules among containers current while a pass is busy with one unit, such
+/// as when Docker restarts a container on another address, or another project's takes one up.
+pub async fn watch(engine: Engine, firewall: Arc<Firewall>, shutdown: CancellationToken) {
+    let mut every = tokio::time::interval(WATCH_EVERY);
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            () = shutdown.cancelled() => return,
+            _ = every.tick() => {}
+        }
+        let Ok(containers) = engine
+            .list_labelled(meridian_proto::container::APP_LABEL)
+            .await
+        else {
+            continue;
+        };
+        if let Err(err) = firewall.relist(members(&containers)).await {
+            tracing::warn!("keep the rules among containers current: {}", report(&err));
+        }
+    }
+}
 
 impl Node {
     pub(super) async fn serving(&self) -> Option<Serving> {
@@ -23,6 +69,7 @@ impl Node {
                 return None;
             }
         };
+        let members = members(&containers);
         let mut newest: HashMap<String, (i64, Ipv4Addr)> = HashMap::new();
         let mut every: HashMap<String, Vec<Ipv4Addr>> = HashMap::new();
         for container in containers {
@@ -56,7 +103,45 @@ impl Node {
                 .map(|(app, (_, address))| (app, address))
                 .collect(),
             every,
+            members,
         })
+    }
+
+    /// Who may reach whom among containers, from the containers running here and the last state
+    /// Meridian gave; that state stays in force while Meridian is out of reach.
+    pub(super) fn isolation(&self, serving: &Serving) -> Isolation {
+        let offline = self.offline.as_deref();
+        let subnet = offline.and_then(|offline| offline.subnet.clone());
+        // Where the proxy is meant to be, and where it is if it was made before that was known.
+        let meant = subnet.as_deref().and_then(proxy::address);
+        let listens = self
+            .state
+            .proxy
+            .as_deref()
+            .and_then(|listener| listener.parse::<SocketAddr>().ok())
+            .and_then(|listener| v4(listener.ip()));
+        let remote = offline
+            .into_iter()
+            .flat_map(|offline| &offline.internal)
+            .map(|(&project, names)| {
+                let addresses: BTreeSet<Ipv4Addr> =
+                    names.values().flatten().copied().filter_map(v4).collect();
+                (project, addresses)
+            })
+            .collect();
+        let peers = offline
+            .into_iter()
+            .flat_map(|offline| &offline.proxy_peers)
+            .copied()
+            .filter_map(v4)
+            .collect();
+        Isolation {
+            subnet,
+            proxies: meant.into_iter().chain(listens).collect(),
+            peers,
+            local: serving.members.clone(),
+            remote,
+        }
     }
 
     // Failed units are reported too: the old container still serves.
@@ -89,6 +174,11 @@ impl Node {
             );
         }
 
+        // Before the resolver: a name it newly answers is then already reachable.
+        if let Err(err) = self.firewall.isolate(&self.isolation(serving)).await {
+            tracing::warn!("firewall: {}", report(&err));
+        }
+
         if self.gateway.is_none() {
             return;
         }
@@ -117,6 +207,15 @@ impl Node {
 pub(super) struct Serving {
     newest: HashMap<String, Ipv4Addr>,
     every: HashMap<String, Vec<Ipv4Addr>>,
+    /// Every running container's address, with its project.
+    members: BTreeMap<Ipv4Addr, Uuid>,
+}
+
+fn v4(address: IpAddr) -> Option<Ipv4Addr> {
+    match address {
+        IpAddr::V4(address) => Some(address),
+        IpAddr::V6(_) => None,
+    }
 }
 
 impl Serving {

@@ -168,8 +168,14 @@ impl Auth {
             .map_err(AuthError::store("count users"))
     }
 
-    // Every failure costs about the same time, whatever the cause.
-    pub async fn authenticate(&self, email: &str, password: &str) -> Result<User, AuthError> {
+    /// Every failure costs about the same time, whatever the cause. `device` is the browser's
+    /// [`super::throttle::DEVICE_COOKIE`]: one that signed in to this address before isn't limited.
+    pub async fn authenticate(
+        &self,
+        email: &str,
+        password: &str,
+        device: Option<&str>,
+    ) -> Result<User, AuthError> {
         let email = normalize_email(email);
         if email.is_empty()
             || password.is_empty()
@@ -177,10 +183,25 @@ impl Auth {
         {
             return Err(AuthError::InvalidCredentials);
         }
+        let known = device.is_some_and(|cookie| self.inner.device.knows(cookie, &email));
+        // Not under the write lock: nothing in the change feed reads these counts.
+        let mut db = self
+            .store()
+            .notes()
+            .acquire()
+            .await
+            .map_err(AuthError::store("count tries"))?;
+        if !known
+            && let Some(wait) = super::throttle::attempt(&mut db, &email, crate::store::now())
+                .await
+                .map_err(AuthError::store("count tries"))?
+        {
+            return Err(AuthError::TooManyTries(wait));
+        }
         let row = sqlx::query_as::<_, (Uuid, Option<String>, String, String)>(
             "SELECT id, name, email_address, password_hash FROM users WHERE email_address = $1",
         )
-        .bind(email)
+        .bind(&email)
         .fetch_optional(self.store().read())
         .await
         .map_err(AuthError::store("find user"))?;
@@ -189,11 +210,16 @@ impl Auth {
             .map(|(_, _, _, password_hash)| password_hash.clone());
         let matches = password::verify(password.to_owned(), hash).await?;
         match row {
-            Some((id, name, email_address, _)) if matches => Ok(User {
-                id,
-                name,
-                email_address,
-            }),
+            Some((id, name, email_address, _)) if matches => {
+                super::throttle::succeeded(&mut *db, &email)
+                    .await
+                    .map_err(AuthError::store("count tries"))?;
+                Ok(User {
+                    id,
+                    name,
+                    email_address,
+                })
+            }
             _ => Err(AuthError::InvalidCredentials),
         }
     }

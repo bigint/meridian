@@ -73,6 +73,16 @@ pub enum StoreError {
     Migrate(#[source] sqlx::migrate::MigrateError),
 }
 
+/// For the lead's connection only: a held turn waits on Cloudflare, idle far longer.
+const LEAD_SETTINGS: [&str; 4] = [
+    // Ended once idle this long: a holder that stopped checking has hung.
+    "SET idle_session_timeout = '30s'",
+    // A holder whose host went away without a word is found within about 25 s.
+    "SET tcp_keepalives_idle = 10",
+    "SET tcp_keepalives_interval = 5",
+    "SET tcp_keepalives_count = 3",
+];
+
 /// An advisory lock on its own connection, outside the pool.
 #[derive(Debug)]
 pub struct Held {
@@ -149,9 +159,14 @@ impl Store {
         Ok(Held { conn })
     }
 
-    /// Like [`Store::hold`], but `None` at once if another replica holds it.
-    pub async fn try_hold(&self, key: i64) -> Result<Option<Held>, sqlx::Error> {
+    /// Like [`Store::hold`], but `None` at once if another replica holds it. Postgres lets go of
+    /// it soon after the holder stops checking it every few seconds, as [`Held::check`] does, or
+    /// its host goes silent; otherwise a dead or hung holder would keep it for hours.
+    pub async fn try_lead(&self, key: i64) -> Result<Option<Held>, sqlx::Error> {
         let mut conn = self.write.acquire().await?.detach();
+        for setting in LEAD_SETTINGS {
+            sqlx::query(setting).execute(&mut conn).await?;
+        }
         let held = sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_lock($1)")
             .bind(key)
             .fetch_one(&mut conn)

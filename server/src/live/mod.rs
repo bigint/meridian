@@ -20,6 +20,7 @@ use uuid::Uuid;
 use axum::Router;
 use axum::routing::get;
 use meridian_proto::agent::line::ServerMessage;
+use meridian_proto::runtime::report;
 use tokio::sync::{Notify, mpsc};
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
@@ -38,6 +39,8 @@ pub use self::topics::Topic;
 
 /// `RENEW_EVERY` in `web/lib/live.ts` must match.
 pub const RENEW_EVERY: Duration = Duration::from_secs(10);
+/// How long a page may stay open after its session ends, should the signal saying so be lost.
+const SESSIONS_EVERY: Duration = Duration::from_secs(60);
 /// A hidden tab's timers slow down.
 pub const SILENCE: Duration = Duration::from_secs(75);
 pub const REFRESH_EVERY: Duration = Duration::from_secs(2);
@@ -123,6 +126,16 @@ impl Hub {
 
     pub fn replica(&self) -> Uuid {
         self.inner.replica.id
+    }
+
+    /// What this replica shows another to be one.
+    pub fn peer_bearer(&self) -> String {
+        format!("Bearer {}", self.inner.replica.key)
+    }
+
+    /// Whether the request comes from another replica.
+    pub fn is_peer(&self, headers: &axum::http::HeaderMap) -> bool {
+        peers::is_peer(&self.inner.replica, headers)
     }
 
     /// The leader's Cloudflare pass runs, within [`REFRESH_EVERY`].
@@ -312,6 +325,45 @@ impl Hub {
         );
     }
 
+    /// Closes the pages whose session has ended, should the signal saying so have been lost.
+    async fn check_sessions(&self, cancel: CancellationToken) {
+        let mut every = tokio::time::interval(SESSIONS_EVERY);
+        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                () = cancel.cancelled() => return,
+                _ = every.tick() => {}
+            }
+            let open: Vec<Uuid> = {
+                let registry = self.registry();
+                let mut open: Vec<Uuid> = registry
+                    .readers
+                    .values()
+                    .map(|reader| reader.session)
+                    .collect();
+                open.sort_unstable();
+                open.dedup();
+                open
+            };
+            if open.is_empty() {
+                continue;
+            }
+            let live = sqlx::query_scalar::<_, Uuid>("SELECT id FROM sessions WHERE id = ANY($1)")
+                .bind(&open)
+                .fetch_all(self.store().read())
+                .await;
+            match live {
+                Ok(live) => self.close_readers(|session| !live.contains(&session)),
+                Err(err) => {
+                    tracing::warn!(
+                        error = report(&err),
+                        "live: check the sessions of open pages"
+                    );
+                }
+            }
+        }
+    }
+
     fn close_readers(&self, matches: impl Fn(Uuid) -> bool) {
         for reader in self.registry().readers.values() {
             if matches(reader.session) {
@@ -381,6 +433,9 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
     let hub = state.live.clone();
     let cancel = group.token();
     group.spawn(async move { hub.listen(cancel).await });
+    let hub = state.live.clone();
+    let cancel = group.token();
+    group.spawn(async move { hub.check_sessions(cancel).await });
     let queues = state
         .live
         .inner

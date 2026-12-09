@@ -17,13 +17,14 @@ use crate::join;
 use crate::placement::Targets;
 use crate::servers::{Role, Server};
 use crate::service::{self, Named, Names, Sealed, SourceKind};
-use crate::store::{self, Presence, Seen};
+use crate::store::{self, Presence, Seen, Store};
 use crate::vault::Vault;
 use crate::world::{Reported, World};
 
 /// A unit that can't be built is left out and kept off the removals, so the node keeps running what it has.
 pub async fn desired_for(
     world: &World,
+    db: &Store,
     presence: &Presence,
     vault: &Vault,
     server: &Server,
@@ -50,7 +51,7 @@ pub async fn desired_for(
     let targets = &world.targets;
     // Only a node serves: a builder runs no connector.
     if server.is_live_node() {
-        serve(world, vault, presence, server, started, &mut desired).await?;
+        serve(world, db, vault, presence, server, started, &mut desired).await?;
     }
     let mut placed = HashSet::new();
     for id in targets.on(server.id) {
@@ -60,7 +61,7 @@ pub async fn desired_for(
         // A service moving here with its volume runs only once the old node sent its data.
         let volume_from = targets.moving(id).map(|m| m.deployment);
         if let Some(from) = volume_from
-            && !volumes::ready(from).await
+            && !volumes::ready(db, from).await
         {
             placed.insert(key(id));
             continue;
@@ -101,6 +102,7 @@ pub async fn desired_for(
 
 async fn serve(
     world: &World,
+    db: &Store,
     vault: &Vault,
     presence: &Presence,
     server: &Server,
@@ -117,16 +119,7 @@ async fn serve(
             .map(|token| Tunnel { token });
     }
     let now = store::now();
-    // A node resolves private names only for the projects it runs.
-    let targets = &world.targets;
-    let projects: HashSet<Uuid> = targets
-        .on(server.id)
-        .into_iter()
-        .chain(targets.held_on(server.id))
-        .filter_map(|id| world.service(id))
-        .map(|svc| svc.named.project_id)
-        .collect();
-    let elsewhere = elsewhere(world, presence, server.id, &projects, now, started);
+    let elsewhere = elsewhere(world, presence, server.id, now, started);
     if server.edge {
         desired.routes = elsewhere.routes;
     }
@@ -138,7 +131,7 @@ async fn serve(
         desired.exports.push(Export {
             service,
             deployment: m.deployment,
-            upload: !volumes::ready(m.deployment).await,
+            upload: !volumes::ready(db, m.deployment).await,
         });
     }
     Ok(())
@@ -196,7 +189,6 @@ fn elsewhere(
     world: &World,
     presence: &Presence,
     server_id: Uuid,
-    projects: &HashSet<Uuid>,
     now: OffsetDateTime,
     started: Started,
 ) -> Elsewhere {
@@ -233,11 +225,10 @@ fn elsewhere(
             out.routes.insert(name.clone(), proxies);
         }
     }
+    // Every project's, not only those here: the node's firewall drops what arrives from another
+    // project's address, and its resolver answers each container only its own project's names.
     for (service, ips) in addresses {
-        let Some(svc) = world
-            .service(service)
-            .filter(|svc| projects.contains(&svc.named.project_id))
-        else {
+        let Some(svc) = world.service(service) else {
             continue;
         };
         out.internal

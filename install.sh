@@ -816,11 +816,44 @@ replace_network() {
   rm -f "$NODE_STATE/state.json" "$NODE_STATE/state.json.offline"
 }
 
+# bridge_filter: has the kernel show iptables what passes between two
+# containers on one bridge, now and at every boot. meridian-node keeps one
+# project's containers from another's with iptables, and without this,
+# two containers on one server reach each other past those rules. Docker
+# loads br_netfilter only when it needs it itself. An LXC container can't
+# load a module: its host has to, and the setting is then its own.
+bridge_filter() {
+  bf_key=/proc/sys/net/bridge/bridge-nf-call-iptables
+  mkdir -p /etc/modules-load.d /etc/sysctl.d
+  if modprobe br_netfilter 2>/dev/null; then
+    printf 'br_netfilter\n' >/etc/modules-load.d/meridian.conf
+  fi
+  if [ -e "$bf_key" ]; then
+    printf 'net.bridge.bridge-nf-call-iptables = 1\n' >/etc/sysctl.d/90-meridian.conf
+    # Refused where the container may not set it: the check below says so.
+    echo 1 2>/dev/null >"$bf_key" || true
+  fi
+  [ "$(cat "$bf_key" 2>/dev/null || true)" = 1 ] && return 0
+  say ""
+  say "WARNING: this server can't keep one project's containers from another's."
+  say "Its kernel doesn't show iptables what passes between containers on one"
+  say "bridge. Projects stay apart between servers, but not on this one."
+  if [ "$in_lxc" = yes ]; then
+    say "On this LXC container's host, run: modprobe br_netfilter"
+    say "and add br_netfilter to its /etc/modules-load.d, then run this again."
+  else
+    say "Load the br_netfilter module and set net.bridge.bridge-nf-call-iptables"
+    say "to 1, then run this again."
+  fi
+  say ""
+}
+
 run_on_every_server() {
   step "meridian-node"
   pull "$NODE_IMAGE"
   write_client_env
   mesh_up
+  bridge_filter
   trust_registries
   subnet="$(setting MERIDIAN_SUBNET)"
   replace_network

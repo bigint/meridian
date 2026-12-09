@@ -87,13 +87,16 @@ impl Server {
 
     /// Its `region` label, or [`DEFAULT_REGION`], which every node without one shares.
     pub fn region(&self) -> String {
-        self.labels
-            .get("region")
-            .map(|region| region.trim())
-            .filter(|region| !region.is_empty())
-            .unwrap_or(DEFAULT_REGION)
-            .to_owned()
+        region_of(self.labels.get("region").map(String::as_str))
     }
+}
+
+/// `EU` and ` eu ` are one region, with one tunnel.
+fn region_of(label: Option<&str>) -> String {
+    label
+        .map(str::trim)
+        .filter(|region| !region.is_empty())
+        .map_or_else(|| DEFAULT_REGION.to_owned(), str::to_lowercase)
 }
 
 pub const DEFAULT_REGION: &str = "global";
@@ -147,4 +150,20 @@ pub async fn alive_in(
     .bind(ids)
     .fetch_all(db)
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_region_is_one_whatever_its_case_or_spacing() {
+        for label in ["EU", " eu ", "Eu\t"] {
+            assert_eq!(super::region_of(Some(label)), "eu");
+        }
+    }
+
+    #[test]
+    fn a_server_with_no_region_or_an_empty_one_is_in_the_default_region() {
+        assert_eq!(super::region_of(None), super::DEFAULT_REGION);
+        assert_eq!(super::region_of(Some("  ")), super::DEFAULT_REGION);
+    }
 }

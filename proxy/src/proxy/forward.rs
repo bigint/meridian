@@ -5,12 +5,14 @@ use http::{Extensions, Request, Version};
 use hyper::body::Incoming;
 use meridian_proto::access::{ACCESS_LEVEL, ACCESS_MSG, AccessLine};
 
+use std::net::SocketAddr;
+
+use super::Proxy;
 use super::headers::{
     CF_CONNECTING_IP, CF_IPCOUNTRY, CF_RAY, X_FORWARDED_FOR, X_FORWARDED_HOST, X_FORWARDED_PROTO,
     X_REAL_IP, header, joined, list_has, proto, remove_hop_by_hop, upstream_uri,
 };
 use super::route::Route;
-use super::{Peer, Proxy};
 use crate::table::host_only;
 use crate::trace::X_MERIDIAN_TRACE;
 
@@ -18,7 +20,7 @@ impl Proxy {
     pub(super) fn outgoing(
         req: Request<Incoming>,
         to: &Upstream<'_>,
-        peer: Peer,
+        peer: SocketAddr,
         upgrade: Option<HeaderValue>,
     ) -> Result<Request<Incoming>, http::Error> {
         let Upstream {
@@ -47,13 +49,10 @@ impl Proxy {
             headers.insert(HOST, value);
         }
 
-        let prior_for = peer
-            .trusted
-            .then(|| joined(headers, &X_FORWARDED_FOR))
-            .flatten();
-        // A trusted proxy's scheme stands: the visitor's, not the hop's.
+        // The peer is the connector or another node's proxy: what it says of the visitor stands.
+        let prior_for = joined(headers, &X_FORWARDED_FOR);
         let proto = match header(headers, &X_FORWARDED_PROTO) {
-            "https" if peer.trusted => "https",
+            "https" => "https",
             _ => "http",
         };
         for name in [
@@ -65,13 +64,7 @@ impl Proxy {
         ] {
             headers.remove(name);
         }
-        // Cloudflare's headers count only from Cloudflare; anyone else's would reach the backend as real.
-        if !peer.trusted {
-            for name in [CF_CONNECTING_IP, CF_IPCOUNTRY, CF_RAY] {
-                headers.remove(name);
-            }
-        }
-        let peer_ip = peer.addr.ip().to_string();
+        let peer_ip = peer.ip().to_string();
         let forwarded_for = match prior_for {
             Some(prior) => format!("{prior}, {peer_ip}"),
             None => peer_ip,
@@ -99,34 +92,25 @@ impl Proxy {
     pub(super) fn access_line(
         req: &Request<Incoming>,
         host: &str,
-        peer: Peer,
+        peer: SocketAddr,
         route: &Route,
     ) -> AccessLine {
         let headers = req.headers();
-        let peer_ip = peer.addr.ip().to_string();
-        let (client_ip, country, cf_ray) = if peer.trusted {
-            let first_for = header(headers, &X_FORWARDED_FOR)
-                .split(',')
-                .next()
-                .unwrap_or_default()
-                .trim();
-            let client_ip = [header(headers, &CF_CONNECTING_IP).trim(), first_for]
-                .into_iter()
-                .find(|ip| !ip.is_empty())
-                .map_or_else(|| peer_ip.clone(), str::to_owned);
-            let country = header(headers, &CF_IPCOUNTRY).trim();
-            let country = if country.eq_ignore_ascii_case("XX") {
-                ""
-            } else {
-                country
-            };
-            (
-                client_ip,
-                country.to_owned(),
-                header(headers, &CF_RAY).to_owned(),
-            )
+        let peer_ip = peer.ip().to_string();
+        let first_for = header(headers, &X_FORWARDED_FOR)
+            .split(',')
+            .next()
+            .unwrap_or_default()
+            .trim();
+        let client_ip = [header(headers, &CF_CONNECTING_IP).trim(), first_for]
+            .into_iter()
+            .find(|ip| !ip.is_empty())
+            .map_or_else(|| peer_ip.clone(), str::to_owned);
+        let country = header(headers, &CF_IPCOUNTRY).trim();
+        let country = if country.eq_ignore_ascii_case("XX") {
+            ""
         } else {
-            (peer_ip.clone(), String::new(), String::new())
+            country
         };
         AccessLine {
             time: String::new(),
@@ -142,13 +126,13 @@ impl Proxy {
             duration: 0,
             remote_addr: peer_ip,
             client_ip,
-            country,
+            country: country.to_owned(),
             req_content_length: header(headers, &CONTENT_LENGTH).parse().unwrap_or(0),
             resp_content_length: 0,
             user_agent: header(headers, &USER_AGENT).to_owned(),
             proto: proto(req.version()).to_owned(),
             scheme: "http".to_owned(),
-            cf_ray,
+            cf_ray: header(headers, &CF_RAY).to_owned(),
             trace: String::new(),
         }
     }

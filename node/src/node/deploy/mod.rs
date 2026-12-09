@@ -23,6 +23,7 @@ pub use self::spec::Target;
 use super::dns::Dns;
 use super::docker::{DockerError, Engine, Health, Restart, Spec, State, Summary};
 use super::proxy::{Proxy, ProxyError, STOP_TIMEOUT, SwitchError};
+use crate::network::Firewall;
 
 const SETTLE: Duration = Duration::from_secs(5);
 const HEALTH_INTERVAL: Duration = Duration::from_secs(1);
@@ -85,6 +86,7 @@ pub struct Deployer<'a> {
     pub shutdown: &'a CancellationToken,
     pub dns: Option<IpAddr>,
     pub resolver: Option<&'a Dns>,
+    pub firewall: &'a Firewall,
 }
 
 #[derive(Debug)]

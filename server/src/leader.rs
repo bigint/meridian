@@ -31,7 +31,7 @@ async fn lead(state: AppState, failed: CancellationToken, cancel: CancellationTo
     loop {
         let held = tokio::select! {
             () = cancel.cancelled() => return,
-            held = state.store.try_hold(LEAD) => held,
+            held = state.store.try_lead(LEAD) => held,
         };
         match held {
             Ok(Some(held)) => {
@@ -71,9 +71,17 @@ async fn run(
             () = cancel.cancelled() => break true,
             () = tokio::time::sleep(EVERY) => {}
         }
-        if let Err(err) = held.check().await {
-            tracing::warn!(error = report(&err), "leader: lost the lead");
-            break false;
+        // Unanswered, Postgres may already have let go: another replica could be leading.
+        match tokio::time::timeout(EVERY, held.check()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => {
+                tracing::warn!(error = report(&err), "leader: lost the lead");
+                break false;
+            }
+            Err(_) => {
+                tracing::warn!("leader: Postgres didn't answer in time; giving up the lead");
+                break false;
+            }
         }
     };
     jobs.shutdown(Instant::now() + STOP_WITHIN).await;

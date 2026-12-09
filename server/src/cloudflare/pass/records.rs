@@ -16,13 +16,14 @@ struct Want {
 }
 
 impl Pass<'_> {
-    /// `targets` is each region's tunnel, and never empty.
+    /// `targets` is each region's tunnel, and never empty; `serving` those a connector is connected to.
     pub(super) async fn records(
         &mut self,
         zones: &[Zone],
         targets: &BTreeMap<String, String>,
+        serving: &BTreeMap<String, String>,
     ) -> Result<(), CloudflareError> {
-        let wanted = self.wanted(zones, targets).await?;
+        let wanted = self.wanted(zones, targets, serving).await?;
         let mut have = self.kept(zones, &wanted).await?;
         let drifted = self.drifted(&mut have, &wanted).await?;
 
@@ -113,24 +114,28 @@ impl Pass<'_> {
         Ok(have)
     }
 
-    /// The tunnel of the first region the service runs in that has one, or else the first tunnel.
-    fn target(&self, service: Uuid, targets: &BTreeMap<String, String>) -> String {
+    /// The regions the service runs in, its first node's first.
+    fn regions_of(&self, service: Uuid) -> Vec<String> {
         let mut nodes = self.world.targets.of(service).to_vec();
         nodes.sort_unstable();
         nodes
             .iter()
             .filter_map(|id| self.world.server(*id))
-            .find_map(|node| targets.get(&node.region()))
-            .or_else(|| targets.values().next())
-            .cloned()
-            .unwrap_or_default()
+            .map(crate::servers::Server::region)
+            .collect()
     }
 
     async fn wanted(
         &mut self,
         zones: &[Zone],
         targets: &BTreeMap<String, String>,
+        serving: &BTreeMap<String, String>,
     ) -> Result<BTreeMap<String, Want>, CloudflareError> {
+        let pointed: HashMap<String, String> = rows::dns_records(self.store.read())
+            .await?
+            .into_iter()
+            .map(|row| (row.name, row.content))
+            .collect();
         let mut wanted = BTreeMap::new();
         for domain in rows::domains(self.store.read()).await? {
             let name = domain.name;
@@ -145,10 +150,15 @@ impl Pass<'_> {
                     ),
                 ),
                 Some(zone) => {
+                    let regions = self.regions_of(domain.service_id);
+                    let now = pointed.get(&name).map(String::as_str);
+                    let Some(target) = choose(&regions, serving, targets, now) else {
+                        continue;
+                    };
                     let want = Want {
                         zone: zone.id.clone(),
                         service: domain.service_id,
-                        target: self.target(domain.service_id, targets),
+                        target,
                     };
                     wanted.insert(name, want);
                 }
@@ -234,5 +244,98 @@ impl Pass<'_> {
         tx.commit().await?;
         self.moved = true;
         Ok(())
+    }
+}
+
+/// The tunnel a domain points at. Only a tunnel a connector is connected to takes it over, so a
+/// domain never moves to a tunnel nothing serves yet, such as a new region's before its first
+/// edge connects; the tunnel of a region the service runs in is preferred. While no tunnel is
+/// connected, a domain stays where it points, and a new one points at its region's tunnel.
+fn choose(
+    regions: &[String],
+    serving: &BTreeMap<String, String>,
+    all: &BTreeMap<String, String>,
+    now: Option<&str>,
+) -> Option<String> {
+    let first_of = |tunnels: &BTreeMap<String, String>| {
+        regions
+            .iter()
+            .find_map(|region| tunnels.get(region))
+            .or_else(|| tunnels.values().next())
+            .cloned()
+    };
+    if !serving.is_empty() {
+        return first_of(serving);
+    }
+    now.map(str::to_owned).or_else(|| first_of(all))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tunnels(regions: &[&str]) -> BTreeMap<String, String> {
+        regions
+            .iter()
+            .map(|region| ((*region).to_owned(), format!("{region}.tunnel")))
+            .collect()
+    }
+
+    fn regions(regions: &[&str]) -> Vec<String> {
+        regions.iter().map(|region| (*region).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_domain_points_at_its_services_region_when_that_tunnel_serves() {
+        let all = tunnels(&["eu", "us"]);
+        let chosen = choose(&regions(&["us"]), &all, &all, Some("eu.tunnel"));
+        assert_eq!(chosen.as_deref(), Some("us.tunnel"));
+    }
+
+    #[test]
+    fn a_domain_whose_region_has_no_connected_edge_points_at_one_that_has() {
+        let all = tunnels(&["eu", "us"]);
+        let serving = tunnels(&["eu"]);
+        let chosen = choose(&regions(&["us"]), &serving, &all, Some("us.tunnel"));
+        assert_eq!(chosen.as_deref(), Some("eu.tunnel"));
+    }
+
+    #[test]
+    fn a_domain_stays_where_it_points_while_no_tunnel_serves() {
+        let all = tunnels(&["eu", "us"]);
+        let serving = BTreeMap::new();
+        let chosen = choose(&regions(&["us"]), &serving, &all, Some("eu.tunnel"));
+        assert_eq!(chosen.as_deref(), Some("eu.tunnel"));
+    }
+
+    #[test]
+    fn a_domain_never_moves_to_a_new_tunnel_before_it_connects() {
+        // A new region's first edge: its tunnel exists but no connector has registered yet.
+        let all = tunnels(&["eu", "us"]);
+        let serving = tunnels(&["eu"]);
+        let chosen = choose(&regions(&["us", "eu"]), &serving, &all, Some("eu.tunnel"));
+        assert_eq!(chosen.as_deref(), Some("eu.tunnel"));
+    }
+
+    #[test]
+    fn a_new_domain_with_nothing_connected_yet_points_at_its_region() {
+        let all = tunnels(&["eu", "us"]);
+        let chosen = choose(&regions(&["us"]), &BTreeMap::new(), &all, None);
+        assert_eq!(chosen.as_deref(), Some("us.tunnel"));
+    }
+
+    #[test]
+    fn a_new_domain_of_a_service_that_runs_nowhere_yet_points_at_a_serving_tunnel() {
+        let all = tunnels(&["eu", "us"]);
+        let serving = tunnels(&["us"]);
+        let chosen = choose(&[], &serving, &all, None);
+        assert_eq!(chosen.as_deref(), Some("us.tunnel"));
+    }
+
+    #[test]
+    fn a_domain_left_on_a_tunnel_of_a_region_with_no_edges_moves_once_another_serves() {
+        let all = tunnels(&["us"]);
+        let chosen = choose(&regions(&["eu"]), &all, &all, Some("eu.tunnel"));
+        assert_eq!(chosen.as_deref(), Some("us.tunnel"));
     }
 }

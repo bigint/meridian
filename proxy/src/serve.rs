@@ -26,7 +26,7 @@ use crate::access_log::AccessLog;
 use crate::control::server::{ControlState, router};
 use crate::health::HealthClient;
 use crate::limits::{Budget, Slotted, out_of_fds};
-use crate::proxy::{Peer, Proxy, UpstreamClient, upstream_client};
+use crate::proxy::{Proxy, UpstreamClient, upstream_client};
 use crate::remote::Remote;
 use crate::state::{self, StateError};
 use crate::table::Table;
@@ -341,14 +341,29 @@ impl Listening {
             let stop = self.stop.clone();
             // The slot goes with the stream, into a WebSocket it upgrades to.
             let stream = Slotted::new(stream, slot);
-            self.conns.spawn(async move {
-                let peer = proxy.peer(peer).await;
-                let served = serve(stream, &builder, proxy, peer, &stop).await;
-                if let Err(err) = served {
-                    tracing::debug!(peer = %peer.addr, error = %err, "connection ended with an error");
-                }
-            });
+            self.conns
+                .spawn(async move { connection(stream, peer, &builder, proxy, &stop).await });
         }
+    }
+}
+
+/// A peer its listener doesn't trust, such as another project's container, is closed on unanswered:
+/// it must not reach a service by its Host, past Cloudflare and with headers of its own making.
+async fn connection<IO>(
+    io: IO,
+    peer: SocketAddr,
+    builder: &http1::Builder,
+    proxy: Arc<Proxy>,
+    stop: &CancellationToken,
+) where
+    IO: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    if !proxy.trusts(peer).await {
+        tracing::debug!(%peer, "closed a connection from a peer this listener doesn't serve");
+        return;
+    }
+    if let Err(err) = serve(io, builder, proxy, peer, stop).await {
+        tracing::debug!(%peer, error = %err, "connection ended with an error");
     }
 }
 
@@ -356,7 +371,7 @@ async fn serve<IO>(
     io: IO,
     builder: &http1::Builder,
     proxy: Arc<Proxy>,
-    peer: Peer,
+    peer: SocketAddr,
     stop: &CancellationToken,
 ) -> Result<(), hyper::Error>
 where
@@ -375,4 +390,55 @@ where
         () = stop.cancelled() => conn.as_mut().graceful_shutdown(),
     }
     conn.await
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    use super::*;
+    use crate::stdout::Stdout;
+
+    const PEER: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 4, 254));
+
+    fn mesh_proxy(peers: Vec<IpAddr>) -> Arc<Proxy> {
+        Arc::new(Proxy::new(
+            Arc::new(Table::new()),
+            Arc::new(Region::new(None)),
+            upstream_client(Arc::new(Semaphore::new(1))),
+            AccessLog::new(Stdout::start().unwrap()),
+            Trust::Mesh(Arc::new(MeshPeers::new(peers))),
+        ))
+    }
+
+    /// What a client at `from` reads back for one request.
+    async fn answer(proxy: Arc<Proxy>, from: IpAddr) -> String {
+        let (mut client, accepted) = tokio::io::duplex(4096);
+        let served = tokio::spawn(async move {
+            let stop = CancellationToken::new();
+            let addr = SocketAddr::new(from, 40000);
+            connection(accepted, addr, &server_builder(), proxy, &stop).await;
+        });
+        // A connection the proxy closed at once may refuse the write.
+        let _ = client
+            .write_all(b"GET / HTTP/1.1\r\nHost: app.example\r\nConnection: close\r\n\r\n")
+            .await;
+        let mut read = Vec::new();
+        client.read_to_end(&mut read).await.unwrap();
+        served.await.unwrap();
+        String::from_utf8(read).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_peer_the_listener_trusts_is_answered() {
+        let answered = answer(mesh_proxy(vec![PEER]), PEER).await;
+        assert!(answered.starts_with("HTTP/1.1 404"), "{answered}");
+    }
+
+    /// Another project's container, say: it gets no HTTP at all, so it can't reach a service by its Host.
+    #[tokio::test]
+    async fn a_peer_the_listener_does_not_trust_is_closed_unanswered() {
+        let stranger = IpAddr::V4(Ipv4Addr::new(10, 0, 4, 7));
+        assert_eq!(answer(mesh_proxy(vec![PEER]), stranger).await, "");
+    }
 }

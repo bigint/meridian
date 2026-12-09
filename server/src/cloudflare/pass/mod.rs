@@ -85,13 +85,24 @@ impl<'a> Pass<'a> {
             .map(|row| (row.region.clone(), row))
             .collect();
         let mut targets = BTreeMap::new();
+        let mut serving = BTreeMap::new();
         for region in &regions {
-            if let Some(target) = self.tunnel(region, kept.remove(region)).await? {
+            if let Some((target, connected)) = self.tunnel(region, kept.remove(region)).await? {
+                if connected {
+                    serving.insert(region.clone(), target.clone());
+                }
                 targets.insert(region.clone(), target);
             }
         }
         if !targets.is_empty() {
-            self.records(&zones, &targets).await?;
+            self.records(&zones, &targets, &serving).await?;
+        }
+        if serving.is_empty() && !self.targets.is_empty() {
+            self.problem(
+                "No edge server is connected to Cloudflare, so the public domains don't answer: \
+                 check that an edge server is online, or turn edge on for one that is"
+                    .to_owned(),
+            );
         }
         // Left: regions without edges. Each goes once no record points at it.
         self.drop_unused(kept.into_values()).await
@@ -121,11 +132,12 @@ impl<'a> Pass<'a> {
         edges.into_keys().collect()
     }
 
+    /// The region's tunnel, and whether a connector is connected to it.
     async fn tunnel(
         &mut self,
         region: &str,
         kept: Option<TunnelRow>,
-    ) -> Result<Option<String>, CloudflareError> {
+    ) -> Result<Option<(String, bool)>, CloudflareError> {
         let row = match kept {
             None => self.new_row(region).await?,
             Some(old) if old.account_id != self.settings.account_id => {
@@ -157,6 +169,8 @@ impl<'a> Pass<'a> {
                 }
             },
         };
+        // Unread, it is taken as connected as it last was.
+        let mut connected = row.connections > 0;
         let tunnel = match self.check(&row, &tunnel_id).await {
             Ok(None) => {
                 self.problem(format!(
@@ -164,7 +178,10 @@ impl<'a> Pass<'a> {
                 ));
                 return Ok(None);
             }
-            Ok(Some(tunnel)) => Some(tunnel),
+            Ok(Some(tunnel)) => {
+                connected = tunnel.connections() > 0;
+                Some(tunnel)
+            }
             Err(err) => {
                 self.problem(format!(
                     "The status of the tunnel for {region} couldn't be read: {}",
@@ -189,7 +206,7 @@ impl<'a> Pass<'a> {
                 report(&err)
             ));
         }
-        Ok(Some(tunnel_target(&tunnel_id)))
+        Ok(Some((tunnel_target(&tunnel_id), connected)))
     }
 
     /// A tunnel some record still points at is kept, so no domain goes dark.
@@ -203,11 +220,22 @@ impl<'a> Pass<'a> {
             .map(|r| r.content)
             .collect();
         for row in unused {
-            if row
+            if let Some(id) = row
                 .tunnel_id
                 .as_deref()
-                .is_some_and(|id| pointed.contains(&tunnel_target(id)))
+                .filter(|id| pointed.contains(&tunnel_target(id)))
             {
+                // Kept while a domain points at it: a node deleted since must not keep its token.
+                if rows::rotation_due(self.store.read(), &row.region).await? {
+                    match self.rotate(&row.region, id).await {
+                        Ok(()) => self.moved = true,
+                        Err(err) => self.problem(format!(
+                            "The token of the tunnel for {}, which has no edges left, wasn't changed after a node lost its access: {}",
+                            row.region,
+                            report(&err)
+                        )),
+                    }
+                }
                 continue;
             }
             if let Err(err) = self.drop_tunnel(&row).await {

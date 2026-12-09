@@ -121,7 +121,7 @@ pub async fn sweep(
     now: OffsetDateTime,
     started: Started,
 ) -> Result<bool, DesiredError> {
-    let repinned = placement::repin(store, now).await? > 0;
+    let repinned = placement::repin(store, now, started).await? > 0;
     super::volumes::sweep(store).await;
     // A build's image is ready at about its builder's last word; others' when made.
     let deploying = sqlx::query_as::<_, (Uuid, bool)>(

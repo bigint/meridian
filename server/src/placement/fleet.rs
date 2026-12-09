@@ -9,6 +9,8 @@ use crate::servers::{self, Server};
 pub struct Fleet {
     pub nodes: Vec<Server>,
     named: HashMap<Uuid, HashSet<Uuid>>,
+    /// Nodes silent so long their services go elsewhere; none unless [`Fleet::mark_dead`] says.
+    pub(super) dead: HashSet<Uuid>,
 }
 
 impl Fleet {
@@ -24,7 +26,26 @@ impl Fleet {
         for (service, server) in pins {
             named.entry(service).or_default().insert(server);
         }
-        Self { nodes, named }
+        Self {
+            nodes,
+            named,
+            dead: HashSet::new(),
+        }
+    }
+
+    /// Marks the nodes silent past [`crate::desired::DEAD_AFTER`], as their times read now.
+    pub fn mark_dead(&mut self, now: time::OffsetDateTime, started: crate::desired::Started) {
+        self.dead = self
+            .nodes
+            .iter()
+            .filter(|n| crate::desired::dead(n.last_seen_at, n.node_seen_at, now, started))
+            .map(|n| n.id)
+            .collect();
+    }
+
+    /// The nodes not dead.
+    pub(super) fn alive(&self) -> impl Iterator<Item = &Server> {
+        self.nodes.iter().filter(|n| !self.dead.contains(&n.id))
     }
 
     pub fn node(&self, id: Uuid) -> Option<&Server> {
@@ -51,8 +72,9 @@ impl Fleet {
         out
     }
 
+    /// The nodes a deployment may keep: alive, not deleted.
     pub(super) fn live_ids(&self) -> Vec<Uuid> {
-        self.nodes.iter().map(|n| n.id).collect()
+        self.alive().map(|n| n.id).collect()
     }
 }
 

@@ -66,12 +66,6 @@ pub struct Proxy {
     client: UpstreamClient,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct Peer {
-    pub addr: SocketAddr,
-    pub trusted: bool,
-}
-
 impl Proxy {
     pub fn new(
         table: Arc<Table>,
@@ -96,16 +90,19 @@ impl Proxy {
         self
     }
 
-    pub async fn peer(&self, addr: SocketAddr) -> Peer {
-        Peer {
-            addr,
-            trusted: self.trust.trusts(addr.ip()).await,
-        }
+    /// Whether this listener serves `peer` at all: the connector on the tunnel's, other nodes' proxies on the mesh's.
+    pub async fn trusts(&self, peer: SocketAddr) -> bool {
+        self.trust.trusts(peer.ip()).await
     }
 
-    pub async fn handle(&self, mut req: Request<Incoming>, peer: Peer) -> Response<ProxyBody> {
+    /// Only for a peer this listener [`trusts`](Self::trusts), whose forwarding headers so count.
+    pub async fn handle(
+        &self,
+        mut req: Request<Incoming>,
+        peer: SocketAddr,
+    ) -> Response<ProxyBody> {
         let start = Instant::now();
-        let trace = self.trace(req.headers(), peer);
+        let trace = self.trace(req.headers());
         // Two Host headers would let the backend read another host than the one routed by.
         if req.headers().get_all(HOST).iter().nth(1).is_some() {
             return traced(bad_request(), trace.as_ref());
@@ -156,12 +153,11 @@ impl Proxy {
         }
     }
 
-    /// Starts from `CF-Ray` on the tunnel listener, the peer's trace on the mesh listener, else afresh.
-    fn trace(&self, headers: &HeaderMap, peer: Peer) -> Option<HeaderValue> {
-        let so_far = match (&*self.trust, peer.trusted) {
-            (Trust::Connector(_), true) => Trace::from_cf_ray(header(headers, &CF_RAY)),
-            (Trust::Mesh(_), true) => Trace::parse(header(headers, &X_MERIDIAN_TRACE)),
-            _ => Trace::default(),
+    /// Starts from `CF-Ray` on the tunnel listener, the peer's trace on the mesh listener.
+    fn trace(&self, headers: &HeaderMap) -> Option<HeaderValue> {
+        let so_far = match &*self.trust {
+            Trust::Connector(_) => Trace::from_cf_ray(header(headers, &CF_RAY)),
+            Trust::Mesh(_) => Trace::parse(header(headers, &X_MERIDIAN_TRACE)),
         };
         so_far
             .then(self.region.get().as_deref().map(String::as_str))

@@ -1,4 +1,4 @@
-//! Settling at once is safe: silences and waits count from this process's start, not earlier.
+//! Settling at once is safe: silences and waits count from when this replica took the lead, not earlier.
 
 use std::future::Future;
 use std::time::Duration;
@@ -56,12 +56,25 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
         },
     );
 
+    // Silences count from when this replica took the lead too: while Postgres was out of reach,
+    // or another replica led, nodes spoke to replicas that couldn't write it down.
+    let led = std::sync::Arc::new(tokio::sync::OnceCell::new());
     every(group, "settle deployments", desired::SWEEP_EVERY, {
         let state = state.clone();
         move || {
-            let state = state.clone();
+            let (state, led) = (state.clone(), led.clone());
             async move {
-                match desired::sweep(&state.store, store::now(), state.started).await {
+                let started = led
+                    .get_or_try_init(|| desired::Started::now(state.store.read()))
+                    .await;
+                let started = match started {
+                    Ok(started) => *started,
+                    Err(err) => {
+                        tracing::warn!(error = report(&err), "settle deployments");
+                        return;
+                    }
+                };
+                match desired::sweep(&state.store, store::now(), started).await {
                     Ok(false) => {}
                     // The feed tells the pages: deployments are in it.
                     Ok(true) => state.cloudflare.kick(),

@@ -1,20 +1,21 @@
 // Docker inserts at the top of these chains, so every pass moves our jump back on top.
 
 use std::io;
+use std::net::Ipv4Addr;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
+use tokio::io::AsyncWriteExt as _;
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
+use super::isolation::{FORWARD, Isolation};
 use super::{BUILD_BRIDGE, CONTAINER_RANGE, INTERFACE, MESH_RANGE};
 
 // Docker drops forwarded traffic between a bridge and another interface; `DOCKER-USER` runs first.
-const CONTAINER_RULES: [[&str; 6]; 3] = [
-    ["-s", CONTAINER_RANGE, "-d", CONTAINER_RANGE, "-j", "ACCEPT"],
-    ["-d", CONTAINER_RANGE, "-i", INTERFACE, "-j", "ACCEPT"],
-    ["-s", CONTAINER_RANGE, "-o", INTERFACE, "-j", "ACCEPT"],
-];
+const FORWARD_FROM: &str = "DOCKER-USER";
+// Same-bridge packets pass iptables only while br_netfilter is loaded and this is 1.
+const BRIDGE_FILTERED: &str = "/proc/sys/net/bridge/bridge-nf-call-iptables";
 
 // Rules are written as `iptables -S` lists them, so the listing can be checked line for line.
 struct Chain<'a> {
@@ -24,7 +25,7 @@ struct Chain<'a> {
     rules: Vec<Vec<&'a str>>,
 }
 
-fn chains(dns_bridge: Option<&str>) -> [Chain<'_>; 5] {
+fn chains(dns_bridge: Option<&str>) -> [Chain<'_>; 4] {
     let rules = |rules: &[&[&'static str]]| -> Vec<Vec<&'static str>> {
         rules.iter().map(|rule| rule.to_vec()).collect()
     };
@@ -57,16 +58,6 @@ fn chains(dns_bridge: Option<&str>) -> [Chain<'_>; 5] {
             from: "POSTROUTING",
             name: "MERIDIAN-POSTROUTING",
             rules: rules(&[&KEEP_ADDRESS_RULE]),
-        },
-        Chain {
-            table: "filter",
-            from: "DOCKER-USER",
-            name: "MERIDIAN-FORWARD",
-            rules: rules(&[
-                &CONTAINER_RULES[0],
-                &CONTAINER_RULES[1],
-                &CONTAINER_RULES[2],
-            ]),
         },
         Chain {
             table: "filter",
@@ -159,33 +150,57 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum FirewallError {
-    #[error("iptables {args}")]
+    #[error("{command}")]
     Spawn {
-        args: String,
+        command: String,
         #[source]
         source: io::Error,
     },
-    #[error("iptables {args}: {status}: {output}")]
+    #[error("{command}: {status}: {output}")]
     Failed {
-        args: String,
+        command: String,
         status: ExitStatus,
         output: String,
     },
-    #[error("iptables {args}: no answer within {}s", CALL_TIMEOUT.as_secs())]
-    TimedOut { args: String },
-    #[error("iptables {args}: stopped by shutdown")]
-    Cancelled { args: String },
+    #[error("{command}: no answer within {}s", CALL_TIMEOUT.as_secs())]
+    TimedOut { command: String },
+    #[error("{command}: stopped by shutdown")]
+    Cancelled { command: String },
 }
 
 pub(super) async fn ensure_rules(
     dns_bridge: Option<&str>,
     shutdown: &CancellationToken,
 ) -> Result<(), FirewallError> {
-    new_chain("filter", "DOCKER-USER", shutdown).await?;
     for chain in &chains(dns_bridge) {
         ensure_chain(chain, shutdown).await?;
     }
     Ok(())
+}
+
+/// Writes who may reach whom among containers, whole and in one step.
+pub(super) async fn isolate(
+    isolation: &Isolation,
+    shutdown: &CancellationToken,
+) -> Result<(), FirewallError> {
+    new_chain("filter", FORWARD_FROM, shutdown).await?;
+    let listed = iptables(&["-t", "filter", "-S"], shutdown).await?;
+    let rules = isolation.rules(&isolation.stale(&listed));
+    run(
+        "iptables-restore",
+        &["-w", LOCK_WAIT, "--noflush"],
+        Some(&rules),
+        shutdown,
+    )
+    .await?;
+    ensure_jump("filter", FORWARD_FROM, FORWARD, shutdown).await
+}
+
+/// False where two containers of one server reach each other past these rules.
+pub(super) async fn filters_bridge() -> bool {
+    tokio::fs::read_to_string(BRIDGE_FILTERED)
+        .await
+        .is_ok_and(|value| value.trim() == "1")
 }
 
 async fn ensure_chain(
@@ -206,6 +221,15 @@ async fn ensure_chain(
             iptables(&[&["-t", table, "-A", name], &rule[..]].concat(), shutdown).await?;
         }
     }
+    ensure_jump(table, from, name, shutdown).await
+}
+
+async fn ensure_jump(
+    table: &str,
+    from: &str,
+    name: &str,
+    shutdown: &CancellationToken,
+) -> Result<(), FirewallError> {
     let listed = iptables(&["-t", table, "-S", from], shutdown).await?;
     let first = listed.lines().find(|line| line.starts_with("-A "));
     if first == Some(format!("-A {from} -j {name}").as_str()) {
@@ -253,18 +277,77 @@ async fn present(check: &[&str], shutdown: &CancellationToken) -> Result<bool, F
 }
 
 async fn iptables(args: &[&str], shutdown: &CancellationToken) -> Result<String, FirewallError> {
-    let joined = || args.join(" ");
-    let output = Command::new("iptables")
-        .args(["-w", LOCK_WAIT])
+    run(
+        "iptables",
+        &[&["-w", LOCK_WAIT], args].concat(),
+        None,
+        shutdown,
+    )
+    .await
+}
+
+/// Ends the connections the kernel tracks to and from each address, so one let through for the
+/// project that held it stops once another holds it. None to end is no failure.
+pub(super) async fn cut(addresses: &[Ipv4Addr], shutdown: &CancellationToken) {
+    for address in addresses {
+        let address = address.to_string();
+        for side in ["-s", "-d"] {
+            match run("conntrack", &["-D", side, &address], None, shutdown).await {
+                Ok(_) | Err(FirewallError::Failed { .. }) => {}
+                Err(err) => tracing::warn!(
+                    "connections of {address} weren't cut: {}",
+                    meridian_proto::runtime::report(&err)
+                ),
+            }
+        }
+    }
+}
+
+async fn run(
+    program: &str,
+    args: &[&str],
+    input: Option<&str>,
+    shutdown: &CancellationToken,
+) -> Result<String, FirewallError> {
+    let command = || format!("{program} {}", args.join(" "));
+    let spawn = |source| FirewallError::Spawn {
+        command: command(),
+        source,
+    };
+    let mut child = Command::new(program)
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .kill_on_drop(true)
-        .output();
+        .spawn()
+        .map_err(spawn)?;
+    let stdin = child.stdin.take();
+    let output = async {
+        // Closed once written: the program reads to the end before it changes anything. One that
+        // exits before reading it all says why on stderr, which is still read below.
+        if let (Some(mut stdin), Some(input)) = (stdin, input) {
+            let written = async {
+                stdin.write_all(input.as_bytes()).await?;
+                stdin.shutdown().await
+            };
+            if let Err(err) = written.await
+                && err.kind() != io::ErrorKind::BrokenPipe
+            {
+                return Err(err);
+            }
+        }
+        child.wait_with_output().await
+    };
     let output = tokio::select! {
         output = tokio::time::timeout(CALL_TIMEOUT, output) => output
-            .map_err(|_| FirewallError::TimedOut { args: joined() })?
-            .map_err(|source| FirewallError::Spawn { args: joined(), source })?,
-        () = shutdown.cancelled() => return Err(FirewallError::Cancelled { args: joined() }),
+            .map_err(|_| FirewallError::TimedOut { command: command() })?
+            .map_err(spawn)?,
+        () = shutdown.cancelled() => return Err(FirewallError::Cancelled { command: command() }),
     };
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
@@ -272,7 +355,7 @@ async fn iptables(args: &[&str], shutdown: &CancellationToken) -> Result<String,
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));
     Err(FirewallError::Failed {
-        args: joined(),
+        command: command(),
         status: output.status,
         output: text.trim().to_owned(),
     })

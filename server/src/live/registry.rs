@@ -63,6 +63,11 @@ impl Outbox {
         self.closed.cancel();
     }
 
+    /// Another replica's link, which passes what it gets on to that replica's browsers.
+    fn is_peer(&self) -> bool {
+        self.tag.is_some()
+    }
+
     pub fn closed(&self) -> &CancellationToken {
         &self.closed
     }
@@ -120,6 +125,18 @@ impl<K: Eq + Hash> Sets<K> {
         Q: Eq + Hash + ?Sized,
     {
         for outbox in self.members(key) {
+            outbox.send(message.clone());
+        }
+    }
+
+    /// A frame another replica relayed goes to this replica's browsers only: sent on to a peer, it
+    /// would come back, and go round for as long as anyone watched.
+    pub fn send_relayed<Q>(&self, key: &Q, message: &Utf8Bytes)
+    where
+        K: Borrow<Q>,
+        Q: Eq + Hash + ?Sized,
+    {
+        for outbox in self.members(key).filter(|outbox| !outbox.is_peer()) {
             outbox.send(message.clone());
         }
     }
@@ -254,4 +271,39 @@ pub struct Registry {
     pub topics: Sets<Topic>,
     pub readers: HashMap<ConnId, Reader>,
     pub leases: Leases,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_relayed_from_a_peer_reaches_this_replicas_browsers_but_no_peer() {
+        let shutdown = CancellationToken::new();
+        let (browser, mut to_browser) = Outbox::new(&shutdown);
+        let (peer, mut to_peer) = Outbox::new(&shutdown);
+        let mut sets: Sets<&str> = Sets::default();
+        sets.add("fleet", 1, &browser);
+        sets.add("fleet", 2, &peer.tagged("traffic fleet"));
+
+        sets.send_relayed("fleet", &Utf8Bytes::from("frame"));
+
+        assert_eq!(to_browser.try_recv().unwrap().as_str(), "frame");
+        assert!(to_peer.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_frame_from_this_replicas_own_agent_reaches_browsers_and_peers() {
+        let shutdown = CancellationToken::new();
+        let (browser, mut to_browser) = Outbox::new(&shutdown);
+        let (peer, mut to_peer) = Outbox::new(&shutdown);
+        let mut sets: Sets<&str> = Sets::default();
+        sets.add("fleet", 1, &browser);
+        sets.add("fleet", 2, &peer.tagged("traffic fleet"));
+
+        sets.send("fleet", &Utf8Bytes::from("frame"));
+
+        assert_eq!(to_browser.try_recv().unwrap().as_str(), "frame");
+        assert_eq!(to_peer.try_recv().unwrap().as_str(), "traffic fleet\nframe");
+    }
 }

@@ -86,6 +86,11 @@ pub async fn run(
     let mut node = Node::open(config, docker, shutdown.clone()).await?;
     node.start().await;
     tokio::spawn(control.run(shutdown.clone()));
+    tokio::spawn(reconcile::watch(
+        node.engine.clone(),
+        node.firewall.clone(),
+        shutdown.clone(),
+    ));
 
     // A pass runs every few seconds to keep things as they should be, and at once when the state moves.
     let mut ticks = tokio::time::interval(INTERVAL);

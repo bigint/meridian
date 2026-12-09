@@ -216,6 +216,21 @@ async fn update_server_edge(
     JsonBody(body): JsonBody<EdgeRequest>,
 ) -> Result<StatusCode, ApiError> {
     let mut tx = state.store.write().await?;
+    if !body.edge {
+        let others: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM servers
+               WHERE edge AND deleted_at IS NULL AND node_index IS NOT NULL AND id <> $1)",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !others {
+            return Err(ApiError::message(
+                StatusCode::CONFLICT,
+                "This is the only edge server, so the public domains would stop answering: turn edge on for another server first",
+            ));
+        }
+    }
     let changed = sqlx::query(
         "UPDATE servers SET edge = $1, updated_at = $2 WHERE id = $3 AND deleted_at IS NULL",
     )

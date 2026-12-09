@@ -144,6 +144,10 @@ fn is_agent(method: &Method, path: &str) -> bool {
     if path.starts_with("/agent/builds/") {
         return matches!(*method, Method::POST | Method::GET);
     }
+    // Another replica, at the address it dials, fetching a moved volume this one keeps.
+    if path.starts_with("/agent/peer/volumes/") {
+        return *method == Method::GET;
+    }
     match *method {
         Method::POST => matches!(
             path,

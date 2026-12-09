@@ -4,6 +4,8 @@ mod apply;
 mod keep;
 mod network;
 mod serving;
+
+pub(super) use self::serving::watch;
 mod units;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -36,6 +38,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 pub enum PassError {
     #[error("firewall")]
     Firewall(#[from] NetworkError),
+    #[error("the firewall waits until Docker lists this server's containers")]
+    Unlisted,
     #[error("network {NETWORK}")]
     Network(#[source] DockerError),
     #[error(transparent)]
@@ -50,7 +54,7 @@ pub enum PassError {
 pub struct Node {
     pub(super) api: NodeApi,
     pub(super) engine: Engine,
-    pub(super) firewall: Firewall,
+    pub(super) firewall: Arc<Firewall>,
     proxy_image: String,
     proxy_control: ControlClient,
     pub(super) shutdown: CancellationToken,
@@ -73,6 +77,8 @@ pub struct Node {
     firewall_applied: Option<(Option<&'static str>, tokio::time::Instant)>,
     wireguard_applied: Option<(WireGuard, tokio::time::Instant)>,
     mesh_applied: Option<Mesh>,
+    /// When the node was first told to run no tunnel connector while one still ran.
+    tunnel_unwanted: Option<tokio::time::Instant>,
     dns: Dns,
     gateway: Option<Ipv4Addr>,
     pub(super) volumes_dropped: BTreeSet<Uuid>,
@@ -102,7 +108,7 @@ impl Node {
         Ok(Self {
             api: NodeApi::new(meridian, transfer),
             engine,
-            firewall: Firewall::new(shutdown.clone()),
+            firewall: Arc::new(Firewall::new(shutdown.clone())),
             dns: Dns::new(config.node_image, shutdown.clone()),
             gateway: None,
             volumes_dropped: BTreeSet::new(),
@@ -127,6 +133,7 @@ impl Node {
             firewall_applied: None,
             wireguard_applied: None,
             mesh_applied: None,
+            tunnel_unwanted: None,
         })
     }
 

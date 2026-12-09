@@ -53,7 +53,7 @@ pub struct Replica {
     pub id: Uuid,
     url: String,
     /// What a peer shows to be one: every replica derives it from the same secret key.
-    key: String,
+    pub(super) key: String,
 }
 
 impl Replica {
@@ -298,15 +298,15 @@ impl Hub {
         match head.split_once(' ') {
             Some(("stats", key)) => {
                 if let Ok(server) = key.parse::<Uuid>() {
-                    registry.stats.send(&server, &frame);
+                    registry.stats.send_relayed(&server, &frame);
                 }
             }
             Some(("logs", key)) => {
                 if let Ok(placement) = key.parse::<Uuid>() {
-                    registry.logs.send(&placement, &frame);
+                    registry.logs.send_relayed(&placement, &frame);
                 }
             }
-            Some(("traffic", _)) => registry.traffic.send(FLEET, &frame),
+            Some(("traffic", _)) => registry.traffic.send_relayed(FLEET, &frame),
             _ => {}
         }
     }
@@ -421,18 +421,22 @@ fn forget(registry: &mut super::registry::Registry, kind: Kind, key: Uuid, id: C
     }
 }
 
+pub(super) fn is_peer(replica: &Replica, headers: &HeaderMap) -> bool {
+    let given = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or_default();
+    bool::from(given.as_bytes().ct_eq(replica.key.as_bytes()))
+}
+
 pub async fn serve(
     State(state): State<AppState>,
     headers: HeaderMap,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
     let hub = state.live;
-    let given = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .unwrap_or_default();
-    if !bool::from(given.as_bytes().ct_eq(hub.inner.replica.key.as_bytes())) {
+    if !is_peer(&hub.inner.replica, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let upgrade = match upgrade {

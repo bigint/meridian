@@ -50,23 +50,27 @@ impl Deployer<'_> {
         }
     }
 
-    // So its project's names resolve while it is health-checked.
+    // So its project is reachable, and its names resolve, while it is health-checked.
     async fn admit(&self, id: &str, target: &Target<'_>) {
-        let Some(resolver) = self.resolver else {
+        let unit = target.unit;
+        let address = match self.engine.inspect(id).await {
+            Ok(details) => details.and_then(|details| {
+                let address = details.addresses.get(NETWORK)?;
+                address.parse::<Ipv4Addr>().ok()
+            }),
+            Err(err) => {
+                tracing::warn!(unit = %unit.key, "{}", report(&err));
+                None
+            }
+        };
+        let Some(address) = address else {
             return;
         };
-        match self.engine.inspect(id).await {
-            Ok(Some(details)) => {
-                if let Some(address) = details
-                    .addresses
-                    .get(NETWORK)
-                    .and_then(|address| address.parse::<Ipv4Addr>().ok())
-                {
-                    resolver.admit(address, target.unit.project).await;
-                }
-            }
-            Ok(None) => {}
-            Err(err) => tracing::warn!(unit = %target.unit.key, "{}", report(&err)),
+        if let Err(err) = self.firewall.admit(address, unit.project).await {
+            tracing::warn!(unit = %unit.key, "firewall: {}", report(&err));
+        }
+        if let Some(resolver) = self.resolver {
+            resolver.admit(address, unit.project).await;
         }
     }
 

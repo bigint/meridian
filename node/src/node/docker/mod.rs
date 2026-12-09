@@ -55,7 +55,7 @@ fn status(err: &BollardError) -> Option<u16> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Engine {
     docker: Docker,
 }

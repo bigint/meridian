@@ -76,9 +76,12 @@ impl Reconciler {
         rows::status(self.inner.store.read()).await
     }
 
-    /// Saved only when it differs from the last this replica saved.
+    /// Saved only when it differs from what is saved, which another leader may have written.
     async fn set_last(&self, status: Status) {
-        let same = self.inner.last.lock().is_ok_and(|last| *last == status);
+        let same = self.inner.last.lock().is_ok_and(|last| *last == status)
+            && rows::status(self.inner.store.read())
+                .await
+                .is_ok_and(|saved| saved == status);
         if same {
             return;
         }

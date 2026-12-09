@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use tokio::time::Instant;
+
 use meridian_proto::container::CONNECTOR_NAME as NAME;
 use meridian_proto::node::{Connector, Tunnel, token_hash};
 use meridian_proto::runtime::report;
@@ -27,6 +29,9 @@ const REGISTER_TIMEOUT: Duration = Duration::from_secs(20);
 const REGISTER_INTERVAL: Duration = Duration::from_secs(1);
 // Longer than cloudflared's own 30 s drain grace period.
 const STOP_TIMEOUT: Duration = Duration::from_secs(35);
+/// How long a connector being replaced or removed keeps serving once it needn't: time for Meridian
+/// to see the change and point the domains elsewhere, so no request finds the tunnel empty.
+const DRAIN: Duration = Duration::from_secs(60);
 
 #[derive(Debug, thiserror::Error)]
 pub enum TunnelError {
@@ -48,20 +53,31 @@ pub struct Running {
     pub connector: Connector,
 }
 
-// Make-before-break: a stopping cloudflared leaves the edge at once.
+// Make-before-break: a stopping cloudflared leaves the edge at once. `unwanted` is when the node
+// was first told to run no connector, kept by the caller across passes.
 pub async fn apply(
     engine: &Engine,
     tunnel: Option<&Tunnel>,
+    unwanted: &mut Option<Instant>,
     shutdown: &CancellationToken,
 ) -> Result<(), TunnelError> {
     let ours = ours(engine).await?;
     let Some(tunnel) = tunnel else {
+        if ours.is_empty() {
+            *unwanted = None;
+            return Ok(());
+        }
+        if !unwanted_long_enough(unwanted, Instant::now()) {
+            return Ok(());
+        }
         for container in &ours {
             drop_connector(engine, container).await?;
             tracing::info!("tunnel connector {} removed", container.name);
         }
+        *unwanted = None;
         return Ok(());
     };
+    *unwanted = None;
     // The name is the alias the proxy trusts.
     if let Some(named) = engine.inspect(NAME).await?
         && !made_by_meridian(&named.labels)
@@ -98,6 +114,11 @@ pub async fn apply(
     };
     if !registered(engine, &id, since, patience, shutdown).await? {
         return Err(TunnelError::NotRegistered);
+    }
+    // A later pass replaces the old ones, once the new one has served a while beside them.
+    let started = engine.inspect(&id).await?.map(|details| details.started_at);
+    if !started.is_none_or(|started| drained(&started, OffsetDateTime::now_utc())) {
+        return Ok(());
     }
     for container in &stale {
         drop_connector(engine, container).await?;
@@ -259,6 +280,18 @@ async fn drop_connector(engine: &Engine, container: &Summary) -> Result<(), Dock
     Ok(())
 }
 
+/// Whether a connector that started at `started` has served long enough for the one it replaces to go.
+fn drained(started: &str, now: OffsetDateTime) -> bool {
+    OffsetDateTime::parse(started, &Rfc3339).map_or(true, |started| {
+        now - started >= DRAIN || started.year() < 2000
+    })
+}
+
+/// Notes when a connector first became unwanted; true once that was [`DRAIN`] ago.
+fn unwanted_long_enough(since: &mut Option<Instant>, now: Instant) -> bool {
+    now.duration_since(*since.get_or_insert(now)) >= DRAIN
+}
+
 // Hashed so the token never lands in a label.
 fn hash(image: &str, token: &str) -> String {
     let input = format!(
@@ -269,4 +302,38 @@ fn hash(image: &str, token: &str) -> String {
     let mut hash = sha256_hex(input.as_bytes());
     hash.truncate(32);
     hash
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(rfc3339: &str) -> OffsetDateTime {
+        OffsetDateTime::parse(rfc3339, &Rfc3339).unwrap()
+    }
+
+    #[test]
+    fn a_new_connector_serves_beside_the_old_until_the_drain_is_over() {
+        let started = "2026-12-09T10:00:00Z";
+        assert!(!drained(started, at("2026-12-09T10:00:59Z")));
+        assert!(drained(started, at("2026-12-09T10:01:00Z")));
+    }
+
+    #[test]
+    fn a_start_time_that_cant_be_read_never_keeps_the_old_connector_forever() {
+        assert!(drained("", at("2026-12-09T10:00:00Z")));
+        assert!(drained("0001-01-01T00:00:00Z", at("2026-12-09T10:00:00Z")));
+    }
+
+    #[test]
+    fn an_unwanted_connector_keeps_serving_for_the_drain_then_goes() {
+        let start = Instant::now();
+        let mut since = None;
+        assert!(!unwanted_long_enough(&mut since, start));
+        assert!(!unwanted_long_enough(
+            &mut since,
+            start + DRAIN - Duration::from_secs(1)
+        ));
+        assert!(unwanted_long_enough(&mut since, start + DRAIN));
+    }
 }

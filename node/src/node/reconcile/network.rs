@@ -25,7 +25,7 @@ impl Node {
         match &self.firewall_applied {
             Some((applied_bridge, at)) if *applied_bridge == bridge => {
                 if at.elapsed() >= FIREWALL_REAPPLY {
-                    if let Err(err) = self.firewall.apply(bridge).await {
+                    if let Err(err) = self.write_firewall(bridge).await {
                         self.check_cancelled()?;
                         tracing::warn!("firewall: {}", report(&err));
                     } else {
@@ -34,13 +34,26 @@ impl Node {
                 }
             }
             _ => {
-                self.firewall.apply(bridge).await?;
+                self.write_firewall(bridge).await?;
                 tracing::info!(
                     "firewall applied{}",
                     bridge.map_or_default(|bridge| format!(", private DNS on {bridge}"))
                 );
                 self.firewall_applied = Some((bridge, tokio::time::Instant::now()));
             }
+        }
+        Ok(())
+    }
+
+    // Rules written without knowing this server's containers would cut each off from its project.
+    async fn write_firewall(&mut self, bridge: Option<&'static str>) -> Result<(), PassError> {
+        let serving = self.serving().await.ok_or(PassError::Unlisted)?;
+        let isolation = self.isolation(&serving);
+        let filtered = self.firewall.apply(bridge, &isolation).await?;
+        if !filtered {
+            tracing::warn!(
+                "projects are kept apart between servers only: this server's kernel doesn't show iptables what passes between its own containers; load br_netfilter and set net.bridge.bridge-nf-call-iptables=1, which running the installer again does"
+            );
         }
         Ok(())
     }

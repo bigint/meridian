@@ -164,6 +164,26 @@ pub(crate) fn heard_since(
     seen.map(|seen| started.floor(seen, window))
 }
 
+/// How long a whole server must be silent before its services move to another node.
+pub(crate) const DEAD_AFTER: Duration = Duration::from_mins(5);
+
+/// Whether neither the server's agent nor its meridian-node has spoken for [`DEAD_AFTER`], with
+/// Meridian up to hear them. A server never heard is not dead: it never ran anything.
+pub(crate) fn dead(
+    agent: Option<OffsetDateTime>,
+    node: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+    started: Started,
+) -> bool {
+    let Ok(quiet) = time::Duration::try_from(DEAD_AFTER) else {
+        return false;
+    };
+    let silent = |seen: Option<OffsetDateTime>| {
+        heard_since(seen, started, DEAD_AFTER).is_none_or(|seen| now - seen >= quiet)
+    };
+    (agent.is_some() || node.is_some()) && silent(agent) && silent(node)
+}
+
 /// Uses the snapshot agent's default interval, since meridian-node polls on its own clock.
 pub(crate) fn node_heard(
     node_seen_at: Option<OffsetDateTime>,
@@ -213,6 +233,8 @@ async fn reports(
                 state
                     .live
                     .publish([Topic::Server(server.id), Topic::Fleet, Topic::Settings]);
+                // A connector that came or went may move where domains point.
+                state.live.kick_cloudflare();
             }
             StatusCode::NO_CONTENT.into_response()
         }
@@ -247,4 +269,53 @@ fn contains(subnet: &str, ip: IpAddr) -> bool {
     }
     let mask = u32::MAX.checked_shl(32 - bits).unwrap_or(0);
     u32::from(ip) & mask == u32::from(network) & mask
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(minutes: i64) -> OffsetDateTime {
+        OffsetDateTime::UNIX_EPOCH + time::Duration::minutes(minutes)
+    }
+
+    /// Meridian up since long before.
+    fn up() -> Started {
+        Started {
+            at: at(0),
+            last_word: None,
+        }
+    }
+
+    #[test]
+    fn a_server_quiet_for_a_moment_is_not_dead() {
+        assert!(!dead(Some(at(100)), Some(at(100)), at(103), up()));
+    }
+
+    #[test]
+    fn a_server_quiet_for_long_is_dead() {
+        assert!(dead(Some(at(100)), Some(at(100)), at(106), up()));
+    }
+
+    #[test]
+    fn a_server_whose_agent_still_speaks_is_not_dead() {
+        assert!(!dead(Some(at(105)), Some(at(90)), at(106), up()));
+        assert!(!dead(Some(at(90)), Some(at(105)), at(106), up()));
+    }
+
+    #[test]
+    fn a_server_never_heard_is_not_dead() {
+        assert!(!dead(None, None, at(106), up()));
+    }
+
+    /// Nodes can't reach a Meridian that is down: silence then says nothing of them.
+    #[test]
+    fn a_server_live_when_meridian_went_down_is_not_dead_soon_after_it_is_back() {
+        let back = Started {
+            at: at(120),
+            last_word: Some(at(100)),
+        };
+        assert!(!dead(Some(at(100)), Some(at(100)), at(122), back));
+        assert!(dead(Some(at(100)), Some(at(100)), at(126), back));
+    }
 }

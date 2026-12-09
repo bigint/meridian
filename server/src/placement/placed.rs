@@ -38,8 +38,27 @@ impl Placed {
     }
 
     pub(super) fn needs_pin(&self, fleet: &Fleet) -> bool {
-        self.deployed && self.targets(fleet).is_empty() && !fleet.nodes.is_empty()
+        self.deployed
+            && !fleet.nodes.is_empty()
+            && must_move(
+                &self.targets(fleet),
+                self.volume.is_some(),
+                &fleet.dead,
+                fleet.alive().next().is_some(),
+            )
     }
+}
+
+/// Whether a deployed service must be pinned again: it has no node left, or every node it has is
+/// dead and a live one could take it. One with a volume stays, as its data is on the dead node.
+fn must_move(
+    targets: &[Uuid],
+    with_volume: bool,
+    dead: &std::collections::HashSet<Uuid>,
+    any_alive: bool,
+) -> bool {
+    targets.is_empty()
+        || (!with_volume && any_alive && targets.iter().all(|node| dead.contains(node)))
 }
 
 pub(crate) async fn placed(
@@ -65,4 +84,44 @@ pub(crate) async fn placed(
     .bind(only)
     .fetch_all(conn)
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    const A: Uuid = Uuid::from_u128(1);
+    const B: Uuid = Uuid::from_u128(2);
+
+    fn dead(nodes: &[Uuid]) -> HashSet<Uuid> {
+        nodes.iter().copied().collect()
+    }
+
+    #[test]
+    fn a_service_with_no_node_left_moves() {
+        assert!(must_move(&[], false, &dead(&[]), true));
+    }
+
+    #[test]
+    fn a_service_whose_every_node_is_dead_moves_to_a_live_one() {
+        assert!(must_move(&[A, B], false, &dead(&[A, B]), true));
+    }
+
+    #[test]
+    fn a_service_still_running_on_a_live_node_stays() {
+        assert!(!must_move(&[A, B], false, &dead(&[A]), true));
+    }
+
+    /// Its data is on the dead node: started elsewhere it would start empty.
+    #[test]
+    fn a_service_with_a_volume_stays_on_its_dead_node() {
+        assert!(!must_move(&[A], true, &dead(&[A]), true));
+    }
+
+    #[test]
+    fn a_service_stays_when_no_live_node_could_take_it() {
+        assert!(!must_move(&[A], false, &dead(&[A]), false));
+    }
 }

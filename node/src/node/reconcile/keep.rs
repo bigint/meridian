@@ -147,7 +147,13 @@ impl Node {
             self.state.held.clear();
             self.store.save(&self.state).await?;
         }
-        let applied = tunnel::apply(&self.engine, desired.tunnel.as_ref(), &self.shutdown).await;
+        let applied = tunnel::apply(
+            &self.engine,
+            desired.tunnel.as_ref(),
+            &mut self.tunnel_unwanted,
+            &self.shutdown,
+        )
+        .await;
         if let Err(err) = applied {
             self.check_cancelled()?;
             tracing::warn!("tunnel: {}", report(&err));

@@ -129,7 +129,11 @@ async fn run(store: Store, hub: Hub, mut jobs: mpsc::Receiver<Job>, cancel: Canc
         };
         let machine_id = job.snapshot.machine_id.as_str();
         match apply(&store, &job.snapshot, job.token_id).await {
-            Ok(Some(server)) => hub.publish([Topic::Server(server), Topic::Fleet]),
+            Ok(Some(server)) => {
+                hub.publish([Topic::Server(server), Topic::Fleet]);
+                // Its region label may have changed, and with it which tunnel it runs.
+                hub.kick_cloudflare();
+            }
             Ok(None) => {}
             Err(IngestError::Rejected(reason)) => {
                 tracing::info!(machine_id, reason, "snapshot rejected");

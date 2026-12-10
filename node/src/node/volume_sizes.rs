@@ -14,14 +14,13 @@ impl Node {
         let units: Vec<(String, String, String)> = desired
             .units
             .iter()
-            .filter(|unit| unit.volume.is_some())
             .filter(|unit| self.state.units.contains_key(&unit.key))
-            .map(|unit| {
-                (
+            .filter_map(|unit| {
+                Some((
                     unit.key.clone(),
                     unit.fingerprint.clone(),
-                    volume_name(unit.volume_id_or_service()),
-                )
+                    volume_name(unit.volume_id?),
+                ))
             })
             .collect();
         let seen: Vec<(String, String)> = units

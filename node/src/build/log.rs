@@ -11,13 +11,9 @@ use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
 use super::api::{Api, ApiError, Appended};
-use crate::backoff::{doubled, jittered, unit};
 
 /// Each post, empty or not, is also how a build learns it was cancelled.
 const SEND_EVERY: Duration = Duration::from_secs(1);
-/// The last lines say why a build failed, so they get retries.
-const LAST_ATTEMPTS: u32 = 5;
-const LAST_BACKOFF_CEILING: Duration = Duration::from_secs(8);
 
 /// The log is sent for the last time once every clone is dropped.
 #[derive(Debug, Clone)]
@@ -80,18 +76,8 @@ impl Shipper {
                 }
             }
         }
-        for attempt in 1..=LAST_ATTEMPTS {
-            if self.flush(&mut incoming, true).await || !self.failing {
-                return;
-            }
-            if attempt == LAST_ATTEMPTS || self.build.is_cancelled() {
-                break;
-            }
-            let wait = doubled(SEND_EVERY, LAST_BACKOFF_CEILING, attempt - 1);
-            tokio::select! {
-                () = tokio::time::sleep(jittered(wait, unit())) => {}
-                () = self.build.cancelled() => break,
-            }
+        if self.flush(&mut incoming, true).await || !self.failing {
+            return;
         }
         tracing::warn!(
             "build {}: log: gave up on its last {} bytes",

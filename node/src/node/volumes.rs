@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-use meridian_proto::node::{Desired, Unit, volume_name};
+use meridian_proto::node::{Desired, volume_name};
 use meridian_proto::runtime::report;
 
 use super::docker::{DockerError, State};
@@ -27,8 +27,7 @@ impl Node {
         let mounted: BTreeSet<Uuid> = desired
             .units
             .iter()
-            .filter(|unit| unit.volume.is_some())
-            .map(Unit::volume_id_or_service)
+            .filter_map(|unit| unit.volume_id)
             .collect();
         for id in listed {
             if self.shutdown.is_cancelled() {

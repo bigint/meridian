@@ -37,7 +37,7 @@ pub fn private_domain(service: &str) -> String {
     format!("{service}.{PRIVATE_ZONE}")
 }
 
-/// Volumes made before volume ids were named after their service, whose id they took.
+/// The Docker volume of a volume id.
 pub fn volume_name(volume: Uuid) -> String {
     format!("meridian-svc-{volume}")
 }
@@ -79,15 +79,8 @@ pub struct Export {
     pub service: Uuid,
     pub deployment: Uuid,
     pub upload: bool,
-    /// The volume it sends; none from a server before volume ids, which named it after the service.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub volume: Option<Uuid>,
-}
-
-impl Export {
-    pub fn volume_id(&self) -> Uuid {
-        self.volume.unwrap_or(self.service)
-    }
+    /// The volume it sends.
+    pub volume: Uuid,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,7 +118,7 @@ pub struct Unit {
     /// A unit with a volume never runs twice at once: a deploy stops the old container first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume: Option<String>,
-    /// The volume's id; none from a server before volume ids, which named it after the service.
+    /// The volume's id, set with `volume`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume_id: Option<Uuid>,
     /// Not in the fingerprint, so the unit doesn't redeploy once the move is over.
@@ -138,13 +131,6 @@ pub struct Unit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub registry_auth: Option<RegistryAuth>,
     pub fingerprint: String,
-}
-
-impl Unit {
-    /// The id its volume is named after, when it has one.
-    pub fn volume_id_or_service(&self) -> Uuid {
-        self.volume_id.unwrap_or(self.service)
-    }
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

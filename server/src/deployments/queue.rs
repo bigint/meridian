@@ -41,7 +41,7 @@ pub async fn queue_tx(
     enqueue(conn, vault, request, true, now).await
 }
 
-/// Builds of an older commit leave the last head alone, or the poller would take the branch head as a new push.
+/// Builds of an older commit leave the last head alone, or the next push would be compared against that commit.
 pub(super) async fn enqueue(
     conn: &mut PgConnection,
     vault: &Vault,

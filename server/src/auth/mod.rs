@@ -2,7 +2,6 @@ pub mod grants;
 pub mod keys;
 pub mod password;
 pub mod sessions;
-pub mod throttle;
 pub mod users;
 
 use std::sync::Arc;
@@ -20,9 +19,6 @@ use crate::store::Store;
 pub enum AuthError {
     #[error("auth: invalid credentials")]
     InvalidCredentials,
-    /// Too many wrong passwords for the address: it may try again after this long.
-    #[error("auth: too many tries")]
-    TooManyTries(time::Duration),
     #[error("auth: first run is closed")]
     FirstRunClosed,
     #[error("auth: there is no user yet")]
@@ -54,7 +50,6 @@ struct Inner {
     grants: Grants,
     // Serializes first-run creation: racing requests cost one hash.
     first_run: Mutex<()>,
-    device: throttle::Device,
 }
 
 impl Auth {
@@ -66,7 +61,6 @@ impl Auth {
                 https,
                 grants: Grants::new(secret_key),
                 first_run: Mutex::new(()),
-                device: throttle::Device::new(secret_key),
             }),
         }
     }
@@ -89,12 +83,5 @@ impl Auth {
 
     pub fn grants(&self) -> &Grants {
         &self.inner.grants
-    }
-
-    /// The cookie that lets this browser past the sign-in limit for `email` from now on.
-    pub fn device_cookie(&self, email: &str) -> String {
-        self.inner
-            .device
-            .cookie(&users::normalize_email(email), self.https())
     }
 }

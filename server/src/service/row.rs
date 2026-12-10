@@ -155,11 +155,11 @@ pub async fn remember_deleted(
     forget_old_drops(conn, now).await?;
     sqlx::query(
         "INSERT INTO dropped_volumes (volume_id, service_id, dropped_at)
-         SELECT DISTINCT COALESCE((x.settings ->> 'volume_id')::uuid, x.id), x.id, $2 FROM (
+         SELECT DISTINCT (x.settings ->> 'volume_id')::uuid, x.id, $2 FROM (
              SELECT d.service_id AS id, d.settings FROM deployments d WHERE d.service_id = ANY($1)
              UNION ALL SELECT s.id, s.settings FROM services s WHERE s.id = ANY($1)
            ) x
-           WHERE x.settings ->> 'volume_path' IS NOT NULL
+           WHERE x.settings ->> 'volume_id' IS NOT NULL
          ON CONFLICT (volume_id) DO NOTHING",
     )
     .bind(ids)

@@ -51,13 +51,11 @@ async fn get_session(
 /// Sign in
 async fn sign_in(
     State(state): State<AppState>,
-    headers: axum::http::HeaderMap,
     JsonBody(form): JsonBody<SignInRequest>,
 ) -> Result<Response, ApiError> {
-    let device = crate::api::gate::cookie(&headers, crate::auth::throttle::DEVICE_COOKIE);
     let user = match state
         .auth
-        .authenticate(&form.email_address, &form.password, device)
+        .authenticate(&form.email_address, &form.password)
         .await
     {
         Ok(user) => user,
@@ -67,28 +65,9 @@ async fn sign_in(
                 "Try another email address or password.",
             ));
         }
-        Err(AuthError::TooManyTries(wait)) => {
-            let minutes = wait.whole_minutes() + 1;
-            return Err(ApiError::message(
-                StatusCode::TOO_MANY_REQUESTS,
-                format!(
-                    "Too many wrong passwords for this email address: try again in {minutes} minute{}.",
-                    if minutes == 1 { "" } else { "s" }
-                ),
-            ));
-        }
         Err(err) => return Err(ApiError::internal(err)),
     };
-    let mut response = signed_in(&state, user.id, StatusCode::NO_CONTENT).await?;
-    remember_device(&state, &mut response, &user.email_address);
-    Ok(response)
-}
-
-/// So the sign-in limit never holds this browser back from the address it signed in to.
-fn remember_device(state: &AppState, response: &mut Response, email: &str) {
-    if let Ok(cookie) = header::HeaderValue::from_str(&state.auth.device_cookie(email)) {
-        response.headers_mut().append(header::SET_COOKIE, cookie);
-    }
+    signed_in(&state, user.id, StatusCode::NO_CONTENT).await
 }
 
 /// Sign out
@@ -145,9 +124,7 @@ async fn create_first_user(
         }
         Err(err) => return Err(auth_failure(err)),
     };
-    let mut response = signed_in(&state, user.id, StatusCode::CREATED).await?;
-    remember_device(&state, &mut response, &user.email_address);
-    Ok(response)
+    signed_in(&state, user.id, StatusCode::CREATED).await
 }
 
 async fn signed_in(

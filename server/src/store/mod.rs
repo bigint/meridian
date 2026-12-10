@@ -4,7 +4,6 @@
 //! [`Presence`]'s checkpoint and [`Store::forget_changes`] share it too, with no scope: neither writes
 //! a row another writer does.
 
-mod fold;
 mod presence;
 
 use std::time::Duration;
@@ -15,7 +14,6 @@ use sqlx::{Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-pub use self::fold::FoldError;
 pub use self::presence::{Presence, Seen};
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
@@ -74,8 +72,6 @@ pub enum StoreError {
     Url(#[source] sqlx::Error),
     #[error("connect to Postgres")]
     Open(#[source] sqlx::Error),
-    #[error("fold the database's migrations")]
-    Fold(#[source] FoldError),
     #[error("migrate the database")]
     Migrate(#[source] sqlx::migrate::MigrateError),
 }
@@ -135,9 +131,6 @@ impl Store {
             .acquire_timeout(Duration::from_mins(1))
             .connect_lazy_with(options.clone().options(WRITER_LIMITS));
         wait_for(&write).await?;
-        fold::fold(&write, &MIGRATOR)
-            .await
-            .map_err(StoreError::Fold)?;
         MIGRATOR.run(&write).await.map_err(StoreError::Migrate)?;
 
         let read = PgPoolOptions::new()

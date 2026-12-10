@@ -128,7 +128,7 @@ async fn serve(
             service,
             deployment: m.deployment,
             upload: !volumes::ready(db, m.deployment).await,
-            volume: Some(m.volume),
+            volume: m.volume,
         });
     }
     Ok(())

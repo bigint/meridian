@@ -16,7 +16,6 @@ const POLL: Duration = Duration::from_millis(250);
 const UPSTREAMS_EVERY: Duration = Duration::from_secs(5);
 // The resolver runs on the host's network, so these are the host's own.
 const RESOLV_CONF: &str = "/etc/resolv.conf";
-const FALLBACK_UPSTREAM: IpAddr = IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1));
 // As the C library does.
 const MAX_UPSTREAMS: usize = 3;
 // As tokio's own `bind` has it.
@@ -212,8 +211,7 @@ async fn read_upstreams(gateway: Option<Ipv4Addr>) -> Vec<SocketAddr> {
     let conf = tokio::fs::read_to_string(RESOLV_CONF)
         .await
         .unwrap_or_default();
-    let mut found: Vec<SocketAddr> = conf
-        .lines()
+    conf.lines()
         .filter_map(|line| {
             let mut words = line.split_whitespace();
             (words.next() == Some("nameserver")).then(|| words.next())?
@@ -223,9 +221,5 @@ async fn read_upstreams(gateway: Option<Ipv4Addr>) -> Vec<SocketAddr> {
         .filter(|addr| gateway.is_none_or(|gateway| *addr != IpAddr::V4(gateway)))
         .map(|addr| SocketAddr::new(addr, PORT))
         .take(MAX_UPSTREAMS)
-        .collect();
-    if found.is_empty() {
-        found.push(SocketAddr::new(FALLBACK_UPSTREAM, PORT));
-    }
-    found
+        .collect()
 }

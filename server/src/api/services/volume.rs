@@ -39,15 +39,9 @@ pub(super) async fn put_service_volume(
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
     // A new path keeps the data; a new volume starts empty.
-    // Settings from before volume ids name the volume after the service, as nodes do.
-    let id_now = svc
-        .settings
-        .volume_path
-        .as_ref()
-        .map(|_| svc.settings.volume_id.unwrap_or(svc.id));
     let volume = Volume {
         path,
-        id: match id_now {
+        id: match svc.settings.volume_id {
             Some(id) => id,
             None => {
                 sqlx::query_scalar::<_, Uuid>("SELECT uuidv7()")
@@ -88,11 +82,10 @@ pub(super) async fn delete_service_volume(
     let svc = service::get(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
-    if svc.settings.volume_path.is_none() {
+    let Some(volume) = svc.settings.volume_id else {
         return Err(FieldErrors::one("volume", "It has no volume.").into());
-    }
+    };
     let now = store::now();
-    let volume = svc.settings.volume_id.unwrap_or(svc.id);
     let d = deployments::change_volume(&mut tx, &svc, None, None, user.id, now)
         .await
         .map_err(|err| deploy_error(err, "service"))?;

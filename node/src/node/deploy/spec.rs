@@ -78,7 +78,8 @@ impl<'a> Target<'a> {
     }
 
     pub fn volume(&self) -> Option<String> {
-        self.has_volume().then(|| volume_name(self.unit.service))
+        self.has_volume()
+            .then(|| volume_name(self.unit.volume_id_or_service()))
     }
 
     pub fn spec(&self, dns: Option<IpAddr>, host_cpus: Option<i64>) -> Spec {

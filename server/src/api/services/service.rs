@@ -8,9 +8,13 @@ use uuid::Uuid;
 
 use super::convert::{changes, deployment_with_actor, source_in};
 use super::registry::credentials_in;
-use super::{MSG_BAD_NAME, Target, deployed, head, is_foreign_key, is_unique, nodes, pin_with};
+use super::{
+    MSG_BAD_NAME, Target, deployed, head, is_foreign_key, is_unique, nodes, pin_with, volume,
+};
 use crate::api::github::github_failure;
-use crate::api::model::{Created, IdParams, NamedRef, RegistrySignIn, ServiceDetail, ServiceInput};
+use crate::api::model::{
+    Created, IdParams, NamedRef, RegistrySignIn, ServiceDetail, ServiceInput, VolumeDetail,
+};
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::deployments::{self, Kind};
 use crate::form::FieldErrors;
@@ -152,7 +156,7 @@ pub(super) async fn get_service(
     };
     let node_ids = nodes::named(&mut conn, svc.id).await?;
     let targets = Targets::of_service(&mut conn, svc.id).await?;
-    let nodes = targets
+    let nodes: Vec<NamedRef> = targets
         .of(svc.id)
         .iter()
         .filter_map(|id| targets.fleet.node(*id))
@@ -161,6 +165,20 @@ pub(super) async fn get_service(
             name: n.name.clone(),
         })
         .collect();
+    let volume = match &settings.volume_path {
+        Some(path) => {
+            let measured = volume::measured(&mut conn, &[svc.id])
+                .await?
+                .remove(&svc.id);
+            Some(VolumeDetail {
+                path: path.clone(),
+                node: nodes.first().cloned(),
+                used_bytes: measured.map(|(bytes, _)| bytes),
+                measured_at: measured.map(|(_, at)| at),
+            })
+        }
+        None => None,
+    };
     Ok(Json(ServiceDetail {
         id: svc.id,
         name: svc.name,
@@ -180,6 +198,7 @@ pub(super) async fn get_service(
         node_ids,
         draft_node_ids: svc.draft_nodes,
         nodes,
+        volume,
     }))
 }
 

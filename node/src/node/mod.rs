@@ -10,6 +10,7 @@ mod revive;
 mod state;
 mod sweep;
 mod tunnel;
+mod volume_sizes;
 mod volumes;
 
 use std::time::Duration;

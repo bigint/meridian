@@ -31,8 +31,8 @@ pub struct World {
     services: Arc<HashMap<Uuid, Arc<Service>>>,
     /// By server, in unit key order.
     reported: Arc<HashMap<Uuid, Arc<Vec<Reported>>>>,
-    /// Services deleted with a volume, and when.
-    deleted: Arc<HashMap<Uuid, OffsetDateTime>>,
+    /// Volumes removed, or whose service was deleted, by volume id.
+    dropped: Arc<HashMap<Uuid, Dropped>>,
     /// Each region's tunnel token, still sealed.
     tunnels: Arc<BTreeMap<String, Vec<u8>>>,
 }
@@ -48,6 +48,13 @@ pub struct Service {
     pub credentials: Option<Sealed>,
     placed: Placed,
     pins: Vec<Uuid>,
+}
+
+/// A volume nodes delete once nothing mounts it.
+#[derive(Clone, Copy, Debug)]
+pub struct Dropped {
+    pub service: Uuid,
+    pub at: OffsetDateTime,
 }
 
 /// A unit as its node last reported it.
@@ -80,13 +87,13 @@ impl World {
             .map_or(&[], |units| units.as_slice())
     }
 
-    /// Services whose volumes nodes still drop, in id order.
+    /// Volumes nodes still drop, in id order.
     pub fn dropped(&self, now: OffsetDateTime) -> Vec<Uuid> {
         let since = now.saturating_sub(service::DROP_VOLUMES_FOR);
         let mut out: Vec<Uuid> = self
-            .deleted
+            .dropped
             .iter()
-            .filter(|(_, at)| **at >= since)
+            .filter(|(_, d)| d.at >= since)
             .map(|(id, _)| *id)
             .collect();
         out.sort_unstable();

@@ -56,6 +56,7 @@ impl Engine {
 
     pub async fn list(&self, labels: &[(&str, &str)]) -> Result<Vec<Summary>, DockerError> {
         self.list_filtered(
+            "label",
             labels
                 .iter()
                 .map(|(key, value)| format!("{key}={value}"))
@@ -65,11 +66,20 @@ impl Engine {
     }
 
     pub async fn list_labelled(&self, key: &str) -> Result<Vec<Summary>, DockerError> {
-        self.list_filtered(vec![key.to_owned()]).await
+        self.list_filtered("label", vec![key.to_owned()]).await
     }
 
-    async fn list_filtered(&self, labels: Vec<String>) -> Result<Vec<Summary>, DockerError> {
-        let filters = HashMap::from([("label".to_owned(), labels)]);
+    /// Every container that mounts the volume, running or not.
+    pub async fn list_mounting(&self, volume: &str) -> Result<Vec<Summary>, DockerError> {
+        self.list_filtered("volume", vec![volume.to_owned()]).await
+    }
+
+    async fn list_filtered(
+        &self,
+        filter: &str,
+        values: Vec<String>,
+    ) -> Result<Vec<Summary>, DockerError> {
+        let filters = HashMap::from([(filter.to_owned(), values)]);
         let options = ListContainersOptions {
             all: true,
             filters: Some(filters),

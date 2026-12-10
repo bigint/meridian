@@ -38,7 +38,6 @@ const sectionNames: Record<Section, string[]> = {
     "health check path",
     "health check timeout",
     "restart policy",
-    "volume",
     "nodes",
     "memory limit",
     "CPU limit"
@@ -54,7 +53,6 @@ const sectionFields: Record<Section, string[]> = {
     "health_path",
     "health_timeout",
     "max_retries",
-    "volume_path",
     "memory_mib",
     "cpu_millicores"
   ]
@@ -75,7 +73,6 @@ const sectionValues: Record<Section, (s: Settings) => unknown[]> = {
     s.health_path,
     s.health_timeout,
     s.restart,
-    s.volume_path,
     s.memory_mib,
     s.cpu_millicores
   ]

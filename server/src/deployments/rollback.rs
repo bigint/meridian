@@ -29,11 +29,17 @@ pub async fn rollback(
     let svc = service::get(&mut *tx, old.service_id)
         .await?
         .ok_or(DeployError::NotFound)?;
+    // A volume is attached and removed only on purpose, never by going back to an older build.
+    let settings = service::Settings {
+        volume_path: svc.settings.volume_path.clone(),
+        volume_id: svc.settings.volume_id,
+        ..old.settings.0.clone()
+    };
     let vars = match &old.variables {
         Some(sealed) => service::open_deployment_variables(vault, svc.id, sealed)?,
         None => BTreeMap::default(),
     };
-    service::set_settings(&mut *tx, svc.id, &old.settings, now).await?;
+    service::set_settings(&mut *tx, svc.id, &settings, now).await?;
     set_variables(&mut tx, vault, svc.id, &vars, now).await?;
     if svc.settings.source.kind == service::SourceKind::Repo {
         service::pause_auto_deploy(&mut *tx, svc.id, now).await?;
@@ -56,7 +62,7 @@ pub async fn rollback(
             commit_sha: old.commit_sha.as_deref(),
             commit_message: old.commit_message.as_deref(),
             image: old.image.as_deref(),
-            settings: &old.settings,
+            settings: &settings,
             variables: old.variables.as_deref(),
             status: Status::Deploying,
             created_at: now,

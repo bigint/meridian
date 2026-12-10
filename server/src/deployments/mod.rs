@@ -7,6 +7,7 @@ mod rollback;
 mod row;
 mod trim;
 mod variables;
+mod volume;
 
 use std::fmt;
 
@@ -23,6 +24,7 @@ pub use self::row::{
 };
 pub use self::trim::trim;
 pub use self::variables::{pending_variables, set_variables, variables};
+pub use self::volume::{Volume, change_volume};
 
 /// Why a deployment was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type, serde::Serialize, ts_rs::TS)]

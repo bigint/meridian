@@ -14,7 +14,7 @@ use meridian_proto::node;
 
 use super::model::{
     Created, IdParams, LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList,
-    ProjectUpdate, ServiceLink, ServiceSummary,
+    ProjectUpdate, ServiceLink, ServiceSummary, VolumeSummary,
 };
 use super::services::{MSG_BAD_NAME, is_unique};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
@@ -150,12 +150,17 @@ async fn get_project(
     .bind(project_id)
     .fetch_all(&mut *conn)
     .await?;
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
+    let measured = super::services::volume::measured(&mut conn, &ids).await?;
     let mut services = Vec::with_capacity(rows.len());
     for (id, name, settings, status, domain) in rows {
         services.push(ServiceSummary {
             id,
             name,
-            volume: settings.0.volume_path.is_some(),
+            volume: settings.0.volume_path.clone().map(|path| VolumeSummary {
+                path,
+                used_bytes: measured.get(&id).map(|(bytes, _)| *bytes),
+            }),
             source: settings.0.source,
             status,
             domain,

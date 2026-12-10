@@ -64,6 +64,8 @@ impl Node {
 
         let mut batches = self.batches();
         let mut first = true;
+        // With the first post; if that one fails they wait for the next measurement.
+        let mut volumes = std::mem::take(&mut self.volume_sizes);
         while let Some(batch) = batches.pop_front() {
             // Looked at again before each later post, so its connectors are never stale.
             if !std::mem::take(&mut first) {
@@ -76,6 +78,7 @@ impl Node {
                     .collect(),
                 proxy: self.state.proxy.clone(),
                 connectors: connectors.clone(),
+                volumes: std::mem::take(&mut volumes),
             };
             let posted = self
                 .shutdown
@@ -118,6 +121,7 @@ impl Node {
                 .is_none_or(|(sent, at)| sent != running || at.elapsed() >= CONNECTORS_EVERY)
         });
         !self.state.unsent.is_empty()
+            || !self.volume_sizes.is_empty()
             || (!self.state.proxy_sent && self.state.proxy.is_some())
             || connectors_due
     }

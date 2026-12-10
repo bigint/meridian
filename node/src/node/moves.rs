@@ -112,7 +112,7 @@ impl Node {
             .iter()
             .max_by_key(|container| container.created)
             .ok_or(MoveError::NoContainer)?;
-        let volume = volume_name(export.service);
+        let volume = volume_name(export.volume_id());
         let path = self
             .engine
             .mount_of(&newest.id, &volume)
@@ -148,7 +148,7 @@ impl Node {
         let path = unit.volume.as_deref().ok_or(MoveError::NoVolume)?;
         let target = Target::new(unit);
         let app = app_name(unit.service);
-        let volume = volume_name(unit.service);
+        let volume = volume_name(unit.volume_id_or_service());
         tracing::info!(unit = %unit.key, "making its volume from the old node's data");
         self.engine
             .pull(

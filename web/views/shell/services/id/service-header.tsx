@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { PinnedImage } from "@/components/deployment/image";
 import { DeploymentStatus } from "@/components/deployment-status";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { PageHeader } from "@/components/page";
+import { AttachVolumeModal } from "@/components/service/attach-volume-modal";
 import type { Deployment } from "@/components/service/deployment";
 import { NodeLinks } from "@/components/service/node-links";
 import { Button } from "@/components/ui/button";
@@ -40,6 +42,7 @@ export const ServiceHeader = ({
   service: Service;
   deployments: Deployment[];
 }) => {
+  const [attaching, setAttaching] = useState(false);
   const newest = deployments[0];
   const status = newest?.status ?? null;
   const again = useAction({
@@ -96,6 +99,18 @@ export const ServiceHeader = ({
         </>
       }
     >
+      {!service.volume && (
+        <Button type="button" onClick={() => setAttaching(true)}>
+          <Icon name="disk" />
+          Attach volume
+        </Button>
+      )}
+      <AttachVolumeModal
+        open={attaching}
+        onClose={() => setAttaching(false)}
+        projectId={service.project.id}
+        serviceId={service.id}
+      />
       {/* With changes staged, only Deploy changes ships the staged settings. */}
       {service.pending_changes === 0 && (
         <>

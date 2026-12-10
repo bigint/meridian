@@ -1,6 +1,6 @@
 use bollard::errors::Error as BollardError;
 
-const SOCKET: &str = "/var/run/docker.sock";
+pub const SOCKET: &str = "/var/run/docker.sock";
 
 #[derive(Debug, thiserror::Error)]
 #[error("connect to Docker at unix://{SOCKET}")]

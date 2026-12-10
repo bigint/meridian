@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -25,8 +26,29 @@ pub struct ServiceSummary {
     pub status: Option<Status>,
     /// The first domain added.
     pub domain: Option<String>,
-    /// Whether it keeps a volume, and so runs on one node.
-    pub volume: bool,
+    /// Its volume, if it has one; with one it runs on one node.
+    pub volume: Option<VolumeSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct VolumeSummary {
+    /// Absolute mount path.
+    pub path: String,
+    /// What it holds, as last measured; null before the first measurement.
+    pub used_bytes: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct VolumeDetail {
+    /// Absolute mount path.
+    pub path: String,
+    /// The node that holds its data; null before the first deploy.
+    pub node: Option<NamedRef>,
+    /// What it holds, as last measured; null before the first measurement.
+    pub used_bytes: Option<i64>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[ts(as = "Option<String>")]
+    pub measured_at: Option<OffsetDateTime>,
 }
 
 // No `Debug`: the registry's password is a secret.
@@ -86,12 +108,23 @@ pub struct ServiceDetail {
     pub draft_node_ids: Option<Vec<Uuid>>,
     /// Live nodes its current deployment runs on; with a volume only the first.
     pub nodes: Vec<NamedRef>,
+    pub volume: Option<VolumeDetail>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
 pub struct ServiceNodesInput {
     /// Live nodes: at least one, and only one for a service with a volume.
     pub node_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+pub struct VolumeInput {
+    /// Absolute mount path.
+    pub path: String,
+    /// The node that keeps it, for a service that runs on more than one.
+    #[serde(default)]
+    #[ts(optional)]
+    pub node_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]

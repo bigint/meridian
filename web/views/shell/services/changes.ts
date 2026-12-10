@@ -9,7 +9,8 @@ import type {
   ServiceNodesInput,
   ServiceRestart,
   ServiceSettings,
-  Variables
+  Variables,
+  VolumeInput
 } from "@/lib/api/types";
 
 type Settings = ServiceSettings;
@@ -77,7 +78,6 @@ const edited = (
     }
     case "deploy": {
       next.health_path = text("health_path") ?? next.health_path;
-      next.volume_path = text("volume_path") ?? next.volume_path;
       next.restart.policy =
         (text("restart_policy") as Policy | undefined) ?? next.restart.policy;
       if (form.has("max_retries")) {
@@ -192,6 +192,22 @@ export const saveRegistry = async (id: string, form: FormData) => {
 
 export const removeRegistry = (id: string): Promise<void> => {
   return del(`/api/services/${id}/registry`);
+};
+
+// Answers the deployment it made, or nothing when there was nothing built to deploy it with.
+export const attachVolume = (
+  id: string,
+  form: FormData
+): Promise<Created | undefined> => {
+  const node = field(form, "node");
+  return put<Created | undefined>(`/api/services/${id}/volume`, {
+    path: field(form, "path").trim(),
+    node_id: node === "" ? undefined : node
+  } satisfies VolumeInput);
+};
+
+export const removeVolume = (id: string): Promise<Created | undefined> => {
+  return del<Created | undefined>(`/api/services/${id}/volume`);
 };
 
 export const deleteService = (id: string): Promise<void> => {

@@ -66,8 +66,8 @@ impl Desired {
         }
         let mut drops = self.drop_volumes.clone();
         drops.sort_unstable();
-        for service in drops {
-            push_line(&mut input, &["drop_volume", &service.to_string()]);
+        for volume in drops {
+            push_line(&mut input, &["drop_volume", &volume.to_string()]);
         }
         let mut exports: Vec<&super::Export> = self.exports.iter().collect();
         exports.sort_by_key(|export| export.service);

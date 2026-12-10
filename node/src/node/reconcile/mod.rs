@@ -77,6 +77,10 @@ pub struct Node {
     private_interface: Option<String>,
     pub(super) volumes_dropped: BTreeSet<Uuid>,
     pub(super) volumes_kept: HashMap<Uuid, String>,
+    /// When volumes were last measured, and the units with one then, by key and fingerprint.
+    pub(super) volumes_measured: Option<(tokio::time::Instant, Vec<(String, String)>)>,
+    /// Measured, not yet sent.
+    pub(super) volume_sizes: Vec<node::VolumeSize>,
     pub(super) sweep_at: tokio::time::Instant,
 }
 
@@ -108,6 +112,8 @@ impl Node {
             private_interface: config.private_interface,
             volumes_dropped: BTreeSet::new(),
             volumes_kept: HashMap::new(),
+            volumes_measured: None,
+            volume_sizes: Vec::new(),
             sweep_at: tokio::time::Instant::now() + sweep::SWEEP_FIRST,
             proxy_image: config.proxy_image,
             proxy_control: ControlClient::new(PathBuf::from(SOCKET)),
@@ -192,6 +198,7 @@ impl Node {
         }
         self.remove_unwanted(&desired, &units, fresh).await?;
         self.drop_volumes(&desired).await;
+        self.measure_volumes(&desired).await;
         self.check_cancelled()?;
 
         // Again: a first deploy may have just made the proxy.

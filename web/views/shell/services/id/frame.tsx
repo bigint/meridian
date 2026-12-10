@@ -72,6 +72,7 @@ export const ServiceFrame = ({ children }: { children: React.ReactNode }) => {
       label: "Variables",
       count: service.variables_count
     },
+    ...(service.volume ? [{ path: "volume", label: "Volume" }] : []),
     { path: "settings", label: "Settings" }
   ];
 

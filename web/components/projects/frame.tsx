@@ -1,17 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { createContext, use } from "react";
 import { useCrumbs } from "@/components/crumbs";
-import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { PageHeader } from "@/components/page";
 import { Pending, settled } from "@/components/pending";
-import { ButtonLink } from "@/components/ui/button";
 import { type PathTab, PathTabs } from "@/components/ui/path-tabs";
 import { queries } from "@/lib/api/queries";
 import type { ProjectDetail } from "@/lib/api/types";
 import { useIdParam } from "@/lib/navigation";
 import { pluralize } from "@/lib/text";
 import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
+import { AddMenu } from "./add-menu";
 import { healthOf } from "./data";
 import { HealthBadge } from "./parts";
 import { placesOf, serversIn } from "./where";
@@ -103,9 +102,7 @@ export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
           </>
         }
       >
-        <ButtonLink href={`/projects/${project.id}/new`} variant="primary">
-          <Icon name="plus" /> Add service
-        </ButtonLink>
+        <AddMenu projectId={project.id} />
       </PageHeader>
       <PathTabs label="Project" base={`/projects/${project.id}`} tabs={tabs} />
       <ProjectContext value={project}>{children}</ProjectContext>

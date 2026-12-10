@@ -776,7 +776,7 @@ draft_node_ids: Array<string> | null,
 /**
  * Live nodes its current deployment runs on; with a volume only the first.
  */
-nodes: Array<NamedRef>, };
+nodes: Array<NamedRef>, volume: VolumeDetail | null, };
 
 export type ServiceInput = { name: string, source: ServiceSource, 
 /**
@@ -820,6 +820,10 @@ health_timeout: number, restart: ServiceRestart, auto_deploy: boolean,
  */
 volume_path?: string, 
 /**
+ * The volume's own id, new on every attach; the Docker volume is named after it.
+ */
+volume_id?: string, 
+/**
  * Memory limit per container, in MiB; 0 for none.
  */
 memory_mib: number, 
@@ -860,9 +864,9 @@ status: DeploymentStatus | null,
  */
 domain: string | null, 
 /**
- * Whether it keeps a volume, and so runs on one node.
+ * Its volume, if it has one; with one it runs on one node.
  */
-volume: boolean, };
+volume: VolumeSummary | null, };
 
 export type SessionInfo = { user: User, version: string, };
 
@@ -891,6 +895,40 @@ export type UserSettingsRequest = { name: string, email_address: string, passwor
 current_password?: string, };
 
 export type Variables = { vars: StringMap, };
+
+export type VolumeDetail = { 
+/**
+ * Absolute mount path.
+ */
+path: string, 
+/**
+ * The node that holds its data; null before the first deploy.
+ */
+node: NamedRef | null, 
+/**
+ * What it holds, as last measured; null before the first measurement.
+ */
+used_bytes: number | null, measured_at: string | null, };
+
+export type VolumeInput = { 
+/**
+ * Absolute mount path.
+ */
+path: string, 
+/**
+ * The node that keeps it, for a service that runs on more than one.
+ */
+node_id?: string, };
+
+export type VolumeSummary = { 
+/**
+ * Absolute mount path.
+ */
+path: string, 
+/**
+ * What it holds, as last measured; null before the first measurement.
+ */
+used_bytes: number | null, };
 
 export type WorldMap = { hub: MapHub | null, sites: Array<MapSite>, flows: Array<MapPath>, unlocated: Array<string>, 
 /**

@@ -39,6 +39,14 @@ pub enum DockerError {
     TimedOut { action: String, after: Duration },
     #[error("{action}: interrupted")]
     Cancelled { action: String },
+    #[error("{action}")]
+    Socket {
+        action: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{action}: Docker answered {answer}")]
+    Answer { action: String, answer: String },
 }
 
 fn api(action: impl Into<String>, source: BollardError) -> DockerError {

@@ -17,9 +17,7 @@ export const ServiceDeployView = () => {
         id={service.id}
         nodeIds={service.node_ids}
         draftNodeIds={service.draft_node_ids}
-        hasVolume={Boolean(
-          service.draft?.volume_path || service.settings.volume_path
-        )}
+        hasVolume={Boolean(service.volume)}
       />
       <SectionForm
         service={service}
@@ -92,22 +90,6 @@ export const ServiceDeployView = () => {
                 />
               </Field>
             </Pair>
-            <Field
-              label="Volume"
-              hint="Where its data is mounted. A service with a volume runs on one node and restarts on deploy."
-              name="volume_path"
-              errors={state.errors}
-              className="max-w-160"
-            >
-              <input
-                type="text"
-                id="volume_path"
-                name="volume_path"
-                className="font-mono"
-                placeholder="/data"
-                defaultValue={s.volume_path}
-              />
-            </Field>
             <Pair>
               <Field
                 label="Memory limit"

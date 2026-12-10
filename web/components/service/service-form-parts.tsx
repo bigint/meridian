@@ -22,7 +22,6 @@ export const fieldLabels: Record<string, string> = {
   health_path: "Health check path",
   health_timeout: "Health check timeout",
   max_retries: "Max retries",
-  volume_path: "Volume",
   memory_mib: "Memory limit",
   cpu_millicores: "CPU limit",
   watch_paths: "Watch paths",

@@ -145,27 +145,54 @@ pub async fn pause_auto_deploy(
 /// Long enough for a node that was down at the delete to hear of it.
 pub const DROP_VOLUMES_FOR: Duration = Duration::days(30);
 
-/// Call it in the transaction that deletes them, before it does.
+/// Every volume the services' deployments ever mounted is dropped. Call it in the transaction
+/// that deletes them, before it does.
 pub async fn remember_deleted(
     conn: &mut PgConnection,
     ids: &[Uuid],
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM deleted_services WHERE deleted_at < $1")
-        .bind(now.saturating_sub(DROP_VOLUMES_FOR))
-        .execute(&mut *conn)
-        .await?;
+    forget_old_drops(conn, now).await?;
     sqlx::query(
-        "INSERT INTO deleted_services (service_id, deleted_at)
-         SELECT s.id, $2 FROM services s
-           WHERE s.id = ANY($1)
-             AND EXISTS (SELECT 1 FROM deployments d WHERE d.service_id = s.id
-                           AND d.settings ->> 'volume_path' IS NOT NULL)
-         ON CONFLICT (service_id) DO NOTHING",
+        "INSERT INTO dropped_volumes (volume_id, service_id, dropped_at)
+         SELECT DISTINCT COALESCE((x.settings ->> 'volume_id')::uuid, x.id), x.id, $2 FROM (
+             SELECT d.service_id AS id, d.settings FROM deployments d WHERE d.service_id = ANY($1)
+             UNION ALL SELECT s.id, s.settings FROM services s WHERE s.id = ANY($1)
+           ) x
+           WHERE x.settings ->> 'volume_path' IS NOT NULL
+         ON CONFLICT (volume_id) DO NOTHING",
     )
     .bind(ids)
     .bind(now)
     .execute(&mut *conn)
     .await
     .map(drop)
+}
+
+/// A volume taken off its service: nodes delete it once nothing mounts it.
+pub async fn remember_dropped(
+    conn: &mut PgConnection,
+    volume: Uuid,
+    service: Uuid,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    forget_old_drops(conn, now).await?;
+    sqlx::query(
+        "INSERT INTO dropped_volumes (volume_id, service_id, dropped_at) VALUES ($1, $2, $3)
+         ON CONFLICT (volume_id) DO NOTHING",
+    )
+    .bind(volume)
+    .bind(service)
+    .bind(now)
+    .execute(&mut *conn)
+    .await
+    .map(drop)
+}
+
+async fn forget_old_drops(conn: &mut PgConnection, now: OffsetDateTime) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM dropped_volumes WHERE dropped_at < $1")
+        .bind(now.saturating_sub(DROP_VOLUMES_FOR))
+        .execute(conn)
+        .await
+        .map(drop)
 }

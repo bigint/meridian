@@ -66,6 +66,7 @@ pub use servers::{
 pub use services::{
     DomainInput, DraftInput, RegistryCredentials, RegistrySignIn, RemoveServiceDomainParams,
     RestartPolicy, ServiceDetail, ServiceInput, ServiceNodesInput, ServiceSummary, Variables,
+    VolumeDetail, VolumeInput, VolumeSummary,
 };
 pub use session::{FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User};
 pub use settings::{HubLocation, HubLocationRequest, Settings, UserSettingsRequest};
@@ -119,7 +120,8 @@ decls! {
     EdgeRequest, HeaviestBy, HeavyContainer, LocationRequest, LogShipping, PlacementInfo,
     ServerDetail, ServerHeaviest, ServerHeaviestParams, ServerList, ServerSummary,
     DomainInput, DraftInput, RegistryCredentials, RegistrySignIn, RestartPolicy, ServiceDetail,
-    ServiceInput, ServiceNodesInput, ServiceSummary, Variables,
+    ServiceInput, ServiceNodesInput, ServiceSummary, Variables, VolumeDetail, VolumeInput,
+    VolumeSummary,
     FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User,
     HubLocation, HubLocationRequest, Settings, UserSettingsRequest,
     JoinRole, JoinTokenCreated, JoinTokenInput,

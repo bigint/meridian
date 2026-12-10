@@ -1,8 +1,7 @@
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-use meridian_proto::container::{APP_LABEL, SERVICE_ID_LABEL, app_name};
-use meridian_proto::node::{Desired, volume_name};
+use meridian_proto::node::{Desired, Unit, volume_name};
 use meridian_proto::runtime::report;
 
 use super::docker::{DockerError, State};
@@ -15,33 +14,34 @@ enum Dropped {
 }
 
 impl Node {
+    /// A listed volume goes once no unit here is to mount it and no container mounting it runs.
     pub(super) async fn drop_volumes(&mut self, desired: &Desired) {
         let listed: BTreeSet<Uuid> = desired.drop_volumes.iter().copied().collect();
         self.volumes_dropped
-            .retain(|service| listed.contains(service));
+            .retain(|volume| listed.contains(volume));
         self.volumes_kept
-            .retain(|service, _| listed.contains(service));
+            .retain(|volume, _| listed.contains(volume));
         if listed.is_empty() {
             return;
         }
-        let running: BTreeSet<Uuid> = desired
+        let mounted: BTreeSet<Uuid> = desired
             .units
             .iter()
-            .map(|unit| unit.service)
-            .chain(self.state.units.values().map(|record| record.service))
+            .filter(|unit| unit.volume.is_some())
+            .map(Unit::volume_id_or_service)
             .collect();
-        for service in listed {
+        for id in listed {
             if self.shutdown.is_cancelled() {
                 return;
             }
-            if running.contains(&service) || self.volumes_dropped.contains(&service) {
+            if mounted.contains(&id) || self.volumes_dropped.contains(&id) {
                 continue;
             }
-            let volume = volume_name(service);
-            let kept = match self.drop_volume(service, &volume).await {
+            let volume = volume_name(id);
+            let kept = match self.drop_volume(&volume).await {
                 Ok(Dropped::Absent) => None,
                 Ok(Dropped::Deleted) => {
-                    tracing::info!("deleted volume {volume} of deleted service {service}");
+                    tracing::info!("deleted volume {volume}");
                     None
                 }
                 Ok(Dropped::Kept(reason)) => Some(reason),
@@ -49,31 +49,24 @@ impl Node {
             };
             match kept {
                 None => {
-                    self.volumes_kept.remove(&service);
-                    self.volumes_dropped.insert(service);
+                    self.volumes_kept.remove(&id);
+                    self.volumes_dropped.insert(id);
                 }
                 Some(reason) => {
-                    if self.volumes_kept.get(&service) != Some(&reason) {
-                        tracing::warn!(
-                            "volume {volume} of deleted service {service} kept: {reason}"
-                        );
-                        self.volumes_kept.insert(service, reason);
+                    if self.volumes_kept.get(&id) != Some(&reason) {
+                        tracing::warn!("volume {volume} kept for now: {reason}");
+                        self.volumes_kept.insert(id, reason);
                     }
                 }
             }
         }
     }
 
-    async fn drop_volume(&self, service: Uuid, volume: &str) -> Result<Dropped, DockerError> {
+    async fn drop_volume(&self, volume: &str) -> Result<Dropped, DockerError> {
         if !self.engine.volume_exists(volume).await? {
             return Ok(Dropped::Absent);
         }
-        let id = service.to_string();
-        let app = app_name(service);
-        let containers = self
-            .engine
-            .list(&[(SERVICE_ID_LABEL, &id), (APP_LABEL, &app)])
-            .await?;
+        let containers = self.engine.list_mounting(volume).await?;
         if let Some(container) = containers.iter().find(|container| {
             !matches!(
                 container.state,

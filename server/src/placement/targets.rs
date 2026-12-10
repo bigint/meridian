@@ -19,6 +19,7 @@ pub struct Targets {
 pub struct Move {
     pub deployment: Uuid,
     pub from: Uuid,
+    pub volume: Uuid,
 }
 
 impl Targets {
@@ -47,10 +48,18 @@ impl Targets {
             }
             let targets = s.targets(&fleet);
             let on = s.held(&fleet, &targets);
-            if let (Some(deployment), Some(&from), Some(_), Some(_)) =
-                (s.current, on.first(), &s.volume, &s.held_volume)
+            // Only the same volume moves; a new one starts empty where it lands.
+            if let (Some(deployment), Some(&from), Some(volume)) = (s.current, on.first(), s.volume)
+                && s.held_volume == Some(volume)
             {
-                moving.insert(s.id, Move { deployment, from });
+                moving.insert(
+                    s.id,
+                    Move {
+                        deployment,
+                        from,
+                        volume,
+                    },
+                );
             }
             if !on.is_empty() {
                 held.insert(s.id, on);

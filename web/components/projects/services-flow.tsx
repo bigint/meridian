@@ -1,3 +1,4 @@
+import { formatValue } from "@/components/charts/format";
 import { Flag } from "@/components/flag";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
@@ -136,6 +137,10 @@ const GAP_Y = 80;
 const PILL_H = 28;
 const EDGE = 16;
 const PER_ROW = 4;
+// A service's volume: a box under its card (and under its stack).
+const VOLUME_H = 44;
+const VOLUME_GAP = 16;
+const VOLUME_ROOM = VOLUME_GAP + VOLUME_H;
 
 type Box = { x: number; y: number };
 
@@ -185,18 +190,24 @@ const layout = (rows: ServiceRow[], links: ServiceLink[]) => {
   const widest = Math.max(1, ...lines.map((l) => l.length));
   const width = widest * CARD_W + (widest - 1) * GAP_X + EDGE * 2;
   const top = open.size > 0 ? EDGE + PILL_H + 32 : EDGE;
+  const withVolume = new Set(
+    rows.filter((r) => r.service.volume).map((r) => r.service.id)
+  );
   const boxes = new Map<string, Box>();
-  lines.forEach((line, row) => {
+  let y = top;
+  for (const line of lines) {
     const span = line.length * CARD_W + (line.length - 1) * GAP_X;
     const left = (width - span) / 2;
     line.forEach((id, j) => {
-      boxes.set(id, {
-        x: left + j * (CARD_W + GAP_X),
-        y: top + row * (CARD_H + GAP_Y)
-      });
+      boxes.set(id, { x: left + j * (CARD_W + GAP_X), y });
     });
-  });
-  const height = top + lines.length * (CARD_H + GAP_Y) - GAP_Y + EDGE;
+    // A row with a volume in it is taller, so the next row moves down.
+    const extra = line.some((id) => withVolume.has(id))
+      ? VOLUME_ROOM + MAX_LAYERS * LAYER
+      : 0;
+    y += CARD_H + extra + GAP_Y;
+  }
+  const height = y - GAP_Y + EDGE;
   return { boxes, width, height };
 };
 
@@ -311,8 +322,15 @@ export const ServicesFlow = ({
   places: Map<string, Place>;
 }) => {
   const { boxes, width, height } = layout(rows, links);
-  const below = new Map(
+  const stacked = new Map(
     rows.map((r) => [r.service.id, layersOf(r, places) * LAYER])
+  );
+  // Lines leave from under the volume box, when there is one.
+  const below = new Map(
+    rows.map((r) => [
+      r.service.id,
+      (stacked.get(r.service.id) ?? 0) + (r.service.volume ? VOLUME_ROOM : 0)
+    ])
   );
   const drawn = links.flatMap((l) => {
     const a = boxes.get(l.from);
@@ -367,7 +385,55 @@ export const ServicesFlow = ({
             />
           );
         })}
+        {rows.map(({ service }) => {
+          const box = boxes.get(service.id);
+          if (!box || !service.volume) return null;
+          const x = box.x + CARD_W / 2;
+          const from = box.y + CARD_H + (stacked.get(service.id) ?? 0);
+          return (
+            <path
+              key={`volume-${service.id}`}
+              d={`M${x} ${from} V${from + VOLUME_GAP}`}
+              strokeWidth={1.5}
+              strokeDasharray="3 3"
+              className="stroke-ink-subtle"
+            />
+          );
+        })}
       </svg>
+      {rows.map(({ service }) => {
+        const box = boxes.get(service.id);
+        const volume = service.volume;
+        if (!box || !volume) return null;
+        return (
+          <Link
+            key={`volume-${service.id}`}
+            href={`/services/${service.id}/volume`}
+            aria-label={`${service.name}'s volume at ${volume.path}`}
+            className="absolute flex items-center gap-2 rounded-lg border border-line-strong bg-canvas px-3 text-xs text-ink-muted no-underline hover:border-ink-subtle"
+            style={{
+              left: box.x,
+              top: box.y + CARD_H + (stacked.get(service.id) ?? 0) + VOLUME_GAP,
+              width: CARD_W,
+              height: VOLUME_H
+            }}
+          >
+            <Icon name="disk" size={14} className="shrink-0" />
+            <span className="truncate font-mono text-ink">{volume.path}</span>
+            <span className="ms-auto shrink-0 tabular-nums">
+              {volume.used_bytes === null ? (
+                <Icon
+                  name="spinner"
+                  size={14}
+                  className="motion-safe:animate-spin"
+                />
+              ) : (
+                formatValue(volume.used_bytes, "bytes")
+              )}
+            </span>
+          </Link>
+        );
+      })}
       {rows.map(({ service }) => {
         const box = boxes.get(service.id);
         if (!box || !service.domain) return null;

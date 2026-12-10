@@ -16,12 +16,15 @@ pub(super) async fn update_service_draft(
     Path(IdParams { id }): Path<IdParams>,
     JsonBody(input): JsonBody<DraftInput>,
 ) -> Result<StatusCode, ApiError> {
-    let next = settings_in(input.settings);
-    next.validate()?;
+    let mut next = settings_in(input.settings);
     let mut tx = state.store.write().await?;
     let svc = service::get(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
+    // The volume changes only from its own page.
+    next.volume_path.clone_from(&svc.settings.volume_path);
+    next.volume_id = svc.settings.volume_id;
+    next.validate()?;
     // A volume lives on one node: a service on more must drop to one first.
     let on = match &svc.draft_nodes {
         Some(staged) => staged.len(),

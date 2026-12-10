@@ -128,6 +128,7 @@ async fn serve(
             service,
             deployment: m.deployment,
             upload: !volumes::ready(db, m.deployment).await,
+            volume: Some(m.volume),
         });
     }
     Ok(())
@@ -359,6 +360,7 @@ fn unit(
         },
         private_domain,
         volume: settings.volume_path.clone(),
+        volume_id: settings.volume_path.as_ref().and(settings.volume_id),
         volume_from,
         memory_mib: fits(settings.memory_mib)?,
         cpu_millicores: fits(settings.cpu_millicores)?,

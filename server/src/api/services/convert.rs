@@ -49,7 +49,7 @@ pub fn changes(old: &Settings, new: &Settings) -> usize {
         old.health_timeout != new.health_timeout,
         old.restart != new.restart,
         old.auto_deploy != new.auto_deploy,
-        old.volume_path != new.volume_path,
+        old.volume_path != new.volume_path || old.volume_id != new.volume_id,
         old.memory_mib != new.memory_mib,
         old.cpu_millicores != new.cpu_millicores,
         old.watch_paths != new.watch_paths,

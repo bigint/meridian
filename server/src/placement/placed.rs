@@ -9,10 +9,11 @@ pub(crate) struct Placed {
     /// The deployment that runs, or is going out: the newest deploying, else the newest active.
     pub(crate) current: Option<Uuid>,
     deployed: bool,
-    pub(super) volume: Option<String>,
+    /// The id of the volume it mounts, if any.
+    pub(super) volume: Option<Uuid>,
     nodes: Option<Vec<Uuid>>,
     holding: bool,
-    pub(super) held_volume: Option<String>,
+    pub(super) held_volume: Option<Uuid>,
     held_nodes: Option<Vec<Uuid>>,
 }
 
@@ -67,9 +68,12 @@ pub(crate) async fn placed(
 ) -> Result<Vec<Placed>, sqlx::Error> {
     sqlx::query_as::<_, Placed>(
         "SELECT s.id, d.id AS current, d.id IS NOT NULL AS deployed,
-             d.settings ->> 'volume_path' AS volume, d.nodes,
+             CASE WHEN d.settings ->> 'volume_path' IS NOT NULL
+               THEN COALESCE((d.settings ->> 'volume_id')::uuid, s.id) END AS volume, d.nodes,
              a.id IS NOT NULL AS holding,
-             a.settings ->> 'volume_path' AS held_volume, a.nodes AS held_nodes
+             CASE WHEN a.settings ->> 'volume_path' IS NOT NULL
+               THEN COALESCE((a.settings ->> 'volume_id')::uuid, s.id) END AS held_volume,
+             a.nodes AS held_nodes
            FROM services s LEFT JOIN LATERAL (
              SELECT x.id, x.status, x.settings, x.nodes FROM deployments x
              WHERE x.service_id = s.id AND x.status IN ('deploying', 'active')

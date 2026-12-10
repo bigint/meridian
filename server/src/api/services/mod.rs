@@ -6,6 +6,7 @@ mod nodes;
 mod registry;
 mod service;
 mod variables;
+pub(crate) mod volume;
 
 use axum::Router;
 use axum::http::StatusCode;
@@ -58,6 +59,10 @@ pub fn routes() -> Router<AppState> {
             post(deploy::set_service_auto_deploy),
         )
         .route("/api/services/{id}/nodes", put(nodes::put_service_nodes))
+        .route(
+            "/api/services/{id}/volume",
+            put(volume::put_service_volume).delete(volume::delete_service_volume),
+        )
         .route(
             "/api/deployments/{id}/rollback",
             post(deploy::rollback_deployment),

@@ -36,7 +36,6 @@ export const staged = (
         a.restart.max_retries !== b.restart.max_retries,
       "restart policy"
     ],
-    [differ(a.volume_path, b.volume_path), "volume"],
     [a.memory_mib !== b.memory_mib, "memory limit"],
     [a.cpu_millicores !== b.cpu_millicores, "CPU limit"]
   ];

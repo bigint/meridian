@@ -5,7 +5,7 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{Reported, Service, World, targets};
+use super::{Dropped, Reported, Service, World, targets};
 use crate::cloudflare;
 use crate::deployments::{self, Deployment};
 use crate::desired;
@@ -101,7 +101,7 @@ impl World {
             .map(|s| (s.id, s))
             .collect();
         let reported = reported(&mut tx, None).await?;
-        let deleted = deleted(&mut tx, None).await?;
+        let dropped = dropped(&mut tx, None).await?;
         let tunnels = cloudflare::sealed_tunnel_tokens(&mut *tx).await?;
         tx.commit().await?;
         Ok(Self {
@@ -110,7 +110,7 @@ impl World {
             servers: Arc::new(servers),
             services: Arc::new(services),
             reported: Arc::new(reported),
-            deleted: Arc::new(deleted),
+            dropped: Arc::new(dropped),
             tunnels: Arc::new(tunnels),
         })
     }
@@ -131,10 +131,10 @@ impl World {
             kept.retain(|id, _| !changed.services.contains(id));
             kept.extend(services(&mut tx, &ids).await?);
             next.services = Arc::new(kept);
-            let mut gone = (*self.deleted).clone();
-            gone.retain(|id, _| !changed.services.contains(id));
-            gone.extend(deleted(&mut tx, Some(&ids)).await?);
-            next.deleted = Arc::new(gone);
+            let mut gone = (*self.dropped).clone();
+            gone.retain(|_, d| !changed.services.contains(&d.service));
+            gone.extend(dropped(&mut tx, Some(&ids)).await?);
+            next.dropped = Arc::new(gone);
         }
         if !changed.servers.is_empty() {
             let ids: Vec<Uuid> = changed.servers.iter().copied().collect();
@@ -236,17 +236,18 @@ async fn reported(
         .collect())
 }
 
-async fn deleted(
+async fn dropped(
     conn: &mut PgConnection,
     services: Option<&[Uuid]>,
-) -> Result<HashMap<Uuid, OffsetDateTime>, sqlx::Error> {
-    Ok(sqlx::query_as::<_, (Uuid, OffsetDateTime)>(
-        "SELECT service_id, deleted_at FROM deleted_services
+) -> Result<HashMap<Uuid, Dropped>, sqlx::Error> {
+    Ok(sqlx::query_as::<_, (Uuid, Uuid, OffsetDateTime)>(
+        "SELECT volume_id, service_id, dropped_at FROM dropped_volumes
            WHERE ($1::uuid[] IS NULL OR service_id = ANY($1))",
     )
     .bind(services)
     .fetch_all(conn)
     .await?
     .into_iter()
+    .map(|(volume, service, at)| (volume, Dropped { service, at }))
     .collect())
 }

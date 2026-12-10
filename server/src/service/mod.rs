@@ -6,6 +6,7 @@ mod watch;
 use meridian_proto::node;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use uuid::Uuid;
 
 use crate::form::FieldErrors;
 
@@ -15,7 +16,7 @@ pub use self::credentials::{
 };
 pub use self::row::{
     DROP_VOLUMES_FOR, Named, Service, auto_deploying, domains, domains_of, get, pause_auto_deploy,
-    remember_deleted, set_head, set_settings, with_ids,
+    remember_deleted, remember_dropped, set_head, set_settings, with_ids,
 };
 pub use self::variables::{
     Names, VariablesError, env, open_deployment_variables, open_variable,
@@ -60,6 +61,10 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub volume_path: Option<String>,
+    /// The volume's own id, new on every attach; the Docker volume is named after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub volume_id: Option<Uuid>,
     /// Memory limit per container, in MiB; 0 for none.
     pub memory_mib: i64,
     /// CPU limit per container, in thousandths of a core; 0 for none.
@@ -180,6 +185,7 @@ impl Settings {
             },
             auto_deploy: kind == SourceKind::Repo,
             volume_path: None,
+            volume_id: None,
             memory_mib: 0,
             cpu_millicores: 0,
             watch_paths: Vec::new(),
@@ -273,7 +279,7 @@ impl Settings {
 }
 
 /// A colon or a comma would break the container's mount option.
-fn check_volume_path(path: &str) -> Result<(), &'static str> {
+pub fn check_volume_path(path: &str) -> Result<(), &'static str> {
     if !path.starts_with('/') {
         return Err("starts with /");
     }

@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::time::Duration;
 use uuid::Uuid;
 
-use meridian_proto::node::{MAX_ERROR_BYTES, Report, UnitStatus};
+use meridian_proto::node::{MAX_ERROR_BYTES, Report, UnitStatus, VolumeSize};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
@@ -18,11 +18,38 @@ use crate::cloudflare;
 use crate::deployments::truncate;
 use crate::placement::{self, Fleet, Targets};
 use crate::servers::Server;
-use crate::store::Store;
+use crate::store::{Scope, Store};
 
 pub const SWEEP_EVERY: Duration = Duration::from_secs(15);
 /// Counted from when the image was ready or this process started, whichever is later.
 const DEPLOY_TIMEOUT: Duration = Duration::from_mins(30);
+
+/// Sizes only touch this node's own rows, and no change event: the node's lock, not the fleet's.
+async fn note_volumes(
+    store: &Store,
+    server_id: Uuid,
+    volumes: &[VolumeSize],
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    let keys: Vec<&str> = volumes.iter().map(|v| v.key.as_str()).collect();
+    let bytes: Vec<i64> = volumes
+        .iter()
+        .map(|v| i64::try_from(v.bytes).unwrap_or(i64::MAX))
+        .collect();
+    let mut tx = store.write_in(Scope::Server(server_id)).await?;
+    sqlx::query(
+        "UPDATE unit_reports u SET volume_bytes = m.bytes, volume_measured_at = $4
+           FROM unnest($2::text[], $3::bigint[]) AS m(key, bytes)
+           WHERE u.server_id = $1 AND u.unit_key = m.key",
+    )
+    .bind(server_id)
+    .bind(&keys)
+    .bind(&bytes)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
+}
 
 /// Only units of services that target the node are kept as reported: a serving unit routes traffic there.
 /// A report that changes nothing, such as the node's connector heartbeat, writes nothing.
@@ -37,6 +64,9 @@ pub async fn record(
     let proxy = proxy_address(server, report.proxy.as_deref());
     // Before the fleet loads, so settle counts this node as heard.
     store.presence().heard_node(server_id, now);
+    if !report.volumes.is_empty() {
+        note_volumes(store, server_id, &report.volumes, now).await?;
+    }
     if report.units.is_empty() && !notes_change(server, proxy.as_deref()) {
         let reported = report
             .connectors
@@ -88,7 +118,11 @@ pub async fn record(
              VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (server_id, unit_key) DO UPDATE SET deployment_id = excluded.deployment_id,
                status = excluded.status, error = excluded.error, address = excluded.address,
-               reported_at = excluded.reported_at",
+               reported_at = excluded.reported_at,
+               volume_bytes = CASE WHEN unit_reports.deployment_id = excluded.deployment_id
+                 THEN unit_reports.volume_bytes END,
+               volume_measured_at = CASE WHEN unit_reports.deployment_id = excluded.deployment_id
+                 THEN unit_reports.volume_measured_at END",
         )
         .bind(server_id)
         .bind(&unit.key)

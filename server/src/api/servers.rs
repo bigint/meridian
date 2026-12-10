@@ -12,8 +12,8 @@ use time::OffsetDateTime;
 
 use super::board::server_board_json;
 use super::model::{
-    EdgeRequest, IdParams, LocationRequest, LogShipping, ServerDetail, ServerList, ServerSummary,
-    StringMap,
+    BuildsRequest, EdgeRequest, IdParams, LocationRequest, LogShipping, ServerDetail, ServerList,
+    ServerSummary, StringMap,
 };
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::fleet::{Board, Filters, Host};
@@ -30,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/servers/{id}", get(get_server))
         .route("/api/servers/{id}/location", put(update_server_location))
         .route("/api/servers/{id}/edge", put(update_server_edge))
+        .route("/api/servers/{id}/builds", put(update_server_builds))
         .route("/api/deployments", get(recent::list_recent_deployments))
 }
 
@@ -196,6 +197,35 @@ async fn update_server_edge(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Set how many builds a builder runs at once
+async fn update_server_builds(
+    State(state): State<AppState>,
+    _: SignedIn,
+    Path(IdParams { id }): Path<IdParams>,
+    JsonBody(body): JsonBody<BuildsRequest>,
+) -> Result<StatusCode, ApiError> {
+    if body.build_concurrency < 1 {
+        return Err(FieldErrors::one("build_concurrency", "must be 1 or more").into());
+    }
+    let mut tx = state.store.write().await?;
+    let changed = sqlx::query(
+        "UPDATE servers SET build_concurrency = $1, updated_at = $2
+         WHERE id = $3 AND deleted_at IS NULL",
+    )
+    .bind(body.build_concurrency)
+    .bind(store::now())
+    .bind(id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Err(ApiError::not_found("server"));
+    }
+    tx.commit().await?;
+    state.changed(state.server_topics(id));
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Both coordinates or neither, never half a place.
 pub(super) fn check_coordinates(
     errors: &mut FieldErrors,
@@ -285,6 +315,7 @@ fn summary(host: &Host, running: usize, stray: usize) -> ServerSummary {
         stale: host.stale,
         live_node: server.is_live_node(),
         edge: server.edge,
+        build_concurrency: server.build_concurrency,
         region: server.region(),
     }
 }

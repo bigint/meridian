@@ -1,4 +1,4 @@
-//! A builder runs one build at a time, so claiming another lets go of the ones it still holds.
+//! A builder runs up to its `build_concurrency` builds at once, and says which with each claim.
 
 mod claim;
 mod finish;

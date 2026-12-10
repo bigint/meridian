@@ -12,7 +12,7 @@ pub const STALE_AFTER: Duration = Duration::from_mins(2);
 pub const SWEEP_EVERY: Duration = Duration::from_mins(1);
 
 const QUIET: &str = "The builder stopped answering.";
-const LEFT: &str = "The builder started another build without finishing this one.";
+const LEFT: &str = "The builder stopped running this build.";
 
 /// The clock starts no sooner than `up`, so a builder that kept building while Meridian was down gets as long again.
 pub async fn fail_quiet_builds(
@@ -56,28 +56,33 @@ pub async fn requeue_stale(store: &Store, now: OffsetDateTime) -> Result<u64, sq
     Ok(requeued)
 }
 
-/// A builder runs one build at a time, so any it still holds when it asks again it will never finish.
+/// Any build it holds but no longer runs will never finish: one whose answer it never got, or one from before it restarted.
 pub(super) async fn let_go(
     conn: &mut PgConnection,
     builder: Uuid,
+    running: &[Uuid],
     now: OffsetDateTime,
 ) -> Result<bool, sqlx::Error> {
     let line = format!("{LEFT}\n");
     let failed = sqlx::query_scalar::<_, Uuid>(
         "UPDATE deployments SET status = 'failed', error = $1, finished_at = $2
          WHERE status = 'building' AND builder_id = $3 AND build_log_bytes > 0
+           AND NOT (id = ANY($4))
          RETURNING id",
     )
     .bind(LEFT)
     .bind(now)
     .bind(builder)
+    .bind(running)
     .fetch_all(&mut *conn)
     .await?;
     build_log::append(&mut *conn, &failed, &line).await?;
     let unstarted = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM deployments WHERE status = 'building' AND builder_id = $1",
+        "SELECT id FROM deployments
+         WHERE status = 'building' AND builder_id = $1 AND NOT (id = ANY($2))",
     )
     .bind(builder)
+    .bind(running)
     .fetch_all(&mut *conn)
     .await?;
     give_back(conn, &unstarted, now).await?;

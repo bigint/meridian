@@ -1,6 +1,7 @@
 import { field, Invalid } from "@/lib/api/action";
 import { del, post, put } from "@/lib/api/client";
 import type {
+  BuildsRequest,
   EdgeRequest,
   JoinTokenCreated,
   JoinTokenInput,
@@ -34,6 +35,12 @@ export const setServerEdge = (id: string, form: FormData): Promise<void> => {
   return put(`/api/servers/${id}/edge`, {
     edge: form.get("edge") === "1"
   } satisfies EdgeRequest);
+};
+
+export const setServerBuilds = (id: string, form: FormData): Promise<void> => {
+  return put(`/api/servers/${id}/builds`, {
+    build_concurrency: Number(form.get("build_concurrency"))
+  } satisfies BuildsRequest);
 };
 
 // No control role: that server is set up with install.sh, never from here.

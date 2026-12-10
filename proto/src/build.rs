@@ -44,6 +44,12 @@ pub const MAX_PRUNE_BATCH: usize = 100;
 pub const MAX_PRUNE_REPOSITORIES: usize = 10_000;
 pub const MAX_PRUNE_BYTES: usize = 1 << 20;
 
+/// The builds the builder is still running: any other it holds is let go.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ClaimRequest {
+    pub running: Vec<Uuid>,
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildJob {
     pub id: Uuid,

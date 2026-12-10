@@ -30,6 +30,12 @@ truncated: boolean, deployment: Deployment,
  */
 log_days: number, };
 
+export type BuildsRequest = { 
+/**
+ * 1 or more.
+ */
+build_concurrency: number, };
+
 export type ClickHouseHealth = { ready: boolean, version: string, event_days: number, metrics_days: number, tables: Array<ClickHouseTable>, };
 
 export type ClickHouseTable = { table: string, rows: number, bytes: number, };
@@ -708,6 +714,10 @@ live_node: boolean,
  */
 edge: boolean, 
 /**
+ * How many builds it runs at once, when a builder.
+ */
+build_concurrency: number, 
+/**
  * Its region label, or `global`; a tunnel serves each region.
  */
 region: string, };
@@ -739,6 +749,10 @@ live_node: boolean,
  * Takes public traffic: runs its region's tunnel connector and gets the public routes.
  */
 edge: boolean, 
+/**
+ * How many builds it runs at once, when a builder.
+ */
+build_concurrency: number, 
 /**
  * Its region label, or `global`; a tunnel serves each region.
  */

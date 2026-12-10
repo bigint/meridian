@@ -51,6 +51,7 @@ import { Route as ShellProjectsIdTabsMetricsRouteImport } from './routes/_shell/
 import { Route as ShellProjectsIdTabsObservabilityRouteImport } from './routes/_shell/projects/$id/_tabs/observability'
 import { Route as ShellProjectsIdTabsSettingsRouteRouteImport } from './routes/_shell/projects/$id/_tabs/settings/route'
 import { Route as ShellServersIdSettingsIndexRouteImport } from './routes/_shell/servers/$id/settings/index'
+import { Route as ShellServersIdSettingsBuildsRouteImport } from './routes/_shell/servers/$id/settings/builds'
 import { Route as ShellServersIdSettingsDangerRouteImport } from './routes/_shell/servers/$id/settings/danger'
 import { Route as ShellServersIdSettingsEdgeRouteImport } from './routes/_shell/servers/$id/settings/edge'
 import { Route as ShellServersIdSettingsInfoRouteImport } from './routes/_shell/servers/$id/settings/info'
@@ -283,6 +284,12 @@ const ShellServersIdSettingsIndexRoute =
     path: '/',
     getParentRoute: () => ShellServersIdSettingsRouteRoute,
   } as any)
+const ShellServersIdSettingsBuildsRoute =
+  ShellServersIdSettingsBuildsRouteImport.update({
+    id: '/builds',
+    path: '/builds',
+    getParentRoute: () => ShellServersIdSettingsRouteRoute,
+  } as any)
 const ShellServersIdSettingsDangerRoute =
   ShellServersIdSettingsDangerRouteImport.update({
     id: '/danger',
@@ -407,6 +414,7 @@ export interface FileRoutesByFullPath {
   '/projects/$id/settings': typeof ShellProjectsIdTabsSettingsRouteRouteWithChildren
   '/projects/$id/metrics': typeof ShellProjectsIdTabsMetricsRoute
   '/projects/$id/observability': typeof ShellProjectsIdTabsObservabilityRoute
+  '/servers/$id/settings/builds': typeof ShellServersIdSettingsBuildsRoute
   '/servers/$id/settings/danger': typeof ShellServersIdSettingsDangerRoute
   '/servers/$id/settings/edge': typeof ShellServersIdSettingsEdgeRoute
   '/servers/$id/settings/info': typeof ShellServersIdSettingsInfoRoute
@@ -456,6 +464,7 @@ export interface FileRoutesByTo {
   '/services/$id': typeof ShellServicesIdIndexRoute
   '/projects/$id/metrics': typeof ShellProjectsIdTabsMetricsRoute
   '/projects/$id/observability': typeof ShellProjectsIdTabsObservabilityRoute
+  '/servers/$id/settings/builds': typeof ShellServersIdSettingsBuildsRoute
   '/servers/$id/settings/danger': typeof ShellServersIdSettingsDangerRoute
   '/servers/$id/settings/edge': typeof ShellServersIdSettingsEdgeRoute
   '/servers/$id/settings/info': typeof ShellServersIdSettingsInfoRoute
@@ -515,6 +524,7 @@ export interface FileRoutesById {
   '/_shell/projects/$id/_tabs/settings': typeof ShellProjectsIdTabsSettingsRouteRouteWithChildren
   '/_shell/projects/$id/_tabs/metrics': typeof ShellProjectsIdTabsMetricsRoute
   '/_shell/projects/$id/_tabs/observability': typeof ShellProjectsIdTabsObservabilityRoute
+  '/_shell/servers/$id/settings/builds': typeof ShellServersIdSettingsBuildsRoute
   '/_shell/servers/$id/settings/danger': typeof ShellServersIdSettingsDangerRoute
   '/_shell/servers/$id/settings/edge': typeof ShellServersIdSettingsEdgeRoute
   '/_shell/servers/$id/settings/info': typeof ShellServersIdSettingsInfoRoute
@@ -573,6 +583,7 @@ export interface FileRouteTypes {
     | '/projects/$id/settings'
     | '/projects/$id/metrics'
     | '/projects/$id/observability'
+    | '/servers/$id/settings/builds'
     | '/servers/$id/settings/danger'
     | '/servers/$id/settings/edge'
     | '/servers/$id/settings/info'
@@ -622,6 +633,7 @@ export interface FileRouteTypes {
     | '/services/$id'
     | '/projects/$id/metrics'
     | '/projects/$id/observability'
+    | '/servers/$id/settings/builds'
     | '/servers/$id/settings/danger'
     | '/servers/$id/settings/edge'
     | '/servers/$id/settings/info'
@@ -680,6 +692,7 @@ export interface FileRouteTypes {
     | '/_shell/projects/$id/_tabs/settings'
     | '/_shell/projects/$id/_tabs/metrics'
     | '/_shell/projects/$id/_tabs/observability'
+    | '/_shell/servers/$id/settings/builds'
     | '/_shell/servers/$id/settings/danger'
     | '/_shell/servers/$id/settings/edge'
     | '/_shell/servers/$id/settings/info'
@@ -999,6 +1012,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellServersIdSettingsIndexRouteImport
       parentRoute: typeof ShellServersIdSettingsRouteRoute
     }
+    '/_shell/servers/$id/settings/builds': {
+      id: '/_shell/servers/$id/settings/builds'
+      path: '/builds'
+      fullPath: '/servers/$id/settings/builds'
+      preLoaderRoute: typeof ShellServersIdSettingsBuildsRouteImport
+      parentRoute: typeof ShellServersIdSettingsRouteRoute
+    }
     '/_shell/servers/$id/settings/danger': {
       id: '/_shell/servers/$id/settings/danger'
       path: '/danger'
@@ -1138,6 +1158,7 @@ const ShellSettingsRouteRouteWithChildren =
   ShellSettingsRouteRoute._addFileChildren(ShellSettingsRouteRouteChildren)
 
 interface ShellServersIdSettingsRouteRouteChildren {
+  ShellServersIdSettingsBuildsRoute: typeof ShellServersIdSettingsBuildsRoute
   ShellServersIdSettingsDangerRoute: typeof ShellServersIdSettingsDangerRoute
   ShellServersIdSettingsEdgeRoute: typeof ShellServersIdSettingsEdgeRoute
   ShellServersIdSettingsInfoRoute: typeof ShellServersIdSettingsInfoRoute
@@ -1147,6 +1168,7 @@ interface ShellServersIdSettingsRouteRouteChildren {
 
 const ShellServersIdSettingsRouteRouteChildren: ShellServersIdSettingsRouteRouteChildren =
   {
+    ShellServersIdSettingsBuildsRoute: ShellServersIdSettingsBuildsRoute,
     ShellServersIdSettingsDangerRoute: ShellServersIdSettingsDangerRoute,
     ShellServersIdSettingsEdgeRoute: ShellServersIdSettingsEdgeRoute,
     ShellServersIdSettingsInfoRoute: ShellServersIdSettingsInfoRoute,

@@ -78,7 +78,7 @@ pub(super) async fn pruned(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-async fn read_json<T: DeserializeOwned>(body: Body) -> Result<T, Response> {
+pub(super) async fn read_json<T: DeserializeOwned>(body: Body) -> Result<T, Response> {
     let unreadable = || refuse(StatusCode::BAD_REQUEST, "The request couldn't be read.");
     let body = read_capped(body, MAX_PRUNE_BYTES)
         .await

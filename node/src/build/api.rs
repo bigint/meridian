@@ -3,8 +3,8 @@ use uuid::Uuid;
 
 use bytes::Bytes;
 use meridian_proto::build::{
-    self, BuildJob, BuildResult, CLAIM_PATH, PRUNE_PATH, PRUNED_PATH, PruneList, PruneRequest,
-    Pruned,
+    self, BuildJob, BuildResult, CLAIM_PATH, ClaimRequest, PRUNE_PATH, PRUNED_PATH, PruneList,
+    PruneRequest, Pruned,
 };
 use meridian_proto::runtime::report;
 use reqwest::{Method, Response, StatusCode, header};
@@ -39,6 +39,8 @@ pub enum ApiError {
     Decode(#[source] serde_json::Error),
     #[error("POST {CLAIM_PATH}: a job without an id or image")]
     Incomplete,
+    #[error("encoding a claim")]
+    EncodeClaim(#[source] serde_json::Error),
     #[error("encoding the build's result")]
     Encode(#[source] serde_json::Error),
     #[error("POST {PRUNE_PATH}: decoding the answer")]
@@ -72,8 +74,20 @@ impl Api {
         Self { meridian }
     }
 
-    pub(super) async fn claim(&self) -> Result<Option<BuildJob>, ApiError> {
-        let (status, body) = self.call(Method::POST, CLAIM_PATH, None, None).await?;
+    /// `running` names the builds it is still running: any other it holds is let go.
+    pub(super) async fn claim(&self, running: &[Uuid]) -> Result<Option<BuildJob>, ApiError> {
+        let request = ClaimRequest {
+            running: running.to_vec(),
+        };
+        let body = Bytes::from(serde_json::to_vec(&request).map_err(ApiError::EncodeClaim)?);
+        let (status, body) = self
+            .call(
+                Method::POST,
+                CLAIM_PATH,
+                Some(body),
+                Some("application/json"),
+            )
+            .await?;
         match status {
             StatusCode::NO_CONTENT => Ok(None),
             StatusCode::OK => {

@@ -10,6 +10,9 @@ const Layout = () => {
   const sections: SettingsSection[] = [
     ["info", "Info", "info"],
     ["location", "Location", "pin"],
+    ...(server.roles.includes("builder")
+      ? [["builds", "Builds", "build"] satisfies SettingsSection]
+      : []),
     ...(server.roles.includes("node")
       ? [["edge", "Edge", "traffic"] satisfies SettingsSection]
       : []),

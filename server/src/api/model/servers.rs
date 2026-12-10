@@ -38,6 +38,8 @@ pub struct ServerSummary {
     pub live_node: bool,
     /// Takes public traffic: runs its region's tunnel connector and gets the public routes.
     pub edge: bool,
+    /// How many builds it runs at once, when a builder.
+    pub build_concurrency: i32,
     /// Its region label, or `global`; a tunnel serves each region.
     pub region: String,
 }
@@ -126,6 +128,12 @@ pub struct LogShipping {
 #[derive(Debug, Clone, Deserialize, TS)]
 pub struct EdgeRequest {
     pub edge: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+pub struct BuildsRequest {
+    /// 1 or more.
+    pub build_concurrency: i32,
 }
 
 /// Both keys are required, so a missing key is a 422; null takes the server off the map.

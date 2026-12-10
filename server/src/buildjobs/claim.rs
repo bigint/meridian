@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 
 use axum::Json;
+use axum::body::Body;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use meridian_proto::build::{BuildJob, COMMIT_SHA_ARG, DEPLOYMENT_ID_ARG};
+use meridian_proto::build::{BuildJob, COMMIT_SHA_ARG, ClaimRequest, DEPLOYMENT_ID_ARG};
 use uuid::Uuid;
 
+use super::prune::read_json;
 use super::{Builder, image_ref, sweep};
 use crate::api::{ApiError, AppState};
 use crate::deployments::{Deployment, Status};
@@ -16,19 +18,31 @@ use crate::store::Store;
 use crate::vault::Vault;
 use crate::{deployments, service, store};
 
-/// Lets go of this builder's earlier claims first, so one whose answer it never got goes out again at once.
-/// An idle builder asks every few seconds; with nothing queued and nothing held, that writes nothing.
+/// Lets go of the builds this builder holds but no longer runs, so one whose answer it never got goes out again at once.
+/// A builder asks every few seconds; with nothing for it to take and nothing to let go, that writes nothing.
 pub(super) async fn claim(
     State(state): State<AppState>,
     builder: Builder,
+    body: Body,
 ) -> Result<Response, ApiError> {
-    if !work_for(&state.store, builder.server.id).await? {
+    let req: ClaimRequest = match read_json(body).await {
+        Ok(req) => req,
+        Err(refused) => return Ok(refused),
+    };
+    let limit = builder.server.build_concurrency;
+    if !work_for(&state.store, builder.server.id, limit, &req.running).await? {
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
     let now = store::now();
     let mut tx = state.store.write().await?;
-    let let_go = sweep::let_go(&mut tx, builder.server.id, now).await?;
-    let Some(d) = deployments::oldest_queued(&mut *tx).await? else {
+    let let_go = sweep::let_go(&mut tx, builder.server.id, &req.running, now).await?;
+    let full = held(&mut tx, builder.server.id).await? >= i64::from(limit);
+    let next = if full {
+        None
+    } else {
+        deployments::oldest_queued(&mut *tx).await?
+    };
+    let Some(d) = next else {
         tx.commit().await?;
         if let_go {
             // The feed tells the pages: deployments are in it.
@@ -87,13 +101,33 @@ pub(super) async fn claim(
     Ok(Json(job).into_response())
 }
 
-async fn work_for(store: &Store, builder: Uuid) -> Result<bool, sqlx::Error> {
+/// A build is queued and the builder has room for it, or it holds one it no longer runs.
+async fn work_for(
+    store: &Store,
+    builder: Uuid,
+    limit: i32,
+    running: &[Uuid],
+) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM deployments WHERE status = 'queued')
-             OR EXISTS (SELECT 1 FROM deployments WHERE status = 'building' AND builder_id = $1)",
+        "SELECT (EXISTS (SELECT 1 FROM deployments WHERE status = 'queued')
+                 AND (SELECT count(*) FROM deployments
+                      WHERE status = 'building' AND builder_id = $1) < $2)
+             OR EXISTS (SELECT 1 FROM deployments
+                        WHERE status = 'building' AND builder_id = $1 AND NOT (id = ANY($3)))",
     )
     .bind(builder)
+    .bind(i64::from(limit))
+    .bind(running)
     .fetch_one(store.read())
+    .await
+}
+
+async fn held(conn: &mut sqlx::PgConnection, builder: Uuid) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM deployments WHERE status = 'building' AND builder_id = $1",
+    )
+    .bind(builder)
+    .fetch_one(conn)
     .await
 }
 

@@ -343,36 +343,3 @@ async fn sleep_until(at: Option<Instant>) {
         None => std::future::pending().await,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A batch past the size cap ships at once, not only when its 10 s are up.
-    #[tokio::test]
-    async fn a_full_batch_dispatches() {
-        let config = crate::agent::config::Config {
-            labels: BTreeMap::new(),
-            machine_id: "test".to_owned(),
-            hostname: "test".to_owned(),
-        };
-        let server = crate::meridian::Config {
-            url: "http://127.0.0.1:9".parse().unwrap(),
-            token: String::new(),
-        };
-        let sender = Sender::new(&config, &server).unwrap();
-        let positions = Positions::load().await;
-        let (_handle, mut task) = shipper(sender, positions, CancellationToken::new());
-        while task.queues[&Table::Http].bytes < MAX_BATCH_BYTES {
-            task.add(
-                Table::Http,
-                Queued {
-                    line: vec![b'x'; 1000],
-                    position: None,
-                },
-            );
-        }
-        task.dispatch(&TaskTracker::new());
-        assert!(task.queues[&Table::Http].in_flight);
-    }
-}

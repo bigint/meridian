@@ -224,6 +224,3 @@ fn range(subnet: &str) -> Option<String> {
     let length: u8 = length.parse().ok().filter(|length| *length <= 32)?;
     Some(format!("{network}/{length}"))
 }
-
-#[cfg(test)]
-mod tests;

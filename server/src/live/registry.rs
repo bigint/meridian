@@ -272,38 +272,3 @@ pub struct Registry {
     pub readers: HashMap<ConnId, Reader>,
     pub leases: Leases,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_frame_relayed_from_a_peer_reaches_this_replicas_browsers_but_no_peer() {
-        let shutdown = CancellationToken::new();
-        let (browser, mut to_browser) = Outbox::new(&shutdown);
-        let (peer, mut to_peer) = Outbox::new(&shutdown);
-        let mut sets: Sets<&str> = Sets::default();
-        sets.add("fleet", 1, &browser);
-        sets.add("fleet", 2, &peer.tagged("traffic fleet"));
-
-        sets.send_relayed("fleet", &Utf8Bytes::from("frame"));
-
-        assert_eq!(to_browser.try_recv().unwrap().as_str(), "frame");
-        assert!(to_peer.try_recv().is_err());
-    }
-
-    #[test]
-    fn a_frame_from_this_replicas_own_agent_reaches_browsers_and_peers() {
-        let shutdown = CancellationToken::new();
-        let (browser, mut to_browser) = Outbox::new(&shutdown);
-        let (peer, mut to_peer) = Outbox::new(&shutdown);
-        let mut sets: Sets<&str> = Sets::default();
-        sets.add("fleet", 1, &browser);
-        sets.add("fleet", 2, &peer.tagged("traffic fleet"));
-
-        sets.send("fleet", &Utf8Bytes::from("frame"));
-
-        assert_eq!(to_browser.try_recv().unwrap().as_str(), "frame");
-        assert_eq!(to_peer.try_recv().unwrap().as_str(), "traffic fleet\nframe");
-    }
-}

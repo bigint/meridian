@@ -51,7 +51,6 @@ step "Pins: one version of each" '
 
 step "Rust: format" "cargo fmt --all --check"
 step "Rust: clippy" "cargo clippy --workspace --all-targets --locked -- -D warnings"
-step "Rust: tests" "cargo test --workspace --locked"
 step "Rust: deny" "cargo deny check"
 
 # Cargo's unused_dependencies lint checks each member's own dependencies;

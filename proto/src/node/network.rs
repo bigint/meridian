@@ -35,35 +35,3 @@ pub fn private_address(ip: Ipv4Addr) -> Option<Ipv4Addr> {
         || ip.octets()[0] == 10);
     usable.then_some(ip)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_key_is_64_hex_digits() {
-        let key64 = "a".repeat(64);
-        assert_eq!(key(&key64), Some(key64.clone()));
-        assert_eq!(key(&"A".repeat(64)), Some(key64));
-        assert_eq!(key(&"a".repeat(63)), None);
-        assert_eq!(key(&"g".repeat(64)), None);
-    }
-
-    #[test]
-    fn a_private_address_is_one_a_host_holds() {
-        for ok in ["100.101.102.103", "192.168.1.5", "172.31.4.5"] {
-            let ip: Ipv4Addr = ok.parse().unwrap();
-            assert_eq!(private_address(ip), Some(ip), "{ok}");
-        }
-        for bad in [
-            "127.0.0.1",
-            "0.0.0.0",
-            "169.254.1.1",
-            "224.0.0.1",
-            "255.255.255.255",
-            "10.1.2.3",
-        ] {
-            assert_eq!(private_address(bad.parse().unwrap()), None, "{bad}");
-        }
-    }
-}

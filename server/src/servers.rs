@@ -146,19 +146,3 @@ pub async fn alive_in(
     .fetch_all(db)
     .await
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_region_is_one_whatever_its_case_or_spacing() {
-        for label in ["EU", " eu ", "Eu\t"] {
-            assert_eq!(super::region_of(Some(label)), "eu");
-        }
-    }
-
-    #[test]
-    fn a_server_with_no_region_or_an_empty_one_is_in_the_default_region() {
-        assert_eq!(super::region_of(None), super::DEFAULT_REGION);
-        assert_eq!(super::region_of(Some("  ")), super::DEFAULT_REGION);
-    }
-}

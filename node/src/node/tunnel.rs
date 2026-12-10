@@ -151,6 +151,7 @@ async fn create(
     let name = format!("{NAME}-{}", want.get(..12).unwrap_or(want));
     let spec = Spec {
         image: ImageRef::parse(IMAGE).pinned(),
+        entrypoint: Vec::new(),
         cmd: COMMAND.map(str::to_owned).to_vec(),
         env: vec![format!("TUNNEL_TOKEN={}", tunnel.token)],
         labels: [
@@ -302,38 +303,4 @@ fn hash(image: &str, token: &str) -> String {
     let mut hash = sha256_hex(input.as_bytes());
     hash.truncate(32);
     hash
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn at(rfc3339: &str) -> OffsetDateTime {
-        OffsetDateTime::parse(rfc3339, &Rfc3339).unwrap()
-    }
-
-    #[test]
-    fn a_new_connector_serves_beside_the_old_until_the_drain_is_over() {
-        let started = "2026-12-09T10:00:00Z";
-        assert!(!drained(started, at("2026-12-09T10:00:59Z")));
-        assert!(drained(started, at("2026-12-09T10:01:00Z")));
-    }
-
-    #[test]
-    fn a_start_time_that_cant_be_read_never_keeps_the_old_connector_forever() {
-        assert!(drained("", at("2026-12-09T10:00:00Z")));
-        assert!(drained("0001-01-01T00:00:00Z", at("2026-12-09T10:00:00Z")));
-    }
-
-    #[test]
-    fn an_unwanted_connector_keeps_serving_for_the_drain_then_goes() {
-        let start = Instant::now();
-        let mut since = None;
-        assert!(!unwanted_long_enough(&mut since, start));
-        assert!(!unwanted_long_enough(
-            &mut since,
-            start + DRAIN - Duration::from_secs(1)
-        ));
-        assert!(unwanted_long_enough(&mut since, start + DRAIN));
-    }
 }

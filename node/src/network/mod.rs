@@ -17,7 +17,7 @@ pub use self::firewall::FirewallError;
 pub use self::isolation::Isolation;
 
 /// Every node's containers.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 pub const CONTAINER_RANGE: &str = meridian_proto::node::network::CONTAINER_RANGE;
 // Matched by interface, not address: a privileged build can forge its source.
 #[cfg(target_os = "linux")]

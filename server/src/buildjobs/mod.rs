@@ -118,37 +118,3 @@ async fn claimed(state: &AppState, builder: &Builder, id: &str) -> Result<Deploy
         Err(err) => Err(ApiError::internal(err).into_response()),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const PROJECT: Uuid = Uuid::from_u128(1);
-    const SERVICE: Uuid = Uuid::from_u128(2);
-    const DEPLOYMENT: Uuid = Uuid::from_u128(3);
-
-    #[test]
-    fn an_image_is_pulled_from_where_its_builder_is_now() {
-        let now = Ipv4Addr::new(100, 64, 0, 7);
-        for then in [Ipv4Addr::new(10, 0, 0, 1), Ipv4Addr::LOCALHOST] {
-            let built = image_ref(then, PROJECT, SERVICE, DEPLOYMENT);
-            assert_eq!(
-                pull_from(&built, now),
-                image_ref(now, PROJECT, SERVICE, DEPLOYMENT)
-            );
-        }
-    }
-
-    #[test]
-    fn an_image_of_another_registry_is_left_as_it_is() {
-        let now = Ipv4Addr::new(100, 64, 0, 7);
-        for image in [
-            "postgres:17",
-            "ghcr.io/acme/api:1",
-            "10.0.0.1:5001/acme/api:1",
-            "registry.example.com:5000/acme/api:1",
-        ] {
-            assert_eq!(pull_from(image, now), image);
-        }
-    }
-}

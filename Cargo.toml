@@ -54,17 +54,17 @@ hmac = "0.13.0"
 http = "1.6.0"
 http-body-util = "0.1.5"
 httpdate = "1.0.3"
-hyper = { version = "1.13.0", features = ["client", "http1", "http2", "server"] }
-hyper-util = { version = "0.1.21", features = ["client-legacy", "http1", "tokio"] }
+hyper = { version = "1.13.1", features = ["client", "http1", "http2", "server"] }
+hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "tokio"] }
 mimalloc = "0.1.52"
 nix = { version = "0.32.0", default-features = false, features = ["signal"] }
-rand = "0.10.4"
+rand = "0.10.5"
 # TLS is rustls on aws-lc-rs, its default provider: ours to install.
 reqwest = { version = "0.13.5", default-features = false, features = ["http2", "json", "rustls-no-provider", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
 rustls-native-certs = "0.8.5"
 rustls-pki-types = { version = "1", features = ["std"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 socket2 = "0.6.5"
@@ -78,7 +78,7 @@ tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "rt-
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
 tokio-util = "0.7.20"
 tower = { version = "0.5.3", features = ["util"] }
-tower-http = { version = "0.6.11", default-features = false, features = ["fs", "compression-br", "compression-gzip"] }
+tower-http = { version = "0.7.1", default-features = false, features = ["fs", "compression-br", "compression-gzip"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["fmt", "json", "env-filter"] }
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings", "serde-json-impl", "uuid-impl"] }

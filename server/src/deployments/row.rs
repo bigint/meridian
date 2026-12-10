@@ -122,12 +122,18 @@ pub async fn coming(
     .await
 }
 
-pub async fn oldest_queued(db: impl PgExecutor<'_>) -> Result<Option<Deployment>, sqlx::Error> {
+/// Not one of `running`: a build put back in the queue while its builder still runs it isn't handed to it twice.
+pub async fn oldest_queued(
+    db: impl PgExecutor<'_>,
+    running: &[Uuid],
+) -> Result<Option<Deployment>, sqlx::Error> {
     sqlx::query_as::<_, Deployment>(concat!(
         "SELECT ",
         columns!(),
-        " FROM deployments WHERE status = 'queued' ORDER BY created_at, id LIMIT 1"
+        " FROM deployments WHERE status = 'queued' AND NOT (id = ANY($1))
+           ORDER BY created_at, id LIMIT 1"
     ))
+    .bind(running)
     .fetch_optional(db)
     .await
 }

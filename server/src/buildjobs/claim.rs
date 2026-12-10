@@ -40,7 +40,7 @@ pub(super) async fn claim(
     let next = if full {
         None
     } else {
-        deployments::oldest_queued(&mut *tx).await?
+        deployments::oldest_queued(&mut *tx, &req.running).await?
     };
     let Some(d) = next else {
         tx.commit().await?;
@@ -109,7 +109,7 @@ async fn work_for(
     running: &[Uuid],
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar::<_, bool>(
-        "SELECT (EXISTS (SELECT 1 FROM deployments WHERE status = 'queued')
+        "SELECT (EXISTS (SELECT 1 FROM deployments WHERE status = 'queued' AND NOT (id = ANY($3)))
                  AND (SELECT count(*) FROM deployments
                       WHERE status = 'building' AND builder_id = $1) < $2)
              OR EXISTS (SELECT 1 FROM deployments

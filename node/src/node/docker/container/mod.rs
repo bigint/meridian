@@ -146,6 +146,8 @@ impl Restart {
 #[derive(Debug)]
 pub struct Spec {
     pub image: String,
+    /// Replaces the image's own when set.
+    pub entrypoint: Vec<String>,
     pub cmd: Vec<String>,
     pub env: Vec<String>,
     pub labels: HashMap<String, String>,

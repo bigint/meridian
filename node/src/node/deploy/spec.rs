@@ -92,7 +92,11 @@ impl<'a> Target<'a> {
         ]);
         let spec = Spec {
             image: self.reference.clone(),
-            cmd: unit.command.clone(),
+            // A start command replaces the image's entrypoint as well as its
+            // command: an entrypoint such as Railpack's `bash -c` would run
+            // only the first word of it.
+            entrypoint: unit.command.clone(),
+            cmd: Vec::new(),
             // A BTreeMap keeps the variables sorted.
             env: unit
                 .env
@@ -130,6 +134,9 @@ fn spec_hash(spec: &Spec, unit: &Unit) -> String {
     #[derive(Serialize)]
     struct Identity<'a> {
         image: &'a str,
+        // Left out when empty, so a unit without a start command keeps its hash.
+        #[serde(skip_serializing_if = "<[String]>::is_empty")]
+        entrypoint: &'a [String],
         cmd: &'a [String],
         env: &'a [String],
         binds: &'a [String],
@@ -146,6 +153,7 @@ fn spec_hash(spec: &Spec, unit: &Unit) -> String {
     }
     let identity = Identity {
         image: &spec.image,
+        entrypoint: &spec.entrypoint,
         cmd: &spec.cmd,
         env: &spec.env,
         binds: &spec.binds,

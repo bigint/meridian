@@ -99,6 +99,7 @@ pub struct Unit {
     pub service: Uuid,
     pub deployment: Uuid,
     pub image: String,
+    /// The start command, run in place of the image's entrypoint and command.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub command: Vec<String>,
     pub env: BTreeMap<String, String>,

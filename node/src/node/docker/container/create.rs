@@ -27,6 +27,7 @@ impl Engine {
             });
         let body = ContainerCreateBody {
             image: Some(spec.image),
+            entrypoint: (!spec.entrypoint.is_empty()).then_some(spec.entrypoint),
             cmd: (!spec.cmd.is_empty()).then_some(spec.cmd),
             env: Some(spec.env),
             labels: Some(spec.labels),

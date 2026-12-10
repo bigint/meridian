@@ -104,6 +104,7 @@ async fn create(
 fn spec(image: &str, instance: &str) -> Spec {
     Spec {
         image: image.to_owned(),
+        entrypoint: Vec::new(),
         cmd: CMD.map(str::to_owned).to_vec(),
         env: vec![format!("{INSTANCE_ENV}={instance}")],
         labels: HashMap::from([(HASH_LABEL.to_owned(), made())]),

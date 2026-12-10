@@ -13,6 +13,7 @@ impl Proxy<'_> {
     pub(super) fn spec(image: &str, holder: &str, instance: &str) -> Spec {
         Spec {
             image: image.to_owned(),
+            entrypoint: Vec::new(),
             cmd: Vec::new(),
             env: vec![format!("{INSTANCE_ENV}={instance}")],
             labels: HashMap::from([(PROXY_LABEL.to_owned(), made())]),
@@ -33,6 +34,7 @@ impl Proxy<'_> {
     pub(super) fn holder_spec(image: &str, address: Option<Ipv4Addr>) -> Spec {
         let spec = Spec {
             image: image.to_owned(),
+            entrypoint: Vec::new(),
             cmd: vec!["hold".to_owned()],
             env: Vec::new(),
             labels: HashMap::new(),

@@ -100,11 +100,14 @@ export const LocationCard = ({
                     {region === null && (
                       <option value="">Choose a region</option>
                     )}
-                    {regions.data.map((r) => (
-                      <option key={r.code} value={r.code}>
-                        {r.code} · {r.city}
-                      </option>
-                    ))}
+                    {/* Only regions the fleet has a live server in, and this server's own. */}
+                    {regions.data
+                      .filter((r) => r.live_servers > 0 || r.code === region)
+                      .map((r) => (
+                        <option key={r.code} value={r.code}>
+                          {r.code} · {r.city}
+                        </option>
+                      ))}
                   </select>
                 ) : (
                   <Spinner />

@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -54,10 +55,12 @@ pub struct Running {
 }
 
 // Make-before-break: a stopping cloudflared leaves the edge at once. `unwanted` is when the node
-// was first told to run no connector, kept by the caller across passes.
+// was first told to run no connector, kept by the caller across passes. `dns` is the node's
+// private DNS: the firewall keeps containers off a private resolver Docker would hand them.
 pub async fn apply(
     engine: &Engine,
     tunnel: Option<&Tunnel>,
+    dns: Option<Ipv4Addr>,
     unwanted: &mut Option<Instant>,
     shutdown: &CancellationToken,
 ) -> Result<(), TunnelError> {
@@ -85,7 +88,7 @@ pub async fn apply(
         return Err(TunnelError::InTheWay);
     }
 
-    let want = hash(IMAGE, &tunnel.token);
+    let want = hash(IMAGE, &tunnel.token, dns);
     let (current, stale): (Vec<Summary>, Vec<Summary>) = ours
         .into_iter()
         .partition(|container| container.labels.get(HASH_LABEL) == Some(&want));
@@ -100,7 +103,7 @@ pub async fn apply(
         Some(container) => (container.id.clone(), 0),
         None => {
             let since = now();
-            (create(engine, tunnel, &want, shutdown).await?, since)
+            (create(engine, tunnel, dns, &want, shutdown).await?, since)
         }
     };
     if stale.is_empty() {
@@ -134,6 +137,7 @@ pub async fn ours(engine: &Engine) -> Result<Vec<Summary>, DockerError> {
 async fn create(
     engine: &Engine,
     tunnel: &Tunnel,
+    dns: Option<Ipv4Addr>,
     want: &str,
     shutdown: &CancellationToken,
 ) -> Result<String, DockerError> {
@@ -153,7 +157,7 @@ async fn create(
         network: NETWORK.to_owned(),
         address: None,
         aliases: vec![NAME.to_owned()],
-        dns: Vec::new(),
+        dns: dns.into_iter().map(IpAddr::V4).collect(),
         restart: Restart::Always,
         cap_drop: Vec::new(),
         stop_timeout: Some(STOP_TIMEOUT),
@@ -284,9 +288,9 @@ fn unwanted_long_enough(since: &mut Option<Instant>, now: Instant) -> bool {
 }
 
 // Hashed so the token never lands in a label.
-fn hash(image: &str, token: &str) -> String {
+fn hash(image: &str, token: &str, dns: Option<Ipv4Addr>) -> String {
     let input = format!(
-        "{image}\0{}\0{}\0{token}",
+        "{image}\0{}\0{}\0{token}\0{dns:?}",
         COMMAND.join(" "),
         STOP_TIMEOUT.as_secs()
     );

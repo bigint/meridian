@@ -149,6 +149,7 @@ impl Node {
         let applied = tunnel::apply(
             &self.engine,
             desired.tunnel.as_ref(),
+            self.gateway,
             &mut self.tunnel_unwanted,
             &self.shutdown,
         )

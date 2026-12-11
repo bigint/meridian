@@ -10,7 +10,7 @@ use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
 use super::isolation::{FORWARD, Isolation, KEEP, SERVERS};
-use super::{BUILD_BRIDGE, CONTAINER_RANGE};
+use super::{BUILD_BRIDGE, CONTAINER_RANGE, NETWORK, PRIVATE_RANGES};
 
 // Docker drops forwarded traffic between a bridge and another interface; `DOCKER-USER` runs first.
 const FORWARD_FROM: &str = "DOCKER-USER";
@@ -56,13 +56,7 @@ fn chains(dns_bridge: Option<&str>, private: Option<&str>) -> [Chain; 2] {
         ]));
     }
     // Builds run untrusted repo code: keep them off every private, CGNAT and link-local address.
-    for range in [
-        "10.0.0.0/8",
-        "172.16.0.0/12",
-        "192.168.0.0/16",
-        "100.64.0.0/10",
-        "169.254.0.0/16",
-    ] {
+    for range in PRIVATE_RANGES {
         raw.push(rule(&["-d", range, "-i", BUILD_BRIDGE, "-j", "DROP"]));
     }
     // ufw drops unasked host traffic; match by bridge, not source, which can be forged.
@@ -84,6 +78,18 @@ fn chains(dns_bridge: Option<&str>, private: Option<&str>) -> [Chain; 2] {
             ]));
         }
     }
+    // Apps reach the server for DNS alone; replies to what the server opened still come back.
+    input.push(rule(&[
+        "-i",
+        NETWORK,
+        "-m",
+        "conntrack",
+        "!",
+        "--ctstate",
+        "RELATED,ESTABLISHED",
+        "-j",
+        "DROP",
+    ]));
     [
         Chain {
             table: "raw",

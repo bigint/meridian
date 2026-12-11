@@ -13,7 +13,7 @@ use meridian_proto::proxy::client::{ControlClient, ControlError};
 use super::state::Offline;
 use crate::docker::{DockerError, Engine, Swap, last_host};
 
-pub const NETWORK: &str = "meridian";
+pub use crate::network::NETWORK;
 pub const HOLDER_NAME: &str = "meridian-proxy-net";
 const HOLDER_LABEL: &str = "meridian.proxy.holder";
 const HOLDER_STOP_TIMEOUT: Duration = Duration::from_secs(5);

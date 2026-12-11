@@ -22,6 +22,17 @@ pub const CONTAINER_RANGE: &str = meridian_proto::node::network::CONTAINER_RANGE
 // Matched by interface, not address: a privileged build can forge its source.
 #[cfg(target_os = "linux")]
 pub const BUILD_BRIDGE: &str = "meridian-build";
+/// The Docker network apps, the proxy and the tunnel join; its bridge has the same name.
+pub const NETWORK: &str = "meridian";
+/// Every private, CGNAT and link-local address: the LAN, the private network, cloud metadata.
+#[cfg(target_os = "linux")]
+pub const PRIVATE_RANGES: [&str; 5] = [
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+    "169.254.0.0/16",
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum NetworkError {

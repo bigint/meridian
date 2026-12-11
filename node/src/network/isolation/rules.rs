@@ -7,7 +7,7 @@ use meridian_proto::node::REGISTRY_PORT;
 use uuid::Uuid;
 
 use super::Isolation;
-use crate::network::CONTAINER_RANGE;
+use crate::network::{CONTAINER_RANGE, NETWORK, PRIVATE_RANGES};
 
 pub(in crate::network) const FORWARD: &str = "MERIDIAN-FORWARD";
 const PROJECTS: &str = "MERIDIAN-PROJECTS";
@@ -90,10 +90,17 @@ impl Isolation {
             lines.push(format!("-A {FORWARD} -d {all} -i {private} -j DROP"));
         }
         lines.push(format!("-A {FORWARD} -s {all} -d {all} -j {PROJECTS}"));
-        // Only traffic among containers: other private addresses are Docker's to decide.
         let subnet = self.subnet.as_deref().and_then(range);
         for subnet in subnet.iter().chain(others) {
             lines.push(format!("-A {FORWARD} -s {all} -d {subnet} -j DROP"));
+        }
+        // Past its project and the proxy, an app opens nothing private: not the LAN, the private
+        // network or cloud metadata. Replies to who reached it still go. By bridge, not source,
+        // which can be forged.
+        for range in PRIVATE_RANGES {
+            lines.push(format!(
+                "-A {FORWARD} -i {NETWORK} -d {range} -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP"
+            ));
         }
 
         for (name, (here, everyone)) in &projects {

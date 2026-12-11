@@ -26,6 +26,8 @@ pub struct Names {
     pub public_domain: String,
     pub private_domain: String,
     pub node: String,
+    pub region: String,
+    pub replica: Uuid,
     pub commit: String,
 }
 
@@ -43,6 +45,10 @@ pub fn env(
         names.private_domain.clone(),
     );
     env.insert("MERIDIAN_NODE_NAME".to_owned(), names.node.clone());
+    env.insert("MERIDIAN_REPLICA_ID".to_owned(), names.replica.to_string());
+    if !names.region.is_empty() {
+        env.insert("MERIDIAN_REGION".to_owned(), names.region.clone());
+    }
     if !names.commit.is_empty() {
         env.insert("MERIDIAN_GIT_COMMIT_SHA".to_owned(), names.commit.clone());
     }

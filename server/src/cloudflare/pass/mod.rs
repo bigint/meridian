@@ -79,8 +79,9 @@ impl<'a> Pass<'a> {
             }
         };
         let kept = rows::tunnel(self.store.read()).await?;
+        let edges = self.edges();
         // No tunnel is made before there is an edge to run its connector.
-        if kept.is_none() && self.edges() == 0 {
+        if kept.is_none() && edges == 0 {
             return Ok(());
         }
         let Some((target, connected)) = self.tunnel(kept).await? else {

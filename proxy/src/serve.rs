@@ -16,7 +16,7 @@ use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use socket2::{Domain, SockRef, Socket, TcpKeepalive, Type};
 use tokio::net::{TcpListener, TcpStream, UnixListener};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinError, JoinHandle};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -55,8 +55,11 @@ pub enum ServeError {
     Bind { addr: SocketAddr, source: io::Error },
     #[error("control socket {}", path.display())]
     Socket { path: PathBuf, source: io::Error },
+    #[error("the control socket stopped serving")]
+    ControlStopped,
 }
 
+/// If the control server stops first, it shuts down the same way and fails, so it is restarted.
 pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), ServeError> {
     let loaded = load().await?;
 
@@ -67,11 +70,11 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
     let (control, socket) = bind_socket(Path::new(SOCKET)).await?;
 
     let client = upstream_client();
-    let listening = Listening::new(shutdown.clone());
+    let listening = Listening::new(shutdown.child_token());
     let (tunnel_proxy, peer_proxy) = loaded.proxies(client, log);
 
     let control_state = loaded.control_state();
-    let control = tokio::spawn(
+    let mut control = tokio::spawn(
         axum::serve(control, router(control_state))
             .with_graceful_shutdown(shutdown.clone().cancelled_owned())
             .into_future(),
@@ -85,12 +88,26 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
         "meridian-proxy started",
     );
 
-    // Until shutdown; connections then finish what's in flight.
-    listening
-        .serve((tunnel, tunnel_proxy), (peer, peer_proxy))
-        .await;
-    close(listening.conns, control).await;
+    // Stop on shutdown or when the control server stops; connections finish what's in flight.
+    let control_ended = {
+        let serving = listening.serve((tunnel, tunnel_proxy), (peer, peer_proxy));
+        tokio::pin!(serving);
+        tokio::select! {
+            () = &mut serving => None,
+            ended = &mut control => {
+                listening.stop.cancel();
+                serving.await;
+                Some(ended)
+            }
+        }
+    };
+    // At shutdown it ends beside the listeners; before, it failed.
+    let control_failed = control_ended.is_some() && !shutdown.is_cancelled();
+    close(listening.conns, control_ended, control).await;
     remove_socket(Path::new(SOCKET), socket).await;
+    if control_failed {
+        return Err(ServeError::ControlStopped);
+    }
     Ok(())
 }
 
@@ -156,11 +173,19 @@ impl Loaded {
     }
 }
 
-async fn close(conns: TaskTracker, control: JoinHandle<io::Result<()>>) {
+async fn close(
+    conns: TaskTracker,
+    ended: Option<Result<io::Result<()>, JoinError>>,
+    control: JoinHandle<io::Result<()>>,
+) {
     conns.close();
     let closed = tokio::time::timeout(SHUTDOWN_GRACE, async {
         conns.wait().await;
-        match control.await {
+        let ended = match ended {
+            Some(ended) => ended,
+            None => control.await,
+        };
+        match ended {
             Ok(Ok(())) => {}
             Ok(Err(err)) => tracing::error!(error = %report(&err), "control socket failed"),
             Err(err) => tracing::error!(error = %report(&err), "control socket stopped"),

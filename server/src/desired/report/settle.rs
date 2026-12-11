@@ -5,14 +5,16 @@ use meridian_proto::node::{UNIT_TIMEOUT, UnitStatus};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::NOT_PLACED;
+use super::{DEPLOY_TIMEOUT, NOT_PLACED, START_TIMEOUT};
 use crate::deployments::{self, Status};
 use crate::desired::{Started, heard_since, key, node_heard};
-use crate::placement::{self, Fleet};
+use crate::placement::{self, Targets};
 use crate::servers::Server;
 use crate::service;
+use crate::store::Presence;
 
 const TIMED_OUT: &str = "Not every node finished it in 30 minutes.";
+const NOT_STARTED: &str = "the server is up but didn't start it within a minute";
 
 #[derive(sqlx::FromRow)]
 struct Reported {
@@ -22,14 +24,18 @@ struct Reported {
     error: Option<String>,
 }
 
+/// `since` is when its nodes could start it, from the sweep; a report settles with none, and
+/// never fails a deployment for the time it took.
 pub(super) async fn settle(
     conn: &mut PgConnection,
-    fleet: &Fleet,
+    targets: &Targets,
+    presence: &Presence,
     id: Uuid,
     now: OffsetDateTime,
     started: Started,
-    overdue: bool,
+    since: Option<OffsetDateTime>,
 ) -> Result<bool, sqlx::Error> {
+    let fleet = &targets.fleet;
     let Some(d) = deployments::get(&mut *conn, id).await? else {
         return Ok(false);
     };
@@ -39,11 +45,11 @@ pub(super) async fn settle(
     let Some(svc) = service::get(&mut *conn, d.service_id).await? else {
         return Ok(false);
     };
-    let targets = fleet.targets(svc.id, d.nodes.as_deref(), d.settings.has_volume());
+    let nodes = fleet.targets(svc.id, d.nodes.as_deref(), d.settings.has_volume());
     let reports = unit_reports(&mut *conn, svc.id, d.id).await?;
     let failed = reports
         .iter()
-        .find(|r| r.status == UnitStatus::Failed && targets.contains(&r.server_id));
+        .find(|r| r.status == UnitStatus::Failed && nodes.contains(&r.server_id));
     if let Some(failed) = failed {
         let node = fleet
             .node(failed.server_id)
@@ -58,8 +64,8 @@ pub(super) async fn settle(
         .filter(|r| r.status == UnitStatus::Succeeded)
         .map(|r| r.server_id)
         .collect();
-    let busy = busy_nodes(&mut *conn, &targets[..], now, started).await?;
-    let counted: Vec<Uuid> = targets
+    let busy = busy_nodes(&mut *conn, &nodes[..], now, started).await?;
+    let counted: Vec<Uuid> = nodes
         .into_iter()
         .filter(|id| {
             fleet
@@ -68,10 +74,23 @@ pub(super) async fn settle(
         })
         .collect();
     if counted.is_empty() || !counted.iter().all(|id| succeeded.contains(id)) {
-        let working = counted
+        let Some(since) = since else {
+            return Ok(false);
+        };
+        let waiting: Vec<Uuid> = counted
             .iter()
-            .any(|id| busy.contains(id) && !succeeded.contains(id));
-        if !overdue || working {
+            .copied()
+            .filter(|id| !succeeded.contains(id))
+            .collect();
+        let idle = waiting.iter().filter(|id| !busy.contains(id));
+        if let Some(node) = stalled(targets, presence, d.id, idle, since, now) {
+            let node = fleet.node(node).map_or("a node", |n| n.name.as_str());
+            let error = format!("On {node}: {NOT_STARTED}");
+            deployments::set_status(&mut *conn, d.id, Status::Failed, Some(&error), now).await?;
+            return Ok(true);
+        }
+        let working = waiting.iter().any(|id| busy.contains(id));
+        if since >= now - DEPLOY_TIMEOUT || working {
             return Ok(false);
         }
         deployments::set_status(&mut *conn, d.id, Status::Failed, Some(TIMED_OUT), now).await?;
@@ -83,6 +102,28 @@ pub(super) async fn settle(
     }
     go_live(conn, &d, now).await?;
     Ok(true)
+}
+
+/// The first of the live servers with nothing in flight that has had [`START_TIMEOUT`] to start
+/// the deployment and said nothing of it: it can't apply anything, and can't say so either.
+/// None while a volume moves: the deployment that moves one reaches its new server only once
+/// the data arrived, and the server sending one gets to its other units after.
+fn stalled<'a>(
+    targets: &Targets,
+    presence: &Presence,
+    deployment: Uuid,
+    mut idle: impl Iterator<Item = &'a Uuid>,
+    since: OffsetDateTime,
+    now: OffsetDateTime,
+) -> Option<Uuid> {
+    if targets.move_of(deployment).is_some() {
+        return None;
+    }
+    idle.find(|id| {
+        let since = presence.back(**id).map_or(since, |back| back.max(since));
+        targets.moving_from(**id).is_empty() && since <= now - START_TIMEOUT
+    })
+    .copied()
 }
 
 async fn unit_reports(

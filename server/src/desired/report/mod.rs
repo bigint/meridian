@@ -15,13 +15,17 @@ use self::settle::settle;
 use self::units::Units;
 use super::{DesiredError, Started, key};
 use crate::cloudflare;
-use crate::placement::{self, Fleet, Targets};
+use crate::placement::{self, Targets};
 use crate::servers::Server;
 use crate::store::{Scope, Store};
 
 pub const SWEEP_EVERY: Duration = Duration::from_secs(15);
 /// Counted from when the image was ready or this process started, whichever is later.
 const DEPLOY_TIMEOUT: Duration = Duration::from_mins(30);
+/// How long a live server with nothing else to apply may take to say it started a deployment;
+/// a healthy one says so within seconds. Counted as [`DEPLOY_TIMEOUT`] is, and from no earlier
+/// than when the server came back from a silence.
+const START_TIMEOUT: Duration = Duration::from_mins(1);
 
 /// Sizes only touch this node's own rows, and no change event: the node's lock, not the fleet's.
 async fn note_volumes(
@@ -127,7 +131,7 @@ pub async fn record(
         }
     }
     for id in settling {
-        moved |= settle(&mut tx, &targets.fleet, id, now, started, false).await?;
+        moved |= settle(&mut tx, &targets, store.presence(), id, now, started, None).await?;
     }
     tx.commit().await?;
     Ok(moved)
@@ -141,24 +145,24 @@ pub async fn sweep(
 ) -> Result<bool, DesiredError> {
     let repinned = placement::repin(store, now, started).await? > 0;
     super::volumes::sweep(store).await;
-    // A build's image is ready at about its builder's last word; others' when made.
-    let deploying = sqlx::query_as::<_, (Uuid, bool)>(
-        "SELECT id, GREATEST(COALESCE(heard_at, started_at, created_at), $1) < $2
+    // A build's image is ready at its builder's last word; others' when made.
+    let deploying = sqlx::query_as::<_, (Uuid, OffsetDateTime)>(
+        "SELECT id, GREATEST(COALESCE(heard_at, started_at, created_at), $1)
          FROM deployments WHERE status = 'deploying' ORDER BY id",
     )
     .bind(started.at)
-    .bind(now - DEPLOY_TIMEOUT)
     .fetch_all(store.read())
     .await?;
     if deploying.is_empty() {
         return Ok(repinned);
     }
     let mut tx = store.write().await?;
-    let mut fleet = Fleet::load(&mut tx).await?;
-    store.presence().overlay_all(&mut fleet.nodes);
+    let mut targets = Targets::load(&mut tx).await?;
+    let presence = store.presence();
+    presence.overlay_all(&mut targets.fleet.nodes);
     let mut moved = repinned;
-    for (id, overdue) in deploying {
-        moved |= settle(&mut tx, &fleet, id, now, started, overdue).await?;
+    for (id, since) in deploying {
+        moved |= settle(&mut tx, &targets, presence, id, now, started, Some(since)).await?;
     }
     tx.commit().await?;
     Ok(moved)

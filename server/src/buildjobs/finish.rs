@@ -157,13 +157,15 @@ async fn land(
     } else {
         sqlx::query(
             // On the nodes an apply gave it, else on its service's current ones.
-            "UPDATE deployments SET status = 'deploying', image = $1,
+            // Heard now: its nodes' wait to start it counts from here.
+            "UPDATE deployments SET status = 'deploying', image = $1, heard_at = $3,
                nodes = COALESCE(nodes, (SELECT array_agg(server_id ORDER BY server_id)
                  FROM service_nodes WHERE service_id = deployments.service_id))
              WHERE id = $2 AND status = 'building'",
         )
         .bind(image)
         .bind(current.id)
+        .bind(now)
         .execute(&mut **tx)
         .await?;
         deployments::cancel_older_deploying(&mut **tx, current.service_id, current.id, now).await?;

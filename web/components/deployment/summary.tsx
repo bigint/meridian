@@ -72,7 +72,9 @@ const stepsOf = (d: Deployment, deployments: Deployment[]): Step[] => {
   const end = endOf(d, deployments);
   const last = lastState(d);
   const steps: Step[] = [];
-  if (d.started_at || !end) {
+  // Nothing to build: the image was already built, so its servers start it as it is made.
+  const built = !d.started_at && (end !== null || d.status === "deploying");
+  if (!built) {
     steps.push({
       name: "Queued",
       took: seconds(d.created_at, d.started_at ?? now),
@@ -89,12 +91,11 @@ const stepsOf = (d: Deployment, deployments: Deployment[]): Step[] => {
       state: last,
       bar: lastBar[last]
     });
-  } else if (end) {
-    // Nothing to build: the image was already built.
+  } else if (built) {
     steps.push({
       name: "Start",
-      took: seconds(d.created_at, end),
-      when: `${clockSeconds(d.created_at)} → ${clockSeconds(end)}`,
+      took: seconds(d.created_at, end ?? now),
+      when: `${clockSeconds(d.created_at)} → ${end ? clockSeconds(end) : "now"}`,
       state: last,
       bar: lastBar[last]
     });

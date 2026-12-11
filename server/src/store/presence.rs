@@ -10,6 +10,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{Store, Tx, WRITE_LOCK};
+use crate::ingest::STALE_AFTER;
 use crate::servers::Server;
 
 /// What is known of a server's liveness.
@@ -47,6 +48,8 @@ struct Entry {
     written: Heard,
     /// As last announced: the agent's and the node's.
     live: (bool, bool),
+    /// When the node spoke again after going quiet, as far as this process saw.
+    back: Option<OffsetDateTime>,
 }
 
 impl Entry {
@@ -81,9 +84,20 @@ impl Presence {
     }
 
     pub fn heard_node(&self, server: Uuid, at: OffsetDateTime) {
-        self.hear(server, |heard| {
-            heard.seen.node = heard.seen.node.max(Some(at));
-        });
+        let mut inner = self.lock();
+        let entry = inner.servers.entry(server).or_default();
+        if returned(entry.heard.seen.node, at) {
+            entry.back = Some(at);
+        }
+        entry.heard.seen.node = entry.heard.seen.node.max(Some(at));
+    }
+
+    /// When the server's node spoke again after going quiet: it needs a moment to take up its work.
+    pub fn back(&self, server: Uuid) -> Option<OffsetDateTime> {
+        self.lock()
+            .servers
+            .get(&server)
+            .and_then(|entry| entry.back)
     }
 
     /// The node reported the connectors it runs, and they are the ones Postgres has.
@@ -125,6 +139,12 @@ impl Presence {
         let mut inner = self.lock();
         for (id, agent, node) in rows {
             let entry = inner.servers.entry(id).or_default();
+            // Another replica heard it come back.
+            if let Some(node) = node
+                && returned(entry.heard.seen.node, node)
+            {
+                entry.back = Some(node);
+            }
             entry.heard.seen = entry.heard.seen.over(agent, node);
             entry.written.seen = Seen { agent, node };
         }
@@ -193,6 +213,11 @@ impl Presence {
         // Plain maps stay well-formed through a panic; liveness beats taking ingest down.
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Whether a word at `at` ends a silence: none before it, or the last one too long ago to count.
+fn returned(last: Option<OffsetDateTime>, at: OffsetDateTime) -> bool {
+    last.is_none_or(|last| at - last > STALE_AFTER)
 }
 
 async fn write_servers(tx: &mut Tx, servers: &[(Uuid, Heard, bool)]) -> Result<(), sqlx::Error> {

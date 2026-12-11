@@ -15,13 +15,10 @@ type Issue = {
   command?: { code: string; label: string };
 };
 
-const upgradeOf = (
-  s: ServerSummary,
-  release: string
-): Pick<Issue, "meta" | "command"> => ({
+const upgradeOf = (release: string): Pick<Issue, "meta" | "command"> => ({
   meta: "Servers don't update themselves. Run this on the server as root to move it to Meridian's release.",
   command: {
-    code: `curl -fsSL https://github.com/bigint/meridian/releases/download/${release}/install.sh | sh -s -- --role ${s.roles.join(",")} --version ${release}`,
+    code: `curl -fsSL https://github.com/bigint/meridian/releases/download/${release}/install.sh | sh -s -- --version ${release}`,
     label: "Upgrade command"
   }
 });
@@ -53,7 +50,7 @@ export const issuesOf = (s: ServerSummary, release: string | null): Issue[] => [
               Runs {s.agent_version}; Meridian runs {release}
             </>
           ),
-          ...upgradeOf(s, release)
+          ...upgradeOf(release)
         }
       ]
     : []),

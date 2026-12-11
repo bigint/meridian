@@ -9,7 +9,7 @@ pub enum JoinRole {
     Node,
 }
 
-/// A builder, a node or both; the control server is set up with install.sh --role control.
+/// A builder, a node or both; the control server is set up with install.sh control.
 #[derive(Debug, Clone, Deserialize, TS)]
 pub struct JoinTokenInput {
     pub roles: Vec<JoinRole>,

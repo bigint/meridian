@@ -296,6 +296,8 @@ impl fmt::Debug for JoinRequest {
 pub struct JoinResult {
     pub server_id: Uuid,
     pub agent_token: String,
+    /// The roles its join token gave it: control, builder or node.
+    pub roles: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subnet: Option<String>,
 }
@@ -305,6 +307,7 @@ impl fmt::Debug for JoinResult {
         f.debug_struct("JoinResult")
             .field("server_id", &self.server_id)
             .field("agent_token", &"<redacted>")
+            .field("roles", &self.roles)
             .field("subnet", &self.subnet)
             .finish()
     }

@@ -1,6 +1,6 @@
 version: 2
 # Minor and patch updates come as one pull request per ecosystem; a major
-# update comes on its own. Dependabot can't see install.sh's images,
+# update comes on its own. Dependabot can't see the installer's images,
 # Railpack's version and checksums or BuildKit's licence in node/Dockerfile,
 # or the cargo-deny CI and bin/setup install: bin/ci checks that BuildKit's,
 # Railpack's and cargo-deny's pins each agree.

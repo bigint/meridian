@@ -9,12 +9,12 @@ A meridian is the line navigators measure every position against. Here that line
 On a fresh Ubuntu 22.04/24.04 or Debian 12/13 server, VM or LXC container, as root:
 
 ```bash
-curl -fsSL https://github.com/bigint/meridian/releases/latest/download/install.sh | sh -s -- --role control,builder,node
+curl -fsSL https://github.com/bigint/meridian/releases/latest/download/install.sh | sh -s -- control --url https://meridian.example.com
 ```
 
-Add `--url` with the HTTPS address you put in front of Meridian, which listens on the control server's `127.0.0.1:80`: a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) or another proxy on that server. People, the other servers and GitHub reach it there.
+`--url` is the HTTPS address you put in front of Meridian, which listens on the control server's `127.0.0.1:80`: a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) or another proxy on that server. People, the other servers and GitHub reach it there.
 
-That one server runs everything. The installer prints Meridian's URL and a setup code: open the URL, create your account, connect GitHub and Cloudflare under **Settings → GitHub** and **Settings → Cloudflare**, and add a service from a repo. To add servers, put them all on a private network first, as below, then press **Add server** under **Servers** and run the line it shows on each one, with `--private-address`.
+That one server runs everything. To keep builds or apps off it, add `--no-builder` or `--no-node` the first time. The installer prints Meridian's URL and a setup code: open the URL, create your account, connect GitHub and Cloudflare under **Settings → GitHub** and **Settings → Cloudflare**, and add a service from a repo. To add servers, put them all on a private network first, as below, then press **Add server** under **Servers**, pick the server's roles, and run the line it shows on each one, `install.sh join` with a one-time token, adding `--private-address`.
 
 The line installs the latest release, with the images that release built; add `--version` and a tag, such as `--version v1.2.3`, for another.
 
@@ -34,13 +34,13 @@ Only servers reach a server's registry. Other machines on the network, such as y
 
 ## Upgrade
 
-Upgrade the control server first: run the install line again with its roles, from the new release, adding `--version` and the new release's tag:
+Upgrade the control server first: run the new release's installer with no command, only `--version` and the new release's tag. A server remembers its roles and settings.
 
 ```bash
-curl -fsSL https://github.com/bigint/meridian/releases/download/v1.2.3/install.sh | sh -s -- --role control,builder,node --version v1.2.3
+curl -fsSL https://github.com/bigint/meridian/releases/download/v1.2.3/install.sh | sh -s -- --version v1.2.3
 ```
 
-Servers don't update themselves. Every other server then shows as **Behind** under **Servers**, with what to run on it: the same line with that server's roles. A server keeps its identity, and the images it was installed from, when you run it, and stays on the release it last installed until you do.
+Servers don't update themselves. Every other server then shows as **Behind** under **Servers**, with what to run on it: the same line. A server keeps its identity, and the images it was installed from, when you run it, and stays on the release it last installed until you do.
 
 ## Principles
 
@@ -72,7 +72,7 @@ Servers don't update themselves. Every other server then shows as **Behind** und
  └──────────────┘      └──────────────┘          └──────────────┘
 ```
 
-- **Install:** one `install.sh` with three roles, `control`, `builder` and `node`, in any mix. A server joins with a one-time line from **Servers → Add server**, and gets a token of its own; a node also gets a container subnet.
+- **Install:** one `install.sh` with two commands: `control` sets up the first server, and `join` adds the others. A server has three roles, `control`, `builder` and `node`, in any mix. A server joins with a one-time line from **Servers → Add server**, whose token holds its roles, and gets a token of its own; a node also gets a container subnet.
 - **Services:** a project groups services. A service is a GitHub repo and branch, or an image.
 - **Builds:** `meridian-builder` on the builder builds each push with BuildKit: the repo's `Dockerfile` if it has one, otherwise a Railpack plan. Logs stream live. A newer commit replaces a queued build, and `[skip ci]` skips one.
 - **Deploys:** a service is built once, then each node it runs on pulls the image from the builder's registry, and its `meridian-node` starts the new container beside the old one; `meridian-proxy` switches traffic once it's healthy. A service runs on one node by default, which Meridian picks on its first deploy; its Deploy settings can add more, to run a copy in each place. A service with a volume, such as a database, runs on one node only, and a deploy stops the old container before starting the new one. A new container has its health check timeout to pass, 60 s unless set, up to 10 minutes, and may have CPU and memory limits. A deployment is active once every node it targets has succeeded, and failed as soon as one fails.

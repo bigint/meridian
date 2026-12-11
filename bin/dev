@@ -37,8 +37,8 @@ if ! command -v docker >/dev/null || ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-# The Postgres and ClickHouse a control server runs, as install.sh pins them.
-image() { sed -n "s/^$1=//p" "$root/install.sh"; }
+# The Postgres and ClickHouse a control server runs, as the installer pins them.
+image() { sed -n "s/^$1=//p" "$root/install/control.sh"; }
 
 # The records: a Postgres the server migrates on start.
 up meridian-dev-postgres -p 127.0.0.1:5432:5432 -e POSTGRES_USER=meridian -e POSTGRES_PASSWORD=meridian -e POSTGRES_DB=meridian \

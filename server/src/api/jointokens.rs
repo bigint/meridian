@@ -50,35 +50,29 @@ async fn create_join_token(
     Ok((
         StatusCode::CREATED,
         Json(JoinTokenCreated {
-            command: join_line(&state.config, &roles, &token),
+            command: join_line(&state.config, &token),
             expires_at: now + join::TOKEN_TTL,
         }),
     ))
 }
 
-/// `None` in development, where installs take main's `install.sh` and the latest images.
+/// `None` in development, where installs take the latest release's `install.sh`.
 fn release(config: &Config) -> Option<&str> {
     Some(config.version.as_str()).filter(|v| *v != "dev")
 }
 
 /// The token goes in the environment, which only root can read, not in `sh`'s world-readable arguments.
-fn join_line(config: &Config, roles: &[Role], token: &str) -> String {
+/// The roles go with the token: Meridian gives them to the server as it joins.
+fn join_line(config: &Config, token: &str) -> String {
     let release = release(config);
     let url = config.url.as_str().trim_end_matches('/');
     let script = match release {
         Some(release) => {
             format!("https://github.com/bigint/meridian/releases/download/{release}/install.sh")
         }
-        None => "https://raw.githubusercontent.com/bigint/meridian/main/install.sh".to_owned(),
+        None => "https://github.com/bigint/meridian/releases/latest/download/install.sh".to_owned(),
     };
-    let mut line = format!(
-        "curl -fsSL {script} | MERIDIAN_JOIN_TOKEN={token} sh -s -- --role {} --join {url}",
-        roles
-            .iter()
-            .map(|r| r.as_str())
-            .collect::<Vec<_>>()
-            .join(","),
-    );
+    let mut line = format!("curl -fsSL {script} | MERIDIAN_JOIN_TOKEN={token} sh -s -- join {url}");
     if let Some(release) = release {
         line.push_str(" --version ");
         line.push_str(release);

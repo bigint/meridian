@@ -80,6 +80,7 @@ pub async fn join(
     Ok(JoinResult {
         server_id: id,
         agent_token,
+        roles: roles.iter().map(|r| r.as_str().to_owned()).collect(),
         subnet: node_index.map(subnet),
     })
 }

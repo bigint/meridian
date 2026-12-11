@@ -209,6 +209,7 @@ jobs:
           NODE_DIGEST: ${{ steps.check.outputs.meridian-node }}
           BUILDER_DIGEST: ${{ steps.check.outputs.meridian-builder }}
         run: |
+          bin/installer > install.sh
           set_line() {
             sed -i "s|^$1=.*|$1=$2|" install.sh
             grep -qxF "$1=$2" install.sh

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Prints install.sh: install/*.sh joined, shared parts first, the run last.
+set -eu
+cd "$(dirname "$0")/../install"
+cat common.sh control.sh join.sh node.sh builder.sh main.sh

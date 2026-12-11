@@ -23,10 +23,10 @@ step() {
   fi
 }
 
-step "Shell: shellcheck" "shellcheck install.sh bin/ci bin/dev bin/setup"
+step "Shell: shellcheck" "bin/installer | shellcheck -s sh - && shellcheck bin/ci bin/dev bin/setup bin/installer"
 
 # Versions pinned in two places that must move together: buildkitd
-# (install.sh) and buildctl (builder/Dockerfile) from one BuildKit, whose
+# (install/builder.sh) and buildctl (builder/Dockerfile) from one BuildKit, whose
 # licence the builder image carries; the railpack binary (builder/Dockerfile)
 # with its frontend (builder/src/build/plan.rs); and the cargo-deny bin/setup
 # installs with CI's.
@@ -36,7 +36,7 @@ step "Pins: one version of each" '
     [ -n "$2" ] && [ "$2" = "$4" ] || { echo "$1: $2 in $3, but $4 in $5" >&2; return 1; }
   }
   same BuildKit \
-    "$(sed -n "s/^BUILDKIT_IMAGE=//p" install.sh)" install.sh \
+    "$(sed -n "s/^BUILDKIT_IMAGE=//p" install/builder.sh)" install/builder.sh \
     "$(sed -n "s/^FROM \(moby\/buildkit:[^ ]*\) AS buildkit$/\1/p" builder/Dockerfile)" builder/Dockerfile
   same "BuildKit licence" \
     "$(sed -n "s/^FROM moby\/buildkit:\(v[0-9.]*\)@.* AS buildkit$/\1/p" builder/Dockerfile)" "builder/Dockerfile (image)" \

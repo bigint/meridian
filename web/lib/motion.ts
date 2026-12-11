@@ -21,12 +21,6 @@ const poses = {
     in: 240,
     out: 120
   },
-  sheet: {
-    hidden: { opacity: 1, transform: "translateX(100%)" },
-    shown: { opacity: 1, transform: "translateX(0%)" },
-    in: 240,
-    out: 120
-  },
   rise: {
     hidden: { opacity: 0, transform: "translateY(4px)" },
     shown: { opacity: 1, transform: "translateY(0px)" },

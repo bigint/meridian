@@ -75,8 +75,6 @@ pub struct Commit {
     pub message: String,
 }
 
-/// At 100 entries a page.
-const MAX_PAGES: usize = 10;
 /// A comparison that lists this many may have left some out.
 const MAX_COMPARED_FILES: usize = 300;
 
@@ -222,8 +220,7 @@ impl GitHub {
         url.query_pairs_mut().append_pair("per_page", "100");
         let mut out = Vec::new();
         let mut next = Some(url);
-        for _ in 0..MAX_PAGES {
-            let Some(url) = next.take() else { break };
+        while let Some(url) = next.take() {
             let (page, link) = self.get_json(url.clone(), who).await?;
             let entries = unwrap(page);
             if entries.is_empty() {

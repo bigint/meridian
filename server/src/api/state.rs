@@ -83,7 +83,7 @@ impl AppState {
             auth,
             http,
             live,
-            ingest: ingest::Queue::new(),
+            ingest: ingest::Queue::default(),
             cloudflare,
             clickhouse,
             git,

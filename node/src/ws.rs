@@ -1,27 +1,21 @@
-//! A websocket to Meridian, dialed again with backoff whenever it drops: what the node's link
-//! dials.
+//! The websocket the node's link dials to Meridian.
 
-use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::SinkExt as _;
-use meridian_proto::duration::format_duration;
-use meridian_proto::runtime::report;
+use meridian_proto::node::control::{CONTROL_PATH, MAX_CONTROL_BYTES};
 use meridian_proto::tls::{self, TlsError};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
-use tokio_tungstenite::tungstenite::http::header::{
-    AUTHORIZATION, HeaderValue, SEC_WEBSOCKET_PROTOCOL, USER_AGENT,
-};
+use tokio_tungstenite::tungstenite::http::header::{AUTHORIZATION, HeaderValue, USER_AGENT};
 use tokio_tungstenite::tungstenite::http::{Request, StatusCode};
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 
-use crate::backoff::{MAX_BACKOFF, doubled, jittered, unit};
 use crate::meridian;
 use crate::node::user_agent;
 
@@ -39,8 +33,6 @@ pub enum WsError {
     DialTimeout,
     #[error("websocket upgrade refused: HTTP {0}")]
     Upgrade(StatusCode),
-    #[error("dial: Meridian chose subprotocol {chosen:?}, want {want:?}")]
-    Subprotocol { chosen: String, want: &'static str },
     #[error("a write didn't finish within {}s", WRITE_TIMEOUT.as_secs())]
     WriteTimeout,
     #[error("Meridian closed the socket: {code} {reason}")]
@@ -63,27 +55,19 @@ impl WsError {
     }
 }
 
+/// Dials Meridian's control socket.
 pub struct Dialer {
     endpoint: String,
     token: String,
-    protocol: &'static str,
-    max_bytes: usize,
     connector: Connector,
 }
 
 impl Dialer {
-    pub fn new(
-        server: &meridian::Config,
-        path: &str,
-        protocol: &'static str,
-        max_bytes: usize,
-    ) -> Result<Self, TlsError> {
+    pub fn new(server: &meridian::Config) -> Result<Self, TlsError> {
         let base = server.url.as_str().trim_end_matches('/');
         Ok(Self {
-            endpoint: format!("ws{}{path}", base.trim_start_matches("http")),
+            endpoint: format!("ws{}{CONTROL_PATH}", base.trim_start_matches("http")),
             token: server.token.clone(),
-            protocol,
-            max_bytes,
             connector: Connector::Rustls(Arc::new(tls::client_config()?)),
         })
     }
@@ -91,15 +75,15 @@ impl Dialer {
     pub async fn dial(&self) -> Result<Socket, WsError> {
         let request = self.request().map_err(WsError::Dial)?;
         let config = WebSocketConfig::default()
-            .max_message_size(Some(self.max_bytes))
-            .max_frame_size(Some(self.max_bytes));
+            .max_message_size(Some(MAX_CONTROL_BYTES))
+            .max_frame_size(Some(MAX_CONTROL_BYTES));
         let connect = tokio_tungstenite::connect_async_tls_with_config(
             request,
             Some(config),
             true,
             Some(self.connector.clone()),
         );
-        let (socket, response) = match timeout(DIAL_TIMEOUT, connect).await {
+        let (socket, _) = match timeout(DIAL_TIMEOUT, connect).await {
             Err(_) => return Err(WsError::DialTimeout),
             Ok(Err(tungstenite::Error::Http(response))) => {
                 return Err(WsError::Upgrade(response.status()));
@@ -107,17 +91,6 @@ impl Dialer {
             Ok(Err(err)) => return Err(WsError::Dial(err)),
             Ok(Ok(connected)) => connected,
         };
-        let chosen = response
-            .headers()
-            .get(SEC_WEBSOCKET_PROTOCOL)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default();
-        if chosen != self.protocol {
-            return Err(WsError::Subprotocol {
-                chosen: chosen.to_owned(),
-                want: self.protocol,
-            });
-        }
         Ok(socket)
     }
 
@@ -129,10 +102,6 @@ impl Dialer {
         };
         headers.insert(AUTHORIZATION, value(&format!("Bearer {}", self.token))?);
         headers.insert(USER_AGENT, value(&user_agent())?);
-        headers.insert(
-            SEC_WEBSOCKET_PROTOCOL,
-            HeaderValue::from_static(self.protocol),
-        );
         Ok(request)
     }
 }
@@ -151,7 +120,6 @@ pub fn text(
             Err(WsError::Closed { code, reason })
         }
         Some(Ok(Message::Text(text))) => Ok(Some(text.to_string())),
-        Some(Ok(Message::Binary(bytes))) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
         Some(Ok(_)) => Ok(None),
     }
 }
@@ -171,63 +139,4 @@ pub async fn close(mut socket: Socket) {
         reason: "".into(),
     }));
     let _ = timeout(GOODBYE_TIMEOUT, goodbye).await;
-}
-
-/// How long to wait before dialing again, and the log line that says why.
-pub struct Backoff {
-    /// Such as "control socket", for the log.
-    name: &'static str,
-    /// Such as "node", the token's kind, for the log.
-    token: &'static str,
-    base: Duration,
-    max: Duration,
-    failures: u32,
-}
-
-impl Backoff {
-    pub fn new(name: &'static str, token: &'static str, base: Duration, max: Duration) -> Self {
-        Self {
-            name,
-            token,
-            base,
-            max,
-            failures: 0,
-        }
-    }
-
-    /// A refused token waits the longest; otherwise each failure doubles the wait, and a session
-    /// that got anywhere starts it over.
-    pub fn after(
-        &mut self,
-        err: &(dyn Error + 'static),
-        refused: bool,
-        progressed: bool,
-    ) -> Duration {
-        if refused {
-            self.failures = 0;
-            let delay = jittered(MAX_BACKOFF, unit());
-            tracing::error!(
-                error = report(err),
-                retry_in = format_duration(Duration::from_secs(delay.as_secs())),
-                "meridian refused the {}; is the {} token valid?",
-                self.name,
-                self.token,
-            );
-            return delay;
-        }
-        if progressed {
-            self.failures = 0;
-        }
-        self.failures = self.failures.saturating_add(1);
-        let delay = jittered(doubled(self.base, self.max, self.failures - 1), unit());
-        tracing::warn!(
-            error = report(err),
-            retry_in = format_duration(Duration::from_millis(
-                u64::try_from(delay.as_millis()).unwrap_or(u64::MAX)
-            )),
-            "{} down",
-            self.name,
-        );
-        delay
-    }
 }

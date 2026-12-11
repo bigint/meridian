@@ -64,9 +64,6 @@ pub async fn find(
     db: impl PgExecutor<'_>,
     token: &str,
 ) -> Result<Option<AgentToken>, AgentTokenError> {
-    if token.is_empty() {
-        return Ok(None);
-    }
     let digest = digest(token).to_vec();
     sqlx::query_as::<_, AgentToken>(
         "SELECT id, server_id, revoked_at, created_at
@@ -86,5 +83,5 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<AgentToken>
     .bind(id)
     .fetch_optional(db)
     .await
-    .map_err(|e| AgentTokenError::Store("find", e))
+    .map_err(|e| AgentTokenError::Store("get", e))
 }

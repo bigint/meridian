@@ -12,7 +12,7 @@ use axum::extract::ws::{WebSocketUpgrade, rejection::WebSocketUpgradeRejection};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use meridian_proto::node::Desired;
-use meridian_proto::node::control::{CONTROL_PROTOCOL, MAX_CONTROL_BYTES, ToNode};
+use meridian_proto::node::control::{MAX_CONTROL_BYTES, ToNode};
 use meridian_proto::runtime::report;
 
 use super::{DesiredError, desired_for, link};
@@ -58,7 +58,6 @@ pub async fn serve(
         Err(rejection) => return rejection.into_response(),
     };
     upgrade
-        .protocols([CONTROL_PROTOCOL])
         .max_message_size(MAX_CONTROL_BYTES)
         .max_frame_size(MAX_CONTROL_BYTES)
         .on_upgrade(move |ws| link::run(Control::new(state, token, server), ws))
@@ -167,7 +166,7 @@ impl Control {
         )
         .await
         {
-            Ok(desired) => desired,
+            Ok(desired) => Some(desired),
             Err(err) => {
                 warn(self.server, &err);
                 None

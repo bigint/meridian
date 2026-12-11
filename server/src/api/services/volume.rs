@@ -10,8 +10,9 @@ use uuid::Uuid;
 use super::{deploy_error, deployed, nodes};
 use crate::api::model::{Created, IdParams, VolumeInput};
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
-use crate::deployments::{self, Deployment, Volume};
+use crate::deployments::{self, Deployment};
 use crate::form::FieldErrors;
+use crate::service::Volume;
 use crate::{desired, service, store};
 
 async fn done(state: &AppState, id: Uuid, d: Option<Deployment>) -> Response {
@@ -41,8 +42,8 @@ pub(super) async fn put_service_volume(
     // A new path keeps the data; a new volume starts empty.
     let volume = Volume {
         path,
-        id: match svc.settings.volume_id {
-            Some(id) => id,
+        id: match &svc.settings.volume {
+            Some(volume) => volume.id,
             None => {
                 sqlx::query_scalar::<_, Uuid>("SELECT uuidv7()")
                     .fetch_one(&mut *tx)
@@ -82,7 +83,7 @@ pub(super) async fn delete_service_volume(
     let svc = service::get(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
-    let Some(volume) = svc.settings.volume_id else {
+    let Some(volume) = svc.settings.volume.as_ref().map(|v| v.id) else {
         return Err(FieldErrors::one("volume", "It has no volume.").into());
     };
     let now = store::now();

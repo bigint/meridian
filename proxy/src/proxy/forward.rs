@@ -72,9 +72,7 @@ impl Proxy {
         if let Ok(value) = HeaderValue::from_str(&forwarded_for) {
             headers.insert(X_FORWARDED_FOR, value);
         }
-        if let Ok(value) = HeaderValue::from_str(host)
-            && !host.is_empty()
-        {
+        if let Ok(value) = HeaderValue::from_str(host) {
             headers.insert(X_FORWARDED_HOST, value);
         }
         headers.insert(X_FORWARDED_PROTO, HeaderValue::from_static(proto));
@@ -131,7 +129,6 @@ impl Proxy {
             resp_content_length: 0,
             user_agent: header(headers, &USER_AGENT).to_owned(),
             proto: proto(req.version()).to_owned(),
-            scheme: "http".to_owned(),
             cf_ray: header(headers, &CF_RAY).to_owned(),
             trace: String::new(),
         }

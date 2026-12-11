@@ -1,36 +1,13 @@
 use axum::Json;
 use axum::extract::State;
-use time::OffsetDateTime;
-use uuid::Uuid;
 
-use super::convert::deployment_with_actor;
-use crate::api::model::{self, BuildLog, DeploymentList, IdParams};
+use super::convert::{DeploymentRow, deployment, deployment_columns};
+use crate::api::model::{BuildLog, DeploymentList, IdParams};
 use crate::api::{ApiError, AppState, Path};
-use crate::auth::display_name;
-use crate::deployments::{self, Kind, Status};
+use crate::deployments;
 use crate::service;
 
 const LIST_LIMIT: i64 = 50;
-
-#[derive(sqlx::FromRow)]
-struct Row {
-    id: Uuid,
-    service_id: Uuid,
-    kind: Kind,
-    commit_sha: Option<String>,
-    commit_message: Option<String>,
-    repo: Option<String>,
-    branch: Option<String>,
-    image: Option<String>,
-    image_available: bool,
-    status: Status,
-    error: Option<String>,
-    created_at: OffsetDateTime,
-    started_at: Option<OffsetDateTime>,
-    finished_at: Option<OffsetDateTime>,
-    actor_name: Option<String>,
-    actor_email: Option<String>,
-}
 
 /// The service's last 50 deployments, newest first
 pub(super) async fn list_service_deployments(
@@ -41,44 +18,17 @@ pub(super) async fn list_service_deployments(
     if service::get(&mut *conn, id).await?.is_none() {
         return Err(ApiError::not_found("service"));
     }
-    let rows = sqlx::query_as::<_, Row>(
-        "SELECT deployments.id, service_id, kind, commit_sha, commit_message,
-             deployments.settings -> 'source' ->> 'repo' AS repo,
-             deployments.settings -> 'source' ->> 'branch' AS branch,
-             image, image IS NOT NULL AND image_removed_at IS NULL AS image_available,
-             status, error, deployments.created_at, started_at,
-             finished_at, users.name AS actor_name, users.email_address AS actor_email
-           FROM deployments LEFT JOIN users ON users.id = deployments.actor_id
-           WHERE service_id = $1 ORDER BY deployments.id DESC LIMIT $2",
-    )
+    let rows = sqlx::query_as::<_, DeploymentRow>(concat!(
+        "SELECT ",
+        deployment_columns!(),
+        " FROM deployments d LEFT JOIN users u ON u.id = d.actor_id
+           WHERE d.service_id = $1 ORDER BY d.id DESC LIMIT $2"
+    ))
     .bind(id)
     .bind(LIST_LIMIT)
     .fetch_all(&mut *conn)
     .await?;
-    let deployments = rows
-        .into_iter()
-        .map(|r| model::Deployment {
-            id: r.id,
-            service_id: r.service_id,
-            kind: r.kind,
-            commit_sha: r.commit_sha,
-            commit_message: r.commit_message,
-            repo: r.repo,
-            branch: r.branch,
-            image: r.image,
-            image_available: r.image_available,
-            status: r.status,
-            error: r.error,
-            actor: r
-                .actor_email
-                .as_deref()
-                .map(|email| display_name(r.actor_name.as_deref(), email).to_owned()),
-            actor_email: r.actor_email,
-            created_at: r.created_at,
-            started_at: r.started_at,
-            finished_at: r.finished_at,
-        })
-        .collect();
+    let deployments = rows.into_iter().map(Into::into).collect();
     Ok(Json(DeploymentList { deployments }))
 }
 
@@ -87,14 +37,15 @@ pub(super) async fn get_build_log(
     State(state): State<AppState>,
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Json<BuildLog>, ApiError> {
+    let not_found = || ApiError::not_found("deployment");
     let mut conn = state.store.read().acquire().await?;
     let (d, log) = deployments::with_build_log(&mut conn, id)
         .await?
-        .ok_or_else(|| ApiError::not_found("deployment"))?;
+        .ok_or_else(not_found)?;
     Ok(Json(BuildLog {
         log,
         truncated: d.build_log_cut,
-        deployment: deployment_with_actor(&mut *conn, &d).await?,
+        deployment: deployment(&mut *conn, d.id).await?.ok_or_else(not_found)?,
         log_days: crate::history::retention(&state.store).await?.event_days,
     }))
 }

@@ -1,14 +1,10 @@
 import type { ServiceSettings } from "@/lib/api/types";
 
-type Settings = ServiceSettings;
-
 export const staged = (
-  settings: Settings,
-  draft: Settings | null
+  a: ServiceSettings,
+  b: ServiceSettings | null
 ): string[] => {
-  if (!draft) return [];
-  const a = settings;
-  const b = draft;
+  if (!b) return [];
   // Blank and missing are the same, as the API counts them.
   const differ = (x?: string, y?: string) => (x ?? "") !== (y ?? "");
   const names: [boolean, string][] = [

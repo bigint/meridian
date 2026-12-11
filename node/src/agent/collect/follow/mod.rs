@@ -16,17 +16,16 @@ use super::positions::Positions;
 use super::requests::{Target, Targets};
 use super::shipper::Shipper;
 use crate::agent::containers::{label_ids, short};
-use crate::agent::docker::{Docker, Listed};
+use crate::docker::{Engine, State, Summary};
 use state::{Followed, SharedMarks, Source, Stream, StreamState, commit, settle};
 use stream::{StreamContext, follow};
 
 const FOLLOW_EVERY: Duration = Duration::from_secs(5);
 /// So lines read late still find a gone container's target.
 const GONE_TARGET_TTL: Duration = Duration::from_hours(1);
-const MAX_GONE_TARGETS: usize = 4096;
 
 pub struct Follower {
-    docker: Docker,
+    docker: Engine,
     shipper: Shipper,
     positions: Positions,
     targets: watch::Sender<Arc<Targets>>,
@@ -36,7 +35,7 @@ pub struct Follower {
 }
 
 impl Follower {
-    pub fn new(docker: Docker, shipper: Shipper, positions: Positions) -> Self {
+    pub fn new(docker: Engine, shipper: Shipper, positions: Positions) -> Self {
         Self {
             docker,
             shipper,
@@ -70,7 +69,7 @@ impl Follower {
     async fn reconcile(&mut self, stop: &CancellationToken, streams: &TaskTracker) {
         let listed = tokio::select! {
             () = stop.cancelled() => return,
-            listed = self.docker.list() => listed,
+            listed = self.docker.list_all() => listed,
         };
         let listed = match listed {
             Ok(listed) => listed,
@@ -95,7 +94,7 @@ impl Follower {
 
     fn look(
         &mut self,
-        container: &Listed,
+        container: &Summary,
         now: Instant,
         stop: &CancellationToken,
         streams: &TaskTracker,
@@ -115,7 +114,7 @@ impl Follower {
         let Some(state) = settle(&mut followed.stream) else {
             return;
         };
-        let running = container.state == "running";
+        let running = container.state == State::Running;
         if running {
             state.drained = false;
         }
@@ -124,7 +123,7 @@ impl Follower {
         }
         // Read a stopped container to its end once (it may have run between looks); one never started has no lines.
         if !running
-            && (state.drained || container.state == "created" || container.state == "removing")
+            && (state.drained || matches!(container.state, State::Created | State::Removing))
         {
             return;
         }
@@ -161,7 +160,7 @@ impl Follower {
         }
     }
 
-    fn publish_targets(&mut self, listed: &[Listed]) {
+    fn publish_targets(&mut self, listed: &[Summary]) {
         let now = Instant::now();
         let mut targets: Targets = listed
             .iter()
@@ -181,9 +180,6 @@ impl Follower {
         self.gone.retain(|key, (_, at)| {
             !targets.contains_key(key) && now.duration_since(*at) <= GONE_TARGET_TTL
         });
-        if self.gone.len() > MAX_GONE_TARGETS {
-            self.gone.clear();
-        }
         for (key, (target, _)) in &self.gone {
             targets.insert(key.clone(), target.clone());
         }

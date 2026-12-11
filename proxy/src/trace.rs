@@ -9,10 +9,6 @@ pub const X_MERIDIAN_TRACE: HeaderName = HeaderName::from_static("x-meridian-tra
 
 const SEPARATOR: &str = "::";
 const CLOUDFLARE: &str = "cf-";
-const MAX_NODES: usize = 8;
-const MAX_HOP: usize = 32;
-/// Cloudflare's are 16 hex digits.
-const RAYS: std::ops::RangeInclusive<usize> = 16..=64;
 
 #[derive(Debug, Default)]
 pub struct Region(ArcSwapOption<String>);
@@ -24,9 +20,9 @@ impl Region {
         region
     }
 
-    pub fn set(&self, raw: Option<&str>) {
-        let hop = raw.map(hop).filter(|hop| !hop.is_empty());
-        self.0.store(hop.map(Arc::new));
+    pub fn set(&self, region: Option<&str>) {
+        self.0
+            .store(region.map(|region| Arc::new(region.to_owned())));
     }
 
     pub fn get(&self) -> Option<Arc<String>> {
@@ -34,56 +30,42 @@ impl Region {
     }
 }
 
+/// A trace that came through Cloudflare starts with its location and ends with its ray.
 #[derive(Debug, Default)]
 pub struct Trace {
-    cloudflare: String,
+    cloudflare: Option<(String, String)>,
     nodes: Vec<String>,
-    ray: String,
 }
 
 impl Trace {
+    /// `<ray>-<location>`.
     pub fn from_cf_ray(value: &str) -> Self {
-        let Some((ray, location)) = value.trim().rsplit_once('-') else {
-            return Self::default();
-        };
         Self {
-            cloudflare: hop(location),
+            cloudflare: value
+                .rsplit_once('-')
+                .map(|(ray, location)| (location.to_ascii_lowercase(), ray.to_ascii_lowercase())),
             nodes: Vec::new(),
-            ray: if is_ray(ray) {
-                ray.to_ascii_lowercase()
-            } else {
-                String::new()
-            },
         }
     }
 
     pub fn parse(value: &str) -> Self {
-        let mut parts: Vec<&str> = value.trim().split(SEPARATOR).collect();
-        let ray = match parts.last() {
-            Some(last) if is_ray(last) => parts.pop().unwrap_or_default(),
-            _ => "",
-        };
-        let cloudflare = match parts
+        if value.is_empty() {
+            return Self::default();
+        }
+        let mut nodes: Vec<String> = value.split(SEPARATOR).map(str::to_owned).collect();
+        let cloudflare = match nodes
             .first()
             .and_then(|first| first.strip_prefix(CLOUDFLARE))
         {
-            Some(location) => {
-                parts.remove(0);
-                location
+            Some(location) if nodes.len() > 1 => {
+                let location = location.to_owned();
+                let ray = nodes.pop().unwrap_or_default();
+                nodes.remove(0);
+                Some((location, ray))
             }
-            None => "",
+            _ => None,
         };
-        let valid = parts.len() <= MAX_NODES
-            && parts.iter().all(|node| is_hop(node))
-            && (cloudflare.is_empty() || is_hop(cloudflare));
-        if !valid {
-            return Self::default();
-        }
-        Self {
-            cloudflare: cloudflare.to_owned(),
-            nodes: parts.into_iter().map(str::to_owned).collect(),
-            ray: ray.to_owned(),
-        }
+        Self { cloudflare, nodes }
     }
 
     #[must_use]
@@ -95,38 +77,17 @@ impl Trace {
     }
 
     pub fn header(&self) -> Option<HeaderValue> {
-        let cloudflare =
-            (!self.cloudflare.is_empty()).then(|| format!("{CLOUDFLARE}{}", self.cloudflare));
-        let parts: Vec<&str> = cloudflare
-            .as_deref()
-            .into_iter()
-            .chain(self.nodes.iter().map(String::as_str))
-            .chain((!self.ray.is_empty()).then_some(self.ray.as_str()))
-            .collect();
+        let mut parts = Vec::with_capacity(self.nodes.len() + 2);
+        if let Some((location, _)) = &self.cloudflare {
+            parts.push(format!("{CLOUDFLARE}{location}"));
+        }
+        parts.extend(self.nodes.iter().cloned());
+        if let Some((_, ray)) = &self.cloudflare {
+            parts.push(ray.clone());
+        }
         if parts.is_empty() {
             return None;
         }
         HeaderValue::from_str(&parts.join(SEPARATOR)).ok()
     }
-}
-
-fn hop(raw: &str) -> String {
-    raw.trim()
-        .chars()
-        .map(|c| c.to_ascii_lowercase())
-        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
-        .take(MAX_HOP)
-        .collect()
-}
-
-fn is_hop(hop: &str) -> bool {
-    (1..=MAX_HOP).contains(&hop.len())
-        && hop
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
-
-/// Never a dash, unlike a node's name.
-fn is_ray(ray: &str) -> bool {
-    RAYS.contains(&ray.len()) && ray.chars().all(|c| c.is_ascii_hexdigit())
 }

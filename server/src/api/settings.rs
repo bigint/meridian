@@ -6,11 +6,10 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, put};
 
-use super::model::{Field, HubLocation, HubLocationRequest, Settings, UserSettingsRequest};
+use super::model::{HubLocation, HubLocationRequest, Settings, UserSettingsRequest};
 use super::servers::check_coordinates;
 use super::session::auth_failure;
 use super::{ApiError, AppState, JsonBody, SignedIn};
-use crate::auth::UserUpdate;
 use crate::form::FieldErrors;
 use crate::store;
 
@@ -43,30 +42,15 @@ async fn update_hub_location(
     _: SignedIn,
     JsonBody(form): JsonBody<HubLocationRequest>,
 ) -> Result<StatusCode, ApiError> {
-    // Every key must be sent; null is how a value is cleared.
     let mut invalid = FieldErrors::new();
-    for (name, sent) in [
-        ("location_name", form.location_name.is_sent()),
-        ("latitude", form.latitude.is_sent()),
-        ("longitude", form.longitude.is_sent()),
-    ] {
-        if !sent {
-            invalid.add(name, "is required");
-        }
-    }
-    if !invalid.is_empty() {
-        return Err(ApiError::invalid(invalid));
-    }
-    let latitude = form.latitude.into_value();
-    let longitude = form.longitude.into_value();
-    check_coordinates(&mut invalid, latitude, longitude);
+    check_coordinates(&mut invalid, form.latitude, form.longitude);
     invalid.into_result()?;
 
     // A blank name clears it, as a null does.
-    let location_name = match form.location_name {
-        Field::Value(name) => Some(name.trim().to_owned()).filter(|n| !n.is_empty()),
-        Field::Missing | Field::Null => None,
-    };
+    let location_name = form
+        .location_name
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty());
     let now = store::now();
     let mut tx = state.store.write().await?;
     sqlx::query(
@@ -74,8 +58,8 @@ async fn update_hub_location(
          WHERE id = $5",
     )
     .bind(location_name)
-    .bind(latitude)
-    .bind(longitude)
+    .bind(form.latitude)
+    .bind(form.longitude)
     .bind(now)
     .bind(ACCOUNT_ID)
     .execute(&mut *tx)
@@ -90,32 +74,10 @@ async fn update_user_settings(
     SignedIn { user, session }: SignedIn,
     JsonBody(form): JsonBody<UserSettingsRequest>,
 ) -> Result<StatusCode, ApiError> {
-    // Every key must carry a value; a blank password keeps the current one.
-    let mut invalid = FieldErrors::new();
-    for (name, field) in [
-        ("name", &form.name),
-        ("email_address", &form.email_address),
-        ("password", &form.password),
-    ] {
-        if field.value().is_none() {
-            invalid.add(name, "is required");
-        }
-    }
-    invalid.into_result()?;
-    let password = form.password.into_value().unwrap_or_default();
-    let new_password = !password.trim().is_empty();
+    let new_password = !form.password.trim().is_empty();
     state
         .auth
-        .update_user(
-            user.id,
-            session.id,
-            UserUpdate {
-                name: form.name.into_value().unwrap_or_default(),
-                email_address: form.email_address.into_value().unwrap_or_default(),
-                password,
-                current_password: form.current_password,
-            },
-        )
+        .update_user(user.id, session.id, form)
         .await
         .map_err(auth_failure)?;
     // A new password signed every other session out: their streams close too.

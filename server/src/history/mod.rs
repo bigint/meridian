@@ -10,7 +10,6 @@ mod summary;
 mod top;
 
 use std::collections::HashSet;
-use std::time::Duration;
 
 use time::OffsetDateTime;
 
@@ -53,14 +52,11 @@ pub enum ReadError {
 }
 
 pub async fn retention(store: &Store) -> Result<Retention, sqlx::Error> {
-    let row = sqlx::query_as::<_, (i64, i64)>(
+    let (event_days, metrics_days) = sqlx::query_as::<_, (i64, i64)>(
         "SELECT event_days, metrics_days FROM retention WHERE id = 1",
     )
-    .fetch_optional(store.read())
+    .fetch_one(store.read())
     .await?;
-    let Some((event_days, metrics_days)) = row else {
-        return Ok(Retention::default());
-    };
     Ok(Retention {
         event_days,
         metrics_days,
@@ -83,28 +79,7 @@ pub async fn put_retention(
     .map(drop)
 }
 
-pub fn shorten(
-    tables: &[&str],
-    from: OffsetDateTime,
-    now: OffsetDateTime,
-    step: Duration,
-    retention: Retention,
-) -> (OffsetDateTime, Vec<HistoryWarning>) {
-    let step = i64::try_from(step.as_secs()).unwrap_or(i64::MAX).max(1);
-    let (from, warnings) = shorten_secs(
-        tables,
-        from.unix_timestamp(),
-        now.unix_timestamp(),
-        step,
-        retention,
-    );
-    (
-        OffsetDateTime::from_unix_timestamp(from).unwrap_or(now),
-        warnings,
-    )
-}
-
-fn shorten_secs(
+pub fn shorten_secs(
     tables: &[&str],
     from: i64,
     now: i64,

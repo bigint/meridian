@@ -5,7 +5,7 @@ import { formatValue, type Range } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { RangePicker } from "@/components/charts/range-picker";
 import { ChartGrid } from "@/components/charts/stat-tile";
-import { useFleetHour } from "@/components/overview/fleet-now";
+import { useFleetHourRead } from "@/components/overview/fleet-now";
 import { fleetHost, shortNames } from "@/components/servers/stats";
 import { queries } from "@/lib/api/queries";
 import type { ServerSummary } from "@/lib/api/types";
@@ -32,7 +32,7 @@ export const FleetLoad = ({
   range: Range;
   onRange: (range: Range) => void;
 }) => {
-  const fleet = fleetHost(useFleetHour());
+  const fleet = fleetHost(useFleetHourRead().data);
   const trend = useFleetLoadRead(range);
   const lines = useMemo(() => {
     const names = shortNames(servers);

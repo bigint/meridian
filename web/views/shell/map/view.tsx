@@ -83,7 +83,7 @@ export const MapView = () => {
   }
   const serverCount = map.sites.reduce((n, s) => n + s.servers.length, 0);
   const silentPlaces = map.sites.filter((s) => s.stale);
-  const filtered = Object.keys(map.filters).length > 0;
+  const filtered = Object.values(query).some(Boolean);
 
   return (
     <div data-wide="" className="flex flex-col gap-5">

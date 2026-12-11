@@ -1,14 +1,13 @@
-use meridian_proto::container::{PROXY_LABEL, PROXY_NAME};
+use meridian_proto::container::PROXY_NAME;
 use meridian_proto::proxy::STOP_TIMEOUT as PROXY_STOP_TIMEOUT;
 use meridian_proto::runtime::report;
 use tokio_util::sync::CancellationToken;
 
-use super::spec::made;
 use super::{
     HOLDER_LABEL, HOLDER_NAME, NETWORK, Proxy, ProxyError, READY_INTERVAL, READY_TIMEOUT, SWAP,
     Upgrade,
 };
-use crate::node::docker::{Details, DockerError, State};
+use crate::docker::{Details, DockerError, State};
 
 impl Proxy<'_> {
     pub async fn ensure(&self, shutdown: &CancellationToken) -> Result<(), ProxyError> {
@@ -77,10 +76,7 @@ impl Proxy<'_> {
                     && holder.labels.get(HOLDER_LABEL) == want.labels.get(HOLDER_LABEL)
                     && joins(&proxy, &holder)
             });
-        if in_holder
-            && proxy.image_id == self.engine.image_id(self.image).await?
-            && proxy.labels.get(PROXY_LABEL).map(String::as_str) == Some(made().as_str())
-        {
+        if in_holder && proxy.image_id == self.engine.image_id(self.image).await? {
             return Ok(None);
         }
         Ok(Some(Upgrade {

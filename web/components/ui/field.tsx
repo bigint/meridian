@@ -1,7 +1,6 @@
 import { cloneElement, isValidElement } from "react";
 import { FieldErrors } from "@/components/form-errors";
 import { cx } from "@/lib/cx";
-import { useRouter } from "@/lib/navigation";
 
 type Errors = Record<string, string[]>;
 
@@ -9,7 +8,6 @@ const label = "text-xs font-medium text-ink-muted";
 
 const layouts = {
   stack: "flex-col",
-  row: "flex-row flex-wrap items-end",
   columns: "grid grid-cols-1 @2xs:grid-cols-2 @md:grid-cols-3"
 };
 
@@ -31,65 +29,6 @@ export const Fields = ({
     <div className="@container">{group}</div>
   ) : (
     group
-  );
-};
-
-export const Filters = ({
-  align = "end",
-  action,
-  onSubmit,
-  children
-}: {
-  align?: "end" | "center";
-  action?: string;
-  onSubmit?: React.FormEventHandler<HTMLFormElement>;
-  children: React.ReactNode;
-}) => {
-  const look = cx(
-    "flex flex-wrap gap-3",
-    align === "center" ? "items-center" : "items-end"
-  );
-  if (action !== undefined) {
-    return (
-      <QueryForm action={action} className={look}>
-        {children}
-      </QueryForm>
-    );
-  }
-  return (
-    <form onSubmit={onSubmit} data-dense="" className={look}>
-      {children}
-    </form>
-  );
-};
-
-const QueryForm = ({
-  action,
-  className,
-  children
-}: {
-  action: string;
-  className: string;
-  children: React.ReactNode;
-}) => {
-  const router = useRouter();
-  return (
-    <form
-      action={action}
-      data-dense=""
-      className={className}
-      onSubmit={(event) => {
-        event.preventDefault();
-        const query = new URLSearchParams();
-        for (const [name, value] of new FormData(event.currentTarget)) {
-          if (typeof value === "string") query.append(name, value);
-        }
-        const text = query.toString();
-        router.push(text ? `${action}?${text}` : action);
-      }}
-    >
-      {children}
-    </form>
   );
 };
 

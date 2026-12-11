@@ -5,11 +5,12 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use meridian_proto::build::{BuildJob, COMMIT_SHA_ARG, ClaimRequest, DEPLOYMENT_ID_ARG};
+use meridian_proto::build::{
+    BuildJob, COMMIT_SHA_ARG, ClaimRequest, DEPLOYMENT_ID_ARG, MAX_PRUNE_BYTES,
+};
 use uuid::Uuid;
 
-use super::prune::read_json;
-use super::{Builder, image_ref, sweep};
+use super::{Builder, image_ref, read_json, sweep};
 use crate::api::{ApiError, AppState};
 use crate::deployments::{Deployment, Status};
 use crate::live::Topic;
@@ -25,7 +26,7 @@ pub(super) async fn claim(
     builder: Builder,
     body: Body,
 ) -> Result<Response, ApiError> {
-    let req: ClaimRequest = match read_json(body).await {
+    let req: ClaimRequest = match read_json(body, MAX_PRUNE_BYTES).await {
         Ok(req) => req,
         Err(refused) => return Ok(refused),
     };
@@ -138,11 +139,8 @@ fn build_args(
     svc: &Service,
     (repo, branch, commit): (&str, &str, &str),
 ) -> Result<BTreeMap<String, String>, String> {
-    let mut args = match &d.variables {
-        Some(sealed) => service::open_deployment_variables(vault, svc.id, sealed)
-            .map_err(|_| "its variables can't be opened with this MERIDIAN_SECRETS_KEY")?,
-        None => BTreeMap::new(),
-    };
+    let mut args = service::open_deployment_variables(vault, svc.id, &d.variables)
+        .map_err(|_| "its variables can't be opened with this MERIDIAN_SECRETS_KEY")?;
     for (name, value) in [
         (COMMIT_SHA_ARG, commit.to_owned()),
         ("MERIDIAN_GIT_BRANCH", branch.to_owned()),

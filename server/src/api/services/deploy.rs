@@ -9,8 +9,7 @@ use super::{Target, deploy_error, deployed, head, pin};
 use crate::api::github::github_failure;
 use crate::api::model::{Created, IdParams};
 use crate::api::{ApiError, AppState, Path, SignedIn};
-use crate::deployments::{self, DeployError, Head, Kind, Pulled};
-use crate::githost::GitError;
+use crate::deployments::{self, DeployError, Kind, Pulled};
 use crate::live::Topic;
 use crate::service::{self, SourceKind};
 use crate::store;
@@ -65,9 +64,6 @@ pub(super) async fn redeploy_service(
     SignedIn { user, .. }: SignedIn,
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Response, ApiError> {
-    if let Err(err) = know_head(&state, id).await {
-        tracing::warn!(service = %id, error = report(&err), "read a branch head");
-    }
     let svc = service::get(state.store.read(), id)
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
@@ -137,35 +133,6 @@ pub(super) async fn deploy_latest_service(
     Ok(made(&d))
 }
 
-#[derive(Debug, thiserror::Error)]
-enum KnowHeadError {
-    #[error(transparent)]
-    Git(#[from] GitError),
-    #[error("record the branch head")]
-    Store(#[from] sqlx::Error),
-}
-
-/// The head read is kept only while the service still builds that branch.
-async fn know_head(state: &AppState, id: Uuid) -> Result<(), KnowHeadError> {
-    let Some(svc) = service::get(state.store.read(), id).await? else {
-        return Ok(());
-    };
-    let source = &svc.settings.source;
-    if svc.last_head.is_some() || source.kind != SourceKind::Repo {
-        return Ok(());
-    }
-    let head = head(state, source).await?;
-    let mut tx = state.store.write().await?;
-    let unchanged = service::get(&mut *tx, id)
-        .await?
-        .is_some_and(|now| now.last_head.is_none() && now.settings.source.same_branch(source));
-    if unchanged {
-        service::set_head(&mut *tx, id, &head.sha, store::now()).await?;
-        tx.commit().await?;
-    }
-    Ok(())
-}
-
 /// Deploy this deployment's image, settings and variables again, and pause auto-deploy
 pub(super) async fn rollback_deployment(
     State(state): State<AppState>,
@@ -214,10 +181,9 @@ pub(super) async fn set_service_auto_deploy(
     SignedIn { user, .. }: SignedIn,
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<StatusCode, ApiError> {
-    let not_found = || ApiError::not_found("service");
     let svc = service::get(state.store.read(), id)
         .await?
-        .ok_or_else(not_found)?;
+        .ok_or_else(|| ApiError::not_found("service"))?;
     let settings = &svc.settings;
     // Resuming also deploys what isn't running yet, so pushes made while paused deploy.
     let resumes = svc.auto_deploy_paused_at.is_some() && settings.auto_deploy;
@@ -228,29 +194,24 @@ pub(super) async fn set_service_auto_deploy(
         match head(&state, source).await {
             Ok(head) => Some(Target::Commit(head)),
             Err(err) => {
-                tracing::warn!(service = %svc.id, error = %err, "read a branch head");
-                svc.last_head
-                    .clone()
-                    .map(|sha| Target::Commit(Head { sha, message: None }))
+                tracing::warn!(service = %id, error = %err, "read a branch head");
+                return Err(github_failure(err));
             }
         }
     } else {
-        match pin(&state, svc.id, source).await {
-            Ok(image) => image.map(Target::Image),
-            Err(err) => {
-                tracing::warn!(service = %svc.id, error = ?err, "pin an image");
-                None
-            }
-        }
+        pin(&state, id, source).await?.map(Target::Image)
     };
-    let now = store::now();
     let mut tx = state.store.write().await?;
-    service::get(&mut *tx, id).await?.ok_or_else(not_found)?;
-    sqlx::query("UPDATE services SET auto_deploy_paused_at = NULL, updated_at = $1 WHERE id = $2")
-        .bind(now)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    let updated = sqlx::query(
+        "UPDATE services SET auto_deploy_paused_at = NULL, updated_at = $1 WHERE id = $2",
+    )
+    .bind(store::now())
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Err(ApiError::not_found("service"));
+    }
     tx.commit().await?;
     if let Some(to) = catch_up_to {
         catch_up(&state, id, &to, user.id).await?;

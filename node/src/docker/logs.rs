@@ -10,7 +10,7 @@ use meridian_proto::agent::line::{ELLIPSIS, LineStream, LogLine, MAX_MESSAGE_BYT
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::DockerError;
+use super::{DockerError, api};
 
 const MAX_TIMESTAMP: usize = 40;
 /// One byte past the longest line is enough to know the message is too long.
@@ -63,7 +63,7 @@ pub struct LogReader {
 }
 
 impl LogReader {
-    pub(super) fn open(api: &bollard::Docker, id: &str, follow: bool, from: LogsFrom) -> Self {
+    pub(super) fn open(docker: &bollard::Docker, id: &str, follow: bool, from: LogsFrom) -> Self {
         let mut options = LogsOptionsBuilder::new()
             .follow(follow)
             .stdout(true)
@@ -81,7 +81,7 @@ impl LogReader {
             }
         };
         Self {
-            chunks: Box::pin(api.logs(id, Some(options.build()))),
+            chunks: Box::pin(docker.logs(id, Some(options.build()))),
             out: Splitter::new(LineStream::Out),
             err: Splitter::new(LineStream::Err),
             ready: VecDeque::new(),
@@ -120,7 +120,7 @@ impl LogReader {
                     }
                 }
                 Some(Err(err)) => {
-                    let err = DockerError::from(err);
+                    let err = api("read the logs", err);
                     let err = if self.started {
                         LogError::Broke(err)
                     } else {
@@ -212,22 +212,15 @@ fn parse_line(raw: &[u8], stream: LineStream) -> Line {
     }
 }
 
+/// At most `MAX_MESSAGE_BYTES`, the ellipsis included.
 fn clean_message(raw: &[u8]) -> String {
     let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
     let mut message = String::from_utf8_lossy(raw).into_owned();
     if message.len() > MAX_MESSAGE_BYTES {
-        message.truncate(char_boundary(&message, MAX_MESSAGE_BYTES));
+        message.truncate(char_boundary(&message, MAX_MESSAGE_BYTES - ELLIPSIS.len()));
         message.push_str(ELLIPSIS);
     }
     message
-}
-
-pub fn fit_message(message: &str) -> String {
-    if message.len() <= MAX_MESSAGE_BYTES {
-        return message.to_owned();
-    }
-    let cut = char_boundary(message, MAX_MESSAGE_BYTES - ELLIPSIS.len());
-    format!("{}{ELLIPSIS}", &message[..cut])
 }
 
 fn char_boundary(s: &str, at: usize) -> usize {

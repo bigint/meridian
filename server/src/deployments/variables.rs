@@ -86,18 +86,15 @@ pub async fn pending_variables(
     if changed != made {
         return Ok(changed > made);
     }
-    Ok(!sealed_as_now(conn, vault, svc.id, sealed.as_deref()).await?)
+    Ok(!sealed_as_now(conn, vault, svc.id, &sealed).await?)
 }
 
 pub(super) async fn sealed_as_now(
     conn: &mut PgConnection,
     vault: &Vault,
     service_id: Uuid,
-    sealed: Option<&[u8]>,
+    sealed: &[u8],
 ) -> Result<bool, DeployError> {
-    let deployed = match sealed {
-        Some(sealed) => service::open_deployment_variables(vault, service_id, sealed)?,
-        None => BTreeMap::new(),
-    };
+    let deployed = service::open_deployment_variables(vault, service_id, sealed)?;
     Ok(variables(conn, vault, service_id).await? == deployed)
 }

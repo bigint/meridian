@@ -17,7 +17,7 @@ type HmacSha256 = Hmac<Sha256>;
 struct Body {
     #[serde(rename = "u")]
     user: Uuid,
-    #[serde(rename = "s", default)]
+    #[serde(rename = "s")]
     subject: Vec<String>,
     #[serde(rename = "e")]
     expires: i64,

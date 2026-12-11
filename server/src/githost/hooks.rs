@@ -40,7 +40,7 @@ impl Delivery {
 impl GitHub {
     pub async fn app_info(&self, key: &AppKey) -> Result<AppInfo, GitError> {
         let url = Self::endpoint(&["app"]);
-        self.change_json_with(Method::GET, url, Some(key.jwt()?), None)
+        self.change_json(Method::GET, url, key.jwt()?, None)
             .await?
             .ok_or_else(|| GitError::other("GitHub answered with nothing."))
     }
@@ -54,7 +54,7 @@ impl GitHub {
             "insecure_ssl": "0",
         });
         let _: Option<serde_json::Value> = self
-            .change_json_with(Method::PATCH, endpoint, Some(key.jwt()?), Some(&body))
+            .change_json(Method::PATCH, endpoint, key.jwt()?, Some(&body))
             .await?;
         Ok(())
     }
@@ -78,8 +78,9 @@ impl GitHub {
             &delivery_id.to_string(),
             "attempts",
         ]);
-        let _: Option<serde_json::Value> =
-            self.change_json(Method::POST, url, As::App, None).await?;
+        let _: Option<serde_json::Value> = self
+            .change_json(Method::POST, url, self.app_key()?.jwt()?, None)
+            .await?;
         Ok(())
     }
 }

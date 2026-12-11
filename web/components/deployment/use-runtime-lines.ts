@@ -1,7 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import type { Filters } from "@/components/explorer/filters";
-import { isLevel, type Level, levelOf } from "@/components/logs/levels";
+import { type Level, levelOf } from "@/components/logs/levels";
+import { storedLine } from "@/components/logs/model";
 import type { Deployment } from "@/components/service/deployment";
 import { queries } from "@/lib/api/queries";
 import type { LogView } from "@/lib/api/types";
@@ -140,21 +141,10 @@ export const useRuntimeLines = ({
 };
 
 const lineOf = (raw: Record<string, unknown>): Line | null => {
-  const ts = typeof raw.ts === "string" ? raw.ts : "";
-  const at = stamp(ts);
-  if (!at) return null;
-  const server = typeof raw.server === "string" ? raw.server : "";
-  const replica = typeof raw.replica === "string" ? raw.replica : "";
-  const message = typeof raw.message === "string" ? raw.message : "";
-  const stream = raw.stream === "stderr" ? "err" : "out";
-  return {
-    id: `${server}|${replica}|${lineIdentity(at.exact, message)}`,
-    live: false,
-    ts,
-    ms: at.key,
-    level: isLevel(raw.level) ? raw.level : levelOf(message, stream),
-    message
-  };
+  const found = storedLine(raw);
+  if (!found) return null;
+  const { id, ts, key, level, message } = found;
+  return { id, live: false, ts, ms: key, level, message };
 };
 
 const isLine = (l: Line | null): l is Line => l != null;

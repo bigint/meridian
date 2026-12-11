@@ -53,7 +53,6 @@ hkdf = "0.13.0"
 hmac = "0.13.0"
 http = "1.6.0"
 http-body-util = "0.1.5"
-httpdate = "1.0.3"
 hyper = { version = "1.13.1", features = ["client", "http1", "http2", "server"] }
 hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "tokio"] }
 mimalloc = "0.1.52"

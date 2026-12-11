@@ -21,12 +21,10 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use self::registry::RegistryError;
-use crate::env_or;
+use crate::env_set;
 use crate::meridian::{self, Meridian, MeridianError};
 
 const INTERVAL: Duration = Duration::from_secs(3);
-
-pub const DEFAULT_BUILDKIT_HOST: &str = "unix:///run/buildkit/buildkitd.sock";
 
 pub fn user_agent() -> String {
     format!("meridian-builder/{}", crate::version())
@@ -51,15 +49,10 @@ pub enum ConfigError {
 
 impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
-        let required = |name| {
-            std::env::var(name)
-                .ok()
-                .filter(|value| !value.is_empty())
-                .ok_or(ConfigError::Required(name))
-        };
+        let required = |name| env_set(name).ok_or(ConfigError::Required(name));
         Ok(Self {
             meridian: meridian::Config::from_env()?,
-            buildkit_host: env_or("BUILDKIT_HOST", DEFAULT_BUILDKIT_HOST),
+            buildkit_host: required("BUILDKIT_HOST")?,
             registry: required("MERIDIAN_REGISTRY")?,
             registry_lock: required("MERIDIAN_REGISTRY_LOCK")?.into(),
         })

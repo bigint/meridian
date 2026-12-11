@@ -6,7 +6,7 @@ use axum::routing::{delete, post};
 
 use super::model::{IdParams, JoinRole, JoinTokenCreated, JoinTokenInput};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
-use crate::config::{self, Config};
+use crate::config::Config;
 use crate::form::FieldErrors;
 use crate::join::{self, JoinError};
 use crate::servers::Role;
@@ -24,16 +24,23 @@ async fn create_join_token(
     _: SignedIn,
     JsonBody(body): JsonBody<JoinTokenInput>,
 ) -> Result<(StatusCode, Json<JoinTokenCreated>), ApiError> {
-    let words: Vec<&str> = body
-        .roles
-        .iter()
-        .map(|r| match r {
-            JoinRole::Builder => Role::Builder.as_str(),
-            JoinRole::Node => Role::Node.as_str(),
-        })
-        .collect();
-    let roles =
-        join::valid_added_roles(&words).map_err(|e| FieldErrors::one("roles", e.to_string()))?;
+    // The control server runs Meridian itself, so it is never added from the pages.
+    let mut roles = Vec::with_capacity(body.roles.len());
+    for role in body.roles {
+        let role = match role {
+            JoinRole::Builder => Role::Builder,
+            JoinRole::Node => Role::Node,
+        };
+        if roles.contains(&role) {
+            return Err(
+                FieldErrors::one("roles", format!("{} is listed twice", role.as_str())).into(),
+            );
+        }
+        roles.push(role);
+    }
+    if roles.is_empty() {
+        return Err(FieldErrors::one("roles", "pick at least one role").into());
+    }
     let now = store::now();
     let mut tx = state.store.write().await?;
     let token = join::create_token(&mut tx, &roles, now)
@@ -43,7 +50,7 @@ async fn create_join_token(
     Ok((
         StatusCode::CREATED,
         Json(JoinTokenCreated {
-            command: join_line(&state.config, &words, &token),
+            command: join_line(&state.config, &roles, &token),
             expires_at: now + join::TOKEN_TTL,
         }),
     ))
@@ -51,28 +58,26 @@ async fn create_join_token(
 
 /// `None` in development, where installs take main's `install.sh` and the latest images.
 fn release(config: &Config) -> Option<&str> {
-    Some(config.version.as_str()).filter(|v| !matches!(*v, "" | "dev"))
+    Some(config.version.as_str()).filter(|v| *v != "dev")
 }
 
 /// The token goes in the environment, which only root can read, not in `sh`'s world-readable arguments.
-fn join_line(config: &Config, roles: &[&str], token: &str) -> String {
+fn join_line(config: &Config, roles: &[Role], token: &str) -> String {
     let release = release(config);
     let url = config.url.as_str().trim_end_matches('/');
     let script = match release {
         Some(release) => {
-            format!(
-                "https://github.com/{}/releases/download/{release}/install.sh",
-                config::repository()
-            )
+            format!("https://github.com/bigint/meridian/releases/download/{release}/install.sh")
         }
-        None => format!(
-            "https://raw.githubusercontent.com/{}/main/install.sh",
-            config::repository()
-        ),
+        None => "https://raw.githubusercontent.com/bigint/meridian/main/install.sh".to_owned(),
     };
     let mut line = format!(
         "curl -fsSL {script} | MERIDIAN_JOIN_TOKEN={token} sh -s -- --role {} --join {url}",
-        roles.join(","),
+        roles
+            .iter()
+            .map(|r| r.as_str())
+            .collect::<Vec<_>>()
+            .join(","),
     );
     if let Some(release) = release {
         line.push_str(" --version ");

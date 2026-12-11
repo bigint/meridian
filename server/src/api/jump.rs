@@ -9,8 +9,7 @@ use axum::routing::get;
 use super::model::{JumpKind, JumpParams, JumpResult, JumpResults};
 use super::{ApiError, AppState, Query};
 
-const LIMIT: usize = 8;
-const MAX_QUERY: usize = 100;
+const LIMIT: u8 = 8;
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/jump", get(jump))
@@ -21,17 +20,17 @@ async fn jump(
     State(state): State<AppState>,
     Query(params): Query<JumpParams>,
 ) -> Result<Json<JumpResults>, ApiError> {
-    let query: String = params.q.trim().chars().take(MAX_QUERY).collect();
+    let query = params.q.trim();
     if query.is_empty() {
         return Ok(Json(JumpResults {
             results: Vec::new(),
         }));
     }
-    let escaped = escape_like(&query);
+    let escaped = escape_like(query);
     let pattern = format!("%{escaped}%");
     let prefix = format!("{escaped}%");
     let read = state.store.read();
-    let limit = i64::try_from(LIMIT).unwrap_or(i64::MAX);
+    let limit = i64::from(LIMIT);
 
     let services = sqlx::query_as::<_, (Uuid, String)>(
         "SELECT id, name FROM services WHERE name ILIKE $1 ESCAPE '!'
@@ -85,7 +84,7 @@ async fn jump(
             r.name.clone(),
         )
     });
-    results.truncate(LIMIT);
+    results.truncate(LIMIT.into());
     Ok(Json(JumpResults { results }))
 }
 

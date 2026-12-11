@@ -7,12 +7,12 @@ import { Sidebar } from "@/components/sidebar";
 import { SkipLink } from "@/components/skip-link";
 import { Topbar } from "@/components/topbar";
 import { queries } from "@/lib/api/queries";
-import { readCookie } from "@/lib/cookie";
 import { cx } from "@/lib/cx";
+import { usePrefs } from "@/lib/prefs";
 
 // Hidden until the user and servers answer, so late header and footer parts don't push things.
 const ShellLayout = () => {
-  const collapsed = readCookie("sidebar") === "collapsed";
+  const collapsed = usePrefs((p) => p.sidebarCollapsed);
   const session = useQuery(queries.session());
   const servers = useQuery(queries.servers());
   const ready = !session.isPending && !servers.isPending;
@@ -25,7 +25,7 @@ const ShellLayout = () => {
         data-shell=""
         data-collapsed={collapsed ? "" : undefined}
       >
-        <Sidebar collapsed={collapsed} />
+        <Sidebar />
         <div className="min-w-0">
           <Topbar />
           <main

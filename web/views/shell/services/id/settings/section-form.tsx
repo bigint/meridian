@@ -19,9 +19,6 @@ import { staged } from "@/lib/staged";
 import { pluralize, toSentence } from "@/lib/text";
 import { type Section, saveDraft } from "../../changes";
 
-type Service = ServiceDetail;
-type Settings = ServiceSettings;
-
 const sectionNames: Record<Section, string[]> = {
   source: [
     "source",
@@ -58,7 +55,7 @@ const sectionFields: Record<Section, string[]> = {
   ]
 };
 
-const sectionValues: Record<Section, (s: Settings) => unknown[]> = {
+const sectionValues: Record<Section, (s: ServiceSettings) => unknown[]> = {
   source: (s) => [
     s.source.kind,
     s.source.branch,
@@ -104,7 +101,7 @@ export const SectionForm = ({
   meta,
   children
 }: {
-  service: Service;
+  service: ServiceDetail;
   section: Section;
   title: string;
   meta: string;

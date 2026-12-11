@@ -43,8 +43,8 @@ const useFoot = (): Record<
   { tone: Tone; text: string }
 > => {
   const github = useQuery(queries.github());
-  const repos = useQuery(queries.githubRepos());
-  const connected = github.data?.connected;
+  const connected = github.data?.connected === true;
+  const repos = useQuery({ ...queries.githubRepos(), enabled: connected });
   return {
     repo: connected
       ? {

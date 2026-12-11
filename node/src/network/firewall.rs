@@ -128,7 +128,6 @@ pub(super) async fn ensure_rules(
     private: Option<&str>,
     shutdown: &CancellationToken,
 ) -> Result<(), FirewallError> {
-    let private = private.filter(|name| super::isolation::interface(name));
     for chain in &chains(dns_bridge, private) {
         ensure_chain(chain, shutdown).await?;
     }

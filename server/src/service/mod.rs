@@ -57,14 +57,10 @@ pub struct Settings {
     pub health_timeout: i64,
     pub restart: Restart,
     pub auto_deploy: bool,
-    /// Absolute mount path of the service's volume; with one it runs on one node.
+    /// With a volume it runs on one node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub volume_path: Option<String>,
-    /// The volume's own id, new on every attach; the Docker volume is named after it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub volume_id: Option<Uuid>,
+    pub volume: Option<Volume>,
     /// Memory limit per container, in MiB; 0 for none.
     pub memory_mib: i64,
     /// CPU limit per container, in thousandths of a core; 0 for none.
@@ -73,6 +69,16 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional = nullable)]
     pub watch_paths: Vec<String>,
+}
+
+/// A service's volume.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(rename = "ServiceVolume")]
+pub struct Volume {
+    /// Absolute mount path.
+    pub path: String,
+    /// New on every attach; the Docker volume is named after it.
+    pub id: Uuid,
 }
 
 /// A GitHub branch Meridian builds, or an image built elsewhere; parts that don't apply are left out.
@@ -184,8 +190,7 @@ impl Settings {
                 max_retries: 10,
             },
             auto_deploy: kind == SourceKind::Repo,
-            volume_path: None,
-            volume_id: None,
+            volume: None,
             memory_mib: 0,
             cpu_millicores: 0,
             watch_paths: Vec::new(),
@@ -249,8 +254,8 @@ impl Settings {
         if self.restart.max_retries < 0 {
             bad.add("max_retries", "can't be negative");
         }
-        if let Some(Err(message)) = self.volume_path.as_deref().map(check_volume_path) {
-            bad.add("volume_path", message);
+        if let Some(Err(message)) = self.volume.as_ref().map(|v| check_volume_path(&v.path)) {
+            bad.add("volume", message);
         }
         if self.memory_mib != 0 && !MEMORY_MIB.contains(&self.memory_mib) {
             bad.add("memory_mib", "must be between 6 and 1048576 MiB, or 0");
@@ -274,7 +279,7 @@ impl Settings {
     }
 
     pub fn has_volume(&self) -> bool {
-        self.volume_path.is_some()
+        self.volume.is_some()
     }
 }
 

@@ -1,7 +1,7 @@
 use meridian_proto::runtime::report;
 
 use super::{DeployError, Deployer, HEALTH_INTERVAL, Target};
-use crate::node::docker::{Health, State, short};
+use crate::docker::{Health, State, short};
 use crate::node::proxy::STOP_TIMEOUT;
 
 impl Deployer<'_> {

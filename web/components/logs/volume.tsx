@@ -13,6 +13,7 @@ import {
 import { HistoryState } from "@/components/charts/history-state";
 import type { Filters } from "@/components/explorer/filters";
 import { type QueryResult, queries } from "@/lib/api/queries";
+import type { HistoryPoint } from "@/lib/api/types";
 import { pluralize } from "@/lib/text";
 
 const LEVELS: { key: string; label: string; tone: ChartTone }[] = [
@@ -39,7 +40,7 @@ export const levelSeries = (
     label: l.label,
     tone: l.tone,
     points: result.histogram.buckets.map(
-      (b) => [b.t, b.counts[l.key] ?? 0] as const
+      (b): HistoryPoint => [b.t, b.counts[l.key] ?? 0]
     )
   }));
   return { series, totals };
@@ -90,11 +91,9 @@ export const LogVolume = ({
         {(result) => {
           const { series, totals } = levelSeries(result);
           const all = Object.values(totals).reduce((a, b) => a + b, 0);
-          const inRange = deploys.filter((d) => {
-            const at =
-              typeof d.at === "number" ? d.at : Date.parse(d.at) / 1000;
-            return at >= result.from && at <= result.to;
-          });
+          const inRange = deploys.filter(
+            (d) => d.at >= result.from && d.at <= result.to
+          );
           const range: Range = "1h";
           return (
             <Chart

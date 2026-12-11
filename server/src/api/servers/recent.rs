@@ -1,37 +1,24 @@
 use axum::Json;
 use axum::extract::State;
-use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::api::model::{
-    ListRecentDeploymentsParams, NamedRef, RecentDeployment, RecentDeploymentList,
+    self, ListRecentDeploymentsParams, NamedRef, RecentDeployment, RecentDeploymentList,
 };
+use crate::api::services::convert::{DeploymentRow, deployment_columns};
 use crate::api::{ApiError, AppState, Query};
-use crate::auth::display_name;
-use crate::deployments::{Kind, Status};
+use crate::deployments::Status;
 use crate::form::FieldErrors;
 
 const DEFAULT_LIMIT: i64 = 20;
-const MAX_LIMIT: i64 = 100;
 
 #[derive(sqlx::FromRow)]
 struct Row {
-    id: Uuid,
-    service_id: Uuid,
-    kind: Kind,
-    commit_sha: Option<String>,
-    commit_message: Option<String>,
-    image: Option<String>,
-    status: Status,
-    error: Option<String>,
-    created_at: OffsetDateTime,
-    started_at: Option<OffsetDateTime>,
-    finished_at: Option<OffsetDateTime>,
+    #[sqlx(flatten)]
+    deployment: DeploymentRow,
     service_name: String,
     project_id: Uuid,
     project_name: String,
-    actor_name: Option<String>,
-    actor_email: Option<String>,
 }
 
 /// The newest deployments fleet-wide, with their service and project
@@ -42,23 +29,20 @@ pub(super) async fn list_recent_deployments(
     let statuses = statuses(&params.status)?;
     let limit = match params.limit.unwrap_or_default() {
         0 => DEFAULT_LIMIT,
-        n if (1..=MAX_LIMIT).contains(&n) => n,
-        _ => {
-            return Err(FieldErrors::one("limit", format!("must be 1–{MAX_LIMIT}")).into());
-        }
+        n if n > 0 => n,
+        _ => return Err(FieldErrors::one("limit", "must be 1 or more").into()),
     };
-    let rows = sqlx::query_as::<_, Row>(
-        "SELECT d.id, d.service_id, d.kind, d.commit_sha, d.commit_message, d.image,
-             d.status, d.error, d.created_at, d.started_at, d.finished_at,
-             s.name AS service_name, p.id AS project_id, p.name AS project_name,
-             u.name AS actor_name, u.email_address AS actor_email
+    let rows = sqlx::query_as::<_, Row>(concat!(
+        "SELECT ",
+        deployment_columns!(),
+        ", s.name AS service_name, p.id AS project_id, p.name AS project_name
            FROM deployments d
            JOIN services s ON s.id = d.service_id
            JOIN projects p ON p.id = s.project_id
            LEFT JOIN users u ON u.id = d.actor_id
            WHERE d.status = ANY($1)
-           ORDER BY d.id DESC LIMIT $2",
-    )
+           ORDER BY d.id DESC LIMIT $2"
+    ))
     .bind(statuses.iter().map(|s| s.as_str()).collect::<Vec<_>>())
     .bind(limit)
     .fetch_all(state.store.read())
@@ -67,25 +51,22 @@ pub(super) async fn list_recent_deployments(
     let deployments = rows
         .into_iter()
         .map(|r| {
-            let actor = r
-                .actor_email
-                .as_deref()
-                .map(|email| display_name(r.actor_name.as_deref(), email).to_owned());
+            let d = model::Deployment::from(r.deployment);
             RecentDeployment {
-                id: r.id,
-                kind: r.kind,
-                commit_sha: r.commit_sha,
-                commit_message: r.commit_message,
-                image: r.image,
-                status: r.status,
-                error: r.error,
-                actor,
-                actor_email: r.actor_email,
-                created_at: r.created_at,
-                started_at: r.started_at,
-                finished_at: r.finished_at,
+                id: d.id,
+                kind: d.kind,
+                commit_sha: d.commit_sha,
+                commit_message: d.commit_message,
+                image: d.image,
+                status: d.status,
+                error: d.error,
+                actor: d.actor,
+                actor_email: d.actor_email,
+                created_at: d.created_at,
+                started_at: d.started_at,
+                finished_at: d.finished_at,
                 service: NamedRef {
-                    id: r.service_id,
+                    id: d.service_id,
                     name: r.service_name,
                 },
                 project: NamedRef {

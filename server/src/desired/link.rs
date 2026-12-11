@@ -29,7 +29,11 @@ const FRAMES_WAITING: usize = 64;
 const GOODBYE_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub(super) async fn run(mut control: Control, ws: WebSocket) {
-    let (line, outgoing) = AgentLine::open(control.state.live.clone(), control.token.clone());
+    let (line, outgoing) = AgentLine::open(
+        control.state.live.clone(),
+        control.token.clone(),
+        control.server,
+    );
     let refuser = line.refuser();
     let line_closed = line.closed().clone();
     let done = CancellationToken::new();
@@ -125,11 +129,9 @@ async fn read(
             Some(Ok(Message::Text(text))) => {
                 serde_json::from_slice::<FromNode>(text.as_bytes()).ok()
             }
-            Some(Ok(Message::Binary(bytes))) => serde_json::from_slice(&bytes).ok(),
             Some(Ok(Message::Close(_)) | Err(_)) | None => break,
             Some(Ok(_)) => None,
         };
-        // A newer node may send what this Meridian doesn't know.
         let Some(message) = message else {
             continue;
         };

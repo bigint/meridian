@@ -21,9 +21,7 @@ impl Remote {
     pub fn set(&self, routes: Routes) {
         let routes: Routes = routes
             .into_iter()
-            .filter(|(_, addrs)| !addrs.is_empty())
             .map(|(host, addrs)| (normalize_host(&host), addrs))
-            .filter(|(host, _)| !host.is_empty())
             .collect();
         self.routes.store(Arc::new(routes));
     }

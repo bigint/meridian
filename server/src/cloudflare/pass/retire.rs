@@ -37,7 +37,7 @@ impl Pass<'_> {
             .collect();
         let connectors = tunnel.connectors();
         let now = store::now();
-        let mut unreported = self.unreported.remove(&row.region).unwrap_or_default();
+        let mut unreported = std::mem::take(self.unreported);
         unreported
             .retain(|id, _| connectors.contains_key(id.as_str()) && !reported.contains_key(id));
         let fresh = |c: &ReportedConnector| c.live && c.token_hash == current;
@@ -77,15 +77,14 @@ impl Pass<'_> {
                 waiting += 1;
             }
         }
-        self.still_serving(&row.region, &serving, waiting, overdue, lagging);
+        self.still_serving(&serving, waiting, overdue, lagging);
         let done = self.hang_up(tunnel_id, &hang_up, &mut unreported).await;
-        self.unreported.insert(row.region.clone(), unreported);
+        *self.unreported = unreported;
         done
     }
 
     fn still_serving(
         &mut self,
-        region: &str,
         serving: &BTreeSet<Uuid>,
         waiting: usize,
         overdue: bool,
@@ -93,12 +92,12 @@ impl Pass<'_> {
     ) {
         if serving.is_empty() && waiting > 0 && overdue {
             self.problem(format!(
-                "No node reports a connector with the token of the tunnel for {region} that serves, so {waiting} connector(s) no live node runs with it keep serving"
+                "No node reports a connector with the tunnel's token that serves, so {waiting} connector(s) no live node runs with it keep serving"
             ));
         } else if !serving.is_empty() && !lagging.is_empty() {
             let names = lagging.into_iter().collect::<Vec<_>>().join(", ");
             self.problem(format!(
-                "Connectors of the tunnel for {region} that no node reports keep serving until every node reports its own; these haven't for a while: {names}"
+                "The tunnel's connectors that no node reports keep serving until every node reports its own; these haven't for a while: {names}"
             ));
         }
     }

@@ -29,10 +29,7 @@ pub async fn desired_for(
     vault: &Vault,
     server: &Server,
     started: Started,
-) -> Result<Option<Desired>, DesiredError> {
-    if server.deleted_at.is_some() {
-        return Ok(None);
-    }
+) -> Result<Desired, DesiredError> {
     let mut desired = Desired {
         server: server.id,
         subnet: server.node_index.map(join::subnet),
@@ -94,7 +91,7 @@ pub async fn desired_for(
     }
     desired.remove = removals(world.reported(server.id), &placed);
     desired.revision = desired.compute_revision();
-    Ok(Some(desired))
+    Ok(desired)
 }
 
 async fn serve(
@@ -107,9 +104,9 @@ async fn serve(
     desired: &mut Desired,
 ) -> Result<(), DesiredError> {
     // Only an edge takes public traffic, and the tunnel runs at most so many connectors.
-    if connects(&world.targets.fleet.nodes, server) {
+    if world.runs_connector(server.id) {
         desired.tunnel = world
-            .tunnel(cloudflare::WORLD_TUNNEL)
+            .tunnel()
             .map(|sealed| cloudflare::open_tunnel_token(vault, sealed))
             .transpose()?
             .map(|token| Tunnel { token });
@@ -140,11 +137,6 @@ fn removals(reported: &[Reported], placed: &HashSet<String>) -> Vec<String> {
         .filter(|r| !placed.contains(&r.unit_key) && r.status != UnitStatus::Removed)
         .map(|r| r.unit_key.clone())
         .collect()
-}
-
-/// Whether the server runs the tunnel's connector: an edge among those `cloudflare::connectors` picks.
-fn connects(nodes: &[Server], server: &Server) -> bool {
-    server.is_edge() && cloudflare::connectors(nodes).contains(&server.id)
 }
 
 /// Every server's private address, sorted.
@@ -300,15 +292,8 @@ fn serving(
         .parse::<IpAddr>()
         .ok()
         .filter(|ip| contains(CONTAINERS, *ip))?;
-    let snapshots_stale = ingest::stale_at(
-        heard_since(
-            seen.agent,
-            started,
-            ingest::stale_after(node.interval_seconds),
-        ),
-        node.interval_seconds,
-        now,
-    );
+    let snapshots_stale =
+        ingest::stale_at(heard_since(seen.agent, started, ingest::STALE_AFTER), now);
     if snapshots_stale && !node_heard(seen.node, now, started) {
         return None;
     }
@@ -333,10 +318,7 @@ fn unit(
     let Some(image) = d.image.clone() else {
         return Ok(None);
     };
-    let vars = match &d.variables {
-        Some(sealed) => service::open_deployment_variables(vault, svc.id, sealed)?,
-        None => BTreeMap::new(),
-    };
+    let vars = service::open_deployment_variables(vault, svc.id, &d.variables)?;
     let Found {
         domains,
         credentials,
@@ -384,8 +366,8 @@ fn unit(
                 .map_err(|_| DesiredError::Settings(d.id))?,
         },
         private_domain,
-        volume: settings.volume_path.clone(),
-        volume_id: settings.volume_path.as_ref().and(settings.volume_id),
+        volume: settings.volume.as_ref().map(|v| v.path.clone()),
+        volume_id: settings.volume.as_ref().map(|v| v.id),
         volume_from,
         memory_mib: fits(settings.memory_mib)?,
         cpu_millicores: fits(settings.cpu_millicores)?,

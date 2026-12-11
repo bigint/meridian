@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
 import { SpacerRow, useVirtualRows } from "@/components/ui/virtual";
+import type { OlderState } from "@/lib/logs/tail";
 import type { Source } from "./filters";
 import type { Row } from "./model";
 import { ResultRow } from "./result-row";
@@ -45,7 +46,7 @@ export const ResultTable = ({
   onNewer: () => void;
   older: {
     more: boolean;
-    state: "idle" | "loading" | "failed";
+    state: OlderState;
     load: () => void;
   };
   oldest: string | null;

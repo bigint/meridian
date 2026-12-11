@@ -10,7 +10,7 @@ use reqwest::{Method, Response, StatusCode};
 use url::Url;
 
 use crate::meridian::{BodyEnd, read_body};
-pub(super) use names::{ImageRef, sha256_hex};
+pub(super) use names::ImageRef;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -25,12 +25,6 @@ pub enum RegistryError {
     Address(String),
     #[error("{0:?} isn't an image reference this builder pushes")]
     Reference(String),
-    #[error("{0:?} isn't a repository name")]
-    Repository(String),
-    #[error("{0:?} isn't a tag")]
-    Tag(String),
-    #[error("{0:?} isn't a sha256 digest")]
-    Digest(String),
     #[error("{method} {url}")]
     Send {
         method: Method,
@@ -58,14 +52,6 @@ pub enum RegistryError {
         #[source]
         source: serde_json::Error,
     },
-    #[error("{url}: the upload's location {location:?} isn't on the registry")]
-    Location { url: String, location: String },
-    #[error("{url}: the registry stored {got:?}, not {want}")]
-    Stored {
-        url: String,
-        want: String,
-        got: String,
-    },
     #[error("opening {path}")]
     Open {
         path: String,
@@ -83,14 +69,8 @@ pub(super) struct Registry {
 impl Registry {
     /// Ignores proxies in the environment: the registry is on loopback.
     pub(super) fn new(address: &str, user_agent: &str) -> Result<Self, RegistryError> {
-        let bad = || RegistryError::Address(address.to_owned());
-        if address.is_empty() || address.contains(['/', '@', '?', '#']) {
-            return Err(bad());
-        }
-        let base = Url::parse(&format!("http://{address}/v2/")).map_err(|_| bad())?;
-        if base.host().is_none() || base.path() != "/v2/" {
-            return Err(bad());
-        }
+        let base = Url::parse(&format!("http://{address}/v2/"))
+            .map_err(|_| RegistryError::Address(address.to_owned()))?;
         let client = reqwest::Client::builder()
             .user_agent(user_agent)
             .connect_timeout(CONNECT_TIMEOUT)
@@ -101,7 +81,6 @@ impl Registry {
         Ok(Self { client, base })
     }
 
-    /// Every name in `path` must be checked first.
     fn url(&self, path: &str) -> Result<Url, RegistryError> {
         self.base
             .join(path)
@@ -147,23 +126,6 @@ impl Registry {
                 url: url.to_string(),
                 source,
             })
-    }
-}
-
-fn check_stored(url: &Url, response: &Response, want: &str) -> Result<(), RegistryError> {
-    let got = response
-        .headers()
-        .get("docker-content-digest")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default();
-    if got == want {
-        Ok(())
-    } else {
-        Err(RegistryError::Stored {
-            url: url.to_string(),
-            want: want.to_owned(),
-            got: got.to_owned(),
-        })
     }
 }
 

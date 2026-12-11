@@ -8,10 +8,9 @@ use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::docker::{Engine, State, Summary};
+use crate::docker::{Engine, State, Summary};
 
 const HOST_PROC: &str = "/host/proc";
-const OWN_PROC: &str = "/proc";
 // `USER_HZ`, 100 on every Linux.
 const TICKS_PER_SECOND: i64 = 100;
 // Docker reports year 1 for a container that never stopped.
@@ -84,17 +83,10 @@ pub async fn revive(engine: &Engine, apps: &BTreeSet<&str>, containers: &[Summar
 }
 
 async fn daemon_started() -> Option<OffsetDateTime> {
-    tokio::task::spawn_blocking(|| {
-        let proc = if Path::new(HOST_PROC).join("stat").exists() {
-            HOST_PROC
-        } else {
-            OWN_PROC
-        };
-        started(Path::new(proc))
-    })
-    .await
-    .ok()
-    .flatten()
+    tokio::task::spawn_blocking(|| started(Path::new(HOST_PROC)))
+        .await
+        .ok()
+        .flatten()
 }
 
 fn started(proc: &Path) -> Option<OffsetDateTime> {

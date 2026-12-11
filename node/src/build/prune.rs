@@ -10,7 +10,6 @@ use super::registry::{Registry, RegistryError};
 
 pub(super) const PRUNE_EVERY: Duration = Duration::from_mins(10);
 pub(super) const PRUNE_FIRST: Duration = Duration::from_mins(1);
-const MAX_ROUNDS: usize = 20;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PruneError {
@@ -23,7 +22,7 @@ pub enum PruneError {
 pub(super) async fn prune(api: &Api, registry: &Registry) -> Result<(), PruneError> {
     let mut repositories = registry.repositories(MAX_PRUNE_REPOSITORIES).await?;
     let (mut images, mut tags) = (0, 0);
-    for _ in 0..MAX_ROUNDS {
+    loop {
         // Only the first request sends the repositories: gone services don't change between batches.
         let request = PruneRequest {
             repositories: std::mem::take(&mut repositories),

@@ -4,7 +4,7 @@ use uuid::Uuid;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::common::{NamedRef, StringMap};
+use super::common::NamedRef;
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct MapSite {
@@ -44,7 +44,6 @@ pub struct WorldMap {
     pub unlocated: Vec<String>,
     /// For the label filters.
     pub label_values: BTreeMap<String, Vec<String>>,
-    pub filters: StringMap,
 }
 
 // A blank or missing filter is no filter.

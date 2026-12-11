@@ -38,10 +38,3 @@ pub struct RetentionInput {
     pub event_days: i64,
     pub metrics_days: i64,
 }
-
-// `confirm` must be "meridian"; a missing key reads as blank.
-#[derive(Debug, Clone, Deserialize, TS)]
-pub struct DeleteHistoryInput {
-    #[serde(default)]
-    pub confirm: String,
-}

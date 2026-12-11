@@ -1,5 +1,6 @@
 use std::ffi::{OsStr, OsString};
 use std::fmt;
+use std::fs::Metadata;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -196,22 +197,9 @@ async fn dockerfile(root: &Path, relative: Option<&str>) -> Result<Option<PathBu
             .is_ok_and(|meta| meta.is_file());
         return Ok(found.then_some(file));
     };
-    let trimmed = relative.trim_matches('/');
-    let missing = || PlanError::Dockerfile(relative.to_owned());
-    let clean = inside(Path::new(""), Path::new(trimmed)).ok_or_else(missing)?;
-    let file = root.join(clean);
-    let real = tokio::fs::canonicalize(&file)
-        .await
-        .map_err(|_| missing())?;
-    let base = tokio::fs::canonicalize(root)
-        .await
-        .map_err(PlanError::Checkout)?;
-    if !real.starts_with(&base) {
-        return Err(missing());
-    }
-    match tokio::fs::metadata(&real).await {
-        Ok(meta) if meta.is_file() => Ok(Some(file)),
-        _ => Err(missing()),
+    match within(root, relative).await? {
+        Some((file, meta)) if meta.is_file() => Ok(Some(file)),
+        _ => Err(PlanError::Dockerfile(relative.to_owned())),
     }
 }
 
@@ -219,21 +207,30 @@ async fn root_dir(src: &Path, relative: Option<&str>) -> Result<PathBuf, PlanErr
     let Some(relative) = relative.filter(|r| !r.trim_matches('/').is_empty()) else {
         return Ok(src.to_owned());
     };
-    let missing = || PlanError::RootDir(relative.to_owned());
-    let trimmed = relative.trim_matches('/');
-    let clean = inside(Path::new(""), Path::new(trimmed)).ok_or_else(missing)?;
-    let root = src.join(clean);
-    let real = tokio::fs::canonicalize(&root)
-        .await
-        .map_err(|_| missing())?;
-    let base = tokio::fs::canonicalize(src)
+    match within(src, relative).await? {
+        Some((root, meta)) if meta.is_dir() => Ok(root),
+        _ => Err(PlanError::RootDir(relative.to_owned())),
+    }
+}
+
+/// `relative` under `base`, and still inside it once links are followed: the path and what is
+/// there, or none.
+async fn within(base: &Path, relative: &str) -> Result<Option<(PathBuf, Metadata)>, PlanError> {
+    let Some(clean) = inside(Path::new(""), Path::new(relative.trim_matches('/'))) else {
+        return Ok(None);
+    };
+    let path = base.join(clean);
+    let Ok(real) = tokio::fs::canonicalize(&path).await else {
+        return Ok(None);
+    };
+    let base = tokio::fs::canonicalize(base)
         .await
         .map_err(PlanError::Checkout)?;
     if !real.starts_with(&base) {
-        return Err(missing());
+        return Ok(None);
     }
-    match tokio::fs::metadata(&real).await {
-        Ok(meta) if meta.is_dir() => Ok(root),
-        _ => Err(missing()),
-    }
+    Ok(tokio::fs::metadata(&real)
+        .await
+        .ok()
+        .map(|meta| (path, meta)))
 }

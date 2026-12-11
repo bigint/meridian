@@ -1,8 +1,6 @@
-use std::collections::BTreeMap;
 use std::time::Duration;
 
-use meridian_proto::agent::snapshot::{DEFAULT_INTERVAL, MAX_SNAPSHOT_BYTES, SNAPSHOTS_PATH};
-use meridian_proto::agent::telemetry::{SourceHealth, Table};
+use meridian_proto::agent::snapshot::{INTERVAL, SNAPSHOTS_PATH};
 use meridian_proto::runtime::report;
 use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
 use reqwest::{Method, StatusCode};
@@ -11,9 +9,9 @@ use url::Url;
 
 use crate::agent::collect::Collection;
 use crate::agent::config::Config;
-use crate::agent::docker::Docker;
-use crate::agent::snapshot::{self, Encoded, SnapshotError};
-use crate::backoff::{MAX_BACKOFF, next_delay, retry_after, unit};
+use crate::agent::snapshot::{self, SnapshotError};
+use crate::backoff::{MAX_BACKOFF, backoff, retry_after};
+use crate::docker::Engine;
 use crate::meridian::{self, Meridian, MeridianError, read_answer, refusal_reason};
 use crate::node::user_agent;
 use crate::version;
@@ -37,7 +35,7 @@ pub enum TickError {
 
 pub struct Reporter {
     config: Config,
-    docker: Docker,
+    docker: Engine,
     meridian: Meridian,
     endpoint: Url,
     collection: Collection,
@@ -47,7 +45,7 @@ impl Reporter {
     pub fn new(
         config: Config,
         server: &meridian::Config,
-        docker: Docker,
+        docker: Engine,
         collection: Collection,
     ) -> Result<Self, MeridianError> {
         let meridian = Meridian::new(server, &user_agent(), Some(POST_TIMEOUT))?;
@@ -95,13 +93,9 @@ impl Reporter {
     }
 
     async fn tick(&self) -> Result<(), TickError> {
-        let encoded = self.take().await?;
-        self.post(encoded.body).await
-    }
-
-    async fn take(&self) -> Result<Encoded, SnapshotError> {
         let health = self.collection.health().await;
-        snapshot(&self.docker, &self.config, health).await
+        let body = snapshot::take(&self.docker, &self.config, version(), health).await?;
+        self.post(body).await
     }
 
     async fn post(&self, body: Vec<u8>) -> Result<(), TickError> {
@@ -133,27 +127,13 @@ impl Reporter {
 
 /// After a 429, waits `Retry-After` plus up to 20%, so a fleet told the same wait doesn't return at once.
 fn delay_after(err: Option<&TickError>, failures: u32) -> Duration {
-    let delay = next_delay(DEFAULT_INTERVAL, failures, unit());
+    let delay = backoff(INTERVAL, MAX_BACKOFF, failures);
     match err {
-        Some(TickError::Busy { after, .. }) => {
-            delay.max(after.mul_f64(1.0 + 0.2 * unit()).min(MAX_BACKOFF))
-        }
+        Some(TickError::Busy { after, .. }) => delay.max(
+            after
+                .mul_f64(1.0 + 0.2 * rand::random::<f64>())
+                .min(MAX_BACKOFF),
+        ),
         _ => delay,
     }
-}
-
-async fn snapshot(
-    docker: &Docker,
-    config: &Config,
-    health: BTreeMap<Table, SourceHealth>,
-) -> Result<Encoded, SnapshotError> {
-    let encoded = snapshot::take(docker, config, version(), health).await?;
-    if encoded.truncated {
-        tracing::warn!(
-            limit_bytes = MAX_SNAPSHOT_BYTES,
-            containers_total = encoded.containers,
-            "snapshot truncated to fit payload cap"
-        );
-    }
-    Ok(encoded)
 }

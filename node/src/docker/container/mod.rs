@@ -82,6 +82,9 @@ pub struct Summary {
 #[derive(Debug)]
 pub struct Details {
     pub id: String,
+    pub name: String,
+    /// As the container was made from, not its id.
+    pub image: String,
     pub image_id: String,
     pub state: State,
     pub health: Option<Health>,

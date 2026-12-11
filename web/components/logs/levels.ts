@@ -41,12 +41,3 @@ export const levelOf = (
   if (word) return normalize(word[1]) ?? "info";
   return stream === "err" ? "error" : "info";
 };
-
-export const isLevel = (value: unknown): value is Level => {
-  return (
-    value === "debug" ||
-    value === "info" ||
-    value === "warn" ||
-    value === "error"
-  );
-};

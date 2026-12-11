@@ -1,24 +1,17 @@
 // A region already in the page is announced reliably; one mounting with its text often isn't.
-const POLITE = "announcer";
-const URGENT = "announcer-urgent";
+export const ANNOUNCER = "announcer";
 
 // A second announce before the first lands replaces it rather than racing it.
-const waiting = new Map<string, ReturnType<typeof setTimeout>>();
+let waiting: ReturnType<typeof setTimeout> | undefined;
 
-export const announce = (text: string, { urgent = false } = {}): void => {
-  const id = urgent ? URGENT : POLITE;
-  const region = document.getElementById(id);
+export const announce = (text: string): void => {
+  const region = document.getElementById(ANNOUNCER);
   if (!region) return;
-  clearTimeout(waiting.get(id));
+  clearTimeout(waiting);
   // Emptied first, so the same words twice in a row are news again.
   region.textContent = "";
-  waiting.set(
-    id,
-    setTimeout(() => {
-      waiting.delete(id);
-      region.textContent = text;
-    }, 60)
-  );
+  waiting = setTimeout(() => {
+    waiting = undefined;
+    region.textContent = text;
+  }, 60);
 };
-
-export const announcerIds = { polite: POLITE, urgent: URGENT } as const;

@@ -103,7 +103,7 @@ async fn check_host(State(site): State<Arc<Site>>, request: Request, next: Next)
         || is_agent(request.method(), request.uri().path())
         || host_name(request_host(&request)).eq_ignore_ascii_case(&site.host);
     if !allowed {
-        return ApiError::forbidden().into_response();
+        return ApiError::Forbidden.into_response();
     }
     next.run(request).await
 }
@@ -130,7 +130,7 @@ async fn require_origin(State(site): State<Arc<Site>>, request: Request, next: N
             .get(header::ORIGIN)
             .is_some_and(|o| o.as_bytes().eq_ignore_ascii_case(site.origin.as_bytes()));
         if !same_origin {
-            return ApiError::forbidden().into_response();
+            return ApiError::Forbidden.into_response();
         }
     }
     next.run(request).await

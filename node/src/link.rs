@@ -8,23 +8,22 @@ use std::time::Duration;
 
 use futures_util::StreamExt as _;
 use meridian_proto::node::Desired;
-use meridian_proto::node::control::{
-    CONTROL_PATH, CONTROL_PROTOCOL, FromNode, MAX_CONTROL_BYTES, SILENT_FOR, ToNode,
-};
+use meridian_proto::node::control::{FromNode, SILENT_FOR, ToNode};
+use meridian_proto::runtime::report;
 use meridian_proto::tls::TlsError;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep, sleep_until};
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{LineEnd, TailRequest, is_container_id};
+use crate::backoff::{MAX_BACKOFF, backoff};
 use crate::meridian;
-use crate::ws::{self, Backoff, Dialer, Socket, WsError};
+use crate::ws::{self, Dialer, Socket, WsError};
 
 const BACKOFF_BASE: Duration = Duration::from_secs(1);
 const BACKOFF_MAX: Duration = Duration::from_secs(30);
 /// Meridian knows a machine once its first snapshot lands, 15 s apart by default.
 const HELLO_AGAIN: Duration = Duration::from_secs(10);
-const MAX_BACKLOG: u32 = 1000;
 
 pub type Latest = watch::Receiver<Option<Arc<Desired>>>;
 
@@ -75,7 +74,7 @@ impl Link {
     ) -> Result<(Self, Latest), TlsError> {
         let (latest, latest_rx) = watch::channel(None);
         let link = Self {
-            dialer: Dialer::new(server, CONTROL_PATH, CONTROL_PROTOCOL, MAX_CONTROL_BYTES)?,
+            dialer: Dialer::new(server)?,
             hello: encode(&FromNode::Hello {
                 machine_id: machine_id.to_owned(),
             }),
@@ -87,7 +86,7 @@ impl Link {
     }
 
     pub async fn run(mut self, shutdown: CancellationToken) {
-        let mut backoff = Backoff::new("link", "node", BACKOFF_BASE, BACKOFF_MAX);
+        let mut failures = 0;
         while !shutdown.is_cancelled() {
             let mut heard = false;
             let err = self.session(&shutdown, &mut heard).await;
@@ -95,8 +94,32 @@ impl Link {
             if shutdown.is_cancelled() {
                 return;
             }
-            // A session that heard from Meridian resets the backoff.
-            let delay = backoff.after(&err, err.refused(), heard);
+            // A refused token waits the longest; a session that heard from Meridian starts the
+            // backoff over.
+            let delay = if err.refused() {
+                failures = 0;
+                let delay = backoff(MAX_BACKOFF, MAX_BACKOFF, 0);
+                tracing::error!(
+                    error = report(&err),
+                    retry_in = ?Duration::from_secs(delay.as_secs()),
+                    "meridian refused the link; is the node token valid?"
+                );
+                delay
+            } else {
+                if heard {
+                    failures = 0;
+                }
+                let delay = backoff(BACKOFF_BASE, BACKOFF_MAX, failures);
+                failures += 1;
+                tracing::warn!(
+                    error = report(&err),
+                    retry_in = ?Duration::from_millis(
+                        u64::try_from(delay.as_millis()).unwrap_or(u64::MAX)
+                    ),
+                    "link down"
+                );
+                delay
+            };
             self.pause(&shutdown, delay).await;
         }
     }
@@ -180,15 +203,18 @@ impl Link {
         }
     }
 
-    /// Ignores what doesn't parse: a newer Meridian may send what this node doesn't know.
     async fn handle(
         &mut self,
         socket: &mut Socket,
         text: &str,
         session: &mut Session,
     ) -> Result<(), LinkError> {
-        let Ok(message) = serde_json::from_str::<ToNode>(text) else {
-            return Ok(());
+        let message = match serde_json::from_str::<ToNode>(text) {
+            Ok(message) => message,
+            Err(err) => {
+                tracing::warn!(error = %err, "skipped a message from Meridian that doesn't parse");
+                return Ok(());
+            }
         };
         let next = match message {
             ToNode::Desired(desired) => Some(*desired),
@@ -228,7 +254,7 @@ impl Link {
                     let tail = TailRequest {
                         container,
                         seconds,
-                        backlog: backlog.min(MAX_BACKLOG),
+                        backlog,
                     };
                     if self.line.tails.try_send(tail).is_err() {
                         tracing::debug!("tail dropped: the tailer is busy");

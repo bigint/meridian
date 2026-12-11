@@ -13,7 +13,7 @@ import type { useRuntimeLines } from "./use-runtime-lines";
 const chartRange = (seconds: number): Range =>
   RANGES.find((r) => RANGE_MS[r] >= seconds * 1000) ?? "30d";
 
-const keyTone: Record<string, string> = {
+const keyTone: Record<Level, string> = {
   info: "bg-chart-1",
   debug: "bg-mute",
   warn: "bg-warn",
@@ -53,33 +53,33 @@ export const RuntimeLevels = ({
             role="group"
             aria-label="Levels"
           >
-            {series.map((s) => (
-              <button
-                key={s.key}
-                type="button"
-                className={cx(chipClass(true), "h-6 text-xs")}
-                aria-pressed={!hide.has(s.key as Level)}
-                onClick={() =>
-                  setHide((was) => {
-                    const next = new Set(was);
-                    if (!next.delete(s.key as Level)) next.add(s.key as Level);
-                    return next;
-                  })
-                }
-              >
-                <span
-                  className={cx(
-                    "h-1 w-2.5 rounded-full",
-                    keyTone[s.key] ?? "bg-chart-1"
-                  )}
-                  aria-hidden="true"
-                />
-                {s.key}{" "}
-                <b className="font-semibold text-ink">
-                  {formatNumber(totals[s.key] ?? 0)}
-                </b>
-              </button>
-            ))}
+            {series.map((s) => {
+              const level = s.key as Level;
+              return (
+                <button
+                  key={level}
+                  type="button"
+                  className={cx(chipClass(true), "h-6 text-xs")}
+                  aria-pressed={!hide.has(level)}
+                  onClick={() =>
+                    setHide((was) => {
+                      const next = new Set(was);
+                      if (!next.delete(level)) next.add(level);
+                      return next;
+                    })
+                  }
+                >
+                  <span
+                    className={cx("h-1 w-2.5 rounded-full", keyTone[level])}
+                    aria-hidden="true"
+                  />
+                  {level}{" "}
+                  <b className="font-semibold text-ink">
+                    {formatNumber(totals[level] ?? 0)}
+                  </b>
+                </button>
+              );
+            })}
           </div>
         </div>
       );

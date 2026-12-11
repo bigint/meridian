@@ -7,8 +7,6 @@ use uuid::Uuid;
 use super::Hub;
 use super::frames::{Batch, Sourced, to_page};
 
-pub const FLEET: &str = "fleet";
-
 fn is_request(message: &str) -> bool {
     // Cheap checks first: most lines aren't requests.
     message.starts_with('{')
@@ -19,7 +17,7 @@ fn is_request(message: &str) -> bool {
 impl Hub {
     pub(super) fn relay_traffic(&self, server: Uuid, proxy: Uuid, mut batch: Batch) {
         let now = Instant::now();
-        if !self.registry().leases.traffic_read(FLEET, server, now) {
+        if !self.registry().leases.traffic_read(server, now) {
             return;
         }
         if batch.backlog {
@@ -37,6 +35,6 @@ impl Hub {
                 source: proxy,
             },
         );
-        self.registry().traffic.send(FLEET, &message);
+        self.registry().traffic.send(&(), &message);
     }
 }

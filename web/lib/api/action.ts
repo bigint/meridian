@@ -15,16 +15,8 @@ export type Problems = {
   errors?: Record<string, string[]>;
 };
 
-export class Invalid extends Error {
-  constructor(readonly fields: Record<string, string[]>) {
-    super("Invalid form");
-    this.name = "Invalid";
-  }
-}
-
 export const problemsOf = (error: unknown): Problems => {
   if (!error) return {};
-  if (error instanceof Invalid) return { errors: error.fields };
   if (error instanceof ApiError) {
     const fields = error.fields;
     if (fields) return { errors: fields };
@@ -36,6 +28,12 @@ export const problemsOf = (error: unknown): Problems => {
 export const field = (form: FormData, name: string): string => {
   const value = form.get(name);
   return typeof value === "string" ? value : "";
+};
+
+// A blank latitude or longitude is none.
+export const coordinate = (form: FormData, name: string): number | null => {
+  const text = field(form, name).trim();
+  return text === "" ? null : Number(text);
 };
 
 export const onSubmit = (

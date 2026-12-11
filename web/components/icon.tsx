@@ -30,7 +30,6 @@ import {
   Globe,
   HardDrive,
   Info,
-  KeyRound,
   LayoutGrid,
   Link2,
   LoaderCircle,
@@ -55,7 +54,6 @@ import {
   Search,
   Server,
   Settings,
-  Ship,
   Sun,
   TableProperties,
   Trash2,
@@ -72,7 +70,6 @@ const ICONS = {
   deployments: Rocket,
   servers: Server,
   activity: Activity,
-  secrets: KeyRound,
   projects: FolderGit2,
   settings: Settings,
   user: CircleUser,
@@ -104,7 +101,6 @@ const ICONS = {
   download: ArrowDown,
   upload: ArrowUp,
   git_host: FolderGit2,
-  integration: Ship,
   logs: ScrollText,
   traffic: ArrowLeftRight,
   in_sync: Check,
@@ -135,15 +131,6 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS | "logo";
 
-const isIconName = (name: string): name is IconName => {
-  return name === "logo" || Object.hasOwn(ICONS, name);
-};
-
-// Unknown names draw "unknown", so new API states still render.
-export const iconOf = (name: string | null | undefined): IconName => {
-  return name && isIconName(name) ? name : "unknown";
-};
-
 export const Icon = ({
   name,
   className,
@@ -154,8 +141,7 @@ export const Icon = ({
   size?: number;
 }) => {
   if (name === "logo") return <Logo className={className} size={size} />;
-  const Glyph: LucideIcon | undefined = ICONS[name];
-  if (!Glyph) return null;
+  const Glyph = ICONS[name];
   return (
     <Glyph
       className={className}

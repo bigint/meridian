@@ -1,8 +1,6 @@
 use std::collections::BTreeMap;
-use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
-use std::io::{self, Read as _, Seek as _, Write as _};
+use std::io;
 use std::net::IpAddr;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -29,10 +27,6 @@ pub enum StateError {
     Write { path: PathBuf, source: io::Error },
     #[error("encode state")]
     Encode(#[from] serde_json::Error),
-    #[error("lock {}", path.display())]
-    Lock { path: PathBuf, source: io::Error },
-    #[error("another meridian-node ({holder}) holds {}", path.display())]
-    Locked { path: PathBuf, holder: String },
     #[error("state file worker stopped")]
     Join(#[from] tokio::task::JoinError),
 }
@@ -215,61 +209,4 @@ pub fn beside(state_path: &Path, suffix: &str) -> PathBuf {
     let mut path = state_path.as_os_str().to_owned();
     path.push(suffix);
     PathBuf::from(path)
-}
-
-fn parent(path: &Path) -> &Path {
-    match path.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => dir,
-        _ => Path::new("."),
-    }
-}
-
-// The kernel drops the lock when the process dies, so a crash leaves no stale lock.
-#[derive(Debug)]
-pub struct Lock {
-    _file: File,
-}
-
-impl Lock {
-    pub async fn take(state_path: &Path, holder: String) -> Result<Self, StateError> {
-        let path = beside(state_path, ".lock");
-        tokio::task::spawn_blocking(move || Self::take_blocking(path, &holder)).await?
-    }
-
-    fn take_blocking(path: PathBuf, holder: &str) -> Result<Self, StateError> {
-        let lock = |source| StateError::Lock {
-            path: path.clone(),
-            source,
-        };
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(parent(&path))
-            .map_err(lock)?;
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .open(&path)
-            .map_err(lock)?;
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => {
-                let mut holder = String::new();
-                // Only for the message: an unreadable holder still holds the lock.
-                let _ = file.read_to_string(&mut holder);
-                return Err(StateError::Locked {
-                    path,
-                    holder: holder.trim().to_owned(),
-                });
-            }
-            Err(TryLockError::Error(source)) => return Err(lock(source)),
-        }
-        file.set_len(0).map_err(lock)?;
-        file.rewind().map_err(lock)?;
-        writeln!(file, "{holder}").map_err(lock)?;
-        Ok(Self { _file: file })
-    }
 }

@@ -5,17 +5,13 @@ use axum::http::StatusCode;
 use axum::routing::{delete, get, put};
 use meridian_proto::runtime::report;
 
-use super::history::HistoryFailure;
-use super::model::{
-    ClickHouseHealth, ClickHouseTable, Database, DeleteHistoryInput, PostgresHealth, RetentionInput,
-};
+use super::model::{ClickHouseHealth, ClickHouseTable, Database, PostgresHealth, RetentionInput};
 use super::{ApiError, AppState, JsonBody, SignedIn};
 use crate::clickhouse::Retention;
 use crate::form::FieldErrors;
 use crate::{history, store};
 
 const RETENTION_DAYS: std::ops::RangeInclusive<i64> = 1..=365;
-const DELETE_CONFIRM: &str = "meridian";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -123,12 +119,8 @@ async fn update_retention(
     let mut tx = state.store.write().await?;
     history::put_retention(&mut tx, retention, now).await?;
     tx.commit().await?;
-    // A connection that is down leaves it pending; the keeper applies it when ClickHouse comes back.
-    if let Err(err) = state.clickhouse.apply_retention(retention).await
-        && !err.is_unavailable()
-    {
-        tracing::warn!(error = report(&err), "apply retention");
-    }
+    // While ClickHouse is down this logs; the keeper applies it when ClickHouse is back.
+    state.clickhouse.apply_saved_retention(&state.store).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -136,20 +128,12 @@ async fn update_retention(
 async fn delete_history(
     State(state): State<AppState>,
     _: SignedIn,
-    JsonBody(input): JsonBody<DeleteHistoryInput>,
-) -> Result<StatusCode, HistoryFailure> {
-    if input.confirm.trim() != DELETE_CONFIRM {
-        return Err(ApiError::invalid(FieldErrors::one(
-            "confirm",
-            format!("must be {DELETE_CONFIRM}"),
-        ))
-        .into());
-    }
+) -> Result<StatusCode, ApiError> {
     let clickhouse = &state.clickhouse;
-    HistoryFailure::check(clickhouse)?;
+    super::history::check(clickhouse)?;
     clickhouse
         .truncate()
         .await
-        .map_err(|err| HistoryFailure::of(clickhouse, err))?;
+        .map_err(|err| super::history::failed(clickhouse, err))?;
     Ok(StatusCode::NO_CONTENT)
 }

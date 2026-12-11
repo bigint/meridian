@@ -27,7 +27,7 @@ impl Isolation {
     /// The forwarding chain goes in `mangle` too: Tailscale and NetBird accept their interface's
     /// traffic at the top of `filter` FORWARD, before Docker's chain.
     pub(in crate::network) fn rules(&self, stale: &[String]) -> String {
-        let private = self.interface.as_deref().filter(|name| interface(name));
+        let private = self.interface.as_deref();
         let others: Vec<String> = self.others.iter().filter_map(|s| range(s)).collect();
         let forward = self.forward_rules(stale, private, &others);
         let mut lines = vec!["*mangle".to_owned()];
@@ -205,16 +205,6 @@ fn keep_rules(private: Option<&str>, others: &[String]) -> Vec<String> {
     }
     lines.push("COMMIT".to_owned());
     lines
-}
-
-/// A network card's name, as Linux takes one.
-pub(in crate::network) fn interface(name: &str) -> bool {
-    (1..16).contains(&name.len())
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-        && name != "."
-        && name != ".."
 }
 
 // Written out again from its parts, so nothing but a range reaches a rule.

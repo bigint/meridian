@@ -2,7 +2,6 @@
 //! A snapshot from the token's own server and machine is routine: it reads first, then locks only its server
 //! when something changed. Anything else (a first claim, a rebuild, a takeover) takes the global lock.
 
-use serde_json::Value;
 use sqlx::PgConnection;
 use sqlx::types::Json;
 use time::OffsetDateTime;
@@ -44,9 +43,6 @@ pub async fn check(
     snapshot: &Snapshot,
     token: &AgentToken,
 ) -> Result<Vec<String>, IngestError> {
-    if snapshot.machine_id.is_empty() {
-        return Ok(Vec::new());
-    }
     let presence = store.presence();
     let mut db = store.read().acquire().await?;
     let now = crate::store::now();
@@ -146,7 +142,7 @@ async fn routine(
     now: OffsetDateTime,
 ) -> Result<Option<Server>, IngestError> {
     let machine = snapshot.machine_id.as_str();
-    let Some(id) = token.server_id.filter(|_| !machine.is_empty()) else {
+    let Some(id) = token.server_id else {
         return Ok(None);
     };
     let Some(server) = fresh_server(db, presence, id).await? else {
@@ -167,22 +163,18 @@ async fn routine(
 
 /// Liveness, free memory and collection health live in memory until the next checkpoint.
 fn hear(presence: &Presence, server: &Server, snapshot: &Snapshot, now: OffsetDateTime) {
-    let collect = snapshot.collect.clone().map(Value::Object);
-    presence.heard_agent(
-        server.id,
-        now,
-        snapshot.interval,
-        snapshot.memory_free,
-        collect,
-    );
+    let collect = snapshot
+        .collect
+        .as_ref()
+        .and_then(|collect| serde_json::to_value(collect).ok());
+    presence.heard_agent(server.id, now, snapshot.memory_free, collect);
 }
 
 /// What the agent says of its server, as the servers row keeps it.
 struct Noted<'a> {
-    machine_id: Option<&'a str>,
+    machine_id: &'a str,
     labels: Labels,
     agent_version: &'a str,
-    interval: Option<i64>,
     latitude: Option<f64>,
     longitude: Option<f64>,
 }
@@ -195,20 +187,18 @@ impl<'a> Noted<'a> {
                 (Some(lat), Some(lng))
             });
         Self {
-            machine_id: Some(snapshot.machine_id.as_str()).filter(|m| !m.is_empty()),
+            machine_id: snapshot.machine_id.as_str(),
             labels: snapshot.label_map(),
             agent_version: snapshot.agent_version.as_str(),
-            interval: snapshot.interval,
             latitude,
             longitude,
         }
     }
 
     fn differs(&self, server: &Server) -> bool {
-        server.machine_id.as_deref() != self.machine_id
+        server.machine_id.as_deref() != Some(self.machine_id)
             || server.labels.0 != self.labels
             || server.agent_version.as_deref() != Some(self.agent_version)
-            || server.interval_seconds != self.interval
             || server.latitude != self.latitude
             || server.longitude != self.longitude
     }
@@ -229,15 +219,14 @@ async fn note(
         .zip(noted.longitude)
         .map(|(latitude, longitude)| regions::nearest(latitude, longitude).code);
     sqlx::query(
-        "UPDATE servers SET machine_id = $1, labels = $2, agent_version = $3, interval_seconds = $4,
-           latitude = $5, longitude = $6, region = COALESCE(region, $9),
-           last_seen_at = GREATEST(last_seen_at, $7), updated_at = $7
-         WHERE id = $8",
+        "UPDATE servers SET machine_id = $1, labels = $2, agent_version = $3,
+           latitude = $4, longitude = $5, region = COALESCE(region, $8),
+           last_seen_at = GREATEST(last_seen_at, $6), updated_at = $6
+         WHERE id = $7",
     )
     .bind(noted.machine_id)
     .bind(Json(&noted.labels))
     .bind(noted.agent_version)
-    .bind(noted.interval)
     .bind(noted.latitude)
     .bind(noted.longitude)
     .bind(now)
@@ -358,11 +347,7 @@ async fn bound_elsewhere(
     let Some(bound) = fresh_server(db, presence, id).await? else {
         return Ok(false);
     };
-    Ok(bound
-        .machine_id
-        .as_deref()
-        .is_some_and(|m| !m.is_empty() && m != machine)
-        && !reclaimable(&bound, now))
+    Ok(bound.machine_id.as_deref().is_some_and(|m| m != machine) && !reclaimable(&bound, now))
 }
 
 /// A token older than the server's silence belongs to another live machine, so it never takes one with a token of its own.
@@ -444,9 +429,6 @@ async fn by_machine_id(
     presence: &Presence,
     machine: &str,
 ) -> Result<Option<Server>, sqlx::Error> {
-    if machine.is_empty() {
-        return Ok(None);
-    }
     let id = sqlx::query_scalar::<_, Uuid>("SELECT id FROM servers WHERE machine_id = $1")
         .bind(machine)
         .fetch_optional(&mut *db)

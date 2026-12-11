@@ -9,15 +9,12 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meridian_proto::build::{
-    MAX_PRUNE_BATCH, MAX_PRUNE_BYTES, MAX_PRUNE_REPOSITORIES, PruneImage, PruneList, PruneRequest,
-    Pruned,
+    MAX_PRUNE_BATCH, MAX_PRUNE_BYTES, PruneImage, PruneList, PruneRequest, Pruned,
 };
-use serde::de::DeserializeOwned;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::log::read_capped;
-use super::{Builder, refuse, repository, tag};
+use super::{Builder, read_json, repository, tag};
 use crate::api::{ApiError, AppState};
 use crate::store;
 
@@ -29,16 +26,10 @@ pub(super) async fn prune(
     builder: Builder,
     body: Body,
 ) -> Result<Response, ApiError> {
-    let request: PruneRequest = match read_json(body).await {
+    let request: PruneRequest = match read_json(body, MAX_PRUNE_BYTES).await {
         Ok(request) => request,
         Err(refused) => return Ok(refused),
     };
-    if request.repositories.len() > MAX_PRUNE_REPOSITORIES {
-        return Ok(refuse(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "Too many repositories.",
-        ));
-    }
     let dead_repositories = dead_repositories(state.store.read(), &request.repositories).await?;
     let mut tx = state.store.write().await?;
     let images = hand_out(&mut tx, builder.server.id, store::now()).await?;
@@ -56,7 +47,7 @@ pub(super) async fn pruned(
     builder: Builder,
     body: Body,
 ) -> Result<Response, ApiError> {
-    let pruned: Pruned = match read_json(body).await {
+    let pruned: Pruned = match read_json(body, MAX_PRUNE_BYTES).await {
         Ok(pruned) => pruned,
         Err(refused) => return Ok(refused),
     };
@@ -76,14 +67,6 @@ pub(super) async fn pruned(
     .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT.into_response())
-}
-
-pub(super) async fn read_json<T: DeserializeOwned>(body: Body) -> Result<T, Response> {
-    let unreadable = || refuse(StatusCode::BAD_REQUEST, "The request couldn't be read.");
-    let body = read_capped(body, MAX_PRUNE_BYTES)
-        .await
-        .map_err(|_| unreadable())?;
-    serde_json::from_slice(&body).map_err(|_| unreadable())
 }
 
 async fn hand_out(

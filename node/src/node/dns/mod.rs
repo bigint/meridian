@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
-use super::docker::Engine;
+use crate::docker::Engine;
 
 pub use self::server::run;
 
@@ -182,7 +182,7 @@ impl Dns {
 #[derive(Debug, thiserror::Error)]
 pub enum DnsError {
     #[error(transparent)]
-    Docker(#[from] super::docker::DockerError),
+    Docker(#[from] crate::docker::DockerError),
     #[error("encode {TABLE}")]
     Encode(#[source] serde_json::Error),
     #[error("write {TABLE}")]

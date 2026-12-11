@@ -5,13 +5,14 @@ use crate::clickhouse::{
 use super::{Agg, Family, Metric};
 
 impl Metric {
-    pub fn agg(self, table: &str) -> Option<Agg> {
+    /// `table` is the one `Metric::table` picked, so it holds this metric.
+    pub fn agg(self, table: &str) -> Agg {
         match Family::of(table) {
             Family::Http => self.http_agg(table),
-            Family::Host | Family::Container => Some(self.metric_agg(matches!(
+            Family::Host | Family::Container => self.metric_agg(matches!(
                 table,
                 TABLE_HOST_METRICS_1M | TABLE_CONTAINER_METRICS_1M
-            ))),
+            )),
         }
     }
 
@@ -35,14 +36,8 @@ impl Metric {
             ),
             (Self::DiskUsed, false) => ("max(disk_used) AS x".to_owned(), "sum(x)"),
             (Self::DiskUsed, true) => ("maxMerge(disk_used_max) AS x".to_owned(), "sum(x)"),
-            (_, false) => (
-                format!("avg({}) AS x", self.column().unwrap_or("0")),
-                "sum(x)",
-            ),
-            (_, true) => (
-                format!("avgMerge({}_avg) AS x", self.column().unwrap_or("0")),
-                "sum(x)",
-            ),
+            (_, false) => (format!("avg({}) AS x", self.column()), "sum(x)"),
+            (_, true) => (format!("avgMerge({}_avg) AS x", self.column()), "sum(x)"),
         };
         Agg {
             inner,
@@ -52,7 +47,7 @@ impl Metric {
     }
 
     /// Each pair is the value and how it ranks groups: on `http`, on `http_1m`, then on `http_split_1m`.
-    fn http_agg(self, table: &str) -> Option<Agg> {
+    fn http_agg(self, table: &str) -> Agg {
         let (raw, minute, split) = match self {
             Self::Requests => (
                 ("count() * 60 / {step:Int64}", "count()"),
@@ -120,18 +115,18 @@ impl Metric {
                 ("sum(requests)", "sum(requests)"),
                 ("sum(requests)", "sum(requests)"),
             ),
-            _ => return None,
+            _ => unreachable!("{} is not a request metric", self.name()),
         };
         let (inner, rank) = match table {
             TABLE_HTTP_1M => minute,
             TABLE_HTTP_SPLIT_1M => split,
             _ => raw,
         };
-        Some(Agg {
+        Agg {
             inner: format!("{inner} AS x"),
             outer: "any(x)",
             rank,
-        })
+        }
     }
 }
 

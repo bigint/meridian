@@ -12,19 +12,9 @@ use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
 use super::log::BuildLog;
-use super::registry::{ImageRef, Registry, RegistryError, sha256_hex};
+use super::registry::{ImageRef, Registry, RegistryError};
 
-const MAX_MANIFEST_BYTES: u64 = 4 << 20;
 const LOCK_RETRY: Duration = Duration::from_secs(1);
-
-const INDEX_TYPES: [&str; 2] = [
-    "application/vnd.oci.image.index.v1+json",
-    "application/vnd.docker.distribution.manifest.list.v2+json",
-];
-const MANIFEST_TYPES: [&str; 2] = [
-    "application/vnd.oci.image.manifest.v1+json",
-    "application/vnd.docker.distribution.manifest.v2+json",
-];
 
 #[derive(Debug, thiserror::Error)]
 pub enum PushError {
@@ -57,17 +47,14 @@ pub enum PushError {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Descriptor {
-    #[serde(default)]
     media_type: String,
     digest: String,
     size: u64,
 }
 
+/// An index lists manifests; a manifest, a config and layers.
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct Document {
-    #[serde(default)]
-    media_type: String,
     #[serde(default)]
     manifests: Vec<Descriptor>,
     config: Option<Descriptor>,
@@ -103,29 +90,16 @@ pub(super) async fn push(
         done: HashSet::new(),
     };
     let pushed = async {
-        if INDEX_TYPES.contains(&top.media_type.as_str()) {
-            let (body, document) = push.read_manifest(top).await?;
-            for child in &document.manifests {
-                if !MANIFEST_TYPES.contains(&child.media_type.as_str()) {
-                    return Err(PushError::Layout(format!(
-                        "the index lists {} of type {:?}",
-                        child.digest, child.media_type
-                    )));
-                }
-                let (child_body, child_document) = push.read_manifest(child).await?;
-                push.image(child, &child.digest, child_body, &child_document)
-                    .await?;
-            }
-            push.manifest(top, &target.tag, body).await
-        } else if MANIFEST_TYPES.contains(&top.media_type.as_str()) {
-            let (body, document) = push.read_manifest(top).await?;
-            push.image(top, &target.tag, body, &document).await
-        } else {
-            Err(PushError::Layout(format!(
-                "index.json lists {} of type {:?}",
-                top.digest, top.media_type
-            )))
+        let (body, document) = push.read_manifest(top).await?;
+        if document.manifests.is_empty() {
+            return push.image(top, &target.tag, body, &document).await;
         }
+        for child in &document.manifests {
+            let (child_body, child_document) = push.read_manifest(child).await?;
+            push.image(child, &child.digest, child_body, &child_document)
+                .await?;
+        }
+        push.manifest(top, &target.tag, body).await
     };
     tokio::select! {
         pushed = pushed => pushed?,
@@ -165,7 +139,7 @@ impl Push<'_> {
         if self.done.contains(&blob.digest) {
             return Ok(());
         }
-        let path = blob_path(self.layout, blob).await?;
+        let path = blob_path(self.layout, blob);
         if self
             .registry
             .has_blob(self.repository, &blob.digest)
@@ -194,13 +168,7 @@ impl Push<'_> {
         body: Vec<u8>,
     ) -> Result<(), PushError> {
         self.registry
-            .put_manifest(
-                self.repository,
-                reference,
-                &manifest.media_type,
-                &manifest.digest,
-                body,
-            )
+            .put_manifest(self.repository, reference, &manifest.media_type, body)
             .await?;
         Ok(())
     }
@@ -209,61 +177,31 @@ impl Push<'_> {
         &self,
         descriptor: &Descriptor,
     ) -> Result<(Vec<u8>, Document), PushError> {
-        if descriptor.size > MAX_MANIFEST_BYTES {
-            return Err(PushError::Layout(format!(
-                "{} is too large for a manifest",
-                descriptor.digest
-            )));
-        }
-        let path = blob_path(self.layout, descriptor).await?;
+        let path = blob_path(self.layout, descriptor);
         let body = tokio::fs::read(&path)
             .await
             .map_err(|source| read_error(&path, source))?;
-        let document: Document =
-            serde_json::from_slice(&body).map_err(|source| PushError::Decode {
-                path: path.display().to_string(),
-                source,
-            })?;
-        // The registry stores it as the type its descriptor says.
-        if !document.media_type.is_empty() && document.media_type != descriptor.media_type {
-            return Err(PushError::Layout(format!(
-                "{} says it is {:?}, its descriptor {:?}",
-                descriptor.digest, document.media_type, descriptor.media_type
-            )));
-        }
+        let document = decode(&path, &body)?;
         Ok((body, document))
     }
 }
 
-async fn blob_path(layout: &Path, descriptor: &Descriptor) -> Result<PathBuf, PushError> {
-    let hex = sha256_hex(&descriptor.digest)?;
-    let path = layout.join("blobs").join("sha256").join(hex);
-    let meta = tokio::fs::symlink_metadata(&path)
-        .await
-        .map_err(|source| read_error(&path, source))?;
-    if !meta.is_file() || meta.len() != descriptor.size {
-        return Err(PushError::Layout(format!(
-            "{} isn't a file of {} bytes",
-            descriptor.digest, descriptor.size
-        )));
-    }
-    Ok(path)
+/// `sha256:<hex>` is at `blobs/sha256/<hex>`.
+fn blob_path(layout: &Path, descriptor: &Descriptor) -> PathBuf {
+    layout
+        .join("blobs")
+        .join(descriptor.digest.replacen(':', "/", 1))
 }
 
 async fn read_json(path: &Path) -> Result<Document, PushError> {
-    let meta = tokio::fs::symlink_metadata(path)
-        .await
-        .map_err(|source| read_error(path, source))?;
-    if !meta.is_file() || meta.len() > MAX_MANIFEST_BYTES {
-        return Err(PushError::Layout(format!(
-            "{} isn't a small file",
-            path.display()
-        )));
-    }
     let body = tokio::fs::read(path)
         .await
         .map_err(|source| read_error(path, source))?;
-    serde_json::from_slice(&body).map_err(|source| PushError::Decode {
+    decode(path, &body)
+}
+
+fn decode(path: &Path, body: &[u8]) -> Result<Document, PushError> {
+    serde_json::from_slice(body).map_err(|source| PushError::Decode {
         path: path.display().to_string(),
         source,
     })

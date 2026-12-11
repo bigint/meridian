@@ -11,7 +11,7 @@ impl Engine {
     pub async fn ensure_network(
         &self,
         name: &str,
-        subnet: Option<&str>,
+        subnet: &str,
     ) -> Result<Option<Ipv4Addr>, DockerError> {
         let found = self
             .docker
@@ -21,20 +21,17 @@ impl Engine {
             Ok(network) => {
                 let configs = configs(network);
                 let gateway = gateway(&configs);
-                let Some(want) = subnet else {
-                    return Ok(gateway);
-                };
                 let have: Vec<String> = configs
                     .into_iter()
                     .filter_map(|config| config.subnet)
                     .collect();
-                if have.iter().any(|have| have == want) {
+                if have.iter().any(|have| have == subnet) {
                     return Ok(gateway);
                 }
                 return Err(DockerError::NetworkSubnet {
                     name: name.to_owned(),
                     have: have.join(", "),
-                    want: want.to_owned(),
+                    want: subnet.to_owned(),
                 });
             }
             Err(err) if status(&err) == Some(404) => {}
@@ -43,14 +40,11 @@ impl Engine {
         let request = NetworkCreateRequest {
             name: name.to_owned(),
             driver: Some("bridge".to_owned()),
-            options: Some(
-                [(BRIDGE_NAME, name.to_owned())]
-                    .into_iter()
-                    .chain(subnet.map(|_| (MTU_OPTION, MTU.to_string())))
-                    .map(|(key, value)| (key.to_owned(), value))
-                    .collect::<HashMap<_, _>>(),
-            ),
-            ipam: subnet.map(|subnet| Ipam {
+            options: Some(HashMap::from([
+                (BRIDGE_NAME.to_owned(), name.to_owned()),
+                (MTU_OPTION.to_owned(), MTU.to_string()),
+            ])),
+            ipam: Some(Ipam {
                 config: Some(vec![IpamConfig {
                     subnet: Some(subnet.to_owned()),
                     ..Default::default()

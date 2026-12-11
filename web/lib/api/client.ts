@@ -10,11 +10,6 @@ export class ApiError extends Error {
     this.said = messageOf(body);
   }
 
-  get code(): string | undefined {
-    const code = objectOf(this.body)?.code;
-    return typeof code === "string" ? code : undefined;
-  }
-
   get fields(): Record<string, string[]> | undefined {
     const errors = objectOf(this.body)?.errors;
     if (this.status !== 422 || !objectOf(errors)) return undefined;

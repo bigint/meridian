@@ -45,12 +45,12 @@ impl ControlClient {
     }
 
     pub async fn deploy(&self, name: &str, req: &DeployRequest) -> Result<(), ControlError> {
-        let path = format!("/services/{}", escape_segment(name));
+        let path = format!("/services/{name}");
         self.call(Method::PUT, &path, Some(req)).await.map(drop)
     }
 
     pub async fn remove(&self, name: &str) -> Result<(), ControlError> {
-        let path = format!("/services/{}", escape_segment(name));
+        let path = format!("/services/{name}");
         self.call::<()>(Method::DELETE, &path, None).await.map(drop)
     }
 
@@ -120,20 +120,4 @@ impl ControlClient {
 
 fn decode<T: DeserializeOwned>(bytes: &Bytes) -> Result<T, ControlError> {
     serde_json::from_slice(bytes).map_err(ControlError::Decode)
-}
-
-/// So the proxy can refuse a bad name rather than the request failing to build.
-fn escape_segment(segment: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut out = String::with_capacity(segment.len());
-    for byte in segment.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            out.push('%');
-            out.push(char::from(HEX[usize::from(byte >> 4)]));
-            out.push(char::from(HEX[usize::from(byte & 0x0f)]));
-        }
-    }
-    out
 }

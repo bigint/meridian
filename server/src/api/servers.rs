@@ -142,42 +142,32 @@ async fn update_server_location(
     Path(IdParams { id }): Path<IdParams>,
     JsonBody(body): JsonBody<LocationRequest>,
 ) -> Result<StatusCode, ApiError> {
+    let LocationRequest {
+        latitude,
+        longitude,
+    } = body;
     let mut errors = FieldErrors::new();
-    for (key, sent) in [
-        ("latitude", body.latitude.is_sent()),
-        ("longitude", body.longitude.is_sent()),
-    ] {
-        if !sent {
-            errors.add(key, "is required");
-        }
-    }
-    if !errors.is_empty() {
-        return Err(errors.into());
-    }
-    let (latitude, longitude) = (body.latitude.into_value(), body.longitude.into_value());
     check_coordinates(&mut errors, latitude, longitude);
     errors.into_result()?;
-
-    let now = store::now();
-    let mut tx = state.store.write().await?;
-    servers::get(&mut *tx, id)
-        .await?
-        .filter(|server| server.deleted_at.is_none())
-        .ok_or_else(|| ApiError::not_found("server"))?;
-    sqlx::query("UPDATE servers SET latitude = $1, longitude = $2, updated_at = $3 WHERE id = $4")
-        .bind(latitude)
-        .bind(longitude)
-        .bind(now)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
     // A server with no region yet starts in the nearest one.
-    if let (Some(latitude), Some(longitude)) = (latitude, longitude) {
-        sqlx::query("UPDATE servers SET region = $1 WHERE id = $2 AND region IS NULL")
-            .bind(regions::nearest(latitude, longitude).code)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+    let nearest = latitude
+        .zip(longitude)
+        .map(|(latitude, longitude)| regions::nearest(latitude, longitude).code);
+    let mut tx = state.store.write().await?;
+    let updated = sqlx::query(
+        "UPDATE servers SET latitude = $1, longitude = $2, region = COALESCE(region, $3),
+           updated_at = $4
+         WHERE id = $5 AND deleted_at IS NULL",
+    )
+    .bind(latitude)
+    .bind(longitude)
+    .bind(nearest)
+    .bind(store::now())
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    if updated.rows_affected() == 0 {
+        return Err(ApiError::not_found("server"));
     }
     tx.commit().await?;
     state.changed(state.server_topics(id));
@@ -367,7 +357,6 @@ fn summary(host: &Host, running: usize, stray: usize) -> ServerSummary {
         latitude: server.latitude,
         longitude: server.longitude,
         agent_version: server.agent_version.clone(),
-        interval_seconds: server.interval_seconds,
         last_seen_at: server.last_seen_at,
         reporting: host.reporting,
         stale: host.stale,

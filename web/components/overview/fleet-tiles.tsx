@@ -8,7 +8,7 @@ import { StatTile } from "@/components/charts/stat-tile";
 import { SummaryTiles } from "@/components/charts/summary-tiles";
 import { windowOf } from "@/components/service/window";
 import { fleetNow, type RecentDeployment, week } from "./figures";
-import { useFleetHour } from "./fleet-now";
+import { useFleetHourRead } from "./fleet-now";
 
 export const FleetTiles = ({
   range,
@@ -19,7 +19,7 @@ export const FleetTiles = ({
   summary: HistorySummary;
   deployments: RecentDeployment[] | undefined;
 }) => {
-  const fleet = fleetNow(useFleetHour());
+  const fleet = fleetNow(useFleetHourRead().data);
   const deploys = deployments && week(deployments, Date.now());
 
   return (

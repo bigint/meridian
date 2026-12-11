@@ -14,7 +14,7 @@ mod trace;
 mod trust;
 mod upstream;
 
-use std::io::{self, Write as _};
+use std::io;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 use crate::access_log::AccessLog;
 use crate::cli::{Cli, Command};
 use crate::stdout::Stdout;
-use meridian_proto::runtime::{LogFormat, init_tracing_to, report, shutdown_signal, version};
+use meridian_proto::runtime::{LogFormat, init_tracing_to, report, shutdown_signal};
 
 const STDOUT_FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -36,7 +36,6 @@ fn main() -> ExitCode {
     let done = match Cli::parse().command {
         Command::Run => return serve(),
         Command::Hold => block_on(hold()),
-        Command::Version => writeln!(io::stdout(), "{}", version()).map_err(anyhow::Error::from),
         Command::List => block_on(cli::list()),
     };
     match done {

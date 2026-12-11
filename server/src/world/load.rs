@@ -5,7 +5,7 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{Dropped, Reported, Service, World, targets};
+use super::{Dropped, Reported, Service, World, connectors, targets};
 use crate::cloudflare;
 use crate::deployments::{self, Deployment};
 use crate::desired;
@@ -102,16 +102,18 @@ impl World {
             .collect();
         let reported = reported(&mut tx, None).await?;
         let dropped = dropped(&mut tx, None).await?;
-        let tunnels = cloudflare::sealed_tunnel_tokens(&mut *tx).await?;
+        let tunnel = cloudflare::sealed_tunnel_token(&mut *tx).await?;
         tx.commit().await?;
+        let targets = targets(&servers, &services);
         Ok(Self {
             version: xmin - 1,
-            targets: Arc::new(targets(&servers, &services)),
+            connectors: Arc::new(connectors(&targets)),
+            targets: Arc::new(targets),
             servers: Arc::new(servers),
             services: Arc::new(services),
             reported: Arc::new(reported),
             dropped: Arc::new(dropped),
-            tunnels: Arc::new(tunnels),
+            tunnel,
         })
     }
 
@@ -149,7 +151,9 @@ impl World {
             next.servers = Arc::new(kept);
         }
         if !changed.servers.is_empty() || !changed.services.is_empty() {
-            next.targets = Arc::new(targets(&next.servers, &next.services));
+            let targets = targets(&next.servers, &next.services);
+            next.connectors = Arc::new(connectors(&targets));
+            next.targets = Arc::new(targets);
         }
         if !changed.units.is_empty() {
             let ids: Vec<Uuid> = changed.units.iter().copied().collect();
@@ -159,7 +163,7 @@ impl World {
             next.reported = Arc::new(units);
         }
         if changed.tunnel {
-            next.tunnels = Arc::new(cloudflare::sealed_tunnel_tokens(&mut *tx).await?);
+            next.tunnel = cloudflare::sealed_tunnel_token(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(next)

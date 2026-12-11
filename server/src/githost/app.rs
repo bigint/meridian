@@ -28,14 +28,6 @@ impl std::fmt::Debug for AppKey {
     }
 }
 
-impl PartialEq for AppKey {
-    fn eq(&self, other: &Self) -> bool {
-        self.app_id == other.app_id && Arc::ptr_eq(&self.key, &other.key)
-    }
-}
-
-impl Eq for AppKey {}
-
 impl AppKey {
     /// PKCS#1, as GitHub makes them, or PKCS#8.
     pub fn from_pem(app_id: i64, pem: &str) -> Result<Self, GitError> {
@@ -223,7 +215,7 @@ impl GitHub {
         let url = Self::endpoint(&["app", "installations", &id.to_string(), "access_tokens"]);
         let jwt = self.app_key()?.jwt()?;
         let token: Token = self
-            .change_json_with(Method::POST, url, Some(jwt), None)
+            .change_json(Method::POST, url, jwt, None)
             .await?
             .ok_or_else(|| GitError::other("GitHub gave no installation token."))?;
         if let Ok(mut known) = self.inner.installs.lock() {

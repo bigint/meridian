@@ -6,8 +6,7 @@ use uuid::Uuid;
 use super::Pass;
 use crate::cloudflare::client::RECORD_COMMENT;
 use crate::cloudflare::rows::{self, DnsRow, NewRecord};
-use crate::cloudflare::{CloudflareError, Record, WORLD_TUNNEL, Zone, zone_for};
-use crate::store;
+use crate::cloudflare::{CloudflareError, Record, Zone, zone_for};
 
 struct Want {
     zone: String,
@@ -16,14 +15,13 @@ struct Want {
 }
 
 impl Pass<'_> {
-    /// `targets` is the tunnel by key, and never empty; `serving` those a connector is connected to.
+    /// Every domain's record points at `target`, the tunnel's.
     pub(super) async fn records(
         &mut self,
         zones: &[Zone],
-        targets: &BTreeMap<String, String>,
-        serving: &BTreeMap<String, String>,
+        target: &str,
     ) -> Result<(), CloudflareError> {
-        let wanted = self.wanted(zones, targets, serving).await?;
+        let wanted = self.wanted(zones, target).await?;
         let mut have = self.kept(zones, &wanted).await?;
         let drifted = self.drifted(&mut have, &wanted).await?;
 
@@ -72,7 +70,7 @@ impl Pass<'_> {
                 service_id: want.service,
             };
             let mut tx = self.store.write().await?;
-            rows::put_dns_record(&mut *tx, record, store::now()).await?;
+            rows::put_dns_record(&mut *tx, record).await?;
             tx.commit().await?;
             self.moved = true;
         }
@@ -117,14 +115,8 @@ impl Pass<'_> {
     async fn wanted(
         &mut self,
         zones: &[Zone],
-        targets: &BTreeMap<String, String>,
-        serving: &BTreeMap<String, String>,
+        target: &str,
     ) -> Result<BTreeMap<String, Want>, CloudflareError> {
-        let pointed: HashMap<String, String> = rows::dns_records(self.store.read())
-            .await?
-            .into_iter()
-            .map(|row| (row.name, row.content))
-            .collect();
         let mut wanted = BTreeMap::new();
         for domain in rows::domains(self.store.read()).await? {
             let name = domain.name;
@@ -139,14 +131,10 @@ impl Pass<'_> {
                     ),
                 ),
                 Some(zone) => {
-                    let now = pointed.get(&name).map(String::as_str);
-                    let Some(target) = choose(serving, targets, now) else {
-                        continue;
-                    };
                     let want = Want {
                         zone: zone.id.clone(),
                         service: domain.service_id,
-                        target,
+                        target: target.to_owned(),
                     };
                     wanted.insert(name, want);
                 }
@@ -233,19 +221,4 @@ impl Pass<'_> {
         self.moved = true;
         Ok(())
     }
-}
-
-/// The tunnel a domain points at. Only a tunnel a connector is connected to takes it over, so a
-/// domain never moves to a tunnel nothing serves yet. While no tunnel is connected, a domain stays
-/// where it points, and a new one points at the world tunnel.
-fn choose(
-    serving: &BTreeMap<String, String>,
-    all: &BTreeMap<String, String>,
-    now: Option<&str>,
-) -> Option<String> {
-    let world = |tunnels: &BTreeMap<String, String>| tunnels.get(WORLD_TUNNEL).cloned();
-    if !serving.is_empty() {
-        return world(serving);
-    }
-    now.map(str::to_owned).or_else(|| world(all))
 }

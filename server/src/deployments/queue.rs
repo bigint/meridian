@@ -77,7 +77,7 @@ pub(super) async fn enqueue(
             commit_message: request.message.and_then(first_line),
             image,
             settings: &svc.settings,
-            variables: Some(&variables),
+            variables: &variables,
             status,
             created_at: now,
         },

@@ -1,4 +1,4 @@
-//! The built-in regions: every server is in one, and services pick regions, never servers.
+//! The built-in regions: every server is in one. Services pick servers, not regions.
 
 pub struct Region {
     pub code: &'static str,
@@ -95,7 +95,7 @@ pub fn nearest(latitude: f64, longitude: f64) -> &'static Region {
     let place = region("", "", "", "", latitude, longitude);
     ALL.iter()
         .min_by(|a, b| distance_km(a, &place).total_cmp(&distance_km(b, &place)))
-        .unwrap_or(&ALL[0])
+        .expect("ALL has regions")
 }
 
 /// Great-circle distance in kilometres.

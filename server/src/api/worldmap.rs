@@ -3,7 +3,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::routing::get;
 
-use super::board::{echo, label_filters};
+use super::board::label_filters;
 use super::model::{GetMapParams, MapHub, MapPath, MapSite, NamedRef, WorldMap};
 use super::{ApiError, AppState, Query};
 use crate::fleet::{self, Filters, Site};
@@ -69,7 +69,6 @@ async fn get_map(
             .map(|s| s.server.short_name().to_owned())
             .collect(),
         label_values,
-        filters: echo(&filters),
     }))
 }
 

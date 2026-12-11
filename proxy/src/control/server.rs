@@ -4,29 +4,25 @@ use std::collections::HashMap;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
-use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use http::StatusCode;
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::Instant;
 
 use crate::health::{HealthClient, HealthError, Probe, wait_healthy};
 use crate::remote::Remote;
-use crate::service::{Service, valid_name};
+use crate::service::Service;
 use crate::state::{self, StateError};
 use crate::table::{Table, Target, normalize_host};
 use crate::trace::Region;
 use crate::trust::TrustedPeers;
-use meridian_proto::duration::format_duration;
 use meridian_proto::proxy::{DRAIN_TIMEOUT, DeployRequest, ErrorBody, Peering};
 use meridian_proto::runtime::report;
 
-const BODY_LIMIT: usize = 1 << 20;
 const HEALTH_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone)]
@@ -134,10 +130,6 @@ impl ApiError {
     fn bad_request(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, message)
     }
-
-    fn invalid_name(name: &str) -> Self {
-        Self::bad_request(format!("invalid service name {name:?}"))
-    }
 }
 
 impl IntoResponse for ApiError {
@@ -151,20 +143,13 @@ impl IntoResponse for ApiError {
 
 type ApiResult<T> = Result<T, ApiError>;
 
-async fn read_json<T: DeserializeOwned>(body: Body, what: &str) -> ApiResult<T> {
-    let bytes = axum::body::to_bytes(body, BODY_LIMIT)
-        .await
-        .map_err(|err| ApiError::bad_request(format!("{what}: {}", report(&err))))?;
-    serde_json::from_slice(&bytes).map_err(|err| ApiError::bad_request(format!("{what}: {err}")))
-}
-
 /// Stopping the old container is the caller's job either way.
 async fn drain(service: &str, old: &Target, timeout: Duration) {
     if let Err(err) = old.drain(timeout).await {
         tracing::warn!(
             service,
             old_target = old.addr(),
-            timeout = %format_duration(timeout),
+            timeout = ?timeout,
             error = %err,
             "drain timed out; old target still has requests in flight",
         );
@@ -174,18 +159,8 @@ async fn drain(service: &str, old: &Target, timeout: Duration) {
 async fn deploy(
     State(ctx): State<ControlState>,
     Path(name): Path<String>,
-    body: Body,
+    Json(req): Json<DeployRequest>,
 ) -> ApiResult<Json<Value>> {
-    if !valid_name(&name) {
-        return Err(ApiError::invalid_name(&name));
-    }
-    let req: DeployRequest = read_json(body, "invalid request body").await?;
-    if req.target.is_empty() {
-        return Err(ApiError::bad_request("target is required"));
-    }
-    if req.hosts.iter().all(|host| normalize_host(host).is_empty()) {
-        return Err(ApiError::bad_request("at least one host is required"));
-    }
     let health_timeout = Duration::from_millis(req.health_timeout_ms);
     let wait = Duration::from_millis(req.wait_ms);
     let probe = health_probe(&req)?;
@@ -246,23 +221,20 @@ async fn wait_ready(
 ) -> ApiResult<(ServiceGuard, OwnedMutexGuard<()>)> {
     let not_switched =
         || ApiError::new(StatusCode::GATEWAY_TIMEOUT, "not switched: the wait passed");
-    let deadline = Instant::now().checked_add(wait);
+    let deadline = Instant::now() + wait;
     let ready = async {
         let in_order = ctx.services.lock(name).await;
         wait_healthy(&ctx.health, probe, HEALTH_INTERVAL, health_timeout).await?;
         Ok((in_order, ctx.lock().await))
     };
-    let ready = match deadline {
-        Some(deadline) => tokio::time::timeout_at(deadline, ready)
-            .await
-            .map_err(|_| not_switched())?,
-        None => ready.await,
-    };
+    let ready = tokio::time::timeout_at(deadline, ready)
+        .await
+        .map_err(|_| not_switched())?;
     let (in_order, guard) = ready.map_err(|err: HealthError| {
         ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, err.to_string())
     })?;
     // The deadline may pass between the last health check and here.
-    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+    if Instant::now() >= deadline {
         return Err(not_switched());
     }
     Ok((in_order, guard))
@@ -272,9 +244,6 @@ async fn remove(
     State(ctx): State<ControlState>,
     Path(name): Path<String>,
 ) -> ApiResult<StatusCode> {
-    if !valid_name(&name) {
-        return Err(ApiError::invalid_name(&name));
-    }
     let in_order = ctx.services.lock(&name).await;
     let guard = ctx.lock().await;
     let Some(old) = ctx.table.remove(&name) else {
@@ -304,8 +273,10 @@ async fn instance(State(ctx): State<ControlState>) -> Json<String> {
     Json(ctx.instance.to_string())
 }
 
-async fn set_peering(State(ctx): State<ControlState>, body: Body) -> ApiResult<StatusCode> {
-    let peering: Peering = read_json(body, "invalid peering").await?;
+async fn set_peering(
+    State(ctx): State<ControlState>,
+    Json(peering): Json<Peering>,
+) -> ApiResult<StatusCode> {
     let guard = ctx.lock().await;
     ctx.remote.set(peering.routes);
     ctx.peers.set(peering.peers);

@@ -58,7 +58,7 @@ pub async fn authenticate(
             request.extensions_mut().insert(SignedIn { user, session });
         }
         Ok(None) if is_public(request.method(), path) => {}
-        Ok(None) => return ApiError::not_signed_in().into_response(),
+        Ok(None) => return ApiError::NotSignedIn.into_response(),
         Err(err) => {
             let request_id = request
                 .headers()

@@ -1,4 +1,4 @@
-use crate::node::docker::{State, Summary};
+use crate::docker::{State, Summary};
 
 use super::spec::SPEC_HASH_LABEL;
 

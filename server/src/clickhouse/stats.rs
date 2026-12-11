@@ -58,7 +58,7 @@ impl Client {
         for table in TABLES {
             self.exec(&format!("TRUNCATE TABLE {table}"), &Params::new())
                 .await
-                .map_err(|e| ClickHouseError::Truncate(table, Box::new(e)))?;
+                .map_err(|e| e.within(format!("truncate {table}")))?;
         }
         Ok(())
     }

@@ -9,39 +9,30 @@ use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
 use super::shipper::Shipper;
-use crate::agent::containers::{classify, label_ids, short};
-use crate::agent::docker::{Counters, Docker, DockerError};
+use crate::agent::containers::{classify, label_ids};
 use crate::agent::host::HostMetrics;
+use crate::docker::{Counters, Engine, State};
 
 const COLLECT_EVERY: Duration = Duration::from_secs(10);
 const STATS_AT_ONCE: usize = 8;
 
-#[derive(Debug, Clone, Copy)]
-struct Meta {
-    ids: Ids,
-    /// 0 when unlimited.
-    cpu_limit: f64,
-}
-
 pub struct Metrics {
-    docker: Docker,
+    docker: Engine,
     shipper: Shipper,
     /// Its own, as the live sampler's measures 1-second windows.
     host: HostMetrics,
     prev: HashMap<String, Counters>,
-    meta: HashMap<String, Meta>,
     net: Option<(u64, u64, Instant)>,
     net_warned: bool,
 }
 
 impl Metrics {
-    pub fn new(docker: Docker, shipper: Shipper) -> Self {
+    pub fn new(docker: Engine, shipper: Shipper) -> Self {
         Self {
             docker,
             shipper,
             host: HostMetrics::new(),
             prev: HashMap::new(),
-            meta: HashMap::new(),
             net: None,
             net_warned: false,
         }
@@ -65,8 +56,6 @@ impl Metrics {
         let net = self.sample_net().await;
         if let Some(host) = self.host.sample().await {
             let (net_rx, net_tx) = net.unwrap_or_default();
-            // The disk is unknown in pairs only.
-            let disk = host.disk_used.zip(host.disk_total);
             self.shipper.add_metric(&HostRow {
                 ts,
                 cpu_cores: host.cpu_cores,
@@ -74,8 +63,7 @@ impl Metrics {
                 mem_used: host.memory_used,
                 mem_total: host.memory_total,
                 load1: host.load1,
-                disk_used: disk.map(|(used, _)| used),
-                disk_total: disk.map(|(_, total)| total),
+                disk_used: host.disk_used,
                 net_rx,
                 net_tx,
             });
@@ -89,8 +77,7 @@ impl Metrics {
             return;
         };
         self.prev.retain(|id, _| latest.contains_key(id));
-        self.meta.retain(|id, _| latest.contains_key(id));
-        for (id, cur) in latest {
+        for (id, (ids, cur)) in latest {
             // The first sample is the baseline.
             let Some(prev) = self.prev.insert(id.clone(), cur) else {
                 continue;
@@ -98,22 +85,12 @@ impl Metrics {
             let Some(rates) = cur.since(&prev) else {
                 continue;
             };
-            let meta = tokio::select! {
-                () = stop.cancelled() => return,
-                meta = self.meta_for(&id) => meta,
-            };
-            // Not a service's container (the proxy): no row to file it under.
-            let Some(meta) = meta.filter(|meta| !meta.ids.service.is_nil()) else {
-                continue;
-            };
             self.shipper.add_metric(&ContainerRow {
                 ts,
                 container: id,
-                ids: meta.ids,
+                ids,
                 cpu_cores: rates.cpu_cores,
-                cpu_limit: meta.cpu_limit,
                 mem_used: rates.memory_used,
-                mem_limit: rates.memory_limit,
                 net_rx: per_second(rates.net_rx),
                 net_tx: per_second(rates.net_tx),
                 disk_read: per_second(rates.disk_read),
@@ -122,8 +99,9 @@ impl Metrics {
         }
     }
 
-    async fn sample_containers(&self) -> Option<HashMap<String, Counters>> {
-        let listed = match self.docker.list().await {
+    /// Only a service's containers (not the proxy), with what to file their rows under.
+    async fn sample_containers(&self) -> Option<HashMap<String, (Ids, Counters)>> {
+        let listed = match self.docker.list_all().await {
             Ok(listed) => listed,
             Err(err) => {
                 tracing::warn!(
@@ -133,19 +111,16 @@ impl Metrics {
                 return None;
             }
         };
-        let ids = listed
+        let containers = listed
             .into_iter()
-            .filter(|c| {
-                c.state == "running"
-                    && classify(&c.labels).is_some()
-                    && !label_ids(&c.labels).service.is_nil()
-            })
-            .map(|c| c.id);
+            .filter(|c| c.state == State::Running && classify(&c.labels).is_some())
+            .map(|c| (label_ids(&c.labels), c.id))
+            .filter(|(ids, _)| !ids.service.is_nil());
         let docker = &self.docker;
-        let samples: Vec<_> = stream::iter(ids)
-            .map(|id| async move {
+        let samples: Vec<_> = stream::iter(containers)
+            .map(|(ids, id)| async move {
                 let sample = docker.stats_once(&id).await;
-                (id, sample)
+                (id, ids, sample)
             })
             .buffer_unordered(STATS_AT_ONCE)
             .collect()
@@ -153,13 +128,13 @@ impl Metrics {
         let mut latest = HashMap::new();
         let mut failed = 0;
         let mut first_error = None;
-        for (id, sample) in samples {
+        for (id, ids, sample) in samples {
             match sample {
                 Ok(Some(counters)) => {
-                    latest.insert(id, counters);
+                    latest.insert(id, (ids, counters));
                 }
                 // Stopped or removed since the list.
-                Ok(None) | Err(DockerError::NotFound) => {}
+                Ok(None) => {}
                 Err(err) => {
                     failed += 1;
                     first_error.get_or_insert_with(|| report(&err));
@@ -207,31 +182,6 @@ impl Metrics {
                 .map_or(0, |d| per_second(d as f64 / seconds))
         };
         Some((rate(rx, prev_rx), rate(tx, prev_tx)))
-    }
-
-    async fn meta_for(&mut self, id: &str) -> Option<Meta> {
-        if let Some(meta) = self.meta.get(id) {
-            return Some(*meta);
-        }
-        match self.docker.inspect(id).await {
-            Ok(inspected) => {
-                let meta = Meta {
-                    ids: label_ids(&inspected.labels),
-                    cpu_limit: inspected.cpu_limit(),
-                };
-                self.meta.insert(id.to_owned(), meta);
-                Some(meta)
-            }
-            Err(DockerError::NotFound) => None,
-            Err(err) => {
-                tracing::warn!(
-                    container = short(id),
-                    error = report(&err),
-                    "collect metrics: cannot inspect a container"
-                );
-                None
-            }
-        }
     }
 }
 

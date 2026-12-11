@@ -5,7 +5,7 @@
 mod feed;
 mod load;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use meridian_proto::node::UnitStatus;
@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 use tokio::sync::watch;
 use uuid::Uuid;
 
+use crate::cloudflare;
 use crate::deployments::Deployment;
 use crate::placement::{Fleet, Placed, Targets};
 use crate::servers::Server;
@@ -26,6 +27,8 @@ pub struct World {
     /// The last change taken; replicas that took the same changes have the same version.
     pub version: i64,
     pub targets: Arc<Targets>,
+    /// The edges that run the tunnel's connector, picked by [`cloudflare::connectors`] with the targets.
+    connectors: Arc<HashSet<Uuid>>,
     /// Every server not deleted; the live nodes among them are the fleet's.
     servers: Arc<HashMap<Uuid, Server>>,
     services: Arc<HashMap<Uuid, Arc<Service>>>,
@@ -33,8 +36,8 @@ pub struct World {
     reported: Arc<HashMap<Uuid, Arc<Vec<Reported>>>>,
     /// Volumes removed, or whose service was deleted, by volume id.
     dropped: Arc<HashMap<Uuid, Dropped>>,
-    /// Each tunnel's token, still sealed, by key.
-    tunnels: Arc<BTreeMap<String, Vec<u8>>>,
+    /// The tunnel's token, still sealed.
+    tunnel: Option<Vec<u8>>,
 }
 
 /// What a node's unit needs of its service.
@@ -100,10 +103,20 @@ impl World {
         out
     }
 
-    /// The tunnel's token, still sealed.
-    pub fn tunnel(&self, key: &str) -> Option<&[u8]> {
-        self.tunnels.get(key).map(Vec::as_slice)
+    pub fn runs_connector(&self, server: Uuid) -> bool {
+        self.connectors.contains(&server)
     }
+
+    /// The tunnel's token, still sealed.
+    pub fn tunnel(&self) -> Option<&[u8]> {
+        self.tunnel.as_deref()
+    }
+}
+
+fn connectors(targets: &Targets) -> HashSet<Uuid> {
+    cloudflare::connectors(&targets.fleet.nodes)
+        .into_iter()
+        .collect()
 }
 
 fn targets(servers: &HashMap<Uuid, Server>, services: &HashMap<Uuid, Arc<Service>>) -> Targets {

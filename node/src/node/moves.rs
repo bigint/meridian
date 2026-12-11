@@ -9,9 +9,9 @@ use meridian_proto::node::{Desired, Export, Unit, volume_name};
 use meridian_proto::runtime::report;
 
 use super::deploy::Target;
-use super::docker::{DockerError, State};
 use super::proxy::STOP_TIMEOUT;
 use super::reconcile::{Node, PassError};
+use crate::docker::{DockerError, State};
 use crate::meridian::MeridianError;
 
 const BLOCK: usize = 512;

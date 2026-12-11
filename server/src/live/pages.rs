@@ -5,8 +5,7 @@ use meridian_proto::agent::snapshot::ContainerKind;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
-use super::traffic::FLEET;
-use super::{Hub, placements_limit};
+use super::{Hub, MAX_PLACEMENTS};
 use crate::api::model::{
     LogPlacement, LogSource, LogStream, LogView, NamedRef, PlacementLogView, StringMap,
     TrafficView, short_id,
@@ -93,15 +92,10 @@ impl Hub {
         else {
             return Ok(None);
         };
-        let service = match row.service_id {
-            Some(id) => {
-                sqlx::query_as::<_, NamedRef>("SELECT id, name FROM services WHERE id = $1")
-                    .bind(id)
-                    .fetch_optional(db)
-                    .await?
-            }
-            None => None,
-        };
+        let service = row
+            .service_id
+            .zip(row.service_name.clone())
+            .map(|(id, name)| NamedRef { id, name });
         let placement = LogPlacement {
             id: row.id,
             container_id: row.container_id.clone(),
@@ -154,7 +148,7 @@ impl Hub {
                LEFT JOIN services sv ON sv.id = p.service_id
                WHERE p.kind = 'proxy' ORDER BY p.server_id, p.id LIMIT $1",
         )
-        .bind(placements_limit())
+        .bind(MAX_PLACEMENTS)
         .fetch_all(db)
         .await?;
         let proxy_servers = sqlx::query_scalar::<_, i64>(
@@ -164,9 +158,7 @@ impl Hub {
         .await?;
         Ok(TrafficView {
             stream: LogStream::Traffic,
-            grant: self
-                .grants()
-                .grant(user, &["traffic", FLEET], crate::store::now()),
+            grant: self.grants().grant(user, &["traffic"], crate::store::now()),
             sources: sources(&rows),
             proxy_servers: usize::try_from(proxy_servers).unwrap_or_default(),
         })
@@ -200,7 +192,7 @@ async fn service_rows(db: &PgPool, service: Uuid) -> Result<Vec<Row>, sqlx::Erro
            ORDER BY CASE WHEN p.state = 'running' THEN 0 ELSE 1 END, p.id LIMIT $2",
     )
     .bind(service)
-    .bind(placements_limit())
+    .bind(MAX_PLACEMENTS)
     .fetch_all(db)
     .await
 }

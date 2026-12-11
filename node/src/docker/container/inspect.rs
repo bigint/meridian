@@ -4,7 +4,7 @@ use bollard::models::{EndpointSettings, HealthStatusEnum};
 use bollard::query_parameters::{InspectContainerOptions, ListContainersOptions};
 
 use super::{Details, Health, Restart, State, Summary};
-use crate::node::docker::{DockerError, Engine, api, status};
+use crate::docker::{DockerError, Engine, api, status};
 
 impl Engine {
     pub async fn inspect(&self, name: &str) -> Result<Option<Details>, DockerError> {
@@ -28,6 +28,10 @@ impl Engine {
         );
         Ok(Some(Details {
             id: found.id.unwrap_or_default(),
+            name: found
+                .name
+                .map_or_default(|name| name.trim_start_matches('/').to_owned()),
+            image: config.image.unwrap_or_default(),
             image_id: found.image.unwrap_or_default(),
             state: state
                 .status
@@ -54,32 +58,38 @@ impl Engine {
         }))
     }
 
+    /// Every container, running or not.
+    pub async fn list_all(&self) -> Result<Vec<Summary>, DockerError> {
+        self.list_filtered(HashMap::new()).await
+    }
+
     pub async fn list(&self, labels: &[(&str, &str)]) -> Result<Vec<Summary>, DockerError> {
-        self.list_filtered(
-            "label",
-            labels
-                .iter()
-                .map(|(key, value)| format!("{key}={value}"))
-                .collect(),
-        )
-        .await
+        let labels = labels
+            .iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect();
+        self.list_filtered(HashMap::from([("label".to_owned(), labels)]))
+            .await
     }
 
     pub async fn list_labelled(&self, key: &str) -> Result<Vec<Summary>, DockerError> {
-        self.list_filtered("label", vec![key.to_owned()]).await
+        self.list_filtered(HashMap::from([("label".to_owned(), vec![key.to_owned()])]))
+            .await
     }
 
     /// Every container that mounts the volume, running or not.
     pub async fn list_mounting(&self, volume: &str) -> Result<Vec<Summary>, DockerError> {
-        self.list_filtered("volume", vec![volume.to_owned()]).await
+        self.list_filtered(HashMap::from([(
+            "volume".to_owned(),
+            vec![volume.to_owned()],
+        )]))
+        .await
     }
 
     async fn list_filtered(
         &self,
-        filter: &str,
-        values: Vec<String>,
+        filters: HashMap<String, Vec<String>>,
     ) -> Result<Vec<Summary>, DockerError> {
-        let filters = HashMap::from([(filter.to_owned(), values)]);
         let options = ListContainersOptions {
             all: true,
             filters: Some(filters),

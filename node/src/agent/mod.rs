@@ -1,7 +1,6 @@
 mod collect;
 mod config;
 mod containers;
-mod docker;
 mod host;
 mod hub;
 mod live;
@@ -15,33 +14,30 @@ use tokio_util::sync::CancellationToken;
 
 pub use self::config::Config;
 pub use self::containers::is_container_id;
-use self::docker::Docker;
 use self::hub::StatsHub;
 pub use self::live::{Leases, LineEnd, TailRequest, line};
 use self::reporter::Reporter;
+use crate::docker::Engine;
 use crate::meridian;
 
 const LIVE_GOODBYE: Duration = Duration::from_secs(2);
+/// Bounds a call to Docker, and the start of a stream.
+const DOCKER_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct Agent {
     config: Config,
     server: meridian::Config,
-    docker: Docker,
+    docker: Engine,
     leases: Leases,
 }
 
 impl Agent {
     /// The link to Meridian carries the live line: `leases` is this side of it.
-    pub fn new(
-        config: Config,
-        server: meridian::Config,
-        docker: bollard::Docker,
-        leases: Leases,
-    ) -> Self {
+    pub fn new(config: Config, server: meridian::Config, docker: &Engine, leases: Leases) -> Self {
         Self {
             config,
             server,
-            docker: Docker::new(docker),
+            docker: docker.with_timeout(DOCKER_TIMEOUT),
             leases,
         }
     }

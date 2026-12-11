@@ -175,8 +175,7 @@ pub struct Leases {
     stats_sent: HashMap<Uuid, Instant>,
     tails: HashMap<Uuid, Instant>,
     tails_sent: HashMap<Uuid, Instant>,
-    traffic: HashMap<String, Instant>,
-    traffic_servers: HashMap<Uuid, Instant>,
+    traffic: HashMap<Uuid, Instant>,
 }
 
 impl Leases {
@@ -208,25 +207,16 @@ impl Leases {
         true
     }
 
-    pub fn watch_traffic(
-        &mut self,
-        subject: &str,
-        servers: impl Iterator<Item = Uuid>,
-        now: Instant,
-    ) {
+    /// Traffic is read from these servers' proxies.
+    pub fn watch_traffic(&mut self, servers: impl Iterator<Item = Uuid>, now: Instant) {
         let until = now + LEASE;
-        self.traffic.insert(subject.to_owned(), until);
         for server in servers {
-            self.traffic_servers.insert(server, until);
+            self.traffic.insert(server, until);
         }
     }
 
-    pub fn traffic_read(&self, subject: &str, server: Uuid, now: Instant) -> bool {
-        self.traffic.get(subject).is_some_and(|until| now < *until)
-            && self
-                .traffic_servers
-                .get(&server)
-                .is_some_and(|until| now < *until)
+    pub fn traffic_read(&self, server: Uuid, now: Instant) -> bool {
+        self.traffic.get(&server).is_some_and(|until| now < *until)
     }
 
     pub fn stats_left(&self, server: Uuid, now: Instant) -> Option<Duration> {
@@ -243,7 +233,6 @@ impl Leases {
         self.stats.retain(|_, t| current(t));
         self.tails.retain(|_, t| current(t));
         self.traffic.retain(|_, t| current(t));
-        self.traffic_servers.retain(|_, t| current(t));
         self.stats_sent.retain(|_, t| recent(t));
         self.tails_sent.retain(|_, t| recent(t));
     }
@@ -266,7 +255,8 @@ pub struct Registry {
     pub tokens: Sets<Uuid>,
     pub stats: Sets<Uuid>,
     pub logs: Sets<Uuid>,
-    pub traffic: Sets<String>,
+    /// Traffic is the fleet's: one set.
+    pub traffic: Sets<()>,
     pub builds: Sets<Uuid>,
     pub topics: Sets<Topic>,
     pub readers: HashMap<ConnId, Reader>,

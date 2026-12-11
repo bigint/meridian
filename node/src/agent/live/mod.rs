@@ -12,8 +12,8 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::docker::Docker;
 use crate::agent::hub::StatsHub;
+use crate::docker::Engine;
 use outbox::Outbox;
 use sampler::Sampler;
 use tailer::Tailer;
@@ -68,7 +68,7 @@ pub fn line() -> (LineEnd, Leases) {
 
 pub fn start(
     leases: Leases,
-    docker: Docker,
+    docker: Engine,
     hub: StatsHub,
     shutdown: CancellationToken,
 ) -> JoinHandle<()> {

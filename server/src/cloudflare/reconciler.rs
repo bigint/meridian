@@ -1,7 +1,7 @@
 //! A pass, a token being kept and a disconnect take turns, on every replica, so none sees the
 //! tunnel half made. Only the leader runs passes; a kick reaches it as a signal.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use meridian_proto::runtime::report;
@@ -37,7 +37,6 @@ struct Inner {
     kick: Arc<Notify>,
     /// Async: held across Cloudflare's answers. Holds when each unreported connector was first found.
     turn: tokio::sync::Mutex<Unreported>,
-    last: Mutex<Status>,
 }
 
 #[derive(Debug)]
@@ -62,7 +61,6 @@ impl Reconciler {
                 world,
                 kick,
                 turn: tokio::sync::Mutex::new(Unreported::new()),
-                last: Mutex::new(Status::default()),
             }),
         }
     }
@@ -78,10 +76,9 @@ impl Reconciler {
 
     /// Saved only when it differs from what is saved, which another leader may have written.
     async fn set_last(&self, status: Status) {
-        let same = self.inner.last.lock().is_ok_and(|last| *last == status)
-            && rows::status(self.inner.store.read())
-                .await
-                .is_ok_and(|saved| saved == status);
+        let same = rows::status(self.inner.store.read())
+            .await
+            .is_ok_and(|saved| saved == status);
         if same {
             return;
         }
@@ -90,15 +87,8 @@ impl Reconciler {
             rows::put_status(&mut *tx, &status, store::now()).await?;
             tx.commit().await
         };
-        match saved.await {
-            Ok(()) => {
-                if let Ok(mut last) = self.inner.last.lock() {
-                    *last = status;
-                }
-            }
-            Err(err) => {
-                tracing::warn!(error = report(&err), "cloudflare: couldn't save the status");
-            }
+        if let Err(err) = saved.await {
+            tracing::warn!(error = report(&err), "cloudflare: couldn't save the status");
         }
     }
 
@@ -214,16 +204,14 @@ impl Reconciler {
     async fn disconnect_in(&self) -> Result<Vec<String>, CloudflareError> {
         let store = &self.inner.store;
         let records = rows::dns_records(store.read()).await?;
-        let tunnels: Vec<_> = rows::tunnels(store.read())
+        let tunnel = rows::tunnel(store.read())
             .await?
-            .into_iter()
-            .filter_map(|t| t.tunnel_id.clone().map(|id| (t, id)))
-            .collect();
+            .and_then(|t| t.tunnel_id.clone().map(|id| (t, id)));
         let mut left = Vec::new();
         match token(store, &self.inner.vault).await? {
             None => {
                 left.extend(records.iter().map(|r| format!("DNS record {}", r.name)));
-                left.extend(tunnels.iter().map(|(t, _)| format!("tunnel {}", t.name)));
+                left.extend(tunnel.iter().map(|(t, _)| format!("tunnel {}", t.name)));
             }
             Some(token) => {
                 let client = self.client(&token);
@@ -232,16 +220,16 @@ impl Reconciler {
                         left.push(format!("DNS record {}: {}", r.name, report(&err)));
                     }
                 }
-                for (t, id) in &tunnels {
-                    if let Err(err) = client.delete_tunnel(&t.account_id, id).await {
-                        left.push(format!("tunnel {}: {}", t.name, report(&err)));
-                    }
+                if let Some((t, id)) = &tunnel
+                    && let Err(err) = client.delete_tunnel(&t.account_id, id).await
+                {
+                    left.push(format!("tunnel {}: {}", t.name, report(&err)));
                 }
             }
         }
         let mut tx = store.write().await?;
         rows::delete_dns_records(&mut *tx).await?;
-        rows::delete_tunnels(&mut *tx).await?;
+        rows::delete_tunnel(&mut *tx).await?;
         rows::delete_account(&mut *tx).await?;
         secrets::delete(&mut *tx, Secret::CloudflareApiToken).await?;
         tx.commit().await?;

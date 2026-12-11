@@ -1,4 +1,3 @@
-use std::collections::VecDeque;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -55,20 +54,24 @@ impl Node {
         }
     }
 
-    // A refused post is resent one unit at a time, so one bad status never holds back the rest.
+    // A refused post is logged and dropped.
     pub(super) async fn flush(&mut self) -> Result<(), StateError> {
         let mut connectors = self.note_connectors().await;
         if !self.pending(connectors.as_deref()) || self.reports_held {
             return self.store.save(&self.state).await;
         }
 
-        let mut batches = self.batches();
-        let mut first = true;
+        let keys: Vec<String> = self.state.unsent.keys().cloned().collect();
+        let mut batches: Vec<&[String]> = keys.chunks(MAX_REPORT_UNITS).collect();
+        if batches.is_empty() {
+            // An empty post still carries the proxy's listener and the connectors.
+            batches.push(&[]);
+        }
         // With the first post; if that one fails they wait for the next measurement.
         let mut volumes = std::mem::take(&mut self.volume_sizes);
-        while let Some(batch) = batches.pop_front() {
+        for (index, batch) in batches.into_iter().enumerate() {
             // Looked at again before each later post, so its connectors are never stale.
-            if !std::mem::take(&mut first) {
+            if index > 0 {
                 connectors = self.note_connectors().await;
             }
             let sent = Report {
@@ -89,13 +92,6 @@ impl Node {
                 // Stopping: the rest stays for the next run.
                 None => break,
                 Some(Ok(())) => {}
-                Some(Err(ReportError::Rejected { .. })) if batch.len() > 1 => {
-                    // Find the bad one; the others go through on their own.
-                    for key in batch.into_iter().rev() {
-                        batches.push_front(vec![key]);
-                    }
-                    continue;
-                }
                 Some(Err(err @ ReportError::Rejected { .. })) => {
                     tracing::warn!(
                         "report {} refused, dropped: {}",
@@ -124,19 +120,6 @@ impl Node {
             || !self.volume_sizes.is_empty()
             || (!self.state.proxy_sent && self.state.proxy.is_some())
             || connectors_due
-    }
-
-    fn batches(&self) -> VecDeque<Vec<String>> {
-        let keys: Vec<String> = self.state.unsent.keys().cloned().collect();
-        let mut batches: VecDeque<Vec<String>> = keys
-            .chunks(MAX_REPORT_UNITS)
-            .map(<[String]>::to_vec)
-            .collect();
-        if batches.is_empty() {
-            // An empty post still carries the proxy's listener and the connectors.
-            batches.push_back(Vec::new());
-        }
-        batches
     }
 
     fn sent(&mut self, sent: Report, took: bool) {

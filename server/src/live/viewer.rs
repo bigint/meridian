@@ -18,8 +18,7 @@ use uuid::Uuid;
 use super::frames::confirm;
 use super::registry::{Outbox, Reader};
 use super::topics::Topic;
-use super::traffic::FLEET;
-use super::{Hub, MAX_PLACEMENTS, Placement, RENEW_EVERY, SILENCE, placements_limit, socket};
+use super::{Hub, MAX_PLACEMENTS, Placement, RENEW_EVERY, SILENCE, socket};
 use crate::api::AppState;
 use crate::api::gate::session_token;
 
@@ -33,10 +32,8 @@ enum Stream {
     Build(Uuid),
     Stats(Uuid),
     Logs(Vec<Placement>),
-    Traffic {
-        subject: String,
-        proxies: Vec<Placement>,
-    },
+    /// The fleet's proxies.
+    Traffic(Vec<Placement>),
 }
 
 enum Refusal {
@@ -154,14 +151,11 @@ impl Hub {
             Some("logs") => {
                 let subject = self.granted(query, user).ok_or(Refusal::Forbidden)?;
                 let ids = match subject.split_first() {
-                    Some((kind, ids))
-                        if kind == "logs" && !ids.is_empty() && ids.len() <= MAX_PLACEMENTS =>
-                    {
-                        ids.iter()
-                            .map(|id| id.parse::<Uuid>())
-                            .collect::<Result<Vec<_>, _>>()
-                            .map_err(|_| Refusal::Forbidden)?
-                    }
+                    Some((kind, ids)) if kind == "logs" && !ids.is_empty() => ids
+                        .iter()
+                        .map(|id| id.parse::<Uuid>())
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|_| Refusal::Forbidden)?,
                     _ => return Err(Refusal::Forbidden),
                 };
                 let placements = placements(db, &ids).await?;
@@ -171,15 +165,15 @@ impl Hub {
                 Ok(Stream::Logs(placements))
             }
             Some("traffic") => {
-                let subject = match self.granted(query, user).as_deref() {
-                    Some([kind, subject]) if kind == "traffic" => subject.clone(),
-                    _ => return Err(Refusal::Forbidden),
-                };
-                let proxies = self.proxies(&subject).await?;
+                if !matches!(self.granted(query, user).as_deref(), Some([kind]) if kind == "traffic")
+                {
+                    return Err(Refusal::Forbidden);
+                }
+                let proxies = self.proxies().await?;
                 if proxies.is_empty() {
                     return Err(Refusal::NotFound);
                 }
-                Ok(Stream::Traffic { subject, proxies })
+                Ok(Stream::Traffic(proxies))
             }
             _ => Err(Refusal::NotFound),
         }
@@ -190,15 +184,12 @@ impl Hub {
         self.grants().verify(&grant, user, crate::store::now())
     }
 
-    pub(super) async fn proxies(&self, subject: &str) -> Result<Vec<Placement>, sqlx::Error> {
-        if subject != FLEET {
-            return Ok(Vec::new());
-        }
+    async fn proxies(&self) -> Result<Vec<Placement>, sqlx::Error> {
         sqlx::query_as::<_, Placement>(
             "SELECT id, server_id, container_id FROM placements WHERE kind = 'proxy'
              ORDER BY server_id, id LIMIT $1",
         )
-        .bind(placements_limit())
+        .bind(MAX_PLACEMENTS)
         .fetch_all(self.store().read())
         .await
     }
@@ -262,8 +253,8 @@ impl Hub {
         match stream {
             Stream::Topics(_) | Stream::Build(_) => {}
             Stream::Stats(server) => self.watch(*server),
-            Stream::Traffic { subject, proxies } => {
-                self.watch_traffic(subject, proxies);
+            Stream::Traffic(proxies) => {
+                self.watch_traffic(proxies);
                 // Live only: traffic drops history.
                 for proxy in proxies {
                     self.tail(proxy, 0, true);
@@ -287,9 +278,7 @@ impl Hub {
             }
             Stream::Build(deployment) => registry.builds.add(*deployment, id, &reader.outbox),
             Stream::Stats(server) => registry.stats.add(*server, id, &reader.outbox),
-            Stream::Traffic { subject, .. } => {
-                registry.traffic.add(subject.clone(), id, &reader.outbox);
-            }
+            Stream::Traffic(_) => registry.traffic.add((), id, &reader.outbox),
             Stream::Logs(placements) => {
                 for placement in placements {
                     registry.logs.add(placement.id, id, &reader.outbox);
@@ -310,7 +299,7 @@ impl Hub {
             }
             Stream::Build(deployment) => registry.builds.remove(deployment, id),
             Stream::Stats(server) => registry.stats.remove(server, id),
-            Stream::Traffic { subject, .. } => registry.traffic.remove(subject.as_str(), id),
+            Stream::Traffic(_) => registry.traffic.remove(&(), id),
             Stream::Logs(placements) => {
                 for placement in placements {
                     registry.logs.remove(&placement.id, id);

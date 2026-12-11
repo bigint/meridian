@@ -1,6 +1,4 @@
-//! A migration that stopped halfway runs again whole, which `IF NOT EXISTS` allows.
-
-use std::collections::HashSet;
+//! Every statement is `IF NOT EXISTS`, so the schema runs whole on every start.
 
 use clickhouse::Row;
 use meridian_proto::runtime::report;
@@ -11,17 +9,7 @@ use super::{
     TABLE_HTTP, TABLE_LOGS, TABLES, read, run, scrub, set,
 };
 
-struct Migration {
-    version: u32,
-    name: &'static str,
-    sql: &'static str,
-}
-
-const MIGRATIONS: [Migration; 1] = [Migration {
-    version: 1,
-    name: "0001_tables.sql",
-    sql: include_str!("migrations/0001_tables.sql"),
-}];
+const SCHEMA: &str = include_str!("schema.sql");
 
 const RAW_METRICS_DAYS: i64 = 7;
 
@@ -36,55 +24,16 @@ pub fn kept_days(table: &str, retention: Retention) -> i64 {
 }
 
 impl Client {
-    pub(super) async fn migrate(&self) -> Result<bool, ClickHouseError> {
-        #[derive(Row, Deserialize)]
-        struct Applied {
-            version: u32,
-        }
-        let db = &self.inner.db;
+    pub(super) async fn make_tables(&self) -> Result<(), ClickHouseError> {
         let none = Params::new();
-        run(
-            db,
-            "CREATE TABLE IF NOT EXISTS meridian_schema
-             (version UInt32, applied_at DateTime) ENGINE = MergeTree ORDER BY version",
-            &none,
-        )
-        .await
-        .map_err(|e| e.within("create meridian_schema"))?;
-        let applied: HashSet<u32> =
-            read::<Applied>(db, "SELECT version FROM meridian_schema", &none)
-                .await
-                .map_err(|e| e.within("read meridian_schema"))?
-                .into_iter()
-                .map(|row| row.version)
-                .collect();
-        let mut migrated = false;
-        for migration in MIGRATIONS.iter().filter(|m| !applied.contains(&m.version)) {
-            migrated = true;
-            let failed =
-                |e: ClickHouseError| ClickHouseError::Migration(migration.name, Box::new(e));
-            for statement in migration.sql.split(";\n").filter(|s| !s.trim().is_empty()) {
-                run(db, statement, &none).await.map_err(failed)?;
-            }
-            let mut version = Params::new();
-            set(&mut version, "v", migration.version);
-            run(
-                db,
-                "INSERT INTO meridian_schema (version, applied_at) VALUES ({v:UInt32}, now())",
-                &version,
-            )
-            .await
-            .map_err(failed)?;
-            tracing::info!(migration = migration.name, "ClickHouse migrated");
+        for statement in SCHEMA.split(";\n").filter(|s| !s.trim().is_empty()) {
+            run(&self.inner.db, statement, &none).await?;
         }
-        Ok(migrated)
+        Ok(())
     }
 
     /// The TTL frees past days only on merge, so they are dropped to reclaim space now.
     pub(super) async fn retain(&self, retention: Retention) -> Result<(), ClickHouseError> {
-        if retention.event_days < 1 || retention.metrics_days < 1 {
-            return Err(ClickHouseError::Retention);
-        }
         for table in TABLES {
             let days = kept_days(table, retention);
             let mut params = Params::new();
@@ -95,7 +44,7 @@ impl Client {
             );
             run(&self.inner.db, &sql, &params)
                 .await
-                .map_err(|e| ClickHouseError::Ttl(table, Box::new(e)))?;
+                .map_err(|e| e.within(format!("set the TTL of {table}")))?;
             self.drop_expired(table, days).await;
         }
         Ok(())

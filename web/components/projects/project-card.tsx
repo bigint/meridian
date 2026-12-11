@@ -1,10 +1,40 @@
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
+import { TimeAgo } from "@/components/page";
 import { dotClass, StatusDot } from "@/components/ui/status";
+import type { LastDeploy, Project } from "@/lib/api/types";
+import { deploymentLook, isBusy, type Look } from "@/lib/states";
 import { pluralize } from "@/lib/text";
-import { serviceLook } from "./data";
+import { shortId } from "@/lib/uuid";
+import { type ServiceSummary, serviceLook } from "./data";
 import { HealthBadge, Tile } from "./parts";
-import { lastDeploy, type ProjectRow } from "./project-row";
+
+export type ProjectRow = {
+  project: Project;
+  services: ServiceSummary[] | undefined;
+  health: Look;
+  newest: LastDeploy | undefined;
+};
+
+const lastDeploy = (d: LastDeploy | undefined) => {
+  if (!d) return undefined;
+  const look = deploymentLook(d.status);
+  const when =
+    d.status === "failed" ? (
+      <>
+        failed <TimeAgo time={d.created_at} />
+      </>
+    ) : isBusy(d.status) ? (
+      <>{d.status} now</>
+    ) : (
+      <TimeAgo time={d.created_at} />
+    );
+  return {
+    look,
+    when,
+    label: `${d.service_name} #${shortId(d.id)}`
+  } as const;
+};
 
 // Only the name is a link, stretched over the card, so the link's name is the project's.
 export const ProjectCard = ({ row }: { row: ProjectRow }) => {

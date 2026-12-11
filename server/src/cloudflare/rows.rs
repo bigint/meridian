@@ -10,7 +10,6 @@ use super::Status;
 
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct TunnelRow {
-    pub region: String,
     pub account_id: String,
     /// Chosen before Cloudflare makes it, so a crashed pass finds it by name.
     pub name: String,
@@ -85,31 +84,28 @@ pub async fn delete_account(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> 
         .map(drop)
 }
 
-/// In region order.
-pub async fn tunnels(db: impl PgExecutor<'_>) -> Result<Vec<TunnelRow>, sqlx::Error> {
+pub async fn tunnel(db: impl PgExecutor<'_>) -> Result<Option<TunnelRow>, sqlx::Error> {
     sqlx::query_as::<_, TunnelRow>(
-        "SELECT region, account_id, name, tunnel_id, status, connections, error, checked_at,
-                updated_at, token
-         FROM tunnels ORDER BY region",
+        "SELECT account_id, name, tunnel_id, status, connections, error, checked_at, updated_at,
+                token
+         FROM tunnel",
     )
-    .fetch_all(db)
+    .fetch_optional(db)
     .await
 }
 
 pub async fn create_tunnel(
     db: impl PgExecutor<'_>,
-    region: &str,
     account_id: &str,
     name: &str,
     now: OffsetDateTime,
 ) -> Result<TunnelRow, sqlx::Error> {
     sqlx::query_as::<_, TunnelRow>(
-        "INSERT INTO tunnels (region, account_id, name, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $4)
-         RETURNING region, account_id, name, tunnel_id, status, connections, error, checked_at,
+        "INSERT INTO tunnel (account_id, name, created_at, updated_at)
+         VALUES ($1, $2, $3, $3)
+         RETURNING account_id, name, tunnel_id, status, connections, error, checked_at,
            updated_at, token",
     )
-    .bind(region)
     .bind(account_id)
     .bind(name)
     .bind(now)
@@ -120,38 +116,32 @@ pub async fn create_tunnel(
 /// Only this moves `updated_at`, so that is when the token was last set.
 pub async fn set_tunnel_made(
     db: impl PgExecutor<'_>,
-    region: &str,
     tunnel_id: Option<&str>,
     token: Option<&[u8]>,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE tunnels SET tunnel_id = $2, token = $3, error = NULL, updated_at = $4
-         WHERE region = $1",
-    )
-    .bind(region)
-    .bind(tunnel_id)
-    .bind(token)
-    .bind(now)
-    .execute(db)
-    .await
-    .map(drop)
+    sqlx::query("UPDATE tunnel SET tunnel_id = $1, token = $2, error = NULL, updated_at = $3")
+        .bind(tunnel_id)
+        .bind(token)
+        .bind(now)
+        .execute(db)
+        .await
+        .map(drop)
 }
 
 /// A removed node had a token and could serve its tunnel's traffic, so the token must change.
-pub async fn rotation_due(db: impl PgExecutor<'_>, region: &str) -> Result<bool, sqlx::Error> {
+pub async fn rotation_due(db: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (
-           SELECT 1 FROM servers, tunnels
-           WHERE tunnels.region = $1 AND tunnels.token IS NOT NULL
+           SELECT 1 FROM servers, tunnel
+           WHERE tunnel.token IS NOT NULL
              AND servers.roles @> '[\"node\"]'
-             AND (servers.deleted_at > tunnels.updated_at
+             AND (servers.deleted_at > tunnel.updated_at
                   OR EXISTS (SELECT 1 FROM agent_tokens
                              WHERE agent_tokens.server_id = servers.id
-                               AND agent_tokens.revoked_at > tunnels.updated_at))
+                               AND agent_tokens.revoked_at > tunnel.updated_at))
          )",
     )
-    .bind(region)
     .fetch_one(db)
     .await
 }
@@ -254,36 +244,23 @@ pub async fn put_connectors(
 
 pub async fn set_tunnel_status(
     db: impl PgExecutor<'_>,
-    region: &str,
     status: Option<&str>,
     connections: i64,
     error: Option<&str>,
     checked_at: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE tunnels SET status = $2, connections = $3, error = $4, checked_at = $5
-         WHERE region = $1",
-    )
-    .bind(region)
-    .bind(status)
-    .bind(connections)
-    .bind(error)
-    .bind(checked_at)
-    .execute(db)
-    .await
-    .map(drop)
-}
-
-pub async fn delete_tunnel(db: impl PgExecutor<'_>, region: &str) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM tunnels WHERE region = $1")
-        .bind(region)
+    sqlx::query("UPDATE tunnel SET status = $1, connections = $2, error = $3, checked_at = $4")
+        .bind(status)
+        .bind(connections)
+        .bind(error)
+        .bind(checked_at)
         .execute(db)
         .await
         .map(drop)
 }
 
-pub async fn delete_tunnels(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM tunnels")
+pub async fn delete_tunnel(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM tunnel")
         .execute(db)
         .await
         .map(drop)
@@ -309,33 +286,21 @@ pub struct NewRecord<'a> {
 pub async fn put_dns_record(
     db: impl PgExecutor<'_>,
     record: NewRecord<'_>,
-    now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO dns_records (zone_id, name, record_id, content, service_id, updated_at)
-         VALUES ($1, $2, $3, $4, (SELECT id FROM services WHERE id = $5), $6)
+        "INSERT INTO dns_records (zone_id, name, record_id, content, service_id)
+         VALUES ($1, $2, $3, $4, (SELECT id FROM services WHERE id = $5))
          ON CONFLICT (zone_id, name) DO UPDATE SET record_id = excluded.record_id,
-           content = excluded.content, service_id = excluded.service_id,
-           updated_at = excluded.updated_at",
+           content = excluded.content, service_id = excluded.service_id",
     )
     .bind(record.zone_id)
     .bind(record.name)
     .bind(record.record_id)
     .bind(record.content)
     .bind(record.service_id)
-    .bind(now)
     .execute(db)
     .await
     .map(drop)
-}
-
-/// When a record was last made or moved, if any is kept.
-pub async fn last_record_change(
-    db: impl PgExecutor<'_>,
-) -> Result<Option<OffsetDateTime>, sqlx::Error> {
-    sqlx::query_scalar("SELECT MAX(updated_at) FROM dns_records")
-        .fetch_one(db)
-        .await
 }
 
 pub async fn delete_dns_record(db: impl PgExecutor<'_>, id: Uuid) -> Result<(), sqlx::Error> {

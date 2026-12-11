@@ -8,7 +8,7 @@ use bollard::models::{
 use bollard::query_parameters::CreateContainerOptions;
 
 use super::Spec;
-use crate::node::docker::{DockerError, Engine, api, status};
+use crate::docker::{DockerError, Engine, api, status};
 
 impl Engine {
     // Logs rotate at 10 MB, three files: Docker's default keeps them forever.

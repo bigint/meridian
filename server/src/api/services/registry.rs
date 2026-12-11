@@ -10,8 +10,6 @@ use crate::form::FieldErrors;
 use crate::service;
 use crate::store;
 
-const MAX_CREDENTIAL: usize = 4 << 10;
-
 pub(super) fn credentials_in(input: RegistryCredentials) -> Result<RegistryAuth, ApiError> {
     let auth = RegistryAuth {
         username: input.username.trim().to_owned(),
@@ -21,8 +19,6 @@ pub(super) fn credentials_in(input: RegistryCredentials) -> Result<RegistryAuth,
     for (field, value) in [("username", &auth.username), ("password", &auth.password)] {
         if value.trim().is_empty() {
             bad.add(field, "is required");
-        } else if value.len() > MAX_CREDENTIAL {
-            bad.add(field, "is at most 4,096 characters");
         }
     }
     bad.into_result()?;

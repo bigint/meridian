@@ -12,8 +12,8 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 use super::Node;
+use crate::docker::{Engine, State as ContainerState, Summary};
 use crate::network::{Firewall, Isolation};
-use crate::node::docker::{Engine, State as ContainerState, Summary};
 use crate::node::proxy::{self, NETWORK};
 use crate::node::state::Offline;
 

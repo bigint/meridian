@@ -9,7 +9,7 @@ import {
 } from "@/lib/logs/structured";
 import { lineIdentity, stamp } from "@/lib/logs/time";
 import { pluralize } from "@/lib/text";
-import { isLevel, type Level, levelOf } from "./levels";
+import { type Level, levelOf } from "./levels";
 
 export type Origin = {
   key: string;
@@ -96,6 +96,27 @@ type LineFields = {
   message: string;
 };
 
+// One stored log row as the history API returns it; null without a timestamp.
+export const storedLine = (raw: Record<string, unknown>) => {
+  const ts = typeof raw.ts === "string" ? raw.ts : "";
+  const at = stamp(ts);
+  if (!at) return null;
+  const server = typeof raw.server === "string" ? raw.server : "";
+  const replica = typeof raw.replica === "string" ? raw.replica : "";
+  const message = typeof raw.message === "string" ? raw.message : "";
+  return {
+    id: `${server}|${replica}|${lineIdentity(at.exact, message)}`,
+    cursor: typeof raw.id === "string" ? raw.id : undefined,
+    server,
+    replica,
+    ts,
+    key: at.key,
+    stream: raw.stream === "stderr" ? ("err" as const) : ("out" as const),
+    level: raw.level as Level,
+    message
+  };
+};
+
 const lineRow = (fields: LineFields, targets: Record<string, string>): Row => {
   const { message, level, ...rest } = fields;
   const object = jsonObjectOf(message);
@@ -152,22 +173,13 @@ export const rowsOf = (
     });
 
   const stored = (raw: Record<string, unknown>): Row | null => {
-    const ts = typeof raw.ts === "string" ? raw.ts : "";
-    const at = stamp(ts);
-    if (!at) return null;
-    const server = typeof raw.server === "string" ? raw.server : "";
-    const replica = typeof raw.replica === "string" ? raw.replica : "";
-    const message = typeof raw.message === "string" ? raw.message : "";
+    const found = storedLine(raw);
+    if (!found) return null;
+    const { server, replica, ...fields } = found;
     return line({
-      id: `${server}|${replica}|${lineIdentity(at.exact, message)}`,
-      cursor: typeof raw.id === "string" ? raw.id : undefined,
+      ...fields,
       origin: storedOrigin(server, replica),
-      ts,
-      key: at.key,
-      stream: raw.stream === "stderr" ? "err" : "out",
-      level: isLevel(raw.level) ? raw.level : undefined,
-      stored: true,
-      message
+      stored: true
     });
   };
 

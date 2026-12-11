@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::model::{FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User};
 use super::{ApiError, AppState, JsonBody, SignedIn};
-use crate::auth::{self, AuthError, FirstUser};
+use crate::auth::{self, AuthError};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -105,15 +105,7 @@ async fn create_first_user(
     State(state): State<AppState>,
     JsonBody(form): JsonBody<FirstRunRequest>,
 ) -> Result<Response, ApiError> {
-    let created = state
-        .auth
-        .create_first_user(FirstUser {
-            setup_code: form.setup_code,
-            name: form.name,
-            email_address: form.email_address,
-            password: form.password,
-        })
-        .await;
+    let created = state.auth.create_first_user(form).await;
     let user = match created {
         Ok(user) => user,
         Err(AuthError::FirstRunClosed) => {

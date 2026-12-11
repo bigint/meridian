@@ -1,44 +1,19 @@
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 pub const MAX_BACKOFF: Duration = Duration::from_mins(5);
 
-pub fn unit() -> f64 {
-    rand::random::<f64>()
+/// Doubles `base` with each failure, scaled by [0.8, 1.2) so a fleet started together drifts
+/// apart, and never past `max`.
+pub fn backoff(base: Duration, max: Duration, failures: u32) -> Duration {
+    let wait = base.saturating_mul(2_u32.saturating_pow(failures)).min(max);
+    wait.mul_f64(0.8 + 0.4 * rand::random::<f64>()).min(max)
 }
 
-/// Scales `d` by [0.8, 1.2) so a fleet started together drifts apart.
-pub fn jittered(d: Duration, r: f64) -> Duration {
-    d.mul_f64(0.8 + 0.4 * r)
-}
-
-pub fn doubled(d: Duration, ceiling: Duration, n: u32) -> Duration {
-    let mut d = d;
-    for _ in 0..n {
-        if d >= ceiling {
-            break;
-        }
-        d = d.saturating_mul(2);
-    }
-    d.min(ceiling)
-}
-
-pub fn next_delay(interval: Duration, failures: u32, r: f64) -> Duration {
-    if failures == 0 {
-        return jittered(interval, r);
-    }
-    jittered(doubled(interval, MAX_BACKOFF, failures), r).min(MAX_BACKOFF)
-}
-
+/// A `Retry-After` in seconds; none is zero.
 pub fn retry_after(value: Option<&str>) -> Duration {
-    let Some(value) = value.map(str::trim) else {
-        return Duration::ZERO;
-    };
-    if let Ok(secs) = value.parse::<i64>() {
-        let secs = u64::try_from(secs).unwrap_or(0);
-        return Duration::from_secs(secs).min(MAX_BACKOFF);
-    }
-    httpdate::parse_http_date(value)
-        .ok()
-        .and_then(|at| at.duration_since(SystemTime::now()).ok())
-        .map_or(Duration::ZERO, |wait| wait.min(MAX_BACKOFF))
+    value
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .map_or(Duration::ZERO, |secs| {
+            Duration::from_secs(secs).min(MAX_BACKOFF)
+        })
 }

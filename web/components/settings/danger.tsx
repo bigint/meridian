@@ -44,7 +44,7 @@ const Confirm = ({
   useEscape(onCancel);
   useEffect(() => input.current?.focus(), []);
   const remove = useAction({
-    run: () => deleteHistory(typed.trim()),
+    run: deleteHistory,
     done: () => ({ notice: "Stored data deleted. Collection goes on." })
   });
   const state = failure(remove.error);

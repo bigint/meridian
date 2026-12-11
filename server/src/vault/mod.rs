@@ -14,7 +14,6 @@ pub use self::secrets::Secret;
 
 pub const KEY_SIZE: usize = 32;
 pub const NONCE_SIZE: usize = 12;
-pub const TAG_SIZE: usize = 16;
 
 #[derive(Debug, thiserror::Error)]
 pub enum VaultError {
@@ -88,9 +87,6 @@ impl Vault {
     }
 
     pub fn open(&self, binding: Binding<'_>, sealed: &[u8]) -> Result<Vec<u8>, VaultError> {
-        if sealed.len() < NONCE_SIZE + TAG_SIZE {
-            return Err(VaultError::TooShort);
-        }
         let (nonce, ciphertext) = sealed
             .split_first_chunk::<NONCE_SIZE>()
             .ok_or(VaultError::TooShort)?;

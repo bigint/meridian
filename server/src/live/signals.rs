@@ -116,7 +116,6 @@ impl Hub {
     }
 
     fn heard(&self, payload: &str) {
-        // A newer replica may say what this one doesn't know.
         let Ok(signal) = serde_json::from_str::<Signal>(payload) else {
             return;
         };

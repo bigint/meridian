@@ -1,18 +1,15 @@
+import type { HistoryPoint } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { type ChartTone, toneText } from "./format";
-
-export type SparkPoint = number | null | readonly (number | string | null)[];
 
 const W = 120;
 const H = 32;
 
-const pointValue = (point: SparkPoint): number | null => {
-  const v = Array.isArray(point) ? point[1] : point;
-  return typeof v === "number" && Number.isFinite(v) ? v : null;
-};
+const pointValue = ([, v]: HistoryPoint): number | null =>
+  v != null && Number.isFinite(v) ? v : null;
 
 const sparkPaths = (
-  points: readonly SparkPoint[],
+  points: readonly HistoryPoint[],
   { max, slots }: { max?: number; slots?: number }
 ): { line: string; area: string } => {
   const values = points.map(pointValue);
@@ -60,7 +57,7 @@ export const Sparkline = ({
   label,
   className
 }: {
-  points: readonly SparkPoint[];
+  points: readonly HistoryPoint[];
   tone?: ChartTone;
   max?: number;
   slots?: number;

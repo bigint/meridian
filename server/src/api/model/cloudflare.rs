@@ -27,15 +27,14 @@ pub struct Cloudflare {
     pub status: Option<String>,
     pub tone: Option<Tone>,
     pub problems: Vec<String>,
-    /// The fleet's one tunnel, whose connectors run on edges spread over regions, plus any older per-region tunnel until no record points at it.
-    pub tunnels: Vec<CloudflareTunnel>,
+    /// The fleet's one tunnel, whose connectors run on edges spread over regions; null until the first pass names it.
+    pub tunnel: Option<CloudflareTunnel>,
     /// By name, with their DNS records as Meridian last made them.
     pub domains: Vec<CloudflareDomain>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct CloudflareTunnel {
-    pub region: String,
     /// The name Meridian gave it at Cloudflare.
     pub name: String,
     /// Such as inactive, healthy, degraded or down; null until checked.

@@ -7,21 +7,9 @@ pub struct Usage {
     pub used: u64,
 }
 
-/// A tmpfs (as in Docker-in-Docker) describes memory, not disk, so it is refused.
 #[cfg(target_os = "linux")]
 pub fn usage(path: &Path) -> io::Result<Usage> {
-    use nix::sys::statfs::{TMPFS_MAGIC, statfs};
-
-    /// Missing from nix.
-    const RAMFS_MAGIC: u64 = 0x8584_58f6;
-
-    let stat = statfs(path).map_err(io::Error::from)?;
-    let kind = stat.filesystem_type();
-    if kind == TMPFS_MAGIC || as_u64(kind.0) == Some(RAMFS_MAGIC) {
-        return Err(io::Error::other(
-            "the filesystem lives in memory, not on a disk",
-        ));
-    }
+    let stat = nix::sys::statfs::statfs(path).map_err(io::Error::from)?;
     // The field types differ between architectures and C libraries.
     let (Some(block), Some(blocks), Some(free)) = (
         as_u64(stat.block_size()),
@@ -30,13 +18,10 @@ pub fn usage(path: &Path) -> io::Result<Usage> {
     ) else {
         return Err(io::Error::other("statfs reported a negative size"));
     };
-    let used_blocks = blocks
-        .checked_sub(free)
-        .ok_or_else(|| io::Error::other("statfs reported more free blocks than blocks"))?;
-    match (blocks.checked_mul(block), used_blocks.checked_mul(block)) {
-        (Some(total), Some(used)) => Ok(Usage { total, used }),
-        _ => Err(io::Error::other("statfs reported an impossible size")),
-    }
+    Ok(Usage {
+        total: blocks * block,
+        used: (blocks - free) * block,
+    })
 }
 
 #[cfg(target_os = "linux")]

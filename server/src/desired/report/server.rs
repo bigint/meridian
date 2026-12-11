@@ -1,23 +1,30 @@
 use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 
-use meridian_proto::node::{Connector, MAX_CONNECTORS, PROXY_PEER_PORT};
+use meridian_proto::node::{Connector, PROXY_PEER_PORT};
 
 use crate::desired::contains;
 use crate::join::subnet;
 use crate::servers::Server;
 use crate::store::Tx;
-use uuid::Uuid;
 
 pub(super) async fn note_server(
     tx: &mut Tx,
     server: &Server,
     proxy: Option<String>,
 ) -> Result<bool, sqlx::Error> {
-    match proxy {
-        Some(proxy) => set(tx, server.id, PROXY_ADDRESS, proxy).await,
-        None => Ok(false),
-    }
+    let Some(proxy) = proxy else {
+        return Ok(false);
+    };
+    let changed = sqlx::query(
+        "UPDATE servers SET proxy_address = $1 WHERE id = $2 AND proxy_address IS DISTINCT FROM $1",
+    )
+    .bind(proxy)
+    .bind(server.id)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    Ok(changed > 0)
 }
 
 /// [`note_server`] would write something.
@@ -25,26 +32,7 @@ pub(super) fn notes_change(server: &Server, proxy: Option<&str>) -> bool {
     proxy.is_some_and(|proxy| server.proxy_address.as_deref() != Some(proxy))
 }
 
-const PROXY_ADDRESS: &str =
-    "UPDATE servers SET proxy_address = $1 WHERE id = $2 AND proxy_address IS DISTINCT FROM $1";
-
-async fn set<T>(tx: &mut Tx, id: Uuid, update: &'static str, value: T) -> Result<bool, sqlx::Error>
-where
-    T: for<'q> sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send,
-{
-    let changed = sqlx::query(update)
-        .bind(value)
-        .bind(id)
-        .execute(&mut **tx)
-        .await?
-        .rows_affected();
-    Ok(changed > 0)
-}
-
 pub(super) fn proxy_address(server: &Server, reported: Option<&str>) -> Option<String> {
-    if server.deleted_at.is_some() {
-        return None;
-    }
     let addr = reported?.parse::<SocketAddr>().ok()?;
     let on_subnet = server
         .node_index
@@ -71,7 +59,6 @@ pub(super) fn connectors(reported: &[Connector]) -> Vec<Connector> {
         .iter()
         .filter(|c| uuid(&c.id) && sha256(&c.token_hash))
         .filter(|c| seen.insert(c.id.to_ascii_lowercase()))
-        .take(MAX_CONNECTORS)
         .map(|c| Connector {
             id: c.id.to_ascii_lowercase(),
             token_hash: c.token_hash.clone(),
@@ -80,9 +67,6 @@ pub(super) fn connectors(reported: &[Connector]) -> Vec<Connector> {
 }
 
 pub(super) fn unit_address(server: &Server, reported: Option<&str>) -> Option<String> {
-    if server.deleted_at.is_some() {
-        return None;
-    }
     let ip = reported?.parse::<IpAddr>().ok()?;
     let on_subnet = server
         .node_index

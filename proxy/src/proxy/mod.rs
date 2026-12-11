@@ -16,14 +16,13 @@ use hyper::body::Incoming;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioTimer};
-use tokio::sync::Semaphore;
 
 use crate::access_log::AccessLog;
 use crate::remote::Remote;
 use crate::table::Table;
 use crate::trace::{Region, Trace, X_MERIDIAN_TRACE};
 use crate::trust::Trust;
-use crate::upstream::{Capped, Lent, StallBody};
+use crate::upstream::Lent;
 use meridian_proto::runtime::report;
 
 pub use body::ProxyBody;
@@ -34,17 +33,16 @@ use headers::{CF_RAY, header, request_host, upgrade_protocol};
 const REMOTE_SERVICE: &str = "remote";
 
 /// Lent so a request whose connect failed can go to a second address.
-type UpstreamBody = StallBody<Lent<Incoming>>;
+type UpstreamBody = Lent<Incoming>;
 
-pub type UpstreamClient = Client<Capped<HttpConnector>, UpstreamBody>;
+pub type UpstreamClient = Client<HttpConnector, UpstreamBody>;
 
-/// Also how long a request waits for a capped backend connection.
 const UPSTREAM_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Under Node's 5s and Meridian's 10s keep-alive, so no request goes out on a closing connection.
 const UPSTREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(4);
 
-pub fn upstream_client(permits: Arc<Semaphore>) -> UpstreamClient {
+pub fn upstream_client() -> UpstreamClient {
     let mut connector = HttpConnector::new();
     connector.set_connect_timeout(Some(UPSTREAM_CONNECT_TIMEOUT));
     connector.set_keepalive(Some(Duration::from_secs(30)));
@@ -53,7 +51,7 @@ pub fn upstream_client(permits: Arc<Semaphore>) -> UpstreamClient {
         .pool_timer(TokioTimer::new())
         .pool_idle_timeout(UPSTREAM_IDLE_TIMEOUT)
         .pool_max_idle_per_host(64)
-        .build(Capped::new(connector, permits, UPSTREAM_CONNECT_TIMEOUT))
+        .build(connector)
 }
 
 #[derive(Debug, Clone)]

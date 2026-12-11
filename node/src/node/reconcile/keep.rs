@@ -3,7 +3,7 @@ use meridian_proto::runtime::report;
 
 use super::serving::Serving;
 use super::{Node, PassError};
-use crate::node::docker::State as ContainerState;
+use crate::docker::State as ContainerState;
 use crate::node::proxy::ProxyError;
 use crate::node::state::Offline;
 use crate::node::tunnel;

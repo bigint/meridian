@@ -1,3 +1,5 @@
+import type { DriftState } from "@/lib/api/types";
+
 export type Tone = "ok" | "warn" | "bad" | "info" | "mute" | "accent";
 
 export const soft: Record<Tone, string> = {
@@ -18,7 +20,7 @@ export const ink: Record<Tone, string> = {
   accent: "text-accent-strong"
 };
 
-export const stateTone: Record<string, Tone> = {
+export const stateTone: Record<DriftState, Tone> = {
   in_sync: "ok",
   missing: "bad",
   stray: "info",

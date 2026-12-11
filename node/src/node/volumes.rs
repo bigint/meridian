@@ -4,8 +4,8 @@ use uuid::Uuid;
 use meridian_proto::node::{Desired, volume_name};
 use meridian_proto::runtime::report;
 
-use super::docker::{DockerError, State};
 use super::reconcile::Node;
+use crate::docker::{DockerError, State};
 
 enum Dropped {
     Absent,

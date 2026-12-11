@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::ranges::{Window, whole_minutes};
 use super::{ReadError, fill_in, retention, shorten_secs};
-use crate::api::model::{HeaviestBy, HeavyContainer, HistoryRange, PlacementInfo, ServerHeaviest};
+use crate::api::model::{HeaviestBy, HeavyContainer, HistoryRange, ServerHeaviest};
 use crate::clickhouse::{Client, Params, TABLE_CONTAINER_METRICS_1M, set};
 use crate::store::Store;
 
@@ -21,13 +21,11 @@ FROM container_metrics_1m
 WHERE server_id = {id:UUID} AND ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64})
 GROUP BY replica ORDER BY $order DESC, replica LIMIT {limit:UInt32}";
 
-const UNHEALTHY: &str = "SELECT id, service_id, container_id, name, kind, service, image,
-   version, state, health, started_at, deployment_id
+const UNHEALTHY: &str = "SELECT id, service_id, container_id, name, kind, service, state, health
  FROM placements WHERE server_id = $1 AND health = 'unhealthy'
  ORDER BY service, name LIMIT 10";
 
-const RUNNING: &str = "SELECT id, service_id, container_id, name, kind, service, image,
-   version, state, health, started_at, deployment_id
+const RUNNING: &str = "SELECT id, service_id, container_id, name, kind, service, state, health
  FROM placements WHERE server_id = $1 AND state = 'running' AND left(container_id, 12) = ANY($2)";
 
 /// Unhealthy containers lead, then the running ones that used the most over the range.
@@ -86,9 +84,15 @@ pub async fn heaviest(
     let row = |p: Placement| {
         let figures = measured.get(replica(&p.container_id));
         HeavyContainer {
+            id: p.id,
+            service_id: p.service_id,
+            service: p.service,
+            kind: p.kind,
+            name: p.name,
+            state: p.state,
+            health: p.health,
             cpu_cores: figures.map(|u| u.cpu),
             mem_used: figures.map(|u| u.mem),
-            placement: p.into(),
         }
     };
     let mut rows = Vec::with_capacity(unhealthy.len() + SHOWN);
@@ -118,29 +122,6 @@ struct Placement {
     name: String,
     kind: String,
     service: Option<String>,
-    image: Option<String>,
-    version: Option<String>,
     state: Option<String>,
     health: Option<String>,
-    started_at: Option<OffsetDateTime>,
-    deployment_id: Option<Uuid>,
-}
-
-impl From<Placement> for PlacementInfo {
-    fn from(p: Placement) -> Self {
-        Self {
-            container_id: p.container_id,
-            deployment_id: p.deployment_id,
-            id: p.id,
-            service_id: p.service_id,
-            name: p.name,
-            kind: p.kind,
-            service: p.service,
-            image: p.image,
-            version: p.version,
-            state: p.state,
-            health: p.health,
-            started_at: p.started_at,
-        }
-    }
 }

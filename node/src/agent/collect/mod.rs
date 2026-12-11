@@ -13,7 +13,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::config::Config;
-use crate::agent::docker::Docker;
+use crate::docker::Engine;
 use crate::meridian::{self, MeridianError};
 use follow::Follower;
 use metrics::Metrics;
@@ -35,7 +35,7 @@ impl Collection {
 pub async fn start(
     config: &Config,
     server: &meridian::Config,
-    docker: Docker,
+    docker: Engine,
     shutdown: CancellationToken,
 ) -> Result<(Collection, JoinHandle<()>), MeridianError> {
     let sender = Sender::new(config, server)?;

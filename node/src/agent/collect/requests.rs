@@ -7,9 +7,8 @@ use time::OffsetDateTime;
 use tokio::sync::watch;
 
 use crate::agent::containers::{is_hex, label_ids};
-use crate::agent::docker::{Docker, DockerError};
+use crate::docker::Engine;
 
-const MAX_CACHE: usize = 1024;
 /// A request forwarded to another node's proxy, which logs it there.
 const REMOTE: &str = "remote";
 
@@ -30,13 +29,13 @@ pub enum Verdict<R> {
 }
 
 pub struct Requests {
-    docker: Docker,
+    docker: Engine,
     targets: watch::Receiver<Arc<Targets>>,
     cache: HashMap<String, Target>,
 }
 
 impl Requests {
-    pub fn new(docker: Docker, targets: watch::Receiver<Arc<Targets>>) -> Self {
+    pub fn new(docker: Engine, targets: watch::Receiver<Arc<Targets>>) -> Self {
         Self {
             docker,
             targets,
@@ -103,17 +102,14 @@ impl Requests {
             target
         } else {
             let target = match self.docker.inspect(id).await {
-                Ok(inspected) if inspected.id.starts_with(id) => Target {
+                Ok(Some(inspected)) if inspected.id.starts_with(id) => Target {
                     id: inspected.id,
                     ids: label_ids(&inspected.labels),
                 },
-                Ok(_) | Err(DockerError::NotFound) => Target::default(),
+                Ok(_) => Target::default(),
                 // Docker failed: ask again next time.
                 Err(_) => return Verdict::Drop,
             };
-            if self.cache.len() >= MAX_CACHE {
-                self.cache.clear();
-            }
             self.cache.insert(id.to_owned(), target.clone());
             target
         };

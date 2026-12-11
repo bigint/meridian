@@ -24,7 +24,7 @@ pub use self::row::{
 };
 pub use self::trim::trim;
 pub use self::variables::{pending_variables, set_variables, variables};
-pub use self::volume::{Volume, change_volume};
+pub use self::volume::change_volume;
 
 /// Why a deployment was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type, serde::Serialize, ts_rs::TS)]
@@ -126,15 +126,4 @@ pub fn skip_ci(message: &str) -> bool {
 
 fn first_line(message: &str) -> Option<&str> {
     Some(message.lines().next()?.trim()).filter(|line| !line.is_empty())
-}
-
-pub fn truncate(text: &str, max: usize) -> &str {
-    if text.len() <= max {
-        return text;
-    }
-    let mut end = max;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
 }

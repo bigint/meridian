@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
-use std::time::Duration;
 use uuid::Uuid;
 
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
+use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use time::{OffsetDateTime, PrimitiveDateTime};
 
 use super::compile::Plan;
 use super::cursor::Cursor;
@@ -18,7 +17,6 @@ use crate::history::{self, Labeler};
 use crate::store::Store;
 
 pub const HISTOGRAM_BARS: i64 = 60;
-pub const MAX_AHEAD: time::Duration = time::Duration::HOUR;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
@@ -86,17 +84,13 @@ async fn range(
 ) -> Result<(OffsetDateTime, OffsetDateTime, Vec<HistoryWarning>), RunError> {
     let table = source.table();
     let now = OffsetDateTime::now_utc();
-    let (from, to) = (unix(from), unix(to));
     if from >= to {
         return Err(QueryError::new(QueryErrorCode::Range, "from must be before to").into());
     }
-    if to > now + MAX_AHEAD {
-        return Err(
-            QueryError::new(QueryErrorCode::Range, "to can be at most an hour from now").into(),
-        );
-    }
     let retention = history::retention(store).await?;
-    let (from, warnings) = history::shorten(&[table], from, now, Duration::from_secs(1), retention);
+    let (from, warnings) =
+        history::shorten_secs(&[table], from, now.unix_timestamp(), 1, retention);
+    let (from, to) = (unix(from)?, unix(to)?);
     if from >= to {
         return Err(QueryError::new(
             QueryErrorCode::Range,
@@ -162,14 +156,9 @@ impl<'a> Paged<'a> {
     }
 }
 
-fn unix(secs: i64) -> OffsetDateTime {
-    OffsetDateTime::from_unix_timestamp(secs).unwrap_or_else(|_| {
-        if secs < 0 {
-            PrimitiveDateTime::MIN.assume_utc()
-        } else {
-            PrimitiveDateTime::MAX.assume_utc()
-        }
-    })
+fn unix(secs: i64) -> Result<OffsetDateTime, QueryError> {
+    OffsetDateTime::from_unix_timestamp(secs)
+        .map_err(|_| QueryError::new(QueryErrorCode::Range, "the time is out of range"))
 }
 
 async fn read_page(

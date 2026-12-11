@@ -23,11 +23,11 @@ use tokio_util::sync::CancellationToken;
 
 use super::api::NodeApi;
 use super::dns::Dns;
-use super::docker::{DockerError, Engine};
 use super::proxy::{self, NETWORK, Proxy, ProxyError};
-use super::state::{self, Lock, Offline, State, StateError, Store};
+use super::state::{self, Offline, State, StateError, Store};
 use super::sweep;
 use super::{Config, NodeError, STATE_PATH, user_agent};
+use crate::docker::{DockerError, Engine};
 use crate::meridian::Meridian;
 use crate::network::{Firewall, NetworkError};
 
@@ -59,8 +59,6 @@ pub struct Node {
     pub(super) shutdown: CancellationToken,
     pub(super) store: Store,
     pub(super) state: State,
-    // Held for the node's life: one meridian-node per state file.
-    _lock: Lock,
     last: Option<Arc<Desired>>,
     /// The revision the last whole pass applied.
     applied: Option<String>,
@@ -87,22 +85,15 @@ pub struct Node {
 impl Node {
     pub async fn open(
         config: Config,
-        docker: bollard::Docker,
+        engine: Engine,
         shutdown: CancellationToken,
     ) -> Result<Self, NodeError> {
         let meridian = Meridian::new(&config.meridian, &user_agent(), Some(REQUEST_TIMEOUT))?;
         let transfer = Meridian::new(&config.meridian, &user_agent(), None)?;
-        let holder = format!(
-            "meridian-node@{} pid {}",
-            config.hostname,
-            std::process::id()
-        );
         let state_path = Path::new(STATE_PATH);
-        let lock = Lock::take(state_path, holder).await?;
         let (offline_store, offline) =
             Store::load_disposable::<Option<Offline>>(state::beside(state_path, ".offline")).await;
         let (store, state) = Store::load(state_path.to_owned()).await?;
-        let engine = Engine::new(docker);
         Ok(Self {
             api: NodeApi::new(meridian, transfer),
             engine,
@@ -120,7 +111,6 @@ impl Node {
             shutdown,
             store,
             state,
-            _lock: lock,
             last: None,
             applied: None,
             offline: offline.map(Arc::new),

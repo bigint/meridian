@@ -186,9 +186,7 @@ impl Read {
     }
 
     pub async fn cells(self, clickhouse: &Client, window: Window) -> Result<Vec<Cell>, ReadError> {
-        let Some(agg) = self.metric.agg(self.table) else {
-            return Ok(Vec::new());
-        };
+        let agg = self.metric.agg(self.table);
         let family = Family::of(self.table);
         let filter = self.scope.filter(family).unwrap_or("1");
         let group_expr = self.by.and_then(|by| group(self.table, by));

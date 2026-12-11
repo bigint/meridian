@@ -9,7 +9,7 @@ use uuid::Uuid;
 mod rules;
 
 #[cfg(target_os = "linux")]
-pub(super) use self::rules::{FORWARD, KEEP, SERVERS, interface};
+pub(super) use self::rules::{FORWARD, KEEP, SERVERS};
 
 /// What the rules are written from; equal values write the same rules.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

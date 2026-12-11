@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::time::Duration;
 use uuid::Uuid;
 
-use meridian_proto::node::{MAX_ERROR_BYTES, Report, UnitStatus, VolumeSize};
+use meridian_proto::node::{Report, UnitStatus, VolumeSize};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
@@ -15,7 +15,6 @@ use self::settle::settle;
 use self::units::Units;
 use super::{DesiredError, Started, key};
 use crate::cloudflare;
-use crate::deployments::truncate;
 use crate::placement::{self, Fleet, Targets};
 use crate::servers::Server;
 use crate::store::{Scope, Store};
@@ -67,17 +66,12 @@ pub async fn record(
     if !report.volumes.is_empty() {
         note_volumes(store, server_id, &report.volumes, now).await?;
     }
+    let reported = report.connectors.as_deref().map(connectors);
     if report.units.is_empty() && !notes_change(server, proxy.as_deref()) {
-        let reported = report
-            .connectors
-            .as_deref()
-            .filter(|_| server.deleted_at.is_none())
-            .map(connectors);
-        match reported {
+        match &reported {
             None => return Ok(false),
             Some(reported)
-                if cloudflare::rows::same_connectors(store.read(), server_id, &reported)
-                    .await? =>
+                if cloudflare::rows::same_connectors(store.read(), server_id, reported).await? =>
             {
                 store.presence().heard_connectors(server_id, now);
                 return Ok(false);
@@ -91,11 +85,8 @@ pub async fn record(
     store.presence().overlay_all(&mut targets.fleet.nodes);
     let units = Units::load(&mut tx, server_id, &targets).await?;
     moved |= note_server(&mut tx, server, proxy).await?;
-    if server.deleted_at.is_none()
-        && let Some(reported) = &report.connectors
-    {
-        let connectors = connectors(reported);
-        cloudflare::rows::put_connectors(&mut tx, server_id, &connectors, now).await?;
+    if let Some(reported) = &reported {
+        cloudflare::rows::put_connectors(&mut tx, server_id, reported, now).await?;
     }
     let mut settling = BTreeSet::new();
     for unit in &report.units {
@@ -104,9 +95,7 @@ pub async fn record(
         };
         let (error, address) = if placed {
             (
-                unit.error
-                    .as_deref()
-                    .map(|error| truncate(error, MAX_ERROR_BYTES)),
+                unit.error.as_deref(),
                 unit_address(server, unit.address.as_deref()),
             )
         } else {

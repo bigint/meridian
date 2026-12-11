@@ -4,7 +4,6 @@ mod common;
 mod database;
 mod deployments;
 mod explorer;
-mod field;
 mod github;
 mod history;
 mod jump;
@@ -28,9 +27,7 @@ pub use cloudflare::{
     Tone,
 };
 pub use common::{Created, IdParams, NamedRef, StringMap};
-pub use database::{
-    ClickHouseHealth, ClickHouseTable, Database, DeleteHistoryInput, PostgresHealth, RetentionInput,
-};
+pub use database::{ClickHouseHealth, ClickHouseTable, Database, PostgresHealth, RetentionInput};
 pub use deployments::{
     BuildLog, Deployment, DeploymentList, ListRecentDeploymentsParams, RecentDeployment,
     RecentDeploymentList,
@@ -39,16 +36,14 @@ pub use explorer::{
     QueryBucket, QueryError, QueryErrorCode, QueryHistogram, QueryLevel, QueryRequest, QueryResult,
     QuerySource, QueryStatus, QueryStream,
 };
-pub use field::Field;
 pub use github::{
     GitHubApp, GitHubAppInput, GitHubBranchList, GitHubInstallation, GitHubInstallationList,
     GitHubRepo, GitHubRepoList, GitHubStatus, ListGitHubBranchesParams,
 };
 pub use history::{
-    DeployMarker, HistoryError, HistoryErrorCode, HistoryLine, HistoryPoint, HistoryRange,
-    HistoryScope, HistorySeries, HistorySeriesParams, HistorySummary, HistorySummaryParams,
-    HistoryTile, HistoryTop, HistoryTopParams, HistoryTopRow, HistoryUnit, HistoryWarning,
-    SeriesBy, TileKey, TopBy,
+    DeployMarker, HistoryLine, HistoryPoint, HistoryRange, HistoryScope, HistorySeries,
+    HistorySeriesParams, HistorySummary, HistorySummaryParams, HistoryTile, HistoryTop,
+    HistoryTopParams, HistoryTopRow, HistoryUnit, HistoryWarning, SeriesBy, TileKey, TopBy,
 };
 pub use jump::{JumpKind, JumpParams, JumpResult, JumpResults};
 pub use logs::{
@@ -56,13 +51,12 @@ pub use logs::{
 };
 pub use map::{GetMapParams, MapHub, MapPath, MapSite, WorldMap};
 pub use projects::{
-    LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList, ProjectUpdate,
-    ServiceLink,
+    LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList, ServiceLink,
 };
 pub use servers::{
     BuildsRequest, EdgeRequest, HeaviestBy, HeavyContainer, LocationRequest, LogShipping,
-    PlacementInfo, RegionInfo, RegionRequest, ServerDetail, ServerHeaviest, ServerHeaviestParams,
-    ServerList, ServerSummary,
+    RegionInfo, RegionRequest, ServerDetail, ServerHeaviest, ServerHeaviestParams, ServerList,
+    ServerSummary,
 };
 pub use services::{
     DomainInput, DraftInput, RegistryCredentials, RegistrySignIn, RemoveServiceDomainParams,
@@ -101,24 +95,22 @@ decls! {
     Cloudflare, CloudflareDomain, CloudflareRemoved, CloudflareToken, CloudflareTunnel, DnsState,
     Tone,
     Created, NamedRef, StringMap,
-    ClickHouseHealth, ClickHouseTable, Database, DeleteHistoryInput, PostgresHealth,
-    RetentionInput,
+    ClickHouseHealth, ClickHouseTable, Database, PostgresHealth, RetentionInput,
     BuildLog, Deployment, DeploymentList, ListRecentDeploymentsParams, RecentDeployment,
     RecentDeploymentList,
     QueryBucket, QueryError, QueryErrorCode, QueryHistogram, QueryLevel, QueryRequest, QueryResult,
     QuerySource, QueryStatus, QueryStream,
     GitHubApp, GitHubAppInput, GitHubBranchList, GitHubInstallation, GitHubInstallationList,
     GitHubRepo, GitHubRepoList, GitHubStatus,
-    DeployMarker, HistoryError, HistoryErrorCode, HistoryLine, HistoryPoint, HistoryRange,
+    DeployMarker, HistoryLine, HistoryPoint, HistoryRange,
     HistoryScope, HistorySeries, HistorySeriesParams, HistorySummary, HistorySummaryParams,
     HistoryTile, HistoryTop, HistoryTopParams, HistoryTopRow, HistoryUnit, HistoryWarning,
     history::HistoryWarningCode, SeriesBy, TileKey, TopBy,
     JumpKind, JumpParams, JumpResult, JumpResults,
     LogContainers, LogPlacement, LogSource, LogStream, LogView, PlacementLogView, TrafficView,
     GetMapParams, MapHub, MapPath, MapSite, WorldMap,
-    LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList, ProjectUpdate,
-    ServiceLink,
-    BuildsRequest, EdgeRequest, HeaviestBy, HeavyContainer, LocationRequest, LogShipping, PlacementInfo,
+    LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList, ServiceLink,
+    BuildsRequest, EdgeRequest, HeaviestBy, HeavyContainer, LocationRequest, LogShipping,
     RegionInfo, RegionRequest, ServerDetail, ServerHeaviest, ServerHeaviestParams, ServerList,
     ServerSummary,
     DomainInput, DraftInput, RegistryCredentials, RegistrySignIn, RestartPolicy, ServiceDetail,
@@ -129,7 +121,7 @@ decls! {
     JoinRole, JoinTokenCreated, JoinTokenInput,
     crate::deployments::Kind, crate::deployments::Status, crate::fleet::State,
     crate::service::Restart, crate::service::Settings, crate::service::Source,
-    crate::service::SourceKind,
+    crate::service::SourceKind, crate::service::Volume,
     crate::live::frames::Batch, crate::live::frames::ContainerStats, crate::live::frames::Host,
     crate::live::frames::Line, crate::live::frames::Sourced<'static>,
     crate::live::frames::Stats,

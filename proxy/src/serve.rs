@@ -15,9 +15,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use socket2::{Domain, SockRef, Socket, TcpKeepalive, Type};
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::{TcpListener, UnixListener};
-use tokio::sync::Semaphore;
+use tokio::net::{TcpListener, TcpStream, UnixListener};
 use tokio::task::{JoinError, JoinHandle};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -25,7 +23,7 @@ use tokio_util::task::TaskTracker;
 use crate::access_log::AccessLog;
 use crate::control::server::{ControlState, router};
 use crate::health::HealthClient;
-use crate::limits::{Budget, Slotted, out_of_fds};
+use crate::limits::{out_of_fds, raise_nofile};
 use crate::proxy::{Proxy, UpstreamClient, upstream_client};
 use crate::remote::Remote;
 use crate::state::{self, StateError};
@@ -61,19 +59,18 @@ pub enum ServeError {
     ControlStopped,
 }
 
-/// If the control server stops first, it shuts down the same way and fails, so its supervisor restarts it.
+/// If the control server stops first, it shuts down the same way and fails, so it is restarted.
 pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), ServeError> {
     let loaded = load().await?;
 
-    let budget = Budget::raise();
+    raise_nofile();
     let tunnel = bind(TUNNEL)?;
     let peer = bind(PEERS)?;
     // Last: once it answers here, it takes connections.
     let (control, socket) = bind_socket(Path::new(SOCKET)).await?;
 
-    let backends = Arc::new(Semaphore::new(budget.backends));
-    let client = upstream_client(backends);
-    let listening = Listening::new(budget, shutdown.child_token());
+    let client = upstream_client();
+    let listening = Listening::new(shutdown.child_token());
     let (tunnel_proxy, peer_proxy) = loaded.proxies(client, log);
 
     let control_state = loaded.control_state();
@@ -88,8 +85,6 @@ pub async fn run(log: AccessLog, shutdown: CancellationToken) -> Result<(), Serv
         tunnel = %TUNNEL,
         peers = %PEERS,
         socket = SOCKET,
-        clients = budget.clients,
-        backends = budget.backends,
         "meridian-proxy started",
     );
 
@@ -272,23 +267,18 @@ async fn remove_socket(path: &Path, ours: SocketId) {
     }
 }
 
-/// Three quarters of slots for the tunnel, a quarter for other nodes, so a flood can't shut out the other.
 struct Listening {
     builder: http1::Builder,
     conns: TaskTracker,
     stop: CancellationToken,
-    tunnel: Arc<Semaphore>,
-    peers: Arc<Semaphore>,
 }
 
 impl Listening {
-    fn new(budget: Budget, stop: CancellationToken) -> Self {
+    fn new(stop: CancellationToken) -> Self {
         Self {
             builder: server_builder(),
             conns: TaskTracker::new(),
             stop,
-            tunnel: Arc::new(Semaphore::new(budget.clients - budget.clients / 4)),
-            peers: Arc::new(Semaphore::new(budget.clients / 4)),
         }
     }
 
@@ -298,21 +288,13 @@ impl Listening {
         (peer, peer_proxy): (TcpListener, Arc<Proxy>),
     ) {
         tokio::join!(
-            self.accept(tunnel, tunnel_proxy, Arc::clone(&self.tunnel)),
-            self.accept(peer, peer_proxy, Arc::clone(&self.peers)),
+            self.accept(tunnel, tunnel_proxy),
+            self.accept(peer, peer_proxy),
         );
     }
 
-    /// With no slot free, new clients wait in the listen backlog.
-    async fn accept(&self, listener: TcpListener, proxy: Arc<Proxy>, slots: Arc<Semaphore>) {
+    async fn accept(&self, listener: TcpListener, proxy: Arc<Proxy>) {
         loop {
-            let slot = tokio::select! {
-                () = self.stop.cancelled() => return,
-                slot = Arc::clone(&slots).acquire_owned() => match slot {
-                    Ok(slot) => slot,
-                    Err(_) => return,
-                },
-            };
             let (stream, peer) = tokio::select! {
                 () = self.stop.cancelled() => return,
                 accepted = listener.accept() => match accepted {
@@ -339,8 +321,6 @@ impl Listening {
             let proxy = Arc::clone(&proxy);
             let builder = self.builder.clone();
             let stop = self.stop.clone();
-            // The slot goes with the stream, into a WebSocket it upgrades to.
-            let stream = Slotted::new(stream, slot);
             self.conns
                 .spawn(async move { connection(stream, peer, &builder, proxy, &stop).await });
         }
@@ -349,15 +329,13 @@ impl Listening {
 
 /// A peer its listener doesn't trust, such as another project's container, is closed on unanswered:
 /// it must not reach a service by its Host, past Cloudflare and with headers of its own making.
-async fn connection<IO>(
-    io: IO,
+async fn connection(
+    io: TcpStream,
     peer: SocketAddr,
     builder: &http1::Builder,
     proxy: Arc<Proxy>,
     stop: &CancellationToken,
-) where
-    IO: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
+) {
     if !proxy.trusts(peer).await {
         tracing::debug!(%peer, "closed a connection from a peer this listener doesn't serve");
         return;
@@ -367,16 +345,13 @@ async fn connection<IO>(
     }
 }
 
-async fn serve<IO>(
-    io: IO,
+async fn serve(
+    io: TcpStream,
     builder: &http1::Builder,
     proxy: Arc<Proxy>,
     peer: SocketAddr,
     stop: &CancellationToken,
-) -> Result<(), hyper::Error>
-where
-    IO: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
+) -> Result<(), hyper::Error> {
     let service = service_fn(move |req: Request<Incoming>| {
         let proxy = Arc::clone(&proxy);
         async move { Ok::<_, Infallible>(proxy.handle(req, peer).await) }

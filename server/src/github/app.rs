@@ -99,15 +99,11 @@ async fn key(store: &Store, vault: &Vault) -> Result<Option<AppKey>, String> {
         .map_err(|e| e.message)
 }
 
-// A key that won't open (`MERIDIAN_SECRETS_KEY` changed) is logged and passed over, so Meridian still starts.
 pub async fn use_app(store: &Store, vault: &Vault, git: &GitHub) {
     let app = match key(store, vault).await {
         Ok(app) => app,
         Err(err) => {
-            tracing::error!(
-                error = err,
-                "open the GitHub App's key kept in Settings; paste it there again"
-            );
+            tracing::error!(error = err, "load the GitHub App");
             None
         }
     };

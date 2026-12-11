@@ -17,6 +17,7 @@ pub const NODE_PATH: &str = "/agent/node";
 pub const VOLUMES_PATH: &str = "/agent/volumes";
 
 pub const MAX_REPORT_BYTES: usize = 1 << 20;
+/// Nodes and builders cut an error to this before they send it.
 pub const MAX_ERROR_BYTES: usize = 4 << 10;
 
 pub const PULL_TIMEOUT: Duration = Duration::from_mins(10);
@@ -208,8 +209,6 @@ pub struct VolumeSize {
     pub key: String,
     pub bytes: u64,
 }
-
-pub const MAX_CONNECTORS: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Connector {

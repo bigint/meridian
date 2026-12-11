@@ -52,16 +52,9 @@ pub(super) async fn put_service_variables(
     let old = deployments::variables(&mut tx, vault, svc.id)
         .await
         .map_err(ApiError::internal)?;
-    let mut changed: Vec<&String> = vars
-        .iter()
-        .filter(|(name, value)| old.get(*name) != Some(value))
-        .map(|(name, _)| name)
-        .chain(old.keys().filter(|name| !vars.contains_key(*name)))
-        .collect();
-    if changed.is_empty() {
+    if vars == old {
         return Ok(StatusCode::NO_CONTENT);
     }
-    changed.sort();
     deployments::set_variables(&mut tx, vault, svc.id, &vars, now)
         .await
         .map_err(ApiError::internal)?;

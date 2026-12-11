@@ -169,24 +169,19 @@ pub(crate) fn dead(
     now: OffsetDateTime,
     started: Started,
 ) -> bool {
-    let Ok(quiet) = time::Duration::try_from(DEAD_AFTER) else {
-        return false;
-    };
     let silent = |seen: Option<OffsetDateTime>| {
-        heard_since(seen, started, DEAD_AFTER).is_none_or(|seen| now - seen >= quiet)
+        heard_since(seen, started, DEAD_AFTER).is_none_or(|seen| now - seen >= DEAD_AFTER)
     };
     (agent.is_some() || node.is_some()) && silent(agent) && silent(node)
 }
 
-/// Uses the snapshot agent's default interval, since meridian-node polls on its own clock.
 pub(crate) fn node_heard(
     node_seen_at: Option<OffsetDateTime>,
     now: OffsetDateTime,
     started: Started,
 ) -> bool {
-    let window = ingest::stale_after(None);
     node_seen_at.is_some()
-        && !ingest::stale_at(heard_since(node_seen_at, started, window), None, now)
+        && !ingest::stale_at(heard_since(node_seen_at, started, ingest::STALE_AFTER), now)
 }
 
 async fn reports(State(state): State<AppState>, headers: HeaderMap, body: Body) -> Response {
@@ -198,10 +193,7 @@ async fn reports(State(state): State<AppState>, headers: HeaderMap, body: Body) 
     let body = body::to_bytes(body, MAX_REPORT_BYTES)
         .await
         .unwrap_or_default();
-    let Some(Ok(report)) = serde_json::Deserializer::from_slice(&body)
-        .into_iter::<Report>()
-        .next()
-    else {
+    let Ok(report) = serde_json::from_slice::<Report>(&body) else {
         return refuse(StatusCode::BAD_REQUEST, "The report couldn't be read.");
     };
     match record(&state.store, &server, &report, store::now(), state.started).await {

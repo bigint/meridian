@@ -31,7 +31,7 @@ export const PendingBanner = ({
   const hasDraft = Boolean(service.draft || nodeIds);
   const from = service.nodes[0];
   const moves =
-    Boolean(service.settings.volume_path) &&
+    Boolean(service.settings.volume) &&
     from !== undefined &&
     nodeIds !== null &&
     !service.nodes.some((n) => nodeIds.includes(n.id));

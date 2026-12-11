@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::api::model::{IdParams, ServiceNodesInput};
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::form::FieldErrors;
-use crate::{servers, service, store};
+use crate::{service, store};
 
 pub(super) const MSG_VOLUME_ONE_NODE: &str =
     "A service with a volume runs on one node: its data lives there.";
@@ -45,8 +45,15 @@ pub(super) async fn put_service_nodes(
     if with_volume && ids.len() > 1 {
         return Err(FieldErrors::one("node_ids", MSG_VOLUME_ONE_NODE).into());
     }
-    let live = servers::live_nodes(&mut *tx).await?;
-    if ids.iter().any(|id| !live.iter().any(|n| n.id == *id)) {
+    // Every one picked is a live node, as `servers::live_nodes` reads them.
+    let all_live = sqlx::query_scalar::<_, bool>(
+        "SELECT COUNT(*) = cardinality($1::uuid[]) FROM servers
+           WHERE id = ANY($1) AND deleted_at IS NULL AND node_index IS NOT NULL",
+    )
+    .bind(&ids)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !all_live {
         return Err(FieldErrors::one("node_ids", "Pick nodes that are still there.").into());
     }
     // Nodes the same as it is set to are no change.

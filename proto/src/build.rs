@@ -38,7 +38,6 @@ pub const DEPLOYMENT_ID_ARG: &str = "MERIDIAN_DEPLOYMENT_ID";
 /// Kept out of the cache key of steps that mount variables as secrets, or no build would reuse one.
 pub const PER_DEPLOYMENT_ARGS: [&str; 2] = [COMMIT_SHA_ARG, DEPLOYMENT_ID_ARG];
 
-pub const MAX_ERROR_BYTES: usize = 4 << 10;
 /// A full batch means there may be more.
 pub const MAX_PRUNE_BATCH: usize = 100;
 pub const MAX_PRUNE_REPOSITORIES: usize = 10_000;

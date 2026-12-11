@@ -1,13 +1,6 @@
-import { field, Invalid } from "@/lib/api/action";
+import { field } from "@/lib/api/action";
 import { del, patch, post } from "@/lib/api/client";
-import type {
-  Created,
-  ProjectInput,
-  ProjectUpdate,
-  ServiceInput
-} from "@/lib/api/types";
-
-type Input = ServiceInput;
+import type { Created, ProjectInput, ServiceInput } from "@/lib/api/types";
 
 export const createProject = (form: FormData) => {
   return post<Created>("/api/projects", {
@@ -18,24 +11,22 @@ export const createProject = (form: FormData) => {
 export const renameProject = (id: string, form: FormData): Promise<void> => {
   return patch(`/api/projects/${id}`, {
     name: field(form, "name").trim()
-  } satisfies ProjectUpdate);
+  } satisfies ProjectInput);
 };
 
 export const deleteProject = (id: string): Promise<void> => {
   return del(`/api/projects/${id}`);
 };
 
-const inputOf = (form: FormData): Input => {
+const inputOf = (form: FormData): ServiceInput => {
   const name = field(form, "name").trim();
   if (field(form, "kind") === "image") {
-    const port = field(form, "port").trim();
-    if (!/^\d+$/.test(port)) throw new Invalid({ port: ["is not a number"] });
     const username = field(form, "registry_username").trim();
     const password = field(form, "registry_password");
     return {
       name,
       source: { kind: "image", image: field(form, "image").trim() },
-      port: Number(port),
+      port: Number(field(form, "port")),
       registry: username || password ? { username, password } : null
     };
   }
@@ -51,11 +42,8 @@ const inputOf = (form: FormData): Input => {
   };
 };
 
-const addService = (projectId: string, input: Input) => {
-  return post<Created>(
-    `/api/projects/${projectId}/services`,
-    input satisfies ServiceInput
-  );
+const addService = (projectId: string, input: ServiceInput) => {
+  return post<Created>(`/api/projects/${projectId}/services`, input);
 };
 
 export const createService = (projectId: string, form: FormData) => {

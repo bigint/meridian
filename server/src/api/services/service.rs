@@ -6,7 +6,7 @@ use meridian_proto::node::RegistryAuth;
 use sqlx::types::Json as Stored;
 use uuid::Uuid;
 
-use super::convert::{changes, deployment_with_actor, source_in};
+use super::convert::{changes, deployment, source_in};
 use super::registry::credentials_in;
 use super::{
     MSG_BAD_NAME, Target, deployed, head, is_foreign_key, is_unique, nodes, pin_with, volume,
@@ -151,7 +151,7 @@ pub(super) async fn get_service(
         pending_changes += 1;
     }
     let active = match deployments::active(&mut *conn, svc.id).await? {
-        Some(d) => Some(deployment_with_actor(&mut *conn, &d).await?),
+        Some(d) => deployment(&mut *conn, d.id).await?,
         None => None,
     };
     let node_ids = nodes::named(&mut conn, svc.id).await?;
@@ -165,13 +165,13 @@ pub(super) async fn get_service(
             name: n.name.clone(),
         })
         .collect();
-    let volume = match &settings.volume_path {
-        Some(path) => {
+    let volume = match &settings.volume {
+        Some(volume) => {
             let measured = volume::measured(&mut conn, &[svc.id])
                 .await?
                 .remove(&svc.id);
             Some(VolumeDetail {
-                path: path.clone(),
+                path: volume.path.clone(),
                 node: nodes.first().cloned(),
                 used_bytes: measured.map(|(bytes, _)| bytes),
                 measured_at: measured.map(|(_, at)| at),

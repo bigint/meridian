@@ -62,8 +62,7 @@ impl Labeler {
     }
 
     pub async fn replica(&mut self, server_id: Uuid, replica: &str) -> Result<String, sqlx::Error> {
-        let short: String = replica.chars().take(12).collect();
-        Ok(format!("{} · {short}", self.server(server_id).await?))
+        Ok(format!("{} · {replica}", self.server(server_id).await?))
     }
 
     pub async fn label(&mut self, by: &str, group: &str) -> Result<String, sqlx::Error> {

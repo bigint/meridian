@@ -4,7 +4,6 @@ use std::io::Read as _;
 use std::sync::Arc;
 use uuid::Uuid;
 
-use axum::Json;
 use axum::body::Body;
 use axum::extract::{Extension, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -14,12 +13,11 @@ use flate2::read::GzDecoder;
 use http_body_util::{BodyExt as _, LengthLimitError, Limited};
 use meridian_proto::agent::telemetry::{
     BATCH_HEADER, MACHINE_HEADER, MAX_BATCH_ID_BYTES, MAX_TELEMETRY_BYTES, SKIPPED_HEADER, Table,
-    TelemetryCode, TelemetryRefusal,
 };
 use meridian_proto::runtime::report;
 
 use super::resolve::Resolver;
-use super::rows::{Convert, ConvertError};
+use super::rows::Convert;
 use crate::agents::{self, AgentToken};
 use crate::api::AppState;
 use crate::clickhouse::ClickHouseError;
@@ -33,48 +31,39 @@ pub struct Ingest {
 const RETRY_DOWN: u64 = 10;
 const RETRY_UNKNOWN: u64 = 15;
 
-enum Refusal {
-    Empty(StatusCode),
-    Code(StatusCode, TelemetryCode, Option<u64>),
-}
+/// A status, and the seconds to wait before a retry.
+struct Refusal(StatusCode, Option<u64>);
 
 impl IntoResponse for Refusal {
     fn into_response(self) -> Response {
-        match self {
-            Self::Empty(status) => status.into_response(),
-            Self::Code(status, code, retry) => {
-                let mut response = (status, Json(TelemetryRefusal { code })).into_response();
-                if let Some(secs) = retry {
-                    response
-                        .headers_mut()
-                        .insert(header::RETRY_AFTER, HeaderValue::from(secs));
-                }
-                response
-            }
+        let mut response = self.0.into_response();
+        if let Some(secs) = self.1 {
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(secs));
         }
+        response
+    }
+}
+
+impl From<StatusCode> for Refusal {
+    fn from(status: StatusCode) -> Self {
+        Self(status, None)
     }
 }
 
 impl Refusal {
-    fn code(status: StatusCode, code: TelemetryCode) -> Self {
-        Self::Code(status, code, None)
-    }
-
     fn bad_body() -> Self {
-        Self::code(StatusCode::BAD_REQUEST, TelemetryCode::BadBody)
+        StatusCode::BAD_REQUEST.into()
     }
 
     fn unavailable() -> Self {
-        Self::Code(
-            StatusCode::SERVICE_UNAVAILABLE,
-            TelemetryCode::HistoryUnavailable,
-            Some(RETRY_DOWN),
-        )
+        Self(StatusCode::SERVICE_UNAVAILABLE, Some(RETRY_DOWN))
     }
 
     fn failed(what: &'static str, err: &(dyn std::error::Error + 'static)) -> Self {
         tracing::error!(error = report(err), "{what}");
-        Self::Empty(StatusCode::INTERNAL_SERVER_ERROR)
+        StatusCode::INTERNAL_SERVER_ERROR.into()
     }
 }
 
@@ -99,11 +88,11 @@ async fn take(
     headers: &HeaderMap,
     body: Body,
 ) -> Result<usize, Refusal> {
-    let token = bearer(headers).ok_or(Refusal::Empty(StatusCode::UNAUTHORIZED))?;
+    let token = bearer(headers).ok_or(Refusal::from(StatusCode::UNAUTHORIZED))?;
     let token = agents::find(state.store.read(), token)
         .await
         .map_err(|e| Refusal::failed("telemetry token check failed", &e))?
-        .ok_or(Refusal::Empty(StatusCode::UNAUTHORIZED))?;
+        .ok_or(Refusal::from(StatusCode::UNAUTHORIZED))?;
     let machine = header_str(headers, MACHINE_HEADER).trim();
     let server = server_for(state, &token, machine)
         .await
@@ -114,16 +103,10 @@ async fn take(
     }
     let table = form_value(query, "table")
         .and_then(|t| t.parse::<Table>().ok())
-        .ok_or(Refusal::code(
-            StatusCode::BAD_REQUEST,
-            TelemetryCode::BadTable,
-        ))?;
+        .ok_or(Refusal::from(StatusCode::BAD_REQUEST))?;
     let batch = header_str(headers, BATCH_HEADER);
     if !batch_id(batch) {
-        return Err(Refusal::code(
-            StatusCode::BAD_REQUEST,
-            TelemetryCode::BadBatch,
-        ));
+        return Err(StatusCode::BAD_REQUEST.into());
     }
 
     let body = read_body(body).await?;
@@ -139,14 +122,7 @@ async fn take(
         Table::Logs => convert.logs(&body).await,
         Table::Http => convert.requests(&body).await,
     };
-    let converted = match converted {
-        Ok(converted) => converted,
-        Err(ConvertError::NotNdjson) => return Err(Refusal::bad_body()),
-        Err(err) => {
-            tracing::error!(table = %table, error = report(&err), "telemetry rows failed");
-            return Err(Refusal::Empty(StatusCode::INTERNAL_SERVER_ERROR));
-        }
-    };
+    let converted = converted.map_err(|e| Refusal::failed("telemetry rows failed", &e))?;
     if converted.skipped > 0 {
         tracing::debug!(table = %table, rows = converted.skipped, "telemetry rows skipped");
     }
@@ -154,7 +130,7 @@ async fn take(
         let dedup = format!("{table}:{server}:{batch}");
         if let Err(err) = state
             .clickhouse
-            .insert(table.as_str(), &dedup, Bytes::from(converted.rows))
+            .insert(table, &dedup, Bytes::from(converted.rows))
             .await
         {
             return Err(insert_failed(table, &err));
@@ -168,14 +144,9 @@ async fn server_for(
     token: &AgentToken,
     machine: &str,
 ) -> Result<Result<Uuid, Refusal>, sqlx::Error> {
-    let unknown = || {
-        Refusal::Code(
-            StatusCode::SERVICE_UNAVAILABLE,
-            TelemetryCode::ServerUnknown,
-            Some(RETRY_UNKNOWN),
-        )
-    };
-    let wrong = || Refusal::code(StatusCode::FORBIDDEN, TelemetryCode::WrongServer);
+    let unknown = || Refusal(StatusCode::SERVICE_UNAVAILABLE, Some(RETRY_UNKNOWN));
+    // Not retried: the token's server is gone or is another machine.
+    let wrong = || Refusal::from(StatusCode::CONFLICT);
     let db = state.store.read();
     let Some(id) = token.server_id else {
         return Ok(Err(unknown()));
@@ -183,8 +154,7 @@ async fn server_for(
     let Some(server) = crate::servers::get(db, id).await? else {
         return Ok(Err(unknown()));
     };
-    let other_machine =
-        !machine.is_empty() && server.machine_id.as_deref().is_some_and(|m| m != machine);
+    let other_machine = server.machine_id.as_deref().is_some_and(|m| m != machine);
     if server.deleted_at.is_some() || other_machine {
         return Ok(Err(wrong()));
     }
@@ -207,7 +177,7 @@ fn insert_failed(table: Table, err: &ClickHouseError) -> Refusal {
 }
 
 async fn read_body(body: Body) -> Result<Vec<u8>, Refusal> {
-    let too_large = || Refusal::code(StatusCode::PAYLOAD_TOO_LARGE, TelemetryCode::TooLarge);
+    let too_large = || Refusal::from(StatusCode::PAYLOAD_TOO_LARGE);
     let raw = match Limited::new(body, MAX_TELEMETRY_BYTES).collect().await {
         Ok(collected) => collected.to_bytes(),
         Err(err) if err.is::<LengthLimitError>() => return Err(too_large()),

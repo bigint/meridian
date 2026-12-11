@@ -60,7 +60,7 @@ pub async fn diff(
     Ok(!plan(db, snapshot, server).await?.is_empty())
 }
 
-/// Removes the ones it no longer has, unless the snapshot was cut short.
+/// Removes the ones it no longer has.
 pub async fn record(
     db: &mut PgConnection,
     snapshot: &Snapshot,
@@ -142,14 +142,10 @@ async fn plan<'a>(
         }
     }
 
-    let gone = if snapshot.truncated {
-        Vec::new()
-    } else {
-        before
-            .into_keys()
-            .filter(|id| !seen.contains(id.as_str()))
-            .collect()
-    };
+    let gone = before
+        .into_keys()
+        .filter(|id| !seen.contains(id.as_str()))
+        .collect();
     Ok(Plan { upserts, gone })
 }
 

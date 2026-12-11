@@ -7,8 +7,8 @@ use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 
 use super::{Node, PassError};
+use crate::docker::{State as ContainerState, Summary};
 use crate::node::deploy::Target;
-use crate::node::docker::{State as ContainerState, Summary};
 use crate::node::revive;
 use crate::node::state::{Outcome, UnitRecord};
 

@@ -13,9 +13,10 @@ import { ServerFilters } from "./server-filters";
 import { CAPPED, ServerRow } from "./server-row";
 import { TOP_SERVERS, useServersNow } from "./use-fleet";
 
-type Server = ServerSummary;
-
-export const labelValues = (servers: Server[], key: string): string[] => {
+export const labelValues = (
+  servers: ServerSummary[],
+  key: string
+): string[] => {
   return [
     ...new Set(
       servers.map((s) => s.labels[key]).filter((v): v is string => !!v)
@@ -23,14 +24,14 @@ export const labelValues = (servers: Server[], key: string): string[] => {
   ].sort();
 };
 
-export const regionValues = (servers: Server[]): string[] => {
+export const regionValues = (servers: ServerSummary[]): string[] => {
   return [
     ...new Set(servers.map((s) => s.region).filter((v): v is string => !!v))
   ].sort();
 };
 
 const filterServers = (
-  servers: Server[],
+  servers: ServerSummary[],
   {
     q,
     region,
@@ -68,7 +69,7 @@ export const ServersTable = ({
   release,
   onIssues
 }: {
-  servers: Server[];
+  servers: ServerSummary[];
   release: string | null;
   onIssues: (id: string) => void;
 }) => {

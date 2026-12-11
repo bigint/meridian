@@ -1,26 +1,22 @@
 use serde::Deserialize;
 
-use super::metrics::Family;
-use super::ranges::{Scope, Window, whole_minutes};
-use super::{Labeler, ParamError, ReadError, fill_in, retention, shorten_secs};
+use super::ranges::{Window, whole_minutes};
+use super::{Labeler, ReadError, fill_in, retention, shorten_secs};
 use crate::api::model::{HistoryRange, HistoryTop, HistoryTopRow, TopBy};
 use crate::clickhouse::{Client, Params, TABLE_HTTP_1M, TABLE_HTTP_SPLIT_1M, set};
 use crate::store::Store;
 
-pub const MAX_TOP: i64 = 50;
-
 const TOP: &str = "SELECT $key AS key, toInt64(sum(requests)) AS requests, $latency AS p95
 FROM $table
-WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
+WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64})
 GROUP BY key ORDER BY requests DESC, key LIMIT {limit:UInt32}";
 
 pub async fn top(
     clickhouse: &Client,
     store: &Store,
-    scope: Scope,
     range: HistoryRange,
     by: TopBy,
-    limit: Option<i64>,
+    limit: u32,
 ) -> Result<HistoryTop, ReadError> {
     #[derive(clickhouse::Row, Deserialize)]
     struct Row {
@@ -28,11 +24,6 @@ pub async fn top(
         requests: i64,
         p95: Option<f64>,
     }
-    let limit = match limit.unwrap_or(0) {
-        0 => 10,
-        n if (1..=MAX_TOP).contains(&n) => n,
-        _ => return Err(ParamError::new(format!("limit must be 1–{MAX_TOP}")).into()),
-    };
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let window = Window::new(range, now);
     // Only the status list shows a p95. A whole range needs no finer than the minute rollups.
@@ -49,21 +40,11 @@ pub async fn top(
     let retention = retention(store).await?;
     let (from, warnings) = shorten_secs(&[table], window.from, now, window.step, retention);
     let (from, to) = whole_minutes(from, window.to);
-    let filter = scope.filter(Family::Http).unwrap_or("1");
-    let sql = fill_in(
-        TOP,
-        &[
-            ("key", key),
-            ("latency", latency),
-            ("table", table),
-            ("filter", filter),
-        ],
-    );
+    let sql = fill_in(TOP, &[("key", key), ("latency", latency), ("table", table)]);
     let mut params = Params::new();
     set(&mut params, "from", from);
     set(&mut params, "to", to);
     set(&mut params, "limit", limit);
-    scope.bind(&mut params);
     let rows: Vec<Row> = clickhouse.query(&sql, &params).await?;
     let mut names = Labeler::new(store.clone());
     let mut out = Vec::with_capacity(rows.len());

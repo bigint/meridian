@@ -7,12 +7,10 @@ import type { Look } from "@/lib/states";
 
 export const Tile = ({
   icon,
-  size = "md",
-  label
+  size = "md"
 }: {
   icon: IconName;
   size?: "md" | "lg";
-  label?: string;
 }) => {
   return (
     <span
@@ -20,7 +18,6 @@ export const Tile = ({
         "grid shrink-0 place-items-center rounded-lg bg-raised text-ink-muted",
         size === "lg" ? "size-10" : "size-9"
       )}
-      {...(label ? { role: "img", "aria-label": label } : {})}
     >
       <Icon name={icon} size={size === "lg" ? 20 : 18} />
     </span>

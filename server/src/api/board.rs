@@ -27,7 +27,7 @@ async fn get_board(
     State(state): State<AppState>,
     Query(params): Query<GetBoardParams>,
 ) -> Result<Json<BoardPage>, ApiError> {
-    let project = params.project.filter(|id| !id.is_nil());
+    let project = params.project;
     let filters = Filters {
         project,
         ..Filters::default()
@@ -77,17 +77,6 @@ pub(super) fn label_filters(region: String, provider: String, role: String) -> L
         .map(|l| (*l).to_owned())
         .zip([region, provider, role])
         .collect()
-}
-
-pub(super) fn echo(filters: &Filters) -> StringMap {
-    StringMap(
-        filters
-            .labels
-            .iter()
-            .filter(|(_, value)| !value.is_empty())
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect(),
-    )
 }
 
 pub(super) fn board_json(board: &Board) -> model::Board {

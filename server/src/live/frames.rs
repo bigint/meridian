@@ -1,55 +1,18 @@
-//! A value that breaks the contract drops itself rather than the frame.
+//! The agent's frames, as pages read them.
 
 use axum::extract::ws::Utf8Bytes;
-use meridian_proto::agent::line::{
-    self as wire, LineStream, LogsFrame, MAX_BATCH_LINES, MAX_LIVE_CONTAINERS, MAX_MESSAGE_BYTES,
-    StatsFrame,
-};
+use meridian_proto::agent::line::{LineStream, LogsFrame, StatsFrame};
 use meridian_proto::node::control::ToNode;
 use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
-const MAX_TIME: usize = 40;
-/// The agent cuts at [`MAX_MESSAGE_BYTES`] bytes and adds an ellipsis.
-const MAX_MESSAGE: usize = MAX_MESSAGE_BYTES + 1;
-const MAX_REASON: usize = 80;
-
-pub fn is_container_id(id: &str) -> bool {
-    (12..=64).contains(&id.len()) && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
-/// A host's figures; each is left out when the agent sent no good number.
+/// A host's figures.
 #[derive(Debug, Serialize, TS)]
 #[ts(rename = "LiveHost")]
 pub struct Host {
-    /// Cores busy
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    cpu_cores: Option<f64>,
     /// Cores the host has
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    cores: Option<f64>,
-    /// Bytes
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    disk_total: Option<f64>,
-    /// Bytes
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    disk_used: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    load1: Option<f64>,
-    /// Bytes
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    memory_total: Option<f64>,
-    /// Bytes
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    memory_used: Option<f64>,
+    cores: f64,
 }
 
 /// One container's figures; rates are bytes a second.
@@ -93,31 +56,19 @@ pub fn parse_stats(frame: StatsFrame) -> Stats {
     let containers = frame
         .containers
         .into_iter()
-        .filter(|container| is_container_id(&container.id))
-        .take(MAX_LIVE_CONTAINERS)
         .map(|container| ContainerStats {
-            cpu_cores: number(container.cpu_cores),
+            cpu_cores: Some(container.cpu_cores),
             id: container.id,
             memory_limit: Some(bytes(container.memory_limit)),
             memory_used: Some(bytes(container.memory_used)),
-            net_rx: number(container.net_rx),
-            net_tx: number(container.net_tx),
+            net_rx: Some(container.net_rx),
+            net_tx: Some(container.net_tx),
         })
         .collect();
     let host = frame.host.map(|host| Host {
-        cpu_cores: number(host.cpu_cores),
-        cores: Some(f64::from(host.cores)),
-        disk_total: host.disk_total.map(bytes),
-        disk_used: host.disk_used.map(bytes),
-        load1: number(host.load1),
-        memory_total: Some(bytes(host.memory_total)),
-        memory_used: Some(bytes(host.memory_used)),
+        cores: f64::from(host.cores),
     });
     Stats { containers, host }
-}
-
-fn number(n: f64) -> Option<f64> {
-    (n.is_finite() && n >= 0.0).then_some(n)
 }
 
 /// Pages read every figure as a JSON float.
@@ -189,8 +140,11 @@ pub fn parse_logs(frame: LogsFrame) -> Option<Batch> {
             lines: sent
                 .lines
                 .into_iter()
-                .take(MAX_BATCH_LINES)
-                .filter_map(line)
+                .map(|line| Line {
+                    t: line.t,
+                    s: line.s,
+                    m: line.m,
+                })
                 .collect(),
             container: sent.container,
             backlog: sent.backlog,
@@ -200,22 +154,11 @@ pub fn parse_logs(frame: LogsFrame) -> Option<Batch> {
         },
         LogsFrame::Reply(reply) => Batch {
             container: reply.container,
-            refused: reply
-                .refused
-                .filter(|r| !r.is_empty() && r.chars().count() <= MAX_REASON),
+            refused: reply.refused,
             ..Batch::default()
         },
     };
-    (is_container_id(&batch.container) && (!batch.lines.is_empty() || batch.has_status()))
-        .then_some(batch)
-}
-
-fn line(sent: wire::LogLine) -> Option<Line> {
-    (sent.t.chars().count() <= MAX_TIME && sent.m.chars().count() <= MAX_MESSAGE).then_some(Line {
-        t: sent.t,
-        s: sent.s,
-        m: sent.m,
-    })
+    (!batch.lines.is_empty() || batch.has_status()).then_some(batch)
 }
 
 #[expect(

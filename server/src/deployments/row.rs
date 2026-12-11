@@ -10,20 +10,15 @@ use crate::service::Settings;
 pub struct Deployment {
     pub id: Uuid,
     pub service_id: Uuid,
-    pub actor_id: Option<Uuid>,
-    pub kind: Kind,
     pub commit_sha: Option<String>,
     pub commit_message: Option<String>,
     pub image: Option<String>,
     pub settings: Json<Settings>,
-    pub variables: Option<Vec<u8>>,
+    pub variables: Vec<u8>,
     pub status: Status,
     pub error: Option<String>,
     pub build_log_cut: bool,
     pub builder_id: Option<Uuid>,
-    pub created_at: OffsetDateTime,
-    pub started_at: Option<OffsetDateTime>,
-    pub finished_at: Option<OffsetDateTime>,
     pub heard_at: Option<OffsetDateTime>,
     pub image_removed_at: Option<OffsetDateTime>,
     /// The nodes it runs on, in id order.
@@ -32,9 +27,8 @@ pub struct Deployment {
 
 macro_rules! columns {
     () => {
-        "id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables,
-         status, error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at,
-         image_removed_at, nodes"
+        "id, service_id, commit_sha, commit_message, image, settings, variables, status, error,
+         build_log_cut, builder_id, heard_at, image_removed_at, nodes"
     };
 }
 
@@ -141,8 +135,8 @@ pub async fn oldest_queued(
 pub async fn newest_snapshot(
     db: impl PgExecutor<'_>,
     service_id: Uuid,
-) -> Result<Option<(OffsetDateTime, Option<Vec<u8>>)>, sqlx::Error> {
-    sqlx::query_as::<_, (OffsetDateTime, Option<Vec<u8>>)>(
+) -> Result<Option<(OffsetDateTime, Vec<u8>)>, sqlx::Error> {
+    sqlx::query_as::<_, (OffsetDateTime, Vec<u8>)>(
         "SELECT created_at, variables
            FROM deployments WHERE service_id = $1 ORDER BY id DESC LIMIT 1",
     )
@@ -159,7 +153,7 @@ pub(super) struct New<'a> {
     pub commit_message: Option<&'a str>,
     pub image: Option<&'a str>,
     pub settings: &'a Settings,
-    pub variables: Option<&'a [u8]>,
+    pub variables: &'a [u8],
     pub status: Status,
     pub created_at: OffsetDateTime,
 }

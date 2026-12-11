@@ -42,7 +42,6 @@ pub struct Server {
     pub latitude: Option<f64>,
     pub longitude: Option<f64>,
     pub agent_version: Option<String>,
-    pub interval_seconds: Option<i64>,
     pub last_seen_at: Option<OffsetDateTime>,
     pub node_seen_at: Option<OffsetDateTime>,
     pub roles: Json<Vec<Role>>,
@@ -99,7 +98,7 @@ pub fn short_name(name: &str) -> &str {
 pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Server>, sqlx::Error> {
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
-             latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
+             latitude, longitude, agent_version, last_seen_at, node_seen_at,
              roles, node_index, server_key, private_address,
              proxy_address, memory_free, collect_health, edge, build_concurrency, region, deleted_at
            FROM servers WHERE id = $1",
@@ -112,7 +111,7 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Server>, sq
 pub async fn live_nodes(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
-             latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
+             latitude, longitude, agent_version, last_seen_at, node_seen_at,
              roles, node_index, server_key, private_address,
              proxy_address, memory_free, collect_health, edge, build_concurrency, region, deleted_at
            FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id",
@@ -128,7 +127,7 @@ pub async fn alive_in(
 ) -> Result<Vec<Server>, sqlx::Error> {
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
-             latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
+             latitude, longitude, agent_version, last_seen_at, node_seen_at,
              roles, node_index, server_key, private_address,
              proxy_address, memory_free, collect_health, edge, build_concurrency, region, deleted_at
            FROM servers WHERE deleted_at IS NULL

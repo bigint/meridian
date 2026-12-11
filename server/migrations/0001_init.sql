@@ -20,7 +20,7 @@
 -- * Every foreign key is indexed and says what a delete does: CASCADE where
 --   the row means nothing without its parent, SET NULL where it outlives it.
 -- * Tables holding one row (the account, the GitHub App, Cloudflare,
---   retention) have `id = 1`; cloudflare_status has `id = true`.
+--   retention) have `id = 1`; cloudflare_status and tunnel have `id = true`.
 
 -- The account. secrets_key_check is a value sealed with
 -- MERIDIAN_SECRETS_KEY when Meridian first starts with it, so a later start
@@ -77,8 +77,11 @@ CREATE INDEX sessions_last_used_at ON sessions (last_used_at);
 --   nodes whose meridian-node is fetching, whatever their snapshots say. NULL
 --   until it first does.
 -- * collect_health: the agent's last collect report.
--- * edge: takes public traffic, running its region's tunnel connector and
---   getting the public routes. Every node is one until it's turned off.
+-- * edge: takes public traffic, running the tunnel's connector and getting
+--   the public routes. Every node is one until it's turned off.
+-- * build_concurrency: how many builds a builder runs at once.
+-- * region: one of the built-in regions (server/src/regions.rs), for routing
+--   to the nearest server; NULL until known.
 CREATE TABLE servers (
   id UUID PRIMARY KEY DEFAULT uuidv7(),
   machine_id TEXT UNIQUE,
@@ -88,7 +91,6 @@ CREATE TABLE servers (
   latitude DOUBLE PRECISION CHECK (latitude BETWEEN -90 AND 90),
   longitude DOUBLE PRECISION CHECK (longitude BETWEEN -180 AND 180),
   agent_version TEXT,
-  interval_seconds BIGINT CHECK (interval_seconds > 0),
   last_seen_at TIMESTAMPTZ,
   roles JSONB NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(roles) = 'array'),
   node_index BIGINT UNIQUE CHECK (node_index BETWEEN 1 AND 16383),
@@ -103,6 +105,8 @@ CREATE TABLE servers (
   server_key TEXT,
   edge BOOLEAN NOT NULL DEFAULT TRUE,
   private_address TEXT,
+  build_concurrency INTEGER NOT NULL DEFAULT 1 CHECK (build_concurrency >= 1),
+  region TEXT,
   CHECK (deleted_at IS NULL OR node_index IS NULL),
   CHECK (deleted_at IS NOT NULL OR former_node_index IS NULL)
 );
@@ -180,13 +184,16 @@ CREATE TABLE service_nodes (
 
 CREATE INDEX service_nodes_server_id ON service_nodes (server_id);
 
--- Services deleted when they had a volume, or had had one: every node
--- deletes their volumes, data and all. Kept for 30 days, so a node that was
--- down at the time still hears of it.
-CREATE TABLE deleted_services (
-  service_id UUID PRIMARY KEY,
-  deleted_at TIMESTAMPTZ NOT NULL
+-- Volumes removed, or whose service was deleted: every node deletes them,
+-- data and all, once nothing mounts them. Kept for 30 days, so a node that
+-- was down at the time still hears of it.
+CREATE TABLE dropped_volumes (
+  volume_id UUID PRIMARY KEY,
+  service_id UUID NOT NULL,
+  dropped_at TIMESTAMPTZ NOT NULL
 );
+
+CREATE INDEX dropped_volumes_service_id ON dropped_volumes (service_id);
 
 -- A service's variables, each sealed for its service and name.
 CREATE TABLE variables (
@@ -239,7 +246,7 @@ CREATE TABLE deployments (
   commit_message TEXT CHECK (commit_message <> ''),
   image TEXT CHECK (image <> ''),
   settings JSONB NOT NULL CHECK (jsonb_typeof(settings) = 'object'),
-  variables BYTEA CHECK (variables IS NULL OR octet_length(variables) >= 28),
+  variables BYTEA NOT NULL CHECK (octet_length(variables) >= 28),
   status TEXT NOT NULL DEFAULT 'queued' CHECK (
     status IN ('queued', 'building', 'deploying', 'active', 'failed', 'cancelled', 'removed')
   ),
@@ -335,6 +342,7 @@ CREATE INDEX placements_state_server ON placements (state, server_id);
 -- unit's apply takes at most UNIT_TIMEOUT, so a unit still applying long
 -- after it was reported was cut short: the node no longer counts as busy on
 -- it.
+-- volume_bytes: what the unit's volume holds, as its node last measured it.
 CREATE TABLE unit_reports (
   server_id UUID NOT NULL REFERENCES servers (id) ON DELETE CASCADE,
   unit_key TEXT NOT NULL,
@@ -343,11 +351,14 @@ CREATE TABLE unit_reports (
   error TEXT,
   address TEXT,
   reported_at TIMESTAMPTZ NOT NULL,
+  volume_bytes BIGINT,
+  volume_measured_at TIMESTAMPTZ,
   PRIMARY KEY (server_id, unit_key)
 );
 
 CREATE INDEX unit_reports_status ON unit_reports (status, server_id);
 CREATE INDEX unit_reports_deployment_id ON unit_reports (deployment_id);
+CREATE INDEX unit_reports_volume ON unit_reports (unit_key) WHERE volume_bytes IS NOT NULL;
 
 -- Meridian's own secrets, each sealed for its name: the Cloudflare API
 -- token, and the GitHub App's private key and webhook secret.
@@ -378,10 +389,10 @@ CREATE TABLE github_app (
   updated_at TIMESTAMPTZ NOT NULL
 );
 
--- A Cloudflare Tunnel per region, a region being a server's region label, or
--- global for every server without one. Every edge in the region runs a
--- connector of it. Its status is Cloudflare's word, kept as given.
-CREATE TABLE tunnels (
+-- The fleet's one Cloudflare Tunnel. Every edge runs a connector of it. Its
+-- status is Cloudflare's word, kept as given.
+CREATE TABLE tunnel (
+  id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
   account_id TEXT NOT NULL,
   name TEXT NOT NULL,
   tunnel_id TEXT,
@@ -392,7 +403,6 @@ CREATE TABLE tunnels (
   checked_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL,
-  region TEXT PRIMARY KEY,
   CHECK (token IS NULL OR tunnel_id IS NOT NULL)
 );
 
@@ -428,7 +438,6 @@ CREATE TABLE dns_records (
   record_id TEXT NOT NULL,
   content TEXT NOT NULL,
   service_id UUID REFERENCES services (id) ON DELETE SET NULL,
-  updated_at TIMESTAMPTZ NOT NULL,
   UNIQUE (zone_id, name)
 );
 
@@ -540,21 +549,23 @@ CREATE TRIGGER registry_credentials_changed AFTER UPDATE ON registry_credentials
     (to_jsonb(OLD) - 'updated_at') IS DISTINCT FROM (to_jsonb(NEW) - 'updated_at')
   ) EXECUTE FUNCTION note_change('service', 'service_id');
 
-CREATE TRIGGER deleted_services_added_or_removed AFTER INSERT OR DELETE ON deleted_services
+CREATE TRIGGER dropped_volumes_added_or_removed AFTER INSERT OR DELETE ON dropped_volumes
   FOR EACH ROW EXECUTE FUNCTION note_change('service', 'service_id');
-CREATE TRIGGER deleted_services_changed AFTER UPDATE ON deleted_services
+CREATE TRIGGER dropped_volumes_changed AFTER UPDATE ON dropped_volumes
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION note_change('service', 'service_id');
 
 CREATE TRIGGER unit_reports_added_or_removed AFTER INSERT OR DELETE ON unit_reports
   FOR EACH ROW EXECUTE FUNCTION note_change('unit', 'server_id');
 CREATE TRIGGER unit_reports_changed AFTER UPDATE ON unit_reports
   FOR EACH ROW WHEN (
-    (to_jsonb(OLD) - 'reported_at') IS DISTINCT FROM (to_jsonb(NEW) - 'reported_at')
+    (to_jsonb(OLD) - '{reported_at,volume_bytes,volume_measured_at}'::text[])
+      IS DISTINCT FROM
+    (to_jsonb(NEW) - '{reported_at,volume_bytes,volume_measured_at}'::text[])
   ) EXECUTE FUNCTION note_change('unit', 'server_id');
 
-CREATE TRIGGER tunnel_added_or_removed AFTER INSERT OR DELETE ON tunnels
+CREATE TRIGGER tunnel_added_or_removed AFTER INSERT OR DELETE ON tunnel
   FOR EACH ROW EXECUTE FUNCTION note_change('tunnel', '');
-CREATE TRIGGER tunnel_changed AFTER UPDATE ON tunnels
+CREATE TRIGGER tunnel_changed AFTER UPDATE ON tunnel
   FOR EACH ROW WHEN (
     (to_jsonb(OLD) - '{status,connections,error,checked_at,updated_at}'::text[])
       IS DISTINCT FROM
@@ -591,12 +602,4 @@ CREATE TABLE volume_archives (
   deployment_id UUID PRIMARY KEY REFERENCES deployments (id) ON DELETE CASCADE,
   replica_id UUID NOT NULL,
   at TIMESTAMPTZ NOT NULL
-);
-
--- Wrong passwords by email address, so every replica refuses an address that
--- has had too many in a short time.
-CREATE TABLE sign_in_failures (
-  email_address TEXT PRIMARY KEY,
-  failures INTEGER NOT NULL CHECK (failures > 0),
-  first_at TIMESTAMPTZ NOT NULL
 );

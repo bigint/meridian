@@ -55,12 +55,6 @@ export const ServerInfoView = () => {
               ) : (
                 "No agent yet"
               )}
-              {server.interval_seconds != null && (
-                <span className="text-xs text-ink-muted">
-                  {" "}
-                  every {server.interval_seconds} s
-                </span>
-              )}
             </dd>
             <dt>Log shipping</dt>
             <dd className="flex flex-wrap items-center gap-1.5">

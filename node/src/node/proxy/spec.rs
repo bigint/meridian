@@ -6,7 +6,7 @@ use meridian_proto::proxy::{INSTANCE_ENV, STOP_TIMEOUT as PROXY_STOP_TIMEOUT};
 use meridian_proto::sha256_hex;
 
 use super::{HOLDER_LABEL, HOLDER_STOP_TIMEOUT, NETWORK, Proxy};
-use crate::node::docker::{Limits, Restart, Spec};
+use crate::docker::{Limits, Restart, Spec};
 
 impl Proxy<'_> {
     // No published ports: only the tunnel and other nodes reach it.
@@ -16,7 +16,8 @@ impl Proxy<'_> {
             entrypoint: Vec::new(),
             cmd: Vec::new(),
             env: vec![format!("{INSTANCE_ENV}={instance}")],
-            labels: HashMap::from([(PROXY_LABEL.to_owned(), made())]),
+            // The agent tells the proxy apart by this label.
+            labels: HashMap::from([(PROXY_LABEL.to_owned(), "1".to_owned())]),
             binds: PROXY_BINDS.map(str::to_owned).to_vec(),
             network: format!("container:{holder}"),
             address: None,
@@ -73,18 +74,3 @@ const PROXY_BINDS: [&str; 2] = [
     "meridian_proxy_state:/var/lib/meridian-proxy",
     "meridian_proxy_run:/run/meridian-proxy",
 ];
-
-pub(super) fn made() -> String {
-    let made = format!(
-        "{:?}",
-        (
-            PROXY_BINDS,
-            "holder",
-            Restart::UnlessStopped,
-            PROXY_STOP_TIMEOUT
-        )
-    );
-    let mut hash = sha256_hex(made.as_bytes());
-    hash.truncate(32);
-    hash
-}

@@ -47,8 +47,6 @@ pub enum JoinError {
     NotFound,
     #[error("join: {0}")]
     Alone(String),
-    #[error(transparent)]
-    Roles(#[from] RoleError),
     #[error("join")]
     Store(#[from] sqlx::Error),
     #[error("join")]
@@ -63,8 +61,6 @@ pub enum RoleError {
     Unknown(String),
     #[error("{0} is listed twice")]
     Twice(String),
-    #[error("{0:?} isn't a role here: use builder or node")]
-    NotHere(String),
 }
 
 // Node 1 gets `10.0.4.0/22`, node 64 `10.1.0.0/22`.
@@ -88,25 +84,11 @@ pub fn valid_roles<S: AsRef<str>>(words: &[S]) -> Result<Vec<Role>, RoleError> {
     Ok(roles)
 }
 
-// The control server runs Meridian itself, so it is never added from the pages.
-pub fn valid_added_roles<S: AsRef<str>>(words: &[S]) -> Result<Vec<Role>, RoleError> {
-    if let Some(word) = words
-        .iter()
-        .map(AsRef::as_ref)
-        .find(|w| !matches!(Role::parse(w), Some(Role::Builder | Role::Node)))
-    {
-        return Err(RoleError::NotHere(word.to_owned()));
-    }
-    valid_roles(words)
-}
-
 pub async fn create_token(
     conn: &mut PgConnection,
     roles: &[Role],
     now: OffsetDateTime,
 ) -> Result<String, JoinError> {
-    let words: Vec<&str> = roles.iter().map(|r| r.as_str()).collect();
-    let roles = valid_roles(&words)?;
     // Each new token clears expired ones, so the table holds at most an hour's worth.
     sqlx::query("DELETE FROM join_tokens WHERE expires_at <= $1")
         .bind(now)
@@ -134,25 +116,18 @@ pub async fn delete(
     id: Uuid,
     now: OffsetDateTime,
 ) -> Result<Vec<Uuid>, JoinError> {
-    let live = sqlx::query_scalar::<_, bool>(
-        "SELECT deleted_at IS NULL AS live FROM servers WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_optional(&mut *conn)
-    .await?;
-    if live != Some(true) {
-        return Err(JoinError::NotFound);
-    }
-    sqlx::query(
+    let removed = sqlx::query(
         "UPDATE servers SET deleted_at = $1, node_index = NULL, private_address = NULL,
-           former_node_index = node_index, updated_at = $2
-         WHERE id = $3",
+           former_node_index = node_index, updated_at = $1
+         WHERE id = $2 AND deleted_at IS NULL",
     )
-    .bind(now)
     .bind(now)
     .bind(id)
     .execute(&mut *conn)
     .await?;
+    if removed.rows_affected() == 0 {
+        return Err(JoinError::NotFound);
+    }
     sqlx::query("DELETE FROM service_nodes WHERE server_id = $1")
         .bind(id)
         .execute(&mut *conn)

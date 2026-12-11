@@ -1,3 +1,4 @@
+import type { HistoryPoint } from "@/lib/api/types";
 import {
   type ChartTone,
   formatAxis,
@@ -5,7 +6,6 @@ import {
   niceMax,
   RANGE_MS,
   type Range,
-  toMs,
   toneAt,
   type Unit,
   xLabels
@@ -15,13 +15,15 @@ import { percent } from "./vars";
 export type ChartSeries = {
   key: string;
   label: string;
-  points: readonly (readonly (number | string | null)[])[];
+  // Times in Unix seconds.
+  points: readonly HistoryPoint[];
   tone?: ChartTone;
   dash?: boolean;
 };
 
 export type ChartDeploy = {
-  at: number | string;
+  // Unix seconds.
+  at: number;
   label: string;
   deployment_id?: string;
 };
@@ -50,11 +52,8 @@ const f1 = (n: number) => n.toFixed(1);
 const readSeries = (shown: readonly ChartSeries[]) => {
   const read = shown.map((s) => {
     const values = new Map<number, number | null>();
-    for (const point of s.points) {
-      const t = toMs(point[0]);
-      const v = point[1];
-      if (t == null) continue;
-      values.set(t, typeof v === "number" && Number.isFinite(v) ? v : null);
+    for (const [t, v] of s.points) {
+      values.set(t * 1000, v != null && Number.isFinite(v) ? v : null);
     }
     return values;
   });
@@ -187,11 +186,8 @@ const deployMarks = (
   x: (t: number) => number
 ): Mark[] =>
   deploys
-    .map((d, i) => ({ d, i, t: toMs(d.at) }))
-    .filter(
-      (m): m is { d: ChartDeploy; i: number; t: number } =>
-        m.t != null && m.t >= start && m.t <= end
-    )
+    .map((d, i) => ({ d, i, t: d.at * 1000 }))
+    .filter((m) => m.t >= start && m.t <= end)
     .sort((a, b) => a.t - b.t)
     .map(({ d, i, t }) => ({
       key: `${d.deployment_id ?? d.label}-${i}`,
@@ -232,16 +228,17 @@ export const draw = ({
   limit?: { value: number; label: string };
   height: number;
   range: Range;
-  from?: number | string;
-  to?: number | string;
+  from?: number;
+  to?: number;
   now: number;
   cap?: number;
 }) => {
   const shown = series.slice(0, cap);
   const { read, times } = readSeries(shown);
 
-  const end = times[times.length - 1] ?? toMs(to) ?? now;
-  const start = toMs(from) ?? times[0] ?? end - RANGE_MS[range];
+  const end = times[times.length - 1] ?? (to != null ? to * 1000 : now);
+  const start =
+    from != null ? from * 1000 : (times[0] ?? end - RANGE_MS[range]);
   const span = end > start ? end - start : RANGE_MS[range];
 
   const slots = slotCount(kind, times, span);

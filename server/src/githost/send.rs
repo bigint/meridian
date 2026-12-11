@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use bytes::Bytes;
 use meridian_proto::runtime::{report, version};
 use reqwest::header::{ACCEPT, HeaderMap, LINK, LOCATION};
 use reqwest::redirect::{Attempt, Policy};
@@ -73,7 +74,7 @@ fn same_origin_only(attempt: Attempt<'_>) -> reqwest::redirect::Action {
 struct Reply {
     status: StatusCode,
     headers: HeaderMap,
-    body: Vec<u8>,
+    body: Bytes,
 }
 
 fn message(body: &[u8]) -> String {
@@ -96,28 +97,12 @@ pub(super) fn next_page(link: &str) -> Option<Url> {
     })
 }
 
-const MAX_BODY: usize = 16 << 20;
-
-async fn read_capped(url: &Url, mut response: reqwest::Response) -> Result<Vec<u8>, GitError> {
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| unanswered(url, e))? {
-        if body.len() + chunk.len() > MAX_BODY {
-            return Err(GitError::other(format!(
-                "GET {url}: the answer is larger than {} MiB",
-                MAX_BODY >> 20
-            )));
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
+fn unanswered(method: &Method, url: &Url, err: reqwest::Error) -> GitError {
+    GitError::other(format!("{method} {url}: {}", report(&err.without_url())))
 }
 
-fn unanswered(url: &Url, err: reqwest::Error) -> GitError {
-    GitError::other(format!("GET {url}: {}", report(&err.without_url())))
-}
-
-fn refused(url: &Url, reply: &Reply) -> GitError {
-    let mut text = format!("GET {url}: {}", reply.status.as_u16());
+fn refused(method: &Method, url: &Url, reply: &Reply) -> GitError {
+    let mut text = format!("{method} {url}: {}", reply.status.as_u16());
     let said = message(&reply.body);
     if !said.is_empty() {
         text = format!("{text} - {said}");
@@ -130,6 +115,29 @@ fn refused(url: &Url, reply: &Reply) -> GitError {
             GitErrorKind::Other
         },
     }
+}
+
+/// Sends the request and reads the whole answer.
+async fn answer(
+    method: &Method,
+    url: &Url,
+    request: reqwest::RequestBuilder,
+) -> Result<Reply, GitError> {
+    let response = request
+        .send()
+        .await
+        .map_err(|e| unanswered(method, url, e))?;
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = response
+        .bytes()
+        .await
+        .map_err(|e| unanswered(method, url, e))?;
+    Ok(Reply {
+        status,
+        headers,
+        body,
+    })
 }
 
 impl GitHub {
@@ -151,62 +159,30 @@ impl GitHub {
 
     async fn send(&self, client: &Client, url: &Url, who: As<'_>) -> Result<Reply, GitError> {
         let bearer = self.bearer(who).await?;
-        let response = Self::request(client, Method::GET, url, bearer)
-            .send()
-            .await
-            .map_err(|e| unanswered(url, e))?;
-        let status = response.status();
-        let headers = response.headers().clone();
-        let body = read_capped(url, response).await?;
-        Ok(Reply {
-            status,
-            headers,
-            body,
-        })
+        let request = Self::request(client, Method::GET, url, bearer);
+        answer(&Method::GET, url, request).await
     }
 
-    /// `None` for an answer with no body, such as a 204.
+    /// Sends as the App, with its JWT. `None` for an answer with no body, such as a 204.
     pub(super) async fn change_json<T: DeserializeOwned>(
         &self,
         method: Method,
         url: Url,
-        who: As<'_>,
+        jwt: String,
         body: Option<&serde_json::Value>,
     ) -> Result<Option<T>, GitError> {
-        let bearer = self.bearer(who).await?;
-        self.change_json_with(method, url, bearer, body).await
-    }
-
-    /// For the call that gets an installation's token, which can't ask for one.
-    pub(super) async fn change_json_with<T: DeserializeOwned>(
-        &self,
-        method: Method,
-        url: Url,
-        bearer: Option<String>,
-        body: Option<&serde_json::Value>,
-    ) -> Result<Option<T>, GitError> {
-        let mut request = Self::request(&self.inner.clients.api, method.clone(), &url, bearer);
+        let mut request = Self::request(&self.inner.clients.api, method.clone(), &url, Some(jwt));
         if let Some(body) = body {
             request = request.json(body);
         }
-        let response = request.send().await.map_err(|e| unanswered(&url, e))?;
-        let status = response.status();
-        let headers = response.headers().clone();
-        let body = read_capped(&url, response).await?;
-        if !status.is_success() {
-            let reply = Reply {
-                status,
-                headers,
-                body,
-            };
-            let mut err = refused(&url, &reply);
-            err.message = err.message.replacen("GET", method.as_str(), 1);
-            return Err(unreadable(err, status));
+        let reply = answer(&method, &url, request).await?;
+        if !reply.status.is_success() {
+            return Err(unreadable(refused(&method, &url, &reply), reply.status));
         }
-        if body.is_empty() {
+        if reply.body.is_empty() {
             return Ok(None);
         }
-        serde_json::from_slice(&body)
+        serde_json::from_slice(&reply.body)
             .map(Some)
             .map_err(|err| GitError::other(format!("{method} {url}: {err}")))
     }
@@ -218,7 +194,7 @@ impl GitHub {
     ) -> Result<(T, Option<String>), GitError> {
         let reply = self.send(&self.inner.clients.api, &url, who).await?;
         if !reply.status.is_success() {
-            return Err(refused(&url, &reply));
+            return Err(refused(&Method::GET, &url, &reply));
         }
         let value = serde_json::from_slice(&reply.body)
             .map_err(|err| GitError::other(format!("GET {url}: {err}")))?;
@@ -245,7 +221,12 @@ impl GitHub {
                     "GET {url}: GitHub answered without a redirect to the tarball"
                 )));
             }
-            _ => return Err(unreadable(refused(&url, &reply), reply.status)),
+            _ => {
+                return Err(unreadable(
+                    refused(&Method::GET, &url, &reply),
+                    reply.status,
+                ));
+            }
         }
         let location = reply
             .headers

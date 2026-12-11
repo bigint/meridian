@@ -6,12 +6,10 @@ pub mod users;
 
 use std::sync::Arc;
 
-use tokio::sync::{Mutex, MutexGuard};
-
 use self::grants::Grants;
 pub use self::keys::setup_code;
 pub use self::sessions::{COOKIE, Session};
-pub use self::users::{FirstUser, User, UserUpdate, display_name, reset_password};
+pub use self::users::{User, display_name, reset_password};
 use crate::form::FieldErrors;
 use crate::store::Store;
 
@@ -48,8 +46,6 @@ struct Inner {
     setup_code: String,
     https: bool,
     grants: Grants,
-    // Serializes first-run creation: racing requests cost one hash.
-    first_run: Mutex<()>,
 }
 
 impl Auth {
@@ -60,7 +56,6 @@ impl Auth {
                 setup_code: setup_code(secret_key),
                 https,
                 grants: Grants::new(secret_key),
-                first_run: Mutex::new(()),
             }),
         }
     }
@@ -71,10 +66,6 @@ impl Auth {
 
     fn https(&self) -> bool {
         self.inner.https
-    }
-
-    async fn first_run_lock(&self) -> MutexGuard<'_, ()> {
-        self.inner.first_run.lock().await
     }
 
     pub fn setup_code(&self) -> &str {

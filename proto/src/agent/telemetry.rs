@@ -1,4 +1,5 @@
-//! On 503, 401, 404 or 403 (not `E_WRONG_SERVER`) retry the batch; on other refusals drop it.
+//! On 5xx, 429, 401, 403 or 404 retry the batch; on other refusals drop it, such as the 409 for rows
+//! from another machine than the token's server.
 
 use std::fmt;
 use std::str::FromStr;
@@ -74,7 +75,6 @@ pub trait Row: Serialize + DeserializeOwned {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ids {
-    pub project: Uuid,
     pub service: Uuid,
     pub deployment: Uuid,
 }
@@ -91,8 +91,6 @@ pub struct HostRow {
     pub load1: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disk_used: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub disk_total: Option<u64>,
     pub net_rx: u64,
     pub net_tx: u64,
 }
@@ -110,10 +108,7 @@ pub struct ContainerRow {
     #[serde(flatten)]
     pub ids: Ids,
     pub cpu_cores: f64,
-    /// 0 when unlimited.
-    pub cpu_limit: f64,
     pub mem_used: u64,
-    pub mem_limit: u64,
     pub net_rx: u64,
     pub net_tx: u64,
     pub disk_read: u64,
@@ -180,41 +175,4 @@ pub struct SourceHealth {
     pub rows_dropped_1h: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TelemetryRefusal {
-    pub code: TelemetryCode,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum TelemetryCode {
-    #[serde(rename = "E_SERVER_UNKNOWN")]
-    ServerUnknown,
-    #[serde(rename = "E_WRONG_SERVER")]
-    WrongServer,
-    #[serde(rename = "E_HISTORY_UNAVAILABLE")]
-    HistoryUnavailable,
-    #[serde(rename = "E_BAD_TABLE")]
-    BadTable,
-    #[serde(rename = "E_BAD_BATCH")]
-    BadBatch,
-    #[serde(rename = "E_TOO_LARGE")]
-    TooLarge,
-    #[serde(rename = "E_BAD_BODY")]
-    BadBody,
-}
-
-impl TelemetryCode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ServerUnknown => "E_SERVER_UNKNOWN",
-            Self::WrongServer => "E_WRONG_SERVER",
-            Self::HistoryUnavailable => "E_HISTORY_UNAVAILABLE",
-            Self::BadTable => "E_BAD_TABLE",
-            Self::BadBatch => "E_BAD_BATCH",
-            Self::TooLarge => "E_TOO_LARGE",
-            Self::BadBody => "E_BAD_BODY",
-        }
-    }
 }

@@ -6,8 +6,6 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import type { ServerSummary } from "@/lib/api/types";
 
-type Server = ServerSummary;
-
 type Issue = {
   key: string;
   badge: string;
@@ -18,7 +16,7 @@ type Issue = {
 };
 
 const upgradeOf = (
-  s: Server,
+  s: ServerSummary,
   release: string
 ): Pick<Issue, "meta" | "command"> => ({
   meta: "Servers don't update themselves. Run this on the server as root to move it to Meridian's release.",
@@ -28,7 +26,7 @@ const upgradeOf = (
   }
 });
 
-export const issuesOf = (s: Server, release: string | null): Issue[] => [
+export const issuesOf = (s: ServerSummary, release: string | null): Issue[] => [
   ...(s.stale
     ? [
         {
@@ -82,7 +80,7 @@ export const IssuesModal = ({
   release,
   onClose
 }: {
-  server: Server | undefined;
+  server: ServerSummary | undefined;
   release: string | null;
   onClose: () => void;
 }) => {

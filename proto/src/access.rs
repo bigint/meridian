@@ -27,7 +27,6 @@ pub struct AccessLine {
     pub resp_content_length: u64,
     pub user_agent: String,
     pub proto: String,
-    pub scheme: String,
     pub cf_ray: String,
     pub trace: String,
 }

@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::error::ApiError;
 use super::extract::{JsonBody, Path};
-use super::history::HistoryFailure;
+use super::history;
 use super::model::{IdParams, QueryRequest};
 use super::state::AppState;
 use crate::explore::{self, RunError};
@@ -49,16 +49,14 @@ async fn answer(
     body: QueryRequest,
 ) -> Result<Response, ApiError> {
     let ch = &state.clickhouse;
-    if let Err(down) = HistoryFailure::check(ch) {
-        return Ok(down.into_response());
-    }
+    history::check(ch)?;
     // A ClickHouse failure answers as history's do.
     match explore::run(ch, &state.store, project, &body).await {
         Ok(result) => Ok(Json(result).into_response()),
         Err(RunError::Query(err)) => {
             Ok((StatusCode::UNPROCESSABLE_ENTITY, Json(err)).into_response())
         }
-        Err(RunError::ClickHouse(err)) => Ok(HistoryFailure::of(ch, err).into_response()),
+        Err(RunError::ClickHouse(err)) => Err(history::failed(ch, err)),
         Err(err) => Err(ApiError::internal(err)),
     }
 }

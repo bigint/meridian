@@ -31,30 +31,29 @@ pub enum PlacementError {
 
 pub async fn place(store: &Store, service_id: Uuid) -> Result<Vec<Uuid>, PlacementError> {
     let mut conn = store.read().acquire().await?;
-    if let Some(targets) = settled(&mut conn, service_id).await? {
+    if let Settled::Yes(targets) = settled(&mut conn, service_id).await? {
         return Ok(targets);
     }
     drop(conn);
     let mut tx = store.write().await?;
     // Read again under the lock: another writer may have pinned it since.
-    if let Some(targets) = settled(&mut tx, service_id).await? {
-        return Ok(targets);
-    }
-    let mut fleet = Fleet::load(&mut tx).await?;
+    let (mut fleet, svc) = match settled(&mut tx, service_id).await? {
+        Settled::Yes(targets) => return Ok(targets),
+        Settled::No(fleet, svc) => (*fleet, svc),
+    };
     store.presence().overlay_all(&mut fleet.nodes);
-    let svc = placed(&mut tx, Some(&[service_id]))
-        .await?
-        .pop()
-        .ok_or(PlacementError::NoService)?;
     let node = pin(&mut tx, &fleet, &svc, store::now()).await?;
     tx.commit().await?;
     Ok(vec![node])
 }
 
-async fn settled(
-    conn: &mut PgConnection,
-    service_id: Uuid,
-) -> Result<Option<Vec<Uuid>>, PlacementError> {
+enum Settled {
+    Yes(Vec<Uuid>),
+    /// It needs a pin: here is what was read to choose one.
+    No(Box<Fleet>, Placed),
+}
+
+async fn settled(conn: &mut PgConnection, service_id: Uuid) -> Result<Settled, PlacementError> {
     let fleet = Fleet::load(&mut *conn).await?;
     let svc = placed(&mut *conn, Some(&[service_id]))
         .await?
@@ -63,7 +62,10 @@ async fn settled(
     if fleet.nodes.is_empty() {
         return Err(PlacementError::NoNode);
     }
-    Ok((!svc.needs_pin(&fleet)).then(|| svc.targets(&fleet)))
+    if svc.needs_pin(&fleet) {
+        return Ok(Settled::No(Box::new(fleet), svc));
+    }
+    Ok(Settled::Yes(svc.targets(&fleet)))
 }
 
 /// Pins again the services with no node left, or whose every node is dead.

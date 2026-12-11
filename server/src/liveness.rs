@@ -11,15 +11,15 @@ use tokio_util::sync::CancellationToken;
 
 use crate::api::AppState;
 use crate::desired::{Started, heard_since, node_heard};
-use crate::ingest::{stale_after, stale_at};
+use crate::ingest::{STALE_AFTER, stale_at};
 use crate::live::Hub;
 use crate::live::Topic;
 use crate::store::{self, Seen, Store};
 use crate::tasks::Tasks;
 use crate::world::Worlds;
 
-/// Postgres lags a live server by at most this plus its snapshot interval, and a restart: well under the
-/// 45 s that make one stale, so after a crash a live server never looks gone.
+/// Postgres lags a live server by at most this plus a snapshot interval, and a restart: well under
+/// [`STALE_AFTER`], so after a crash a live server never looks gone.
 const CHECKPOINT_EVERY: Duration = Duration::from_secs(10);
 const JUDGE_EVERY: Duration = Duration::from_secs(1);
 
@@ -37,9 +37,8 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
 
 /// Whether the agent and the node count as live, by the rules routes go by.
 pub fn judge(seen: Seen, now: OffsetDateTime, started: Started) -> (bool, bool) {
-    let window = stale_after(seen.interval);
-    let agent = seen.agent.is_some()
-        && !stale_at(heard_since(seen.agent, started, window), seen.interval, now);
+    let agent =
+        seen.agent.is_some() && !stale_at(heard_since(seen.agent, started, STALE_AFTER), now);
     (agent, node_heard(seen.node, now, started))
 }
 

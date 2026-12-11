@@ -9,7 +9,6 @@ use hyper_util::rt::TokioExecutor;
 use tokio::net::TcpStream;
 use tokio::time::Instant;
 
-use meridian_proto::duration::format_duration;
 use meridian_proto::runtime::report;
 
 /// So a backend that accepts and never answers can't stall the loop.
@@ -43,7 +42,7 @@ impl HealthClient {
         match probe {
             Probe::Connect(addr) => {
                 match tokio::time::timeout(limit, TcpStream::connect(addr)).await {
-                    Err(_) => Err(format!("no connection within {}", format_duration(limit))),
+                    Err(_) => Err(format!("no connection within {limit:?}")),
                     Ok(Err(err)) => Err(report(&err)),
                     Ok(Ok(_)) => Ok(()),
                 }
@@ -54,7 +53,7 @@ impl HealthClient {
                     .body(Empty::new())
                     .map_err(|err| report(&err))?;
                 match tokio::time::timeout(limit, self.0.request(request)).await {
-                    Err(_) => Err(format!("no answer within {}", format_duration(limit))),
+                    Err(_) => Err(format!("no answer within {limit:?}")),
                     Ok(Err(err)) => Err(report(&err)),
                     Ok(Ok(response)) => {
                         let status = response.status();
@@ -77,26 +76,21 @@ impl Default for HealthClient {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("unhealthy after {}: {last}", format_duration(*.timeout))]
+#[error("unhealthy after {timeout:?}: {last}")]
 pub struct HealthError {
     pub timeout: Duration,
     pub last: String,
 }
 
-/// Each attempt gets `min(interval * 5, remaining)`.
+/// Each attempt gets at most [`REQUEST_TIMEOUT`], and no more than is left.
 pub async fn wait_healthy(
     client: &HealthClient,
     probe: &Probe,
     interval: Duration,
     timeout: Duration,
 ) -> Result<(), HealthError> {
-    // A timeout too long to add to now never passes.
-    let deadline = Instant::now().checked_add(timeout);
-    let remaining = || {
-        deadline.map_or(Duration::MAX, |d| {
-            d.saturating_duration_since(Instant::now())
-        })
-    };
+    let deadline = Instant::now() + timeout;
+    let remaining = || deadline.saturating_duration_since(Instant::now());
 
     let mut last = String::from("no attempt made");
     loop {
@@ -104,10 +98,7 @@ pub async fn wait_healthy(
         if left.is_zero() {
             return Err(HealthError { timeout, last });
         }
-        match client
-            .attempt(probe, interval.saturating_mul(5).min(left))
-            .await
-        {
+        match client.attempt(probe, left).await {
             Ok(()) => return Ok(()),
             Err(why) => last = why,
         }

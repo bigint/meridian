@@ -188,16 +188,16 @@ impl Metric {
         )
     }
 
-    fn column(self) -> Option<&'static str> {
+    fn column(self) -> &'static str {
         match self {
-            Self::Cpu => Some("cpu_cores"),
-            Self::Memory => Some("mem_used"),
-            Self::NetworkRx => Some("net_rx"),
-            Self::NetworkTx => Some("net_tx"),
-            Self::DiskRead => Some("disk_read"),
-            Self::DiskWrite => Some("disk_write"),
-            Self::Load1 => Some("load1"),
-            _ => None,
+            Self::Cpu => "cpu_cores",
+            Self::Memory => "mem_used",
+            Self::NetworkRx => "net_rx",
+            Self::NetworkTx => "net_tx",
+            Self::DiskRead => "disk_read",
+            Self::DiskWrite => "disk_write",
+            Self::Load1 => "load1",
+            _ => unreachable!("{} has no column of its own", self.name()),
         }
     }
 

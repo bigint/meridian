@@ -9,7 +9,7 @@ use super::model::{DomainInput, IdParams, RemoveServiceDomainParams};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::form::FieldErrors;
 use crate::live::Topic;
-use crate::{service, store};
+use crate::store;
 
 const MAX_NAME: usize = 253;
 const MAX_LABEL: usize = 63;
@@ -67,26 +67,12 @@ async fn add_service_domain(
     {
         return Err(refused("is Meridian's own address"));
     }
-    let svc = service::get(state.store.read(), id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("service"))?;
-    let taken = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM service_domains WHERE name = $1)",
-    )
-    .bind(&name)
-    .fetch_one(state.store.read())
-    .await?;
-    if taken {
-        return Err(refused("is already a service's domain"));
-    }
-
     let now = store::now();
     let mut tx = state.store.write().await?;
-    // The checks above ran outside this transaction, so another add or a delete may have landed since.
     let inserted = sqlx::query(
         "INSERT INTO service_domains (service_id, name, created_at) VALUES ($1, $2, $3)",
     )
-    .bind(svc.id)
+    .bind(id)
     .bind(&name)
     .bind(now)
     .execute(&mut *tx)
@@ -114,24 +100,22 @@ async fn remove_service_domain(
     _: SignedIn,
     Path(RemoveServiceDomainParams { id, name }): Path<RemoveServiceDomainParams>,
 ) -> Result<StatusCode, ApiError> {
-    let not_found = || ApiError::not_found("domain");
     // A name that isn't a domain matches no row.
     let name = normal_domain(&name).unwrap_or_default();
     let mut tx = state.store.write().await?;
-    let svc = service::get(&mut *tx, id).await?.ok_or_else(not_found)?;
     let removed = sqlx::query("DELETE FROM service_domains WHERE service_id = $1 AND name = $2")
-        .bind(svc.id)
+        .bind(id)
         .bind(&name)
         .execute(&mut *tx)
         .await?
         .rows_affected();
     if removed == 0 {
-        return Err(not_found());
+        return Err(ApiError::not_found("domain"));
     }
     tx.commit().await?;
     state.changed(
         state
-            .service_topics(svc.id)
+            .service_topics(id)
             .into_iter()
             .chain([Topic::Settings]),
     );

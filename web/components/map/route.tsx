@@ -4,14 +4,8 @@ import { Flag } from "@/components/flag";
 import { countryOf } from "@/components/fleet";
 import { queries } from "@/lib/api/queries";
 import type { ServerSummary } from "@/lib/api/types";
-import {
-  cloudflareLocation,
-  cloudflareName,
-  rayLocation
-} from "@/lib/cloudflare-locations";
+import { cloudflareLocation, cloudflareName } from "@/lib/cloudflare-locations";
 import { countryName } from "@/lib/country";
-
-type Server = ServerSummary;
 
 // Same projection as /world.svg's land.
 const W = 1000;
@@ -37,13 +31,13 @@ type Stop = {
 };
 
 // As the proxy writes it: region code, else name.
-const hopOf = (server: Server): string =>
+const hopOf = (server: ServerSummary): string =>
   (server.region?.trim() || server.name.trim())
     .toLowerCase()
     .replace(/[^a-z0-9-]/g, "")
     .slice(0, 32);
 
-const nodeStop = (hop: string, server: Server | undefined): Stop => ({
+const nodeStop = (hop: string, server: ServerSummary | undefined): Stop => ({
   kind: "node",
   name: server?.name ?? hop,
   detail: server && hopOf(server) !== server.name ? hop : "",
@@ -67,36 +61,28 @@ const cloudflareStop = (code: string): Stop => {
 };
 
 // As the proxy writes them; the ray, Cloudflare's hex id, is last.
-const HOP = /^[a-z0-9-]{1,32}$/;
 const RAY = /^[0-9a-f]{16,64}$/i;
 
-// `cf-lhr::edge-blr-01::edge-sin-01::<ray>`; null for rows stored before traces.
+// `cf-lhr::edge-blr-01::edge-sin-01::<ray>`.
 const parseTrace = (
   trace: string
-): { cloudflare: string | null; nodes: string[] } | null => {
-  const parts = trace.split("::");
+): { cloudflare: string | null; nodes: string[] } => {
+  const parts = trace.split("::").filter(Boolean);
   if (RAY.test(parts.at(-1) ?? "")) parts.pop();
   const first = parts[0] ?? "";
   const cloudflare = first.startsWith("cf-") ? first.slice(3) : null;
   if (cloudflare !== null) parts.shift();
-  if (cloudflare === null && parts.length === 0) return null;
-  if (cloudflare !== null && !HOP.test(cloudflare)) return null;
-  if (!parts.every((part) => HOP.test(part))) return null;
   return { cloudflare, nodes: parts };
 };
 
-// Without a trace, fall back to the CF-Ray's location and the serving server.
+// With no hops, the serving server stands in.
 const stopsOf = (
   trace: string,
-  cfRay: string,
   servedBy: string,
-  servers: Server[]
+  servers: ServerSummary[]
 ): Stop[] => {
   const served = servers.find((s) => s.id === servedBy);
-  const parsed = parseTrace(trace);
-  const code = rayLocation(cfRay).toLowerCase();
-  const cloudflare = parsed ? parsed.cloudflare : code || null;
-  const nodes = parsed?.nodes ?? [];
+  const { cloudflare, nodes } = parseTrace(trace);
   const stops: Stop[] = cloudflare ? [cloudflareStop(cloudflare)] : [];
   if (nodes.length === 0) {
     if (served) stops.push(nodeStop(hopOf(served), served));
@@ -140,16 +126,14 @@ const viewOf = (placed: Placed[]) => {
 
 export const RouteMap = ({
   trace,
-  cfRay,
   servedBy
 }: {
   trace: string;
-  cfRay: string;
   servedBy: string;
 }) => {
   const servers = useQuery(queries.servers());
   const [box, px] = useWidth<HTMLDivElement>();
-  const stops = stopsOf(trace, cfRay, servedBy, servers.data?.servers ?? []);
+  const stops = stopsOf(trace, servedBy, servers.data?.servers ?? []);
   if (stops.length === 0) return null;
   const placed: Placed[] = stops.flatMap((stop) =>
     stop.lat !== null && stop.lng !== null

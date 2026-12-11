@@ -4,37 +4,15 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
-import {
-  field,
-  Invalid,
-  onSubmit,
-  problemsOf,
-  useAction
-} from "@/lib/api/action";
+import { field, onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { putRetention } from "@/lib/api/database";
 import type { ClickHouseHealth } from "@/lib/api/types";
 
-type ClickHouse = ClickHouseHealth;
-
-const days = (
-  form: FormData,
-  name: string,
-  errors: Record<string, string[]>
-) => {
-  const text = field(form, name).trim();
-  const n = Number(text);
-  if (text === "" || !Number.isInteger(n)) {
-    errors[name] = ["must be a whole number of days"];
-  }
-  return n;
-};
-
 const saveRetention = (form: FormData): Promise<void> => {
-  const errors: Record<string, string[]> = {};
-  const event_days = days(form, "event_days", errors);
-  const metrics_days = days(form, "metrics_days", errors);
-  if (Object.keys(errors).length > 0) throw new Invalid(errors);
-  return putRetention({ event_days, metrics_days });
+  return putRetention({
+    event_days: Number(field(form, "event_days")),
+    metrics_days: Number(field(form, "metrics_days"))
+  });
 };
 
 const DaysInput = ({
@@ -71,7 +49,7 @@ const RetentionForm = ({
   onClose,
   onBusy
 }: {
-  ch: ClickHouse;
+  ch: ClickHouseHealth;
   onClose: () => void;
   onBusy: (busy: boolean) => void;
 }) => {
@@ -146,7 +124,7 @@ export const RetentionDialog = ({
   open,
   onClose
 }: {
-  ch: ClickHouse;
+  ch: ClickHouseHealth;
   open: boolean;
   onClose: () => void;
 }) => {

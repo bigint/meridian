@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -12,8 +11,8 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use tokio_util::sync::CancellationToken;
 
-use super::docker::{DockerError, Engine, ImageRef, Limits, Restart, Spec, State, Summary};
 use super::proxy::NETWORK;
+use crate::docker::{DockerError, Engine, ImageRef, Limits, Restart, Spec, State, Summary};
 
 // Pinned by digest: it holds the tunnel's token.
 const IMAGE: &str = "cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254";
@@ -81,7 +80,7 @@ pub async fn apply(
     *unwanted = None;
     // The name is the alias the proxy trusts.
     if let Some(named) = engine.inspect(NAME).await?
-        && !made_by_meridian(&named.labels)
+        && !named.labels.contains_key(HASH_LABEL)
     {
         return Err(TunnelError::InTheWay);
     }
@@ -129,16 +128,7 @@ pub async fn apply(
 }
 
 pub async fn ours(engine: &Engine) -> Result<Vec<Summary>, DockerError> {
-    Ok(engine
-        .list_labelled(HASH_LABEL)
-        .await?
-        .into_iter()
-        .filter(|container| made_by_meridian(&container.labels))
-        .collect())
-}
-
-fn made_by_meridian(labels: &HashMap<String, String>) -> bool {
-    labels.get(HASH_LABEL).is_some_and(|hash| !hash.is_empty())
+    engine.list_labelled(HASH_LABEL).await
 }
 
 async fn create(
@@ -148,7 +138,6 @@ async fn create(
     shutdown: &CancellationToken,
 ) -> Result<String, DockerError> {
     engine.pull(IMAGE, None, shutdown).await?;
-    engine.ensure_network(NETWORK, None).await?;
     let name = format!("{NAME}-{}", want.get(..12).unwrap_or(want));
     let spec = Spec {
         image: ImageRef::parse(IMAGE).pinned(),

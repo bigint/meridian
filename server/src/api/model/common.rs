@@ -21,7 +21,6 @@ pub struct Created {
 #[serde(transparent)]
 pub struct StringMap(pub BTreeMap<String, String>);
 
-// The contract shares it as the `ID` parameter.
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub struct IdParams {
     pub id: Uuid,

@@ -2,7 +2,7 @@ use meridian_proto::node::Unit;
 use meridian_proto::runtime::report;
 
 use super::{DISCARD_TIMEOUT, DeployError, Deployer, Previous};
-use crate::node::docker::{State, Summary, short};
+use crate::docker::{State, Summary, short};
 use crate::node::proxy::STOP_TIMEOUT;
 
 impl Deployer<'_> {

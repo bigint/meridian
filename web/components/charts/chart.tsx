@@ -57,8 +57,9 @@ export const Chart = ({
   height?: number;
   bare?: boolean;
   range: Range;
-  from?: number | string;
-  to?: number | string;
+  // Unix seconds.
+  from?: number;
+  to?: number;
   // The series the title's value reads; the first if not given.
   head?: string;
   suffix?: string;

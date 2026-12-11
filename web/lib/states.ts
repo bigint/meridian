@@ -1,8 +1,7 @@
-import { type IconName, iconOf } from "@/components/icon";
+import type { IconName } from "@/components/icon";
 import { stateTone, type Tone } from "@/components/ui/tone";
-import type { DeploymentStatus } from "@/lib/api/types";
+import type { DeploymentStatus, DriftState } from "@/lib/api/types";
 import { LABELS } from "@/lib/drift";
-import { sentenceCase } from "@/lib/text";
 
 export type Look = { tone: Tone; icon: IconName; label: string };
 
@@ -19,18 +18,14 @@ const DEPLOYMENT: Record<DeploymentState, Look> = {
   removed: { tone: "mute", icon: "unknown", label: "Removed" }
 };
 
-const unknownLook = (state: string): Look => {
-  return { tone: "mute", icon: "unknown", label: sentenceCase(state) };
-};
-
 export const deploymentLook = (status: DeploymentState): Look => {
-  return DEPLOYMENT[status] ?? unknownLook(status);
+  return DEPLOYMENT[status];
 };
 
-const BUSY: ReadonlySet<string> = new Set(["queued", "building", "deploying"]);
-
-export const isBusy = (status: string | null | undefined): boolean => {
-  return status != null && BUSY.has(status);
+export const isBusy = (
+  status: DeploymentState | null | undefined
+): status is "queued" | "building" | "deploying" => {
+  return status === "queued" || status === "building" || status === "deploying";
 };
 
 export const isFailed = (
@@ -39,8 +34,6 @@ export const isFailed = (
   return status === "failed";
 };
 
-export const driftLook = (state: string): Look => {
-  const label = LABELS[state];
-  if (!label) return unknownLook(state);
-  return { tone: stateTone[state] ?? "mute", icon: iconOf(state), label };
+export const driftLook = (state: DriftState): Look => {
+  return { tone: stateTone[state], icon: state, label: LABELS[state] };
 };

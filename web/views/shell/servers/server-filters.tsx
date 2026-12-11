@@ -1,6 +1,5 @@
 import { useTypedFilter } from "@/components/board/filters";
 import { Button } from "@/components/ui/button";
-import { Filters } from "@/components/ui/field";
 
 export const ServerFilters = ({
   query,
@@ -26,7 +25,11 @@ export const ServerFilters = ({
   setParam: (key: string, value: string) => void;
 }) => {
   return (
-    <Filters align="center" onSubmit={(e) => e.preventDefault()}>
+    <form
+      onSubmit={(e) => e.preventDefault()}
+      data-dense=""
+      className="flex flex-wrap items-center gap-3"
+    >
       <SearchBox value={query} onChange={(v) => setParam("q", v)} />
       <Pick
         label="Region"
@@ -60,7 +63,7 @@ export const ServerFilters = ({
       >
         Only silent <span className="font-mono">{silent}</span>
       </Button>
-    </Filters>
+    </form>
   );
 };
 

@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react";
 import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
+import type { OlderState } from "@/lib/logs/tail";
 import type { Source } from "./filters";
 
 type Older = {
   more: boolean;
-  state: "idle" | "loading" | "failed";
+  state: OlderState;
   load: () => void;
 };
 

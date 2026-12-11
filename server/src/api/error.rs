@@ -41,14 +41,6 @@ pub enum ApiError {
 }
 
 impl ApiError {
-    pub fn not_signed_in() -> Self {
-        Self::NotSignedIn
-    }
-
-    pub fn forbidden() -> Self {
-        Self::Forbidden
-    }
-
     /// The one answer for a record that isn't there; [`ApiError::NotFound`] is for a path no route takes.
     pub fn not_found(kind: &str) -> Self {
         Self::message(StatusCode::NOT_FOUND, format!("No such {kind}."))

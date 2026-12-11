@@ -5,19 +5,11 @@ use uuid::Uuid;
 
 use super::row::{self, Deployment, New};
 use super::{DeployError, Kind, Status};
-use crate::service::{self, Service, Settings};
-
-/// A service's volume: where it's mounted and its id.
-#[derive(Clone, Debug)]
-pub struct Volume {
-    pub path: String,
-    pub id: Uuid,
-}
+use crate::service::{self, Service, Settings, Volume};
 
 fn with_volume(settings: &Settings, volume: Option<&Volume>) -> Settings {
     Settings {
-        volume_path: volume.map(|v| v.path.clone()),
-        volume_id: volume.map(|v| v.id),
+        volume: volume.cloned(),
         ..settings.clone()
     }
 }
@@ -47,17 +39,14 @@ pub async fn change_volume(
     .bind(svc.id)
     .execute(&mut *conn)
     .await?;
-    let patch = volume.map_or_else(
-        || serde_json::json!({}),
-        |v| serde_json::json!({ "volume_path": v.path, "volume_id": v.id }),
-    );
     let on_its_way = sqlx::query(
         "UPDATE deployments
-           SET settings = (settings - 'volume_path' - 'volume_id') || $1,
+           SET settings = CASE WHEN $1::jsonb IS NULL THEN settings - 'volume'
+             ELSE jsonb_set(settings, '{volume}', $1) END,
                nodes = COALESCE($3, nodes)
            WHERE service_id = $2 AND status IN ('queued', 'building')",
     )
-    .bind(Json(&patch))
+    .bind(volume.map(Json))
     .bind(svc.id)
     .bind(nodes.as_deref())
     .execute(&mut *conn)
@@ -84,7 +73,7 @@ pub async fn change_volume(
             commit_message: running.commit_message.as_deref(),
             image: running.image.as_deref(),
             settings: &with_volume(&running.settings, volume),
-            variables: running.variables.as_deref(),
+            variables: &running.variables,
             status: Status::Deploying,
             created_at: now,
         },

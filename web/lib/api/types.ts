@@ -46,9 +46,9 @@ export type Cloudflare = { token_set: boolean,
  */
 status: string | null, tone: Tone | null, problems: Array<string>, 
 /**
- * The fleet's one tunnel, whose connectors run on edges spread over regions, plus any older per-region tunnel until no record points at it.
+ * The fleet's one tunnel, whose connectors run on edges spread over regions; null until the first pass names it.
  */
-tunnels: Array<CloudflareTunnel>, 
+tunnel: CloudflareTunnel | null, 
 /**
  * By name, with their DNS records as Meridian last made them.
  */
@@ -68,7 +68,7 @@ export type CloudflareRemoved = { left: Array<string>, };
 
 export type CloudflareToken = { value: string, };
 
-export type CloudflareTunnel = { region: string, 
+export type CloudflareTunnel = { 
 /**
  * The name Meridian gave it at Cloudflare.
  */
@@ -89,8 +89,6 @@ error: string | null, checked_at: string | null, };
 export type Created = { id: string, };
 
 export type Database = { postgres: PostgresHealth, clickhouse: ClickHouseHealth, };
-
-export type DeleteHistoryInput = { confirm: string, };
 
 export type DeployMarker = { 
 /**
@@ -230,29 +228,25 @@ export type HeaviestBy = "cpu" | "memory";
 
 export type HeavyContainer = { 
 /**
+ * The placement's id.
+ */
+id: string, service_id: string | null, 
+/**
+ * The service name its labels give.
+ */
+service: string | null, 
+/**
+ * A service's container (app), or one of Meridian's own.
+ */
+kind: string, name: string, state: string | null, health: string | null, 
+/**
  * Cores busy, averaged over the range; null when it wasn't measured then.
  */
 cpu_cores: number | null, 
 /**
  * Bytes, averaged over the range; null when it wasn't measured then.
  */
-mem_used: number | null, container_id: string, 
-/**
- * From the meridian.deployment label; null when the container has none.
- */
-deployment_id: string | null, id: string, service_id: string | null, name: string, 
-/**
- * A service's container (app), or one of Meridian's own.
- */
-kind: string, 
-/**
- * The service name its labels give.
- */
-service: string | null, image: string | null, version: string | null, state: string | null, health: string | null, started_at: string | null, };
-
-export type HistoryError = { code: HistoryErrorCode, message: string, };
-
-export type HistoryErrorCode = "E_HISTORY_UNAVAILABLE" | "E_PARAM";
+mem_used: number | null, };
 
 export type HistoryLine = { 
 /**
@@ -310,7 +304,7 @@ previous: number | null, unit: HistoryUnit, };
 
 export type HistoryTop = { rows: Array<HistoryTopRow>, warnings: Array<HistoryWarning>, };
 
-export type HistoryTopParams = { range?: HistoryRange, by: TopBy, limit?: number | null, };
+export type HistoryTopParams = { range?: HistoryRange, by: TopBy, limit: number, };
 
 export type HistoryTopRow = { key: string, 
 /**
@@ -398,29 +392,9 @@ memory_used?: number, net_rx?: number, net_tx?: number, };
 
 export type LiveHost = { 
 /**
- * Cores busy
- */
-cpu_cores?: number, 
-/**
  * Cores the host has
  */
-cores?: number, 
-/**
- * Bytes
- */
-disk_total?: number, 
-/**
- * Bytes
- */
-disk_used?: number, load1?: number, 
-/**
- * Bytes
- */
-memory_total?: number, 
-/**
- * Bytes
- */
-memory_used?: number, };
+cores: number, };
 
 export type LiveLine = { 
 /**
@@ -506,20 +480,6 @@ servers: Array<NamedRef>, };
 
 export type NamedRef = { id: string, name: string, };
 
-export type PlacementInfo = { container_id: string, 
-/**
- * From the meridian.deployment label; null when the container has none.
- */
-deployment_id: string | null, id: string, service_id: string | null, name: string, 
-/**
- * A service's container (app), or one of Meridian's own.
- */
-kind: string, 
-/**
- * The service name its labels give.
- */
-service: string | null, image: string | null, version: string | null, state: string | null, health: string | null, started_at: string | null, };
-
 export type PlacementLogView = { stream: LogStream, grant: string, sources: Array<LogSource>, 
 /**
  * Keyed by the 12-character container id the proxy's request lines carry.
@@ -541,8 +501,6 @@ export type ProjectInput = { name: string, };
 export type ProjectLinks = { links: Array<ServiceLink>, };
 
 export type ProjectList = { projects: Array<Project>, };
-
-export type ProjectUpdate = { name?: string, };
 
 export type QueryBucket = { 
 /**
@@ -716,7 +674,7 @@ running: number,
 /**
  * Services Meridian didn't place there (stray board cells); 0 while it isn't reporting.
  */
-stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, interval_seconds: number | null, last_seen_at: string | null, reporting: boolean, stale: boolean, 
+stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, last_seen_at: string | null, reporting: boolean, stale: boolean, 
 /**
  * A node, not deleted: services' copies are placed on these, by region.
  */
@@ -752,7 +710,7 @@ running: number,
 /**
  * Services Meridian didn't place there (stray board cells); 0 while it isn't reporting.
  */
-stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, interval_seconds: number | null, last_seen_at: string | null, reporting: boolean, stale: boolean, 
+stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, last_seen_at: string | null, reporting: boolean, stale: boolean, 
 /**
  * A node, not deleted: services' copies are placed on these, by region.
  */
@@ -842,13 +800,9 @@ health_path?: string,
  */
 health_timeout: number, restart: ServiceRestart, auto_deploy: boolean, 
 /**
- * Absolute mount path of the service's volume; with one it runs on one node.
+ * With a volume it runs on one node.
  */
-volume_path?: string, 
-/**
- * The volume's own id, new on every attach; the Docker volume is named after it.
- */
-volume_id?: string, 
+volume?: ServiceVolume, 
 /**
  * Memory limit per container, in MiB; 0 for none.
  */
@@ -893,6 +847,16 @@ domain: string | null,
  * Its volume, if it has one; with one it runs on one node.
  */
 volume: VolumeSummary | null, };
+
+export type ServiceVolume = { 
+/**
+ * Absolute mount path.
+ */
+path: string, 
+/**
+ * New on every attach; the Docker volume is named after it.
+ */
+id: string, };
 
 export type SessionInfo = { user: User, version: string, };
 
@@ -960,4 +924,4 @@ export type WorldMap = { hub: MapHub | null, sites: Array<MapSite>, flows: Array
 /**
  * For the label filters.
  */
-label_values: { [key in string]: Array<string> }, filters: StringMap, };
+label_values: { [key in string]: Array<string> }, };

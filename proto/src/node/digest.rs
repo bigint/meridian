@@ -14,89 +14,21 @@ impl Unit {
 }
 
 impl Desired {
-    /// Sorted, tagged, NUL- and newline-separated entries, so no two inputs collide.
+    /// As the fingerprint, with the lists whose order means nothing sorted.
     pub fn compute_revision(&self) -> String {
-        let mut units: Vec<&Unit> = self.units.iter().collect();
-        units.sort_by(|a, b| a.key.cmp(&b.key));
-        let mut removes: Vec<&str> = self.remove.iter().map(String::as_str).collect();
-        removes.sort_unstable();
-
-        let mut input = Vec::with_capacity(256);
-        push_line(&mut input, &["server", &self.server.to_string()]);
-        if let Some(subnet) = &self.subnet {
-            push_line(&mut input, &["subnet", subnet]);
-        }
-        if let Some(tunnel) = &self.tunnel {
-            push_line(
-                &mut input,
-                &["tunnel", &sha256_hex(tunnel.token.as_bytes())],
-            );
-        }
-        // A BTreeMap holds its hosts sorted.
-        for (host, addrs) in &self.routes {
-            push_line(&mut input, &["route", host, &addrs.join(",")]);
-        }
-        for peer in &self.proxy_peers {
-            push_line(&mut input, &["proxy_peer", &peer.to_string()]);
-        }
-        if let Some(region) = &self.region {
-            push_line(&mut input, &["region", region]);
-        }
-        for (project, names) in &self.internal {
-            let project = project.to_string();
-            for (name, addrs) in names {
-                let addrs: Vec<String> = addrs.iter().map(ToString::to_string).collect();
-                push_line(&mut input, &["internal", &project, name, &addrs.join(",")]);
-            }
-        }
-        for server in &self.servers {
-            push_line(&mut input, &["private_address", &server.to_string()]);
-        }
-        for subnet in &self.subnets {
-            push_line(&mut input, &["node_subnet", subnet]);
-        }
-        for unit in units {
-            push_line(&mut input, &["unit", &unit.key, &unit.fingerprint]);
-            if let Some(from) = unit.volume_from {
-                push_line(&mut input, &["volume_from", &unit.key, &from.to_string()]);
-            }
-        }
-        for key in removes {
-            push_line(&mut input, &["remove", key]);
-        }
-        let mut drops = self.drop_volumes.clone();
-        drops.sort_unstable();
-        for volume in drops {
-            push_line(&mut input, &["drop_volume", &volume.to_string()]);
-        }
-        let mut exports: Vec<&super::Export> = self.exports.iter().collect();
-        exports.sort_by_key(|export| export.service);
-        for export in exports {
-            push_line(
-                &mut input,
-                &[
-                    "export",
-                    &export.service.to_string(),
-                    &export.deployment.to_string(),
-                    if export.upload { "upload" } else { "" },
-                ],
-            );
-        }
-        sha256_hex(&input)
+        let mut desired = Self {
+            revision: String::new(),
+            ..self.clone()
+        };
+        desired.units.sort_by(|a, b| a.key.cmp(&b.key));
+        desired.remove.sort_unstable();
+        desired.drop_volumes.sort_unstable();
+        desired.exports.sort_by_key(|export| export.service);
+        sha256_hex(&encode(&desired))
     }
 }
 
 /// Map keys sorted; it only holds strings, ints, and lists or maps of them, which always encode.
 fn encode<T: serde::Serialize>(value: &T) -> Vec<u8> {
     serde_json::to_vec(value).unwrap_or_default()
-}
-
-fn push_line(input: &mut Vec<u8>, fields: &[&str]) {
-    for (i, field) in fields.iter().enumerate() {
-        if i > 0 {
-            input.push(0);
-        }
-        input.extend_from_slice(field.as_bytes());
-    }
-    input.push(b'\n');
 }

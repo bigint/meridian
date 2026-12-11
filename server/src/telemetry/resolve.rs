@@ -20,15 +20,13 @@ struct Entry<V> {
 #[derive(Debug, Default)]
 pub struct Resolver {
     services: Mutex<HashMap<Uuid, Entry<Uuid>>>,
-    deployments: Mutex<HashMap<Uuid, Entry<(Uuid, Uuid)>>>,
+    deployments: Mutex<HashMap<Uuid, Entry<Uuid>>>,
     runs: Mutex<HashMap<(Uuid, Uuid), Entry<bool>>>,
 }
 
 impl Resolver {
+    /// Nil when there's no such service.
     pub async fn project(&self, store: &Store, service: Uuid) -> Result<Uuid, sqlx::Error> {
-        if service.is_nil() {
-            return Ok(Uuid::nil());
-        }
         if let Some(project) = get(&self.services, &service) {
             return Ok(project);
         }
@@ -42,24 +40,19 @@ impl Resolver {
         Ok(project)
     }
 
-    pub async fn deployment(&self, store: &Store, id: Uuid) -> Result<(Uuid, Uuid), sqlx::Error> {
-        if id.is_nil() {
-            return Ok((Uuid::nil(), Uuid::nil()));
-        }
-        if let Some(found) = get(&self.deployments, &id) {
-            return Ok(found);
+    /// The deployment's service; nil when there's no such deployment.
+    pub async fn deployment(&self, store: &Store, id: Uuid) -> Result<Uuid, sqlx::Error> {
+        if let Some(service) = get(&self.deployments, &id) {
+            return Ok(service);
         }
         let service =
             sqlx::query_scalar::<_, Uuid>("SELECT service_id FROM deployments WHERE id = $1")
                 .bind(id)
                 .fetch_optional(store.read())
-                .await?;
-        let found = match service {
-            Some(service) => (self.project(store, service).await?, service),
-            None => (Uuid::nil(), Uuid::nil()),
-        };
-        put(&self.deployments, id, found);
-        Ok(found)
+                .await?
+                .unwrap_or_default();
+        put(&self.deployments, id, service);
+        Ok(service)
     }
 
     pub async fn runs_on(

@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-/// Host files first: inside the container, `/etc/machine-id` is the container's own.
-const MACHINE_ID_PATHS: [&str; 2] = ["/host/etc/machine-id", "/etc/machine-id"];
+const MACHINE_ID_PATH: &str = "/host/etc/machine-id";
 const HOSTNAME_PATHS: [&str; 2] = ["/host/etc/hostname", KERNEL_HOSTNAME];
 const KERNEL_HOSTNAME: &str = "/proc/sys/kernel/hostname";
 
@@ -24,7 +23,7 @@ pub enum ConfigError {
 impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
         let labels = parse_labels(&std::env::var("MERIDIAN_LABELS").unwrap_or_default())?;
-        let machine_id = first_file(&MACHINE_ID_PATHS);
+        let machine_id = first_file(&[MACHINE_ID_PATH]);
         if machine_id.is_empty() {
             return Err(ConfigError::NoMachineId);
         }

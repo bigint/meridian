@@ -6,19 +6,15 @@ use std::path::{Path, PathBuf};
 
 use meridian_proto::agent::line::HostStats;
 use meridian_proto::agent::snapshot::HostMemory;
-use tokio::io::AsyncReadExt as _;
 
-use crate::agent::docker::round_to;
+use crate::docker::round_to;
 use proc::{CpuTimes, Malformed};
 
 const HOST_PROC: &str = "/host/proc";
-/// Bind-mounted from the host, so on an ordinary machine it sits on the root filesystem.
+/// Bind-mounted from the host, so it sits on the root filesystem.
 const HOST_DISK_PATH: &str = "/host/etc/hostname";
-/// For Docker-in-Docker: the agent's overlay root reports the filesystem under Docker's data root.
-const ROOT_DISK_PATH: &str = "/";
 /// `/host/proc/net` is the agent's own namespace, so read init's; no fallback, as the bridge's would be silently wrong.
 const NET_DEV: &str = "1/net/dev";
-const MAX_PROC_FILE: u64 = 1 << 20;
 
 #[derive(Debug, thiserror::Error)]
 pub enum HostError {
@@ -28,8 +24,6 @@ pub enum HostError {
         #[source]
         source: io::Error,
     },
-    #[error("{} is larger than {MAX_PROC_FILE} bytes", path.display())]
-    TooLarge { path: PathBuf },
     #[error(transparent)]
     Malformed(#[from] Malformed),
 }
@@ -37,16 +31,12 @@ pub enum HostError {
 /// CPU is a rate, so it keeps the previous reading; each user has its own.
 #[derive(Debug)]
 pub struct HostMetrics {
-    proc: PathBuf,
     prev: Option<CpuTimes>,
 }
 
 impl HostMetrics {
     pub fn new() -> Self {
-        Self {
-            proc: PathBuf::from(HOST_PROC),
-            prev: None,
-        }
+        Self { prev: None }
     }
 
     pub async fn reset(&mut self) {
@@ -93,14 +83,12 @@ impl HostMetrics {
     }
 
     async fn read(&self, name: &str) -> Result<String, HostError> {
-        read_limited(&self.proc.join(name)).await
+        read(name).await
     }
 }
 
 pub async fn memory() -> Option<HostMemory> {
-    let meminfo = read_limited(&Path::new(HOST_PROC).join("meminfo"))
-        .await
-        .ok()?;
+    let meminfo = read("meminfo").await.ok()?;
     let (memory_used, memory_total) = proc::parse_meminfo(&meminfo).ok()?;
     Some(HostMemory {
         memory_used,
@@ -109,31 +97,15 @@ pub async fn memory() -> Option<HostMemory> {
 }
 
 async fn disk_usage() -> Option<disk::Usage> {
-    tokio::task::spawn_blocking(|| {
-        [HOST_DISK_PATH, ROOT_DISK_PATH]
-            .iter()
-            .find_map(|path| disk::usage(Path::new(path)).ok())
-    })
-    .await
-    .ok()
-    .flatten()
+    tokio::task::spawn_blocking(|| disk::usage(Path::new(HOST_DISK_PATH)).ok())
+        .await
+        .ok()
+        .flatten()
 }
 
-async fn read_limited(path: &Path) -> Result<String, HostError> {
-    let read = |source| HostError::Read {
-        path: path.to_owned(),
-        source,
-    };
-    let file = tokio::fs::File::open(path).await.map_err(read)?;
-    let mut text = String::new();
-    file.take(MAX_PROC_FILE + 1)
-        .read_to_string(&mut text)
+async fn read(name: &str) -> Result<String, HostError> {
+    let path = Path::new(HOST_PROC).join(name);
+    tokio::fs::read_to_string(&path)
         .await
-        .map_err(read)?;
-    if text.len() as u64 > MAX_PROC_FILE {
-        return Err(HostError::TooLarge {
-            path: path.to_owned(),
-        });
-    }
-    Ok(text)
+        .map_err(|source| HostError::Read { path, source })
 }

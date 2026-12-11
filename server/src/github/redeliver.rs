@@ -11,7 +11,6 @@ pub const REDELIVER_EVERY: Duration = Duration::from_hours(1);
 // GitHub keeps deliveries three days.
 const LOOK_BACK: time::Duration = time::Duration::days(3);
 const MAX_ATTEMPTS: usize = 3;
-const MAX_REDELIVERIES: usize = 50;
 const EVENTS: [&str; 3] = ["push", "installation", "installation_repositories"];
 
 pub async fn redeliver_missed(state: &AppState) -> Result<usize, GitError> {
@@ -35,7 +34,7 @@ pub async fn redeliver_missed(state: &AppState) -> Result<usize, GitError> {
     // Oldest first, so pushes to one branch arrive in order.
     missed.sort_by_key(|d| d.delivered_at);
     let mut sent = 0;
-    for delivery in missed.into_iter().take(MAX_REDELIVERIES) {
+    for delivery in missed {
         match state.git.redeliver(delivery.id).await {
             Ok(()) => sent += 1,
             Err(err) => {

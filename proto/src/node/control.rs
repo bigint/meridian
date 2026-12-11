@@ -13,7 +13,6 @@ use super::{Desired, Export, Tunnel, Unit};
 use crate::agent::line::{AgentFrame, LogsFrame, StatsFrame};
 
 pub const CONTROL_PATH: &str = "/agent/control";
-pub const CONTROL_PROTOCOL: &str = "meridian.control";
 pub const MAX_CONTROL_BYTES: usize = 8 << 20;
 
 /// Meridian pings this often; each side gives up on the other after [`SILENT_FOR`], soon enough

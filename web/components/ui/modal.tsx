@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { IconButton } from "@/components/ui/icon-button";
-import { cx } from "@/lib/cx";
 import { play, settle } from "@/lib/motion";
 
 export const Modal = ({
@@ -9,7 +7,6 @@ export const Modal = ({
   title,
   description,
   busy = false,
-  side = false,
   children
 }: {
   open: boolean;
@@ -17,10 +14,8 @@ export const Modal = ({
   title: React.ReactNode;
   description?: React.ReactNode;
   busy?: boolean;
-  side?: boolean;
   children: React.ReactNode;
 }) => {
-  const pose = side ? "sheet" : "dialog";
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const latest = useRef(onClose);
@@ -36,17 +31,17 @@ export const Modal = ({
     const el = dialog.current;
     if (!el?.open || el.dataset.closing !== undefined) return;
     el.dataset.closing = "";
-    await play(el, pose, false);
+    await play(el, "dialog", false);
     // Opened again on its way out: it stays.
     if (el.dataset.closing !== undefined) el.close();
-  }, [pose]);
+  }, []);
 
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
     if (open && el.dataset.closing !== undefined) {
       delete el.dataset.closing;
-      play(el, pose, true);
+      play(el, "dialog", true);
     } else if (open && !el.open) {
       opener.current =
         document.activeElement instanceof HTMLElement
@@ -54,11 +49,11 @@ export const Modal = ({
           : null;
       el.showModal();
       el.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-      play(el, pose, true);
+      play(el, "dialog", true);
     } else if (!open && el.open) {
       dismiss();
     }
-  }, [open, dismiss, pose]);
+  }, [open, dismiss]);
 
   useEffect(() => {
     const el = dialog.current;
@@ -112,31 +107,14 @@ export const Modal = ({
       ref={dialog}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
-      className={cx(
-        "bg-canvas p-0 text-ink shadow-lg backdrop:bg-backdrop",
-        side
-          ? "ms-auto me-0 my-0 h-dvh max-h-dvh w-full max-w-lg overflow-y-auto border-0 border-s border-line"
-          : "m-auto w-[calc(100%-2rem)] max-w-md rounded-card border border-line"
-      )}
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-card border border-line bg-canvas p-0 text-ink shadow-lg backdrop:bg-backdrop"
     >
       {present && (
-        <div className={cx("flex flex-col gap-4", side ? "p-6" : "p-5")}>
+        <div className="flex flex-col gap-4 p-5">
           <div className="flex flex-col gap-1">
-            <div className="flex items-start justify-between gap-2">
-              <h2 id={titleId} className="text-base font-medium">
-                {title}
-              </h2>
-              {side && (
-                <IconButton
-                  icon="close"
-                  label="Close"
-                  className="-me-2 -mt-1.5"
-                  onClick={() => {
-                    if (!busy) dismiss();
-                  }}
-                />
-              )}
-            </div>
+            <h2 id={titleId} className="text-base font-medium">
+              {title}
+            </h2>
             {description && (
               <p id={descriptionId} className="text-xs text-ink-muted">
                 {description}

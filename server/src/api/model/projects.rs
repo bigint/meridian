@@ -39,14 +39,6 @@ pub struct ProjectInput {
     pub name: String,
 }
 
-// Each part left out stays as it is.
-#[derive(Debug, Clone, Deserialize, TS)]
-pub struct ProjectUpdate {
-    #[serde(default)]
-    #[ts(optional)]
-    pub name: Option<String>,
-}
-
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct ProjectDetail {
     pub id: Uuid,

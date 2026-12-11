@@ -31,8 +31,9 @@
 #                     remembered
 #   --join URL        Meridian's address (not with --role control)
 #   --labels K=V[,K=V…]
-#                     this server's labels, such as region=eu or
-#                     lat=52.37,lng=4.9; remembered, and '' clears them
+#                     this server's labels, such as
+#                     lat=52.37,lng=4.9,provider=hetzner; remembered, and
+#                     '' clears them
 #   --version V       the release to run, default DEFAULT_VERSION below;
 #                     remembered, so a later run without it stays on V
 #
@@ -92,8 +93,7 @@ BUILDKIT_IMAGE=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840e
 REGISTRY_IMAGE=registry:3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469
 POSTGRES_IMAGE=postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
-# Where Meridian's images come from: a release's own copy names its
-# repository's GHCR.
+# Where Meridian's images come from.
 IMAGES=ghcr.io/bigint
 # The release this script installs without --version. A release's own copy,
 # attached to its GitHub release, names its tag; main's takes the latest
@@ -112,8 +112,6 @@ BUILDER_DIGEST=
 UNPRIVILEGED=65532
 # meridian_proto::node::REGISTRY_PORT.
 REGISTRY_PORT=5000
-# As meridian-node makes it: fits inside Tailscale's and NetBird's 1280.
-NETWORK_MTU=1280
 # Meridian knows the server by its SHA-256.
 SERVER_KEY=$ETC_DIR/server.key
 # Docker pulls from the builders' registries over plain HTTP, at their
@@ -196,14 +194,7 @@ docker_failed() {
 }
 
 install_docker() {
-  if command -v snap >/dev/null && snap list docker >/dev/null 2>&1; then
-    die "Docker from snap isn't supported: snap remove docker, then run this again"
-  fi
-  if command -v docker >/dev/null; then
-    if docker --version 2>/dev/null | grep -qi podman; then
-      die "docker here is Podman, which isn't supported: install Docker Engine"
-    fi
-  else
+  if ! command -v docker >/dev/null; then
     # shellcheck disable=SC1091
     . /etc/os-release
     step "Installing Docker"
@@ -311,15 +302,8 @@ ipv4_number() {
 # interface, the one that holds it.
 private_network() {
   [ -n "$private_address" ] || private_address="$(setting MERIDIAN_PRIVATE_ADDRESS)"
-  if [ -z "$private_address" ]; then
-    forget MERIDIAN_PRIVATE_INTERFACE
-    return 0
-  fi
+  [ -n "$private_address" ] || return 0
   ipv4 "$private_address" || die "--private-address must be an IPv4 address, not $private_address"
-  case "$private_address" in
-    10.*) die "--private-address can't be in 10.0.0.0/8, which containers use: give its Tailscale or NetBird address" ;;
-    127.* | 0.0.0.0 | 169.254.*) die "$private_address can't be this server's private address: give its address on the private network its servers share" ;;
-  esac
   interface="$(ip -o -4 address show | awk -v a="$private_address" '{ split($4, p, "/") } p[1] == a { n = $2; sub(/@.*/, "", n); print n; exit }')"
   [ -n "$interface" ] ||
     die "no interface on this server holds $private_address: put this server on your private network first, then run this again"
@@ -327,7 +311,6 @@ private_network() {
     *[!A-Za-z0-9._-]*) die "$interface, which holds $private_address, isn't a name Meridian takes: give an address on another interface" ;;
   esac
   save MERIDIAN_PRIVATE_ADDRESS "$private_address"
-  save MERIDIAN_PRIVATE_INTERFACE "$interface"
 }
 
 # server_labels: saves --labels, or forgets them when given as ''; sets
@@ -341,12 +324,6 @@ server_labels() {
     forget MERIDIAN_LABELS
     return 0
   fi
-  case "$labels" in
-    *[!A-Za-z0-9_.,=:-]*) die "--labels takes key=value pairs of letters, digits and . _ : -, separated by commas, not $labels" ;;
-  esac
-  for sl_pair in $(printf '%s' "$labels" | tr ',' ' '); do
-    case "$sl_pair" in ?*=*) ;; *) die "--labels: $sl_pair is not key=value" ;; esac
-  done
   save MERIDIAN_LABELS "$labels"
 }
 
@@ -367,11 +344,6 @@ server_identity() {
 subnet_room() {
   sr_subnet="$(setting MERIDIAN_SUBNET)"
   [ -n "$sr_subnet" ] || return 0
-  case "$sr_subnet" in
-    *[!0-9./]* | */*/*) die "Meridian gave this node a subnet that isn't one: $sr_subnet" ;;
-    *.*.*.*/?*) ;;
-    *) die "Meridian gave this node a subnet that isn't one: $sr_subnet" ;;
-  esac
   sr_start=$(ipv4_number "${sr_subnet%/*}")
   sr_end=$((sr_start + (1 << (32 - ${sr_subnet#*/})) - 1))
   sr_routes="$(ip -4 -o route show table main | awk '
@@ -498,8 +470,6 @@ unit() {
     printf 'Restart=always\nRestartSec=5\nRestartPreventExitStatus=78\n\n[Install]\nWantedBy=multi-user.target docker.service\n'
   )"
   if [ "$(cat "$file" 2>/dev/null || true)" != "$text" ]; then
-    # Stopped as it was defined, so a container it named before stops too.
-    [ ! -f "$file" ] || systemctl stop "$service" 2>/dev/null || true
     printf '%s\n' "$text" >"$file"
     chmod 0644 "$file"
     systemctl daemon-reload
@@ -525,15 +495,6 @@ image() {
   else
     printf '%s/%s:%s\n' "$IMAGES" "$1" "$version"
   fi
-}
-
-# proxy_volumes: makes the proxy's volumes, for its routes and its control
-# socket, and hands them to the user it runs as.
-proxy_volumes() {
-  for volume in meridian_proxy_state meridian_proxy_run; do
-    docker volume create "$volume" >/dev/null
-    chown "$UNPRIVILEGED:$UNPRIVILEGED" "$(docker volume inspect -f '{{.Mountpoint}}' "$volume")"
-  done
 }
 
 # --- 3. control -------------------------------------------------------------
@@ -719,8 +680,6 @@ enter_network() {
       return 0
       ;;
   esac
-  [ -n "$(printf '%s' "$answer" | jq -r '.server // empty' 2>/dev/null)" ] ||
-    die "Meridian at $(setting MERIDIAN_URL) answered, but not as Meridian does: run this again"
   fresh="$(printf '%s' "$answer" | jq -r '.subnet // ""')"
   if [ -n "$fresh" ]; then save MERIDIAN_SUBNET "$fresh"; else forget MERIDIAN_SUBNET; fi
 }
@@ -784,8 +743,8 @@ replace_network() {
   docker network inspect meridian >/dev/null 2>&1 || return 0
   have="$(docker network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' meridian | grep -m1 '^[0-9]*\.[0-9]*\.[0-9]*\.[0-9]*/[0-9]*$' || true)"
   [ "$have" != "$subnet" ] || return 0
-  # With no subnet, meridian-node makes it on Docker's own pool: only a
-  # server joined again without the node role gives that one up.
+  # With no subnet, meridian-node makes no network and leaves this one be:
+  # only a server joined again without the node role gives it up.
   [ -n "$subnet" ] || [ "$rejoin" = yes ] || return 0
   say "The units' network is on ${have:-no subnet}, and this server's subnet is ${subnet:-none} now: replacing it."
   systemctl stop meridian-node.service 2>/dev/null || true
@@ -839,13 +798,6 @@ run_on_every_server() {
   trust_registries
   subnet="$(setting MERIDIAN_SUBNET)"
   replace_network
-  if [ -n "$subnet" ] && ! docker network inspect meridian >/dev/null 2>&1; then
-    # Named and sized as meridian-node makes it.
-    docker network create --subnet "$subnet" -o com.docker.network.bridge.name=meridian \
-      -o com.docker.network.driver.mtu="$NETWORK_MTU" meridian >/dev/null
-  fi
-  # A node's proxy, which meridian-node makes, mounts them too.
-  proxy_volumes
   # meridian-node also observes the server: it reads the host through /host.
   # It shares the host's PID namespace because, in an LXC, lxcfs serves
   # /proc/meminfo for the cgroup of the reader's PID-namespace init: in a

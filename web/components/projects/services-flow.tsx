@@ -291,9 +291,9 @@ const Node = ({
           <Icon name={serviceIcon(service)} className="text-ink-muted" />
           <span className="truncate font-semibold">{service.name}</span>
           <span className="relative ms-auto flex items-center gap-1.5 text-xs">
-            {busy && (
+            {isBusy(service.status) && (
               <span className="text-info">
-                {deploymentLook(service.status ?? "queued").label}
+                {deploymentLook(service.status).label}
               </span>
             )}
             <StateMark service={service} />

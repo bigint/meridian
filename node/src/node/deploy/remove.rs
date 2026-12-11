@@ -3,7 +3,7 @@
 use meridian_proto::container::APP_LABEL;
 
 use super::{DeployError, remove_images};
-use crate::node::docker::Engine;
+use crate::docker::Engine;
 use crate::node::proxy::{Proxy, STOP_TIMEOUT};
 
 // An app with no containers asks nothing of the proxy, which a server that never ran a unit doesn't have.

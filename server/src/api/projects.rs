@@ -14,7 +14,7 @@ use meridian_proto::node;
 
 use super::model::{
     Created, IdParams, LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList,
-    ProjectUpdate, ServiceLink, ServiceSummary, VolumeSummary,
+    ServiceLink, ServiceSummary, VolumeSummary,
 };
 use super::services::{MSG_BAD_NAME, is_unique};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
@@ -157,8 +157,8 @@ async fn get_project(
         services.push(ServiceSummary {
             id,
             name,
-            volume: settings.0.volume_path.clone().map(|path| VolumeSummary {
-                path,
+            volume: settings.0.volume.clone().map(|v| VolumeSummary {
+                path: v.path,
                 used_bytes: measured.get(&id).map(|(bytes, _)| *bytes),
             }),
             source: settings.0.source,
@@ -242,46 +242,28 @@ async fn update_project(
     State(state): State<AppState>,
     _: SignedIn,
     Path(IdParams { id }): Path<IdParams>,
-    JsonBody(input): JsonBody<ProjectUpdate>,
+    JsonBody(input): JsonBody<ProjectInput>,
 ) -> Result<StatusCode, ApiError> {
-    let name = input.name.as_deref().map(str::trim);
-    if name.is_some_and(|name| !valid_name(name)) {
+    let name = input.name.trim();
+    if !valid_name(name) {
         return Err(FieldErrors::one("name", MSG_BAD_NAME).into());
     }
-    let now = store::now();
     let mut tx = state.store.write().await?;
-    let was = sqlx::query_scalar::<_, String>("SELECT name FROM projects WHERE id = $1 FOR UPDATE")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| ApiError::not_found("project"))?;
-    let Some(name) = name.filter(|name| *name != was) else {
-        return Ok(StatusCode::NO_CONTENT);
-    };
-    rename(&mut tx, id, name, now).await?;
-    tx.commit().await?;
-    state.changed([Topic::Project(id), Topic::Projects]);
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn rename(
-    tx: &mut store::Tx,
-    id: Uuid,
-    name: &str,
-    now: OffsetDateTime,
-) -> Result<(), ApiError> {
     let updated = sqlx::query("UPDATE projects SET name = $1, updated_at = $2 WHERE id = $3")
         .bind(name)
-        .bind(now)
+        .bind(store::now())
         .bind(id)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await;
     match updated {
+        Ok(done) if done.rows_affected() == 0 => return Err(ApiError::not_found("project")),
         Ok(_) => {}
         Err(err) if is_unique(&err) => return Err(FieldErrors::one("name", "is taken").into()),
         Err(err) => return Err(err.into()),
     }
-    Ok(())
+    tx.commit().await?;
+    state.changed([Topic::Project(id), Topic::Projects]);
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Delete a project and its services; their units are removed from the nodes

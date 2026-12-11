@@ -4,7 +4,7 @@ use std::time::Duration;
 use meridian_proto::runtime::report;
 
 use super::{DeployError, Deployer, HEALTH_INTERVAL, SETTLE, Target};
-use crate::node::docker::{Health, State};
+use crate::docker::{Health, State};
 use crate::node::proxy::NETWORK;
 
 impl Deployer<'_> {

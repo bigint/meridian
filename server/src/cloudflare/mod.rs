@@ -25,8 +25,6 @@ pub const ORIGIN: &str = "http://meridian-proxy:8080";
 pub const EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 /// Cloudflare runs at most this many connectors of one tunnel.
 pub const MAX_CONNECTORS: usize = 25;
-/// The key of the fleet's one tunnel in `tunnels.region`.
-pub const WORLD_TUNNEL: &str = "world";
 
 /// The edges that run the tunnel's connector: every region's first edge, then every region's second,
 /// and so on, by id inside a region, up to the limit. Edges with no region come last.
@@ -118,8 +116,6 @@ pub struct Zone {
     #[serde(default, deserialize_with = "or_default")]
     pub name: String,
     #[serde(default, deserialize_with = "or_default")]
-    pub status: String,
-    #[serde(default, deserialize_with = "or_default")]
     pub account: ZoneAccount,
 }
 
@@ -163,17 +159,13 @@ pub async fn has_token(db: impl PgExecutor<'_>) -> Result<bool, CloudflareError>
     Ok(secrets::exists(db, Secret::CloudflareApiToken).await?)
 }
 
-/// Each tunnel's token, still sealed, for the tunnels Cloudflare has made.
-pub async fn sealed_tunnel_tokens(
-    db: impl PgExecutor<'_>,
-) -> Result<BTreeMap<String, Vec<u8>>, sqlx::Error> {
-    Ok(sqlx::query_as::<_, (String, Vec<u8>)>(
-        "SELECT region, token FROM tunnels WHERE tunnel_id IS NOT NULL AND token IS NOT NULL",
+/// The tunnel's token, still sealed, once Cloudflare has made it.
+pub async fn sealed_tunnel_token(db: impl PgExecutor<'_>) -> Result<Option<Vec<u8>>, sqlx::Error> {
+    sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT token FROM tunnel WHERE tunnel_id IS NOT NULL AND token IS NOT NULL",
     )
-    .fetch_all(db)
-    .await?
-    .into_iter()
-    .collect())
+    .fetch_optional(db)
+    .await
 }
 
 pub fn open_tunnel_token(vault: &Vault, sealed: &[u8]) -> Result<String, CloudflareError> {

@@ -15,7 +15,6 @@ use tokio_util::sync::CancellationToken;
 
 use super::frames::{Sourced, parse_logs, parse_stats, to_agent, to_page};
 use super::registry::{ConnId, Outbox};
-use super::traffic::FLEET;
 use super::{Hub, refuse, tail_message, watch_message};
 use crate::agents::{self, AgentToken};
 
@@ -29,7 +28,7 @@ pub(crate) struct Refuser(Outbox);
 
 impl Refuser {
     pub(crate) fn refuse(&self) {
-        refuse(self.0.clone());
+        refuse(&self.0);
     }
 }
 
@@ -40,14 +39,20 @@ pub(crate) struct AgentLine {
     id: ConnId,
     token: AgentToken,
     outbox: Outbox,
-    server: Option<Uuid>,
+    server: Uuid,
+    /// The hello was taken.
+    ready: bool,
     last_stats: Option<Instant>,
     /// Cached so log frames don't each ask Postgres.
     known: HashMap<String, (Instant, Option<(Uuid, ContainerKind)>)>,
 }
 
 impl AgentLine {
-    pub(crate) fn open(hub: Hub, token: AgentToken) -> (Self, mpsc::Receiver<Utf8Bytes>) {
+    pub(crate) fn open(
+        hub: Hub,
+        token: AgentToken,
+        server: Uuid,
+    ) -> (Self, mpsc::Receiver<Utf8Bytes>) {
         let (outbox, outgoing) = Outbox::new(hub.shutdown());
         let id = hub.next_id();
         hub.registry().tokens.add(token.id, id, &outbox);
@@ -56,7 +61,8 @@ impl AgentLine {
             id,
             token,
             outbox,
-            server: None,
+            server,
+            ready: false,
             last_stats: None,
             known: HashMap::new(),
         };
@@ -75,16 +81,17 @@ impl AgentLine {
     /// Leases sent while the agent was away were lost, so the running ones go out again. Once
     /// taken, a hello again changes nothing.
     pub(crate) async fn hello(&mut self, machine_id: &str) {
-        if self.server.is_some() {
+        if self.ready {
             return;
         }
         let machine: String = machine_id.trim().chars().take(MAX_MACHINE_ID).collect();
-        let Ok(Some(server)) = self.find_server(&machine).await else {
+        if !self.welcome(&machine).await {
             self.outbox.send(to_agent(&ToNode::Rejected));
             return;
-        };
+        }
         self.outbox.send(to_agent(&ToNode::Ready));
-        self.server = Some(server);
+        self.ready = true;
+        let server = self.server;
         self.hub.line_here(server).await;
         {
             let mut registry = self.hub.registry();
@@ -112,62 +119,36 @@ impl AgentLine {
         }
     }
 
-    async fn find_server(&self, machine: &str) -> Result<Option<Uuid>, sqlx::Error> {
+    /// The token still stands, its server is still there and the machine is that server's.
+    /// A failed check is a no.
+    async fn welcome(&self, machine: &str) -> bool {
         if machine.is_empty() {
-            return Ok(None);
+            return false;
         }
-        let Some(token) = agents::get(self.db(), self.token.id).await.ok().flatten() else {
-            return Ok(None);
+        let Ok(Some(token)) = agents::get(self.db(), self.token.id).await else {
+            return false;
         };
         if token.revoked_at.is_some() {
-            return Ok(None);
+            return false;
         }
-        let server = match token.server_id {
-            Some(id) => {
-                sqlx::query_as::<_, (Uuid, Option<String>)>(
-                    "SELECT id, machine_id FROM servers WHERE id = $1 AND deleted_at IS NULL",
-                )
-                .bind(id)
-                .fetch_optional(self.db())
-                .await?
-            }
-            None => {
-                sqlx::query_as::<_, (Uuid, Option<String>)>(
-                    "SELECT id, machine_id FROM servers
-                     WHERE machine_id = $1 AND deleted_at IS NULL",
-                )
-                .bind(machine)
-                .fetch_optional(self.db())
-                .await?
-            }
+        let Ok(Some(Some(found))) = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT machine_id FROM servers WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(self.server)
+        .fetch_optional(self.db())
+        .await
+        else {
+            return false;
         };
-        let Some((id, Some(found))) = server else {
-            return Ok(None);
-        };
-        if found != machine {
-            return Ok(None);
-        }
-        if token.server_id.is_none() {
-            let own = sqlx::query_scalar::<_, i64>(
-                "SELECT COUNT(*) FROM agent_tokens
-                 WHERE server_id = $1 AND revoked_at IS NULL AND id <> $2",
-            )
-            .bind(id)
-            .bind(token.id)
-            .fetch_one(self.db())
-            .await?;
-            if own > 0 {
-                return Ok(None);
-            }
-        }
-        Ok(Some(id))
+        found == machine
     }
 
     /// Dropped until the hello is taken.
     pub(crate) async fn frame(&mut self, frame: AgentFrame) {
-        let Some(server) = self.server else {
+        if !self.ready {
             return;
-        };
+        }
+        let server = self.server;
         let now = Instant::now();
         match frame {
             AgentFrame::Stats(stats) => {
@@ -192,8 +173,7 @@ impl AgentLine {
                 {
                     // Nobody reads it: no need to know whose it is.
                     let registry = self.hub.registry();
-                    if registry.logs.is_empty() && !registry.leases.traffic_read(FLEET, server, now)
-                    {
+                    if registry.logs.is_empty() && !registry.leases.traffic_read(server, now) {
                         return;
                     }
                 }
@@ -259,14 +239,14 @@ impl AgentLine {
         let gone = {
             let mut registry = self.hub.registry();
             registry.tokens.remove(&self.token.id, self.id);
-            self.server.filter(|server| {
-                registry.agents.remove(server, self.id);
+            self.ready && {
+                registry.agents.remove(&self.server, self.id);
                 // A line made again before this one closed keeps the row.
-                !registry.agents.any(server)
-            })
+                !registry.agents.any(&self.server)
+            }
         };
-        if let Some(server) = gone {
-            self.hub.line_gone(server);
+        if gone {
+            self.hub.line_gone(self.server);
         }
         self.outbox.close();
     }

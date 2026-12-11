@@ -41,16 +41,10 @@ pub async fn join(
         return Err(JoinError::Gone);
     }
     let is_node = roles.contains(&Role::Node);
-    let host = match request.hostname.trim() {
-        "" => "server",
-        host => host,
-    };
-    let machine_id = Some(request.machine_id.as_str()).filter(|m| !m.is_empty());
+    let host = request.hostname.trim();
+    let machine_id = request.machine_id.as_str();
 
-    let (mut existing, former) = match machine_id {
-        Some(machine) => rejoining(&mut tx, machine, &key).await?,
-        None => (None, None),
-    };
+    let (mut existing, former) = rejoining(&mut tx, machine_id, &key).await?;
     if let Some(server) = existing.as_mut() {
         store.presence().overlay(server);
     }
@@ -173,7 +167,7 @@ fn on_the_network(
 
 struct Joined<'a> {
     host: &'a str,
-    machine_id: Option<&'a str>,
+    machine_id: &'a str,
     roles: &'a [Role],
     key: &'a str,
     private_address: Option<String>,

@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use axum::Router;
 use axum::routing::post;
-use meridian_proto::agent::snapshot::{DEFAULT_INTERVAL, SNAPSHOTS_PATH};
+use meridian_proto::agent::snapshot::{INTERVAL, SNAPSHOTS_PATH};
 use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 use tokio::sync::mpsc;
@@ -25,37 +25,23 @@ use crate::servers::Server;
 use crate::store::Store;
 use crate::tasks::Tasks;
 
-pub const STALE_AFTER: Duration = Duration::from_secs(45);
+/// Three missed snapshots.
+pub const STALE_AFTER: Duration = INTERVAL.saturating_mul(3);
 pub const RECLAIM_AFTER: Duration = Duration::from_mins(10);
 pub const QUEUE_SIZE: usize = 4000;
 // One runner per shard; a token always lands on the same one, so its snapshots apply in order.
 const SHARDS: usize = 4;
 
-/// Three intervals, and at least [`STALE_AFTER`].
-pub fn stale_after(interval_seconds: Option<i64>) -> Duration {
-    let interval = interval_seconds
-        .and_then(|s| u64::try_from(s).ok())
-        .filter(|s| *s > 0)
-        .map_or(DEFAULT_INTERVAL, Duration::from_secs);
-    interval.saturating_mul(3).max(STALE_AFTER)
-}
-
 pub fn stale(server: &Server, now: OffsetDateTime) -> bool {
-    stale_at(server.last_seen_at, server.interval_seconds, now)
+    stale_at(server.last_seen_at, now)
 }
 
-pub fn stale_at(
-    last_seen_at: Option<OffsetDateTime>,
-    interval_seconds: Option<i64>,
-    now: OffsetDateTime,
-) -> bool {
-    silent_for(last_seen_at, stale_after(interval_seconds), now)
+pub fn stale_at(last_seen_at: Option<OffsetDateTime>, now: OffsetDateTime) -> bool {
+    silent_for(last_seen_at, STALE_AFTER, now)
 }
 
-/// Stale too, so an agent with a long interval isn't taken between its snapshots.
 pub fn reclaimable(server: &Server, now: OffsetDateTime) -> bool {
-    let quiet = RECLAIM_AFTER.max(stale_after(server.interval_seconds));
-    silent_for(server.last_seen_at, quiet, now)
+    silent_for(server.last_seen_at, RECLAIM_AFTER, now)
 }
 
 fn silent_for(last_seen_at: Option<OffsetDateTime>, quiet: Duration, now: OffsetDateTime) -> bool {
@@ -101,10 +87,6 @@ impl Default for Queue {
 }
 
 impl Queue {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     fn push(&self, job: Job) -> bool {
         // UUIDv7 ends in random bits.
         let shard = usize::from(job.token_id.as_bytes()[15]) % self.shards.len();
@@ -153,12 +135,7 @@ pub fn routes() -> Router<AppState> {
 
 pub fn spawn(state: &AppState, tasks: &mut Tasks) {
     let group = tasks.group("ingest");
-    let shards = state.ingest.take_pending();
-    if shards.is_empty() {
-        tracing::error!("the snapshot queue's appliers are already running");
-        return;
-    }
-    for jobs in shards {
+    for jobs in state.ingest.take_pending() {
         let (store, hub, cancel) = (state.store.clone(), state.live.clone(), group.token());
         group.spawn(run(store, hub, jobs, cancel));
     }

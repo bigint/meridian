@@ -22,8 +22,6 @@ static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 const READERS: u32 = 16;
 // Scoped writers run side by side; global ones still queue on the lock.
 const WRITERS: u32 = 16;
-// Postgres may start a moment after Meridian at boot.
-const OPEN_WAIT: Duration = Duration::from_mins(2);
 // "meridian" in ASCII.
 const WRITE_LOCK: i64 = 0x6d65_7269_6469_616e;
 // Scope locks use the two-int4 key space, which never meets `WRITE_LOCK`'s.
@@ -129,8 +127,9 @@ impl Store {
             .max_connections(WRITERS)
             // A burst of snapshots can hold every writer for a while; the lock wait is bounded by `WRITER_LIMITS`.
             .acquire_timeout(Duration::from_mins(1))
-            .connect_lazy_with(options.clone().options(WRITER_LIMITS));
-        wait_for(&write).await?;
+            .connect_with(options.clone().options(WRITER_LIMITS))
+            .await
+            .map_err(StoreError::Open)?;
         MIGRATOR.run(&write).await.map_err(StoreError::Migrate)?;
 
         let read = PgPoolOptions::new()
@@ -260,20 +259,6 @@ impl Store {
     pub async fn close(&self) {
         self.read.close().await;
         self.write.close().await;
-    }
-}
-
-async fn wait_for(pool: &PgPool) -> Result<(), StoreError> {
-    let started = tokio::time::Instant::now();
-    loop {
-        match pool.acquire().await {
-            Ok(_) => return Ok(()),
-            Err(err) if started.elapsed() < OPEN_WAIT => {
-                tracing::info!(error = %err, "waiting for Postgres");
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-            Err(err) => return Err(StoreError::Open(err)),
-        }
     }
 }
 

@@ -8,27 +8,16 @@ use super::telemetry::{SourceHealth, Table};
 
 pub const SNAPSHOTS_PATH: &str = "/agent/snapshots";
 
-/// An agent drops containers from the end until it fits, and sets `truncated`.
-pub const MAX_SNAPSHOT_BYTES: usize = 1 << 20;
-
-pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(15);
-
-/// Past a day the server shows as down long before it reports.
-pub const MAX_INTERVAL: Duration = Duration::from_hours(24);
-
-pub const MAX_CONTAINERS: usize = 2000;
+/// How often an agent sends a snapshot.
+pub const INTERVAL: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Snapshot {
     pub agent_version: String,
     pub machine_id: String,
     pub hostname: String,
-    /// Before jitter, so Meridian knows how long a silence means the agent is gone.
-    pub interval_seconds: u64,
     pub labels: BTreeMap<String, String>,
     pub containers: Vec<Container>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub truncated: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub collect: BTreeMap<Table, SourceHealth>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -48,8 +48,7 @@ COPY proto/ proto/
 COPY proxy/ proxy/
 COPY node/ node/
 COPY server/ server/
-# The version and the repository are not compiled in: the image sets them
-# below, so a release reuses this build from main's cache. The target
+# The version is not compiled in: the image sets it below, so a release reuses this build from main's cache. The target
 # directory goes in the same step: this layer changes with every commit, so
 # caching the build output in it would only cost upload time.
 RUN cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-server \
@@ -155,12 +154,9 @@ COPY --from=web /src/web/dist /meridian/web
 # Only /tmp and /dev/shm stay writable by every user.
 RUN chmod 0755 /var/tmp /run/lock
 
-# The release tag, shown in the account menu, and the repository, owner/name
-# on GitHub, where the join lines fetch install.sh from, and whose owner's
-# GHCR the images come from by default, so a fork's release is the fork's
-# own. Releases pass both as build args; the binary reads them at run time.
+# The release tag, shown in the account menu. Releases pass it as a build
+# arg; the binary reads it at run time.
 ARG VERSION=dev
-ARG REPOSITORY=bigint/meridian
 
 # /meridian/bin on PATH, so `docker exec <container> meridian setup-code` works,
 # as the first-run page says. A panic prints where it happened; errors don't
@@ -169,7 +165,6 @@ ENV PORT=80 \
     PATH="/meridian/bin:$PATH" \
     MERIDIAN_WEB_DIR=/meridian/web \
     MERIDIAN_VERSION=$VERSION \
-    MERIDIAN_REPOSITORY=$REPOSITORY \
     RUST_BACKTRACE=1 \
     RUST_LIB_BACKTRACE=0
 USER 1000:1000

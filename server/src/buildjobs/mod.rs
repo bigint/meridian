@@ -12,6 +12,7 @@ use std::net::Ipv4Addr;
 use uuid::Uuid;
 
 use axum::Router;
+use axum::body::{Body, to_bytes};
 use axum::extract::FromRequestParts;
 use axum::http::StatusCode;
 use axum::http::request::Parts;
@@ -19,6 +20,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use meridian_proto::build::{CLAIM_PATH, PRUNE_PATH, PRUNED_PATH};
 use meridian_proto::node::REGISTRY_PORT;
+use serde::de::DeserializeOwned;
 
 use crate::api::AppState;
 use crate::api::error::{ApiError, error_body};
@@ -80,6 +82,12 @@ fn without_nul(text: Cow<'_, str>) -> Cow<'_, str> {
 
 fn refuse(status: StatusCode, message: &str) -> Response {
     error_body(status, message)
+}
+
+async fn read_json<T: DeserializeOwned>(body: Body, max: usize) -> Result<T, Response> {
+    let unreadable = || refuse(StatusCode::BAD_REQUEST, "The request couldn't be read.");
+    let body = to_bytes(body, max).await.map_err(|_| unreadable())?;
+    serde_json::from_slice(&body).map_err(|_| unreadable())
 }
 
 /// 401 without the agent token, 403 for any other server.

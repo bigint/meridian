@@ -27,7 +27,6 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::registry::{ConnId, LEASE, Outbox};
-use super::traffic::FLEET;
 use super::{Hub, Placement, socket};
 use crate::api::AppState;
 use crate::config::Config;
@@ -295,18 +294,18 @@ impl Hub {
         };
         let frame = Utf8Bytes::from(frame);
         let registry = self.registry();
-        match head.split_once(' ') {
-            Some(("stats", key)) => {
+        match head.split_once(' ').unwrap_or((head, "")) {
+            ("stats", key) => {
                 if let Ok(server) = key.parse::<Uuid>() {
                     registry.stats.send_relayed(&server, &frame);
                 }
             }
-            Some(("logs", key)) => {
+            ("logs", key) => {
                 if let Ok(placement) = key.parse::<Uuid>() {
                     registry.logs.send_relayed(&placement, &frame);
                 }
             }
-            Some(("traffic", _)) => registry.traffic.send_relayed(FLEET, &frame),
+            ("traffic", _) => registry.traffic.send_relayed(&(), &frame),
             _ => {}
         }
     }
@@ -386,12 +385,8 @@ impl Hub {
                 {
                     let mut registry = self.registry();
                     if traffic {
-                        registry
-                            .leases
-                            .watch_traffic(FLEET, std::iter::once(server), now);
-                        registry
-                            .traffic
-                            .add(FLEET.to_owned(), id, &outbox.tagged("traffic fleet"));
+                        registry.leases.watch_traffic(std::iter::once(server), now);
+                        registry.traffic.add((), id, &outbox.tagged("traffic"));
                         held.insert((Kind::Traffic, Uuid::nil()), now + LEASE);
                     } else {
                         registry.logs.add(
@@ -417,7 +412,7 @@ fn forget(registry: &mut super::registry::Registry, kind: Kind, key: Uuid, id: C
     match kind {
         Kind::Stats => registry.stats.remove(&key, id),
         Kind::Logs => registry.logs.remove(&key, id),
-        Kind::Traffic => registry.traffic.remove(FLEET, id),
+        Kind::Traffic => registry.traffic.remove(&(), id),
     }
 }
 

@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use super::{Exit, config, exit_code, print, until_signal};
 use crate::agent::{self, Agent};
 use crate::link::Link;
-use crate::{docker, meridian, node, version};
+use crate::{docker, node, version};
 
 const BINARY: &str = "meridian-node";
 const LINK_GOODBYE: Duration = Duration::from_secs(2);
@@ -52,7 +52,6 @@ fn dispatch(cli: &Cli) -> Result<(), Exit> {
             let settings = node::Config::from_env().map_err(config)?;
             let agent = agent::Config::from_env().map_err(config)?;
             init_tracing("info");
-            warn_if_plain(&settings.meridian);
             tracing::info!(
                 "meridian-node: {} starting, Meridian at {}",
                 version(),
@@ -60,14 +59,6 @@ fn dispatch(cli: &Cli) -> Result<(), Exit> {
             );
             until_signal(|shutdown| run(settings, agent, shutdown))
         }
-    }
-}
-
-fn warn_if_plain(server: &meridian::Config) {
-    if server.is_plain_http() {
-        tracing::warn!(
-            "MERIDIAN_URL is plain http: the token and every report cross the network unencrypted. Use https://, or keep Meridian on a network you trust, such as a VPN"
-        );
     }
 }
 
@@ -82,7 +73,7 @@ async fn run(
     let (live, leases) = agent::line();
     let (link, latest) =
         Link::new(&config.meridian, &agent.machine_id, live).context("TLS for the link")?;
-    let agent = Agent::new(agent, config.meridian.clone(), docker.clone(), leases);
+    let agent = Agent::new(agent, config.meridian.clone(), &docker, leases);
     let stop = shutdown.child_token();
     let linking = tokio::spawn(link.run(stop.clone()));
     let mut observing = tokio::spawn(agent.run(stop.clone()));

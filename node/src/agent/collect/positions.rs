@@ -1,6 +1,5 @@
 use std::collections::HashMap;
-use std::fs;
-use std::io::{self, Read as _};
+use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -8,14 +7,10 @@ use std::time::Duration;
 use meridian_proto::fs::write_atomic;
 use meridian_proto::runtime::report;
 use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 use tokio_util::sync::CancellationToken;
-
-use crate::agent::containers::is_container_id;
 
 const FILE: &str = "/var/lib/meridian-node/ship.json";
 const SAVE_EVERY: Duration = Duration::from_secs(2);
-const MAX_FILE: u64 = 16 << 20;
 
 #[derive(Debug, Clone)]
 pub struct Positions {
@@ -25,28 +20,16 @@ pub struct Positions {
 
 #[derive(Debug, Default)]
 struct State {
-    stamps: HashMap<String, OffsetDateTime>,
+    stamps: HashMap<String, Stamp>,
     dirty: bool,
     warned: bool,
 }
 
 impl Positions {
     pub async fn load() -> Self {
-        let read = tokio::task::spawn_blocking(|| read_file(Path::new(FILE)))
-            .await
-            .unwrap_or_else(|err| Err(io::Error::other(err)));
-        let stamps = match read {
-            Ok(Some(text)) => match serde_json::from_str::<Saved<String>>(&text) {
-                Ok(saved) => saved
-                    .containers
-                    .into_iter()
-                    .filter(|(id, _)| is_container_id(id))
-                    .filter_map(|(id, stamp)| {
-                        OffsetDateTime::parse(&stamp, &Rfc3339)
-                            .ok()
-                            .map(|at| (id, at))
-                    })
-                    .collect(),
+        let stamps = match tokio::fs::read(FILE).await {
+            Ok(text) => match serde_json::from_slice(&text) {
+                Ok(stamps) => stamps,
                 Err(err) => {
                     tracing::warn!(
                         path = FILE,
@@ -56,7 +39,7 @@ impl Positions {
                     HashMap::new()
                 }
             },
-            Ok(None) => HashMap::new(),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => HashMap::new(),
             Err(err) => {
                 tracing::warn!(
                     path = FILE,
@@ -79,15 +62,15 @@ impl Positions {
     }
 
     pub fn get(&self, id: &str) -> Option<OffsetDateTime> {
-        self.lock().stamps.get(id).copied()
+        self.lock().stamps.get(id).map(|stamp| stamp.0)
     }
 
     pub fn advance(&self, id: &str, at: OffsetDateTime) {
         let mut state = self.lock();
-        if state.stamps.get(id).is_some_and(|current| at <= *current) {
+        if state.stamps.get(id).is_some_and(|current| at <= current.0) {
             return;
         }
-        state.stamps.insert(id.to_owned(), at);
+        state.stamps.insert(id.to_owned(), Stamp(at));
         state.dirty = true;
     }
 
@@ -122,12 +105,7 @@ impl Positions {
                 return;
             }
             state.dirty = false;
-            let containers = state
-                .stamps
-                .iter()
-                .filter_map(|(id, at)| Some((id.as_str(), at.format(&Rfc3339).ok()?)))
-                .collect();
-            serde_json::to_vec(&Saved::<&str> { containers })
+            serde_json::to_vec(&state.stamps)
         };
         let written = match document {
             Ok(document) => {
@@ -161,22 +139,6 @@ impl Positions {
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Saved<K: Eq + std::hash::Hash> {
-    #[serde(default)]
-    containers: HashMap<K, String>,
-}
-
-fn read_file(path: &Path) -> io::Result<Option<String>> {
-    let file = match fs::File::open(path) {
-        Ok(file) => file,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(err) => return Err(err),
-    };
-    let mut text = String::new();
-    file.take(MAX_FILE + 1).read_to_string(&mut text)?;
-    if text.len() as u64 > MAX_FILE {
-        return Err(io::Error::other(format!("larger than {MAX_FILE} bytes")));
-    }
-    Ok(Some(text))
-}
+/// Saved as RFC 3339.
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+struct Stamp(#[serde(with = "time::serde::rfc3339")] OffsetDateTime);

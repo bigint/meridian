@@ -38,7 +38,6 @@ impl Source {
 pub(super) struct StreamState {
     pub(super) last: Option<OffsetDateTime>,
     pub(super) retry_at: Option<Instant>,
-    pub(super) breaks: u32,
     pub(super) warned: bool,
     pub(super) drained: bool,
 }

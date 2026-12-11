@@ -11,7 +11,7 @@ use reqwest::{Method, Response, StatusCode, header};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::backoff::{doubled, jittered, unit};
+use crate::backoff::backoff;
 use crate::meridian::{BodyEnd, Meridian, MeridianError, read_body};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -37,8 +37,6 @@ pub enum ApiError {
     },
     #[error("POST {CLAIM_PATH}: decoding the job")]
     Decode(#[source] serde_json::Error),
-    #[error("POST {CLAIM_PATH}: a job without an id or image")]
-    Incomplete,
     #[error("encoding a claim")]
     EncodeClaim(#[source] serde_json::Error),
     #[error("encoding the build's result")]
@@ -90,13 +88,9 @@ impl Api {
             .await?;
         match status {
             StatusCode::NO_CONTENT => Ok(None),
-            StatusCode::OK => {
-                let job: BuildJob = serde_json::from_slice(&body).map_err(ApiError::Decode)?;
-                if job.id.is_nil() || job.image.is_empty() {
-                    return Err(ApiError::Incomplete);
-                }
-                Ok(Some(job))
-            }
+            StatusCode::OK => serde_json::from_slice(&body)
+                .map(Some)
+                .map_err(ApiError::Decode),
             status => Err(status_error(Method::POST, CLAIM_PATH, status)),
         }
     }
@@ -170,10 +164,7 @@ impl Api {
             }
             // A heartbeat, so the build isn't failed as quiet; its 409 can't tell a done build from a cancelled one.
             let _ = self.append_log(id, Bytes::new()).await;
-            let wait = jittered(
-                doubled(FINISH_BACKOFF, FINISH_BACKOFF_CEILING, failures),
-                unit(),
-            );
+            let wait = backoff(FINISH_BACKOFF, FINISH_BACKOFF_CEILING, failures);
             failures += 1;
             if Instant::now() + wait > give_up {
                 return Err(err);

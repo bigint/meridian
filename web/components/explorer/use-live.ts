@@ -6,6 +6,7 @@ import {
   useState,
   useSyncExternalStore
 } from "react";
+import type { Ran } from "./use-run";
 
 export const LIVE_EVERY = 10_000;
 
@@ -16,8 +17,7 @@ const onVisibility = (changed: () => void) => {
 const usePageHidden = () =>
   useSyncExternalStore(
     onVisibility,
-    () => document.visibilityState === "hidden",
-    () => false
+    () => document.visibilityState === "hidden"
   );
 
 export const useLive = ({
@@ -26,10 +26,10 @@ export const useLive = ({
   viewKey,
   setRan
 }: {
-  relative: number | null | undefined;
+  relative: number | null;
   ready: boolean;
   viewKey: string;
-  setRan: Dispatch<SetStateAction<{ key: string; at: number } | null>>;
+  setRan: Dispatch<SetStateAction<Ran>>;
 }) => {
   const [live, setLive] = useState(true);
   const hidden = usePageHidden();

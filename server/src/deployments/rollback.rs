@@ -1,7 +1,5 @@
-use std::collections::BTreeMap;
-use uuid::Uuid;
-
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::row::{self, Deployment, New};
 use super::variables::set_variables;
@@ -31,14 +29,10 @@ pub async fn rollback(
         .ok_or(DeployError::NotFound)?;
     // A volume is attached and removed only on purpose, never by going back to an older build.
     let settings = service::Settings {
-        volume_path: svc.settings.volume_path.clone(),
-        volume_id: svc.settings.volume_id,
+        volume: svc.settings.volume.clone(),
         ..old.settings.0.clone()
     };
-    let vars = match &old.variables {
-        Some(sealed) => service::open_deployment_variables(vault, svc.id, sealed)?,
-        None => BTreeMap::default(),
-    };
+    let vars = service::open_deployment_variables(vault, svc.id, &old.variables)?;
     service::set_settings(&mut *tx, svc.id, &settings, now).await?;
     set_variables(&mut tx, vault, svc.id, &vars, now).await?;
     if svc.settings.source.kind == service::SourceKind::Repo {
@@ -63,7 +57,7 @@ pub async fn rollback(
             commit_message: old.commit_message.as_deref(),
             image: old.image.as_deref(),
             settings: &settings,
-            variables: old.variables.as_deref(),
+            variables: &old.variables,
             status: Status::Deploying,
             created_at: now,
         },

@@ -2,20 +2,6 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
-pub enum HistoryErrorCode {
-    #[serde(rename = "E_HISTORY_UNAVAILABLE")]
-    Unavailable,
-    #[serde(rename = "E_PARAM")]
-    Param,
-}
-
-#[derive(Debug, Clone, Serialize, TS)]
-pub struct HistoryError {
-    pub code: HistoryErrorCode,
-    pub message: String,
-}
-
 // A tuple struct is a JSON array, and `t` stays an integer on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
 pub struct HistoryPoint(pub i64, pub Option<f64>);
@@ -227,6 +213,5 @@ pub struct HistoryTopParams {
     #[ts(optional = nullable)]
     pub range: HistoryRange,
     pub by: TopBy,
-    #[ts(optional = nullable)]
-    pub limit: Option<i64>,
+    pub limit: u32,
 }

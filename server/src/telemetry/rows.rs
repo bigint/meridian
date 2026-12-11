@@ -1,6 +1,6 @@
 //! Only the service is taken from a row: anything on a node can set container labels.
 
-use meridian_proto::agent::telemetry::{ContainerRow, HostRow, HttpRow, LogRow, LogStream};
+use meridian_proto::agent::telemetry::{ContainerRow, HostRow, HttpRow, Ids, LogRow, LogStream};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use time::OffsetDateTime;
@@ -26,14 +26,6 @@ const MILLIS: &[FormatItem<'static>] =
     format_description!("[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:3]");
 const NANOS: &[FormatItem<'static>] =
     format_description!("[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:9]");
-
-#[derive(Debug, thiserror::Error)]
-pub enum ConvertError {
-    #[error("the body isn't NDJSON")]
-    NotNdjson,
-    #[error("look up a row's service")]
-    Store(#[from] sqlx::Error),
-}
 
 pub struct Convert<'a> {
     pub server: Uuid,
@@ -77,10 +69,11 @@ fn replica(container: &str) -> String {
 }
 
 impl Convert<'_> {
-    // Rows for a service that never ran here are skipped, so a node can't file rows under another's.
-    async fn ids(&self, service: Uuid, deployment: Uuid) -> Result<(Uuid, Uuid), RowError> {
+    /// A row with no service is the node's own, such as the proxy's. One for a service that never
+    /// ran here is skipped, so a node can't file rows under another's.
+    async fn project(&self, service: Uuid) -> Result<Uuid, RowError> {
         if service.is_nil() {
-            return Ok((Uuid::nil(), Uuid::nil()));
+            return Ok(Uuid::nil());
         }
         let project = self.resolver.project(self.store, service).await?;
         if project.is_nil()
@@ -91,22 +84,26 @@ impl Convert<'_> {
         {
             return Err(RowError::Bad);
         }
-        let deployment = if deployment.is_nil() {
-            Uuid::nil()
+        Ok(project)
+    }
+
+    async fn ids(&self, ids: Ids) -> Result<(Uuid, Uuid), RowError> {
+        let project = self.project(ids.service).await?;
+        if ids.service.is_nil() || ids.deployment.is_nil() {
+            return Ok((project, Uuid::nil()));
+        }
+        let of = self.resolver.deployment(self.store, ids.deployment).await?;
+        let deployment = if of == ids.service {
+            ids.deployment
         } else {
-            let (_, of) = self.resolver.deployment(self.store, deployment).await?;
-            if of == service {
-                deployment
-            } else {
-                Uuid::nil()
-            }
+            Uuid::nil()
         };
         Ok((project, deployment))
     }
 
-    pub fn hosts(&self, body: &[u8]) -> Result<Converted, ConvertError> {
-        let (lines, mut out) = Lines::<HostRow>::parse(body);
-        for r in lines.rows {
+    pub fn hosts(&self, body: &[u8]) -> Result<Converted, sqlx::Error> {
+        let (rows, mut out) = parse::<HostRow>(body);
+        for r in rows {
             out.push(timestamp(r.ts).map(|ts| HostOut {
                 ts: format(ts, SECONDS),
                 server_id: self.server,
@@ -116,36 +113,31 @@ impl Convert<'_> {
                 mem_total: r.mem_total,
                 load1: r.load1,
                 disk_used: r.disk_used.unwrap_or(0),
-                disk_total: r.disk_total.unwrap_or(0),
                 net_rx: r.net_rx,
                 net_tx: r.net_tx,
             }))?;
         }
-        out.finish(lines.garbage)
+        Ok(out)
     }
 
-    pub async fn containers(&self, body: &[u8]) -> Result<Converted, ConvertError> {
-        let (lines, mut out) = Lines::<ContainerRow>::parse(body);
-        for r in lines.rows {
+    pub async fn containers(&self, body: &[u8]) -> Result<Converted, sqlx::Error> {
+        let (rows, mut out) = parse::<ContainerRow>(body);
+        for r in rows {
             out.push(self.container(r).await)?;
         }
-        out.finish(lines.garbage)
+        Ok(out)
     }
 
     async fn container(&self, r: ContainerRow) -> Result<ContainerOut, RowError> {
         let ts = timestamp(r.ts)?;
-        let (project, deployment) = self.ids(r.ids.service, r.ids.deployment).await?;
         Ok(ContainerOut {
             ts: format(ts, SECONDS),
             server_id: self.server,
-            project_id: project,
+            project_id: self.project(r.ids.service).await?,
             service_id: r.ids.service,
-            deployment_id: deployment,
             replica: replica(&r.container),
             cpu_cores: r.cpu_cores,
-            cpu_limit: r.cpu_limit,
             mem_used: r.mem_used,
-            mem_limit: r.mem_limit,
             net_rx: r.net_rx,
             net_tx: r.net_tx,
             disk_read: r.disk_read,
@@ -153,17 +145,17 @@ impl Convert<'_> {
         })
     }
 
-    pub async fn logs(&self, body: &[u8]) -> Result<Converted, ConvertError> {
-        let (lines, mut out) = Lines::<LogRow>::parse(body);
-        for r in lines.rows {
+    pub async fn logs(&self, body: &[u8]) -> Result<Converted, sqlx::Error> {
+        let (rows, mut out) = parse::<LogRow>(body);
+        for r in rows {
             out.push(self.log(r).await)?;
         }
-        out.finish(lines.garbage)
+        Ok(out)
     }
 
     async fn log(&self, r: LogRow) -> Result<LogOut, RowError> {
         let ts = timestamp(r.ts)?;
-        let (project, deployment) = self.ids(r.ids.service, r.ids.deployment).await?;
+        let (project, deployment) = self.ids(r.ids).await?;
         let message = clip(&r.message, MAX_MESSAGE);
         let stream = match r.stream {
             LogStream::Stdout => "stdout",
@@ -184,17 +176,17 @@ impl Convert<'_> {
         })
     }
 
-    pub async fn requests(&self, body: &[u8]) -> Result<Converted, ConvertError> {
-        let (lines, mut out) = Lines::<HttpRow>::parse(body);
-        for r in lines.rows {
+    pub async fn requests(&self, body: &[u8]) -> Result<Converted, sqlx::Error> {
+        let (rows, mut out) = parse::<HttpRow>(body);
+        for r in rows {
             out.push(self.request(r).await)?;
         }
-        out.finish(lines.garbage)
+        Ok(out)
     }
 
     async fn request(&self, r: HttpRow) -> Result<HttpOut, RowError> {
         let ts = timestamp(r.ts)?;
-        let (project, deployment) = self.ids(r.ids.service, r.ids.deployment).await?;
+        let (project, deployment) = self.ids(r.ids).await?;
         Ok(HttpOut {
             ts: format(ts, MILLIS),
             server_id: self.server,
@@ -220,65 +212,38 @@ impl Convert<'_> {
     }
 }
 
-struct Lines<T> {
-    rows: Vec<T>,
-    garbage: usize,
-}
-
-impl<T: DeserializeOwned> Lines<T> {
-    fn parse(body: &[u8]) -> (Self, Output) {
-        let mut lines = Self {
-            rows: Vec::new(),
-            garbage: 0,
-        };
-        let mut out = Output::default();
-        for line in body.split(|b| *b == b'\n') {
-            if line.trim_ascii().is_empty() {
-                continue;
-            }
-            if let Ok(row) = serde_json::from_slice::<T>(line) {
-                lines.rows.push(row);
-                continue;
-            }
-            if serde_json::from_slice::<serde::de::IgnoredAny>(line).is_err() {
-                lines.garbage += 1;
-            }
-            out.converted.skipped += 1;
+/// A line that isn't a row is skipped like a bad row.
+fn parse<T: DeserializeOwned>(body: &[u8]) -> (Vec<T>, Converted) {
+    let mut rows = Vec::new();
+    let mut out = Converted::default();
+    for line in body.split(|b| *b == b'\n') {
+        if line.trim_ascii().is_empty() {
+            continue;
         }
-        (lines, out)
+        match serde_json::from_slice::<T>(line) {
+            Ok(row) => rows.push(row),
+            Err(_) => out.skipped += 1,
+        }
     }
+    (rows, out)
 }
 
-#[derive(Default)]
-struct Output {
-    converted: Converted,
-    good: usize,
-}
-
-impl Output {
-    fn push(&mut self, row: Result<impl Serialize, RowError>) -> Result<(), ConvertError> {
+impl Converted {
+    fn push(&mut self, row: Result<impl Serialize, RowError>) -> Result<(), sqlx::Error> {
         match row {
             Ok(row) => {
                 // A struct of numbers and strings always serializes.
-                if serde_json::to_writer(&mut self.converted.rows, &row).is_ok() {
-                    self.converted.rows.push(b'\n');
+                if serde_json::to_writer(&mut self.rows, &row).is_ok() {
+                    self.rows.push(b'\n');
                 }
-                self.good += 1;
                 Ok(())
             }
             Err(RowError::Bad) => {
-                self.converted.skipped += 1;
+                self.skipped += 1;
                 Ok(())
             }
-            Err(RowError::Store(err)) => Err(err.into()),
+            Err(RowError::Store(err)) => Err(err),
         }
-    }
-
-    fn finish(self, garbage: usize) -> Result<Converted, ConvertError> {
-        if self.good == 0 && garbage > 0 {
-            return Err(ConvertError::NotNdjson);
-        }
-        Ok(self.converted)
     }
 }
 
@@ -292,7 +257,6 @@ struct HostOut {
     mem_total: u64,
     load1: f64,
     disk_used: u64,
-    disk_total: u64,
     net_rx: u64,
     net_tx: u64,
 }
@@ -303,12 +267,9 @@ struct ContainerOut {
     server_id: Uuid,
     project_id: Uuid,
     service_id: Uuid,
-    deployment_id: Uuid,
     replica: String,
     cpu_cores: f64,
-    cpu_limit: f64,
     mem_used: u64,
-    mem_limit: u64,
     net_rx: u64,
     net_tx: u64,
     disk_read: u64,

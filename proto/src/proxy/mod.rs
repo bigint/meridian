@@ -25,9 +25,7 @@ pub type Peers = Vec<IpAddr>;
 /// Replaces all its fields as a whole.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Peering {
-    #[serde(default)]
     pub routes: Routes,
-    #[serde(default)]
     pub peers: Peers,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,

@@ -7,6 +7,7 @@ import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { usePathname } from "@/lib/navigation";
 import { deploymentLook } from "@/lib/states";
+import { pluralize } from "@/lib/text";
 import { usePopover } from "@/lib/use-popover";
 import type { CrumbSwitch as Switch } from "./crumbs";
 
@@ -36,7 +37,7 @@ const useProjectChoices = (open: boolean) => {
   const choices: Choice[] | undefined = read.data?.projects.map((p) => ({
     id: p.id,
     name: p.name,
-    meta: `${p.services_count} ${p.services_count === 1 ? "service" : "services"}`
+    meta: pluralize(p.services_count, "service")
   }));
   return { read, choices };
 };
@@ -151,8 +152,9 @@ export const CrumbSwitch = ({
   const base = of.kind === "project" ? "/projects" : "/services";
 
   const { close } = menu;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new pathname is what closes the menu
   useEffect(() => {
-    if (pathname) close();
+    close();
   }, [pathname, close]);
 
   const wasOpen = useRef(false);

@@ -21,8 +21,8 @@ use self::plan::Plan;
 pub use self::remove::remove;
 pub use self::spec::Target;
 use super::dns::Dns;
-use super::docker::{DockerError, Engine, Health, Restart, Spec, State, Summary};
 use super::proxy::{Proxy, ProxyError, STOP_TIMEOUT, SwitchError};
+use crate::docker::{DockerError, Engine, Health, Restart, Spec, State, Summary};
 use crate::network::Firewall;
 
 const SETTLE: Duration = Duration::from_secs(5);

@@ -323,7 +323,7 @@ async fn deploy_built(
             commit_message: running.commit_message.as_deref(),
             image: running.image.as_deref(),
             settings: &svc.settings,
-            variables: Some(&variables),
+            variables: &variables,
             status: Status::Deploying,
             created_at: now,
         },
@@ -360,7 +360,7 @@ async fn built_as_set<'a>(
     if d.image.is_none() || d.settings.0.needs_build(&svc.settings.0) {
         return Ok(None);
     }
-    let same = sealed_as_now(conn, vault, svc.id, d.variables.as_deref()).await?;
+    let same = sealed_as_now(conn, vault, svc.id, &d.variables).await?;
     Ok(same.then_some(d))
 }
 
@@ -378,7 +378,7 @@ async fn unbuilt_as_set(
     }
     if sha.is_none_or(|sha| d.commit_sha.as_deref() == Some(sha))
         && d.settings.0 == svc.settings.0
-        && sealed_as_now(conn, vault, svc.id, d.variables.as_deref()).await?
+        && sealed_as_now(conn, vault, svc.id, &d.variables).await?
     {
         return Ok(true);
     }

@@ -1,11 +1,10 @@
 use std::fmt;
-use std::net::IpAddr;
 use std::time::Duration;
 
 use meridian_proto::tls::{self, TlsError};
 use reqwest::redirect::Policy;
 use reqwest::{Method, RequestBuilder};
-use url::{Host, Url};
+use url::Url;
 
 pub const URL_ENV: &str = "MERIDIAN_URL";
 const TOKEN_ENV: &str = "MERIDIAN_TOKEN";
@@ -66,18 +65,6 @@ impl Config {
             return Err(ConfigError::TokenRequired);
         }
         Ok(Self { url, token })
-    }
-
-    pub fn is_plain_http(&self) -> bool {
-        if self.url.scheme() != "http" {
-            return false;
-        }
-        match self.url.host() {
-            Some(Host::Domain(name)) => name != "localhost" && !name.ends_with(".localhost"),
-            Some(Host::Ipv4(ip)) => !IpAddr::V4(ip).is_loopback(),
-            Some(Host::Ipv6(ip)) => !IpAddr::V6(ip).is_loopback(),
-            None => true,
-        }
     }
 }
 

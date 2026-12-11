@@ -25,7 +25,7 @@ async fn trim_batch(conn: &mut PgConnection) -> Result<u64, sqlx::Error> {
         "DELETE FROM deployments WHERE id IN (
            SELECT d.id FROM (
              SELECT id, service_id, status, builder_id, image_pruned_at,
-                    settings ->> 'volume_path' IS NOT NULL AS volume,
+                    settings -> 'volume' ->> 'path' IS NOT NULL AS volume,
                     row_number() OVER (PARTITION BY service_id ORDER BY id DESC) AS n
                FROM deployments
            ) d
@@ -37,7 +37,7 @@ async fn trim_batch(conn: &mut PgConnection) -> Result<u64, sqlx::Error> {
              AND NOT (d.volume AND NOT EXISTS (
                SELECT 1 FROM deployments v
                 WHERE v.service_id = d.service_id AND v.id > d.id
-                  AND v.settings ->> 'volume_path' IS NOT NULL))
+                  AND v.settings -> 'volume' ->> 'path' IS NOT NULL))
            ORDER BY d.id LIMIT $2
          )",
     )

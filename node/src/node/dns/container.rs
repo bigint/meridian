@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use meridian_proto::sha256_hex;
 use tokio_util::sync::CancellationToken;
 
 use super::{DIR, DnsError, INSTANCE_ENV, ready_path};
-use crate::node::docker::{Engine, Limits, Restart, Spec, State, Swap};
+use crate::docker::{Engine, Limits, Restart, Spec, State, Swap};
 
 pub const NAME: &str = "meridian-dns";
 const SWAP: Swap = Swap {
@@ -13,7 +12,6 @@ const SWAP: Swap = Swap {
     next: "meridian-dns-next",
     old: "meridian-dns-old",
 };
-const HASH_LABEL: &str = "meridian.dns.hash";
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const READY_INTERVAL: Duration = Duration::from_millis(250);
@@ -45,9 +43,7 @@ pub(super) async fn upgrade(
         return Ok(());
     };
     engine.pull(image, None, shutdown).await?;
-    if old.image_id == engine.image_id(image).await?
-        && old.labels.get(HASH_LABEL).map(String::as_str) == Some(made().as_str())
-    {
+    if old.image_id == engine.image_id(image).await? {
         return Ok(());
     }
     tracing::info!("replacing {NAME} with {image}");
@@ -107,7 +103,7 @@ fn spec(image: &str, instance: &str) -> Spec {
         entrypoint: Vec::new(),
         cmd: CMD.map(str::to_owned).to_vec(),
         env: vec![format!("{INSTANCE_ENV}={instance}")],
-        labels: HashMap::from([(HASH_LABEL.to_owned(), made())]),
+        labels: HashMap::new(),
         binds: vec![format!("{DIR}:{DIR}")],
         network: NETWORK.to_owned(),
         address: None,
@@ -123,13 +119,3 @@ fn spec(image: &str, instance: &str) -> Spec {
 
 const CMD: [&str; 1] = ["dns"];
 const NETWORK: &str = "host";
-
-fn made() -> String {
-    let made = format!(
-        "{:?}",
-        (CMD, DIR, NETWORK, Restart::UnlessStopped, STOP_TIMEOUT)
-    );
-    let mut hash = sha256_hex(made.as_bytes());
-    hash.truncate(32);
-    hash
-}

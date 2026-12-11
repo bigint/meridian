@@ -60,7 +60,7 @@ export const CloudflareTab = () => {
                 <Title
                   icon="traffic"
                   name="Cloudflare"
-                  purpose="Tunnels and DNS for service domains"
+                  purpose="Tunnel and DNS for service domains"
                 />
               }
             >
@@ -78,7 +78,7 @@ export const CloudflareTab = () => {
                       ? "Set, sealed and never shown again"
                       : "Not set"}
                   </dd>
-                  <TunnelFacts tunnels={it.tunnels} />
+                  <TunnelFacts tunnel={it.tunnel} />
                   {it.problems.length > 0 && (
                     <>
                       <dt>Problems</dt>
@@ -107,7 +107,7 @@ export const CloudflareTab = () => {
                   <>
                     <ConfirmButton
                       message="Remove CLOUDFLARE_API_TOKEN?"
-                      detail="Meridian deletes the tunnels and DNS records it made, and services lose their domains."
+                      detail="Meridian deletes the tunnel and DNS records it made, and services lose their domains."
                       variant="danger"
                       size="small"
                       disabled={remove.isPending}

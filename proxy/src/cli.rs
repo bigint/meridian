@@ -27,8 +27,6 @@ pub enum Command {
     Hold,
     /// Print the routed services, one `<name> <target> <hosts>` per line.
     List,
-    /// Print the version.
-    Version,
 }
 
 pub async fn list() -> anyhow::Result<()> {

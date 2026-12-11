@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use meridian_proto::agent::line::LineStream;
 use meridian_proto::agent::telemetry::{LogRow, LogStream, Row};
-use meridian_proto::duration::format_duration;
 use meridian_proto::runtime::report;
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
@@ -16,17 +15,15 @@ use crate::agent::collect::positions::Positions;
 use crate::agent::collect::requests::{Requests, Targets, Verdict};
 use crate::agent::collect::shipper::Shipper;
 use crate::agent::containers::short;
-use crate::agent::docker::{Docker, DockerError, Inspected, Line, LogError, LogsFrom, fit_message};
+use crate::docker::{Details, DockerError, Engine, Line, LogError, LogsFrom, State};
 
 const MAX_LOOKBACK: time::Duration = time::Duration::HOUR;
 /// Lines printed at once can be stamped just before Docker records the start.
 const START_SLACK: time::Duration = time::Duration::SECOND;
 const FOLLOW_RETRY: Duration = Duration::from_secs(60);
-const QUICK_BREAK: Duration = Duration::from_secs(10);
-const MAX_QUICK_BREAKS: u32 = 3;
 
 pub(super) struct StreamContext {
-    pub(super) docker: Docker,
+    pub(super) docker: Engine,
     pub(super) shipper: Shipper,
     pub(super) positions: Positions,
     pub(super) targets: watch::Receiver<Arc<Targets>>,
@@ -74,7 +71,13 @@ pub(super) async fn follow(
             return state;
         }
     };
-    ended(&mut state, &id, source, opened.elapsed(), broke.as_ref());
+    // A stream that ran a while clears the last warning.
+    if opened.elapsed() >= FOLLOW_RETRY {
+        state.warned = false;
+    }
+    if let Some(err) = &broke {
+        failed(&mut state, &id, source, "the log stream broke", err);
+    }
     state.drained = broke.is_none() && stopped(&cx, &id).await;
     state
 }
@@ -90,7 +93,7 @@ async fn start_after(
         inspected = cx.docker.inspect(id) => inspected,
     };
     let inspected = match inspected {
-        Ok(inspected) => inspected,
+        Ok(inspected) => inspected?,
         Err(err) => {
             failed(state, id, source, "cannot inspect the container", &err);
             return None;
@@ -124,7 +127,7 @@ async fn ship_line(
                     LineStream::Out => LogStream::Stdout,
                     LineStream::Err => LogStream::Stderr,
                 },
-                message: fit_message(&line.message),
+                message: line.message.clone(),
             };
             ship(cx, id, marks, Verdict::Ship(row), at).await
         }
@@ -164,18 +167,17 @@ async fn stopped(cx: &StreamContext, id: &str) -> bool {
     tokio::select! {
         () = cx.stop.cancelled() => false,
         inspected = cx.docker.inspect(id) => match inspected {
-            Err(DockerError::NotFound) => true,
-            Ok(inspected) => inspected.status != "running",
+            Ok(inspected) => inspected.is_none_or(|inspected| inspected.state != State::Running),
             Err(_) => false,
         },
     }
 }
 
-fn start_point(inspected: &Inspected) -> OffsetDateTime {
+fn start_point(inspected: &Details) -> OffsetDateTime {
     let mut from = OffsetDateTime::now_utc() - MAX_LOOKBACK;
-    if let Some(started) = inspected.started_at.as_deref().and_then(docker_time) {
+    if let Some(started) = docker_time(&inspected.started_at) {
         let mut start = started - START_SLACK;
-        if let Some(finished) = inspected.finished_at.as_deref().and_then(docker_time)
+        if let Some(finished) = docker_time(&inspected.finished_at)
             && finished < started
             && finished > start
         {
@@ -193,51 +195,8 @@ fn docker_time(raw: &str) -> Option<OffsetDateTime> {
         .filter(|at| at.year() > 1)
 }
 
-/// A socket proxy cuts idle streams, so a cut after a long while is only a debug line.
-fn ended(
-    state: &mut StreamState,
-    id: &str,
-    source: Source,
-    lasted: Duration,
-    broke: Option<&DockerError>,
-) {
-    if broke.is_none() || lasted >= QUICK_BREAK {
-        state.breaks = 0;
-    }
-    let Some(err) = broke else {
-        if lasted >= FOLLOW_RETRY {
-            state.warned = false;
-        }
-        return;
-    };
-    if lasted < QUICK_BREAK {
-        state.breaks += 1;
-        if state.breaks >= MAX_QUICK_BREAKS {
-            state.retry_at = Some(Instant::now() + FOLLOW_RETRY);
-            state.breaks = 0;
-        }
-    } else {
-        tracing::debug!(
-            container = short(id),
-            table = %source.table(),
-            error = report(err),
-            "collect logs: the stream was cut; it reopens at the next check"
-        );
-        return;
-    }
-    if !state.warned {
-        tracing::warn!(
-            container = short(id),
-            table = %source.table(),
-            error = report(err),
-            "collect logs: the stream broke; it reopens at the next check"
-        );
-        state.warned = true;
-    }
-}
-
 fn failed(state: &mut StreamState, id: &str, source: Source, what: &str, err: &DockerError) {
-    if matches!(err, DockerError::NotFound) {
+    if err.not_found() {
         return;
     }
     state.retry_at = Some(Instant::now() + FOLLOW_RETRY);
@@ -246,7 +205,7 @@ fn failed(state: &mut StreamState, id: &str, source: Source, what: &str, err: &D
             container = short(id),
             table = %source.table(),
             error = report(err),
-            retry_in = format_duration(FOLLOW_RETRY),
+            retry_in = ?FOLLOW_RETRY,
             "collect logs: {what}"
         );
         state.warned = true;

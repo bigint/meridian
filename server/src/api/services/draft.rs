@@ -22,8 +22,7 @@ pub(super) async fn update_service_draft(
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
     // The volume changes only from its own page.
-    next.volume_path.clone_from(&svc.settings.volume_path);
-    next.volume_id = svc.settings.volume_id;
+    next.volume.clone_from(&svc.settings.volume);
     next.validate()?;
     // A volume lives on one node: a service on more must drop to one first.
     let on = match &svc.draft_nodes {
@@ -31,7 +30,7 @@ pub(super) async fn update_service_draft(
         None => nodes::named(&mut tx, id).await?.len(),
     };
     if next.has_volume() && on > 1 {
-        return Err(FieldErrors::one("volume_path", MSG_VOLUME_ONE_NODE).into());
+        return Err(FieldErrors::one("volume", MSG_VOLUME_ONE_NODE).into());
     }
     // A draft equal to the settings is no draft.
     let draft = (changes(&svc.settings, &next) > 0).then_some(Stored(&next));

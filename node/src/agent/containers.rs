@@ -4,8 +4,7 @@ use uuid::Uuid;
 use meridian_proto::agent::snapshot::ContainerKind;
 use meridian_proto::agent::telemetry::Ids;
 use meridian_proto::container::{
-    APP_LABEL, DEPLOYMENT_ID_LABEL, PROJECT_ID_LABEL, PROXY_LABEL, SERVICE_ID_LABEL, VERSION_LABEL,
-    service_of_app,
+    APP_LABEL, DEPLOYMENT_ID_LABEL, PROXY_LABEL, SERVICE_ID_LABEL, VERSION_LABEL, service_of_app,
 };
 
 #[derive(Debug)]
@@ -38,7 +37,6 @@ pub fn classify(labels: &HashMap<String, String>) -> Option<Class> {
 pub fn label_ids(labels: &HashMap<String, String>) -> Ids {
     let id = |key: &str| label_id(labels, key).unwrap_or_default();
     Ids {
-        project: id(PROJECT_ID_LABEL),
         service: id(SERVICE_ID_LABEL),
         deployment: id(DEPLOYMENT_ID_LABEL),
     }

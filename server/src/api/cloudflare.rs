@@ -26,13 +26,13 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
-/// The token, the tunnels, and every service's domain with its DNS record
+/// The token, the tunnel, and every service's domain with its DNS record
 async fn get_cloudflare(
     State(state): State<AppState>,
     _: SignedIn,
 ) -> Result<Json<Cloudflare>, ApiError> {
     let db = state.store.read();
-    let tunnels = rows::tunnels(db).await?;
+    let tunnel = rows::tunnel(db).await?;
     let token_set = cloudflare::has_token(db)
         .await
         .map_err(ApiError::internal)?;
@@ -60,23 +60,19 @@ async fn get_cloudflare(
             }
         })
         .collect();
-    let (status, tone, problems) = overall(token_set, &tunnels, last.problems);
+    let (status, tone, problems) = overall(token_set, tunnel.as_ref(), last.problems);
     Ok(Json(Cloudflare {
         token_set,
         status,
         tone,
         problems,
-        tunnels: tunnels
-            .into_iter()
-            .map(|t| CloudflareTunnel {
-                region: t.region,
-                name: t.name,
-                status: t.status,
-                connections: usize::try_from(t.connections).unwrap_or_default(),
-                error: t.error,
-                checked_at: t.checked_at,
-            })
-            .collect(),
+        tunnel: tunnel.map(|t| CloudflareTunnel {
+            name: t.name,
+            status: t.status,
+            connections: usize::try_from(t.connections).unwrap_or_default(),
+            error: t.error,
+            checked_at: t.checked_at,
+        }),
         domains,
     }))
 }
@@ -103,45 +99,38 @@ fn dns_state(
 
 fn overall(
     token_set: bool,
-    tunnels: &[TunnelRow],
+    tunnel: Option<&TunnelRow>,
     last_problems: Vec<String>,
 ) -> (Option<String>, Option<Tone>, Vec<String>) {
     let (mut status, mut tone, mut problems) = (None, None, Vec::new());
     if token_set {
-        let made: Vec<&TunnelRow> = tunnels.iter().filter(|t| t.tunnel_id.is_some()).collect();
-        if made.is_empty() {
-            status = Some("Making the tunnels".to_owned());
-            tone = Some(Tone::Warn);
-        } else {
-            let healthy = made
-                .iter()
-                .filter(|t| t.status.as_deref() == Some("healthy"))
-                .count();
-            let connections: i64 = made.iter().map(|t| t.connections).sum();
-            let plural = |n: i64, word: &str| {
-                if n == 1 {
-                    format!("{n} {word}")
+        match tunnel.filter(|t| t.tunnel_id.is_some()) {
+            None => {
+                status = Some("Making the tunnel".to_owned());
+                tone = Some(Tone::Warn);
+            }
+            Some(t) => {
+                let word = if t.connections == 1 {
+                    "connection"
                 } else {
-                    format!("{n} {word}s")
-                }
-            };
-            let count = i64::try_from(made.len()).unwrap_or(i64::MAX);
-            status = Some(format!(
-                "{} healthy of {}, {}",
-                healthy,
-                plural(count, "tunnel"),
-                plural(connections, "connection")
-            ));
-            tone = Some(if healthy == made.len() {
-                Tone::Ok
-            } else {
-                Tone::Warn
-            });
+                    "connections"
+                };
+                status = Some(format!(
+                    "Tunnel {}, {} {word}",
+                    t.status.as_deref().unwrap_or("not checked yet"),
+                    t.connections
+                ));
+                tone = Some(if t.status.as_deref() == Some("healthy") {
+                    Tone::Ok
+                } else {
+                    Tone::Warn
+                });
+            }
         }
         problems.extend(
-            tunnels
-                .iter()
-                .filter_map(|t| t.error.as_ref().map(|e| format!("{}: {e}", t.region))),
+            tunnel
+                .and_then(|t| t.error.as_ref())
+                .map(|e| format!("Tunnel: {e}")),
         );
         problems.extend(last_problems);
         if !problems.is_empty() {

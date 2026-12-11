@@ -47,7 +47,7 @@ export const PlacementLogsView = () => {
     enabled: serviceId != null
   });
   // A container's name embeds its service's and deployment's ids.
-  const title = p?.service?.name ?? p?.name;
+  const title = p?.service?.name ?? p?.name ?? "";
   const crumbs: Crumb[] = [{ label: "Servers", href: "/servers" }];
   if (p) {
     crumbs.push({ label: p.server.name, href: `/servers/${p.server.id}` });
@@ -63,17 +63,15 @@ export const PlacementLogsView = () => {
       </div>
     );
   }
-  const deploymentId = p.deployment_id;
-  const state = p.state;
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        title={title ?? p.name}
+        title={title}
         icon="apps"
         mono={p.service == null}
         badge={
           <>
-            <StatusBadge {...containerLook(state)} />
+            <StatusBadge {...containerLook(p.state)} />
             {p.health && <StatusBadge {...containerLook(p.health)} />}
           </>
         }
@@ -86,11 +84,11 @@ export const PlacementLogsView = () => {
               <span>
                 <Link href={`/services/${p.service.id}`}>{p.service.name}</Link>
                 {service.data && <> in {service.data.project.name}</>}
-                {deploymentId != null && (
+                {p.deployment_id != null && (
                   <>
                     {" · "}
-                    <Link href={`/deployments/${deploymentId}`}>
-                      deployment #{shortId(deploymentId)}
+                    <Link href={`/deployments/${p.deployment_id}`}>
+                      deployment #{shortId(p.deployment_id)}
                     </Link>
                   </>
                 )}
@@ -123,7 +121,7 @@ export const PlacementLogsView = () => {
       <LogStream
         view={view}
         targets={view.targets}
-        name={title ?? p.name}
+        name={title}
         history={null}
         foot={(c) =>
           `${formatNumber(c.shown)} of ${formatNumber(c.total)} lines. Streamed from the agent on ${p.server.name}.`

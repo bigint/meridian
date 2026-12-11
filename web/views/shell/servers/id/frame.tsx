@@ -13,11 +13,9 @@ import { useIdParam } from "@/lib/navigation";
 import { driftLook } from "@/lib/states";
 import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 
-type Server = ServerDetail;
+const ServerContext = createContext<ServerDetail | null>(null);
 
-const ServerContext = createContext<Server | null>(null);
-
-export const useServer = (): Server => {
+export const useServer = (): ServerDetail => {
   const server = use(ServerContext);
   if (!server) throw new Error("useServer is only for pages in ServerFrame");
   return server;

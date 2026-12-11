@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { formatValue } from "@/components/charts/format";
 import { Meter } from "@/components/charts/meter";
@@ -9,6 +9,8 @@ import { useFleetHourRead } from "@/components/overview/fleet-now";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { usePathname } from "@/lib/navigation";
+import { usePrefs } from "@/lib/prefs";
+import { isBusy } from "@/lib/states";
 import { formatNumber, pluralize } from "@/lib/text";
 import { usePopover } from "@/lib/use-popover";
 import { Icon } from "./icon";
@@ -41,13 +43,7 @@ const useCounts = (): Partial<
   }).data;
   const running = useQuery({
     ...queries.recentDeployments(RECENT),
-    select: (data) =>
-      data.deployments.filter(
-        (d) =>
-          d.status === "queued" ||
-          d.status === "building" ||
-          d.status === "deploying"
-      ).length
+    select: (data) => data.deployments.filter((d) => isBusy(d.status)).length
   }).data;
   const failed = useQuery({
     ...queries.recentDeployments(RECENT),
@@ -208,19 +204,13 @@ const FleetFoot = () => {
   );
 };
 
-const saveCollapsed = (from: HTMLElement | null, collapsed: boolean) => {
-  from?.closest("[data-shell]")?.toggleAttribute("data-collapsed", collapsed);
-  // biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API isn't in every browser Meridian supports
-  document.cookie = `sidebar=${collapsed ? "collapsed" : "expanded"}; path=/; max-age=31536000; SameSite=Lax`;
-};
-
-// The width is a cookie read before the first render, so a reload doesn't flicker.
-export const Sidebar = ({ collapsed: initial }: { collapsed: boolean }) => {
+// The width is a saved pref, read before the first render, so a reload doesn't flicker.
+export const Sidebar = () => {
   const pathname = usePathname();
   const counts = useCounts();
   const { data: session } = useQuery(queries.session());
-  const [collapsed, setCollapsed] = useState(initial);
-  const toggle = useRef<HTMLButtonElement>(null);
+  const collapsed = usePrefs((p) => p.sidebarCollapsed);
+  const setPref = usePrefs((p) => p.setPref);
   const drawer = usePopover<HTMLElement>("drawer");
 
   // The sidebar outlives navigation, so the phone drawer has to be closed
@@ -230,11 +220,7 @@ export const Sidebar = ({ collapsed: initial }: { collapsed: boolean }) => {
     drawer.close();
   }, [pathname]);
 
-  const flip = () => {
-    const next = !collapsed;
-    saveCollapsed(toggle.current, next);
-    setCollapsed(next);
-  };
+  const flip = () => setPref("sidebarCollapsed", !collapsed);
 
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
@@ -278,7 +264,6 @@ export const Sidebar = ({ collapsed: initial }: { collapsed: boolean }) => {
         <div className="mt-auto flex flex-col gap-3 pt-3">
           <FleetFoot />
           <button
-            ref={toggle}
             type="button"
             className={cx(
               item,

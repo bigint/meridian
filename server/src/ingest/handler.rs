@@ -2,7 +2,6 @@ use axum::body::{Body, to_bytes};
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use meridian_proto::agent::snapshot::MAX_SNAPSHOT_BYTES;
 use meridian_proto::runtime::report;
 use serde::Serialize;
 
@@ -13,6 +12,7 @@ use crate::api::AppState;
 use crate::join::{bearer, json_line};
 
 const QUEUE_RETRY_AFTER: u64 = 15;
+const MAX_BODY_BYTES: usize = 1 << 20;
 
 #[derive(Serialize)]
 struct Problems {
@@ -31,7 +31,7 @@ pub async fn serve(State(state): State<AppState>, headers: HeaderMap, body: Body
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     };
-    let Ok(body) = to_bytes(body, MAX_SNAPSHOT_BYTES).await else {
+    let Ok(body) = to_bytes(body, MAX_BODY_BYTES).await else {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
     let snapshot = match Snapshot::parse(&body) {

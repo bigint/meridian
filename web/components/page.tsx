@@ -77,20 +77,9 @@ export const Section = ({
   );
 };
 
-export const SectionHeader = ({
-  align = "between",
-  children
-}: {
-  align?: "between" | "start";
-  children: React.ReactNode;
-}) => {
+export const SectionHeader = ({ children }: { children: React.ReactNode }) => {
   return (
-    <div
-      className={cx(
-        "flex flex-wrap items-center gap-2",
-        align === "between" && "justify-between"
-      )}
-    >
+    <div className="flex flex-wrap items-center justify-between gap-2">
       {children}
     </div>
   );
@@ -98,46 +87,28 @@ export const SectionHeader = ({
 
 export const SectionTitle = ({
   id,
-  count,
   children
 }: {
   id: string;
-  count?: number;
   children: React.ReactNode;
 }) => {
   return (
     <h2 id={id} className="text-sm font-semibold">
       {children}
-      {count !== undefined && (
-        <span className="ms-1 font-mono font-normal text-ink-muted">
-          {count}
-        </span>
-      )}
     </h2>
   );
 };
 
-// A badge with a tooltip takes focus so the keyboard can read it.
 export const Badge = ({
   tone,
   mono,
-  tooltip,
   children
 }: {
   tone?: Tone;
   mono?: boolean;
-  tooltip?: string;
   children: React.ReactNode;
 }) => {
-  return (
-    <span
-      className={badgeClass(tone, mono)}
-      data-tooltip={tooltip}
-      tabIndex={tooltip ? 0 : undefined}
-    >
-      {children}
-    </span>
-  );
+  return <span className={badgeClass(tone, mono)}>{children}</span>;
 };
 
 export const EmptyState = ({

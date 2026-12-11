@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 
 use futures_util::{StreamExt as _, stream};
-use meridian_proto::agent::snapshot::{Container, DEFAULT_INTERVAL, MAX_SNAPSHOT_BYTES, Snapshot};
+use meridian_proto::agent::snapshot::{Container, Snapshot};
 use meridian_proto::agent::telemetry::{SourceHealth, Table};
 use meridian_proto::container::DEPLOYMENT_ID_LABEL;
 
 use crate::agent::config::Config;
 use crate::agent::containers::{classify, label_id};
-use crate::agent::docker::{Docker, DockerError};
 use crate::agent::host;
+use crate::docker::{DockerError, Engine};
 
 const INSPECT_AT_ONCE: usize = 8;
 
@@ -18,47 +18,30 @@ pub enum SnapshotError {
     Docker(#[from] DockerError),
     #[error("encode the snapshot")]
     Encode(#[from] serde_json::Error),
-    #[error("snapshot exceeds {MAX_SNAPSHOT_BYTES} bytes even without containers")]
-    TooLarge,
-}
-
-pub struct Encoded {
-    pub body: Vec<u8>,
-    pub truncated: bool,
-    pub containers: usize,
 }
 
 pub async fn take(
-    docker: &Docker,
+    docker: &Engine,
     config: &Config,
     agent_version: &str,
     collect: BTreeMap<Table, SourceHealth>,
-) -> Result<Encoded, SnapshotError> {
-    let containers = containers(docker).await?;
-    let count = containers.len();
+) -> Result<Vec<u8>, SnapshotError> {
     let snapshot = Snapshot {
         agent_version: agent_version.to_owned(),
         machine_id: config.machine_id.clone(),
         hostname: config.hostname.clone(),
-        interval_seconds: DEFAULT_INTERVAL.as_secs(),
         labels: config.labels.clone(),
-        containers,
-        truncated: false,
+        containers: containers(docker).await?,
         collect,
         host: host::memory().await,
     };
-    let (body, truncated) = encode_capped(snapshot, MAX_SNAPSHOT_BYTES)?;
-    Ok(Encoded {
-        body,
-        truncated,
-        containers: count,
-    })
+    Ok(serde_json::to_vec(&snapshot)?)
 }
 
-async fn containers(docker: &Docker) -> Result<Vec<Container>, DockerError> {
+async fn containers(docker: &Engine) -> Result<Vec<Container>, DockerError> {
     // The list only picks what to inspect; the report comes from the inspect.
     let ids = docker
-        .list()
+        .list_all()
         .await?
         .into_iter()
         .filter(|listed| classify(&listed.labels).is_some())
@@ -70,11 +53,9 @@ async fn containers(docker: &Docker) -> Result<Vec<Container>, DockerError> {
         .await;
     let mut out = Vec::new();
     for answer in answers {
-        let inspected = match answer {
-            Ok(inspected) => inspected,
-            // Removed between the list and the inspect.
-            Err(DockerError::NotFound) => continue,
-            Err(err) => return Err(err),
+        // None: removed between the list and the inspect.
+        let Some(inspected) = answer? else {
+            continue;
         };
         let Some(class) = classify(&inspected.labels) else {
             continue;
@@ -86,9 +67,9 @@ async fn containers(docker: &Docker) -> Result<Vec<Container>, DockerError> {
             service: class.service,
             version: class.version,
             kind: class.kind,
-            state: inspected.status,
-            health: inspected.health,
-            started_at: inspected.started_at,
+            state: inspected.state.as_str().to_owned(),
+            health: inspected.health.map(|health| health.as_str().to_owned()),
+            started_at: Some(inspected.started_at).filter(|at| is_set(at)),
             deployment: label_id(&inspected.labels, DEPLOYMENT_ID_LABEL),
         });
     }
@@ -96,29 +77,7 @@ async fn containers(docker: &Docker) -> Result<Vec<Container>, DockerError> {
     Ok(out)
 }
 
-fn encode_capped(mut snapshot: Snapshot, limit: usize) -> Result<(Vec<u8>, bool), SnapshotError> {
-    let body = serde_json::to_vec(&snapshot)?;
-    if body.len() <= limit {
-        return Ok((body, false));
-    }
-    let all = std::mem::take(&mut snapshot.containers);
-    snapshot.truncated = true;
-    let mut encode = |n: usize| -> Result<Vec<u8>, SnapshotError> {
-        snapshot.containers = all[..n].to_vec();
-        Ok(serde_json::to_vec(&snapshot)?)
-    };
-    // Bisect for the fewest containers that don't fit.
-    let (mut fits, mut too_many) = (0, all.len());
-    if encode(0)?.len() > limit {
-        return Err(SnapshotError::TooLarge);
-    }
-    while too_many - fits > 1 {
-        let mid = fits + (too_many - fits) / 2;
-        if encode(mid)?.len() <= limit {
-            fits = mid;
-        } else {
-            too_many = mid;
-        }
-    }
-    Ok((encode(fits)?, true))
+/// Docker writes its zero time for a container that never started.
+fn is_set(at: &str) -> bool {
+    !at.is_empty() && !at.starts_with("0001-01-01")
 }

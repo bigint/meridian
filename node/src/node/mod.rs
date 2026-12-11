@@ -1,7 +1,6 @@
 mod api;
 mod deploy;
 mod dns;
-mod docker;
 mod moves;
 mod proxy;
 mod reconcile;
@@ -22,16 +21,13 @@ use tokio_util::sync::CancellationToken;
 use self::reconcile::{Node, PassError};
 use self::state::StateError;
 
-use crate::env_or;
+use crate::docker::Engine;
+use crate::env_set;
 use crate::link::Latest;
 use crate::meridian::{self, MeridianError};
 
 const INTERVAL: Duration = Duration::from_secs(5);
 const STATE_PATH: &str = "/var/lib/meridian-node/state.json";
-pub const PROXY_REPO: &str = "ghcr.io/bigint/meridian-proxy";
-pub const NODE_REPO: &str = "ghcr.io/bigint/meridian-node";
-const HOST_HOSTNAME_FILE: &str = "/host/etc/hostname";
-const KERNEL_HOSTNAME_FILE: &str = "/proc/sys/kernel/hostname";
 
 pub fn user_agent() -> String {
     format!("meridian-node/{}", crate::version())
@@ -42,30 +38,47 @@ pub struct Config {
     pub meridian: meridian::Config,
     pub proxy_image: String,
     pub node_image: String,
-    pub hostname: String,
     /// The private network's interface; none for a server alone.
     pub private_interface: Option<String>,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error(transparent)]
+    Meridian(#[from] meridian::ConfigError),
+    #[error("{0} is required")]
+    Required(&'static str),
+    #[error("MERIDIAN_PRIVATE_INTERFACE {0:?} is not a network interface's name")]
+    Interface(String),
+}
+
 impl Config {
-    pub fn from_env() -> Result<Self, meridian::ConfigError> {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        let required = |name| env_set(name).ok_or(ConfigError::Required(name));
+        let private_interface = env_set("MERIDIAN_PRIVATE_INTERFACE")
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty());
+        // It goes into firewall rules.
+        if let Some(name) = private_interface.as_ref().filter(|name| !interface(name)) {
+            return Err(ConfigError::Interface(name.clone()));
+        }
         Ok(Self {
             meridian: meridian::Config::from_env()?,
-            proxy_image: env_or(
-                "MERIDIAN_PROXY_IMAGE",
-                &format!("{PROXY_REPO}:{}", crate::version()),
-            ),
-            node_image: env_or(
-                "MERIDIAN_NODE_IMAGE",
-                &format!("{NODE_REPO}:{}", crate::version()),
-            ),
-            hostname: hostname(),
-            private_interface: std::env::var("MERIDIAN_PRIVATE_INTERFACE")
-                .ok()
-                .map(|name| name.trim().to_owned())
-                .filter(|name| !name.is_empty()),
+            proxy_image: required("MERIDIAN_PROXY_IMAGE")?,
+            node_image: required("MERIDIAN_NODE_IMAGE")?,
+            private_interface,
         })
     }
+}
+
+/// A network card's name, as Linux takes one.
+fn interface(name: &str) -> bool {
+    (1..16).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        && name != "."
+        && name != ".."
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -83,7 +96,7 @@ pub async fn dns(shutdown: CancellationToken) {
 /// `latest` is the desired state as the link last had it.
 pub async fn run(
     config: Config,
-    docker: bollard::Docker,
+    docker: Engine,
     mut latest: Latest,
     shutdown: CancellationToken,
 ) -> Result<(), NodeError> {
@@ -115,13 +128,4 @@ pub async fn run(
             Err(err) => tracing::warn!("pass: {}", report(&err)),
         }
     }
-}
-
-fn hostname() -> String {
-    [HOST_HOSTNAME_FILE, KERNEL_HOSTNAME_FILE]
-        .into_iter()
-        .filter_map(|path| std::fs::read_to_string(path).ok())
-        .map(|name| name.trim().to_owned())
-        .find(|name| !name.is_empty())
-        .unwrap_or_else(|| "unknown".to_owned())
 }

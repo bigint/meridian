@@ -1,34 +1,19 @@
-import { field, Invalid } from "@/lib/api/action";
+import { coordinate } from "@/lib/api/action";
 import { del, post, put } from "@/lib/api/client";
 import type {
   BuildsRequest,
   EdgeRequest,
+  JoinRole,
   JoinTokenCreated,
   JoinTokenInput,
   LocationRequest,
   RegionRequest
 } from "@/lib/api/types";
 
-const coordinate = (value: string): number | null => {
-  const text = value.trim();
-  if (text === "") return null;
-  const number = Number(text);
-  return Number.isFinite(number) ? number : NaN;
-};
-
-export const locateServer = async (
-  id: string,
-  form: FormData
-): Promise<void> => {
-  const latitude = coordinate(field(form, "latitude"));
-  const longitude = coordinate(field(form, "longitude"));
-  const errors: Record<string, string[]> = {};
-  if (Number.isNaN(latitude)) errors.latitude = ["is not a number"];
-  if (Number.isNaN(longitude)) errors.longitude = ["is not a number"];
-  if (Object.keys(errors).length > 0) throw new Invalid(errors);
-  await put(`/api/servers/${id}/location`, {
-    latitude,
-    longitude
+export const locateServer = (id: string, form: FormData): Promise<void> => {
+  return put(`/api/servers/${id}/location`, {
+    latitude: coordinate(form, "latitude"),
+    longitude: coordinate(form, "longitude")
   } satisfies LocationRequest);
 };
 
@@ -51,18 +36,9 @@ export const setServerBuilds = (id: string, form: FormData): Promise<void> => {
 };
 
 // No control role: that server is set up with install.sh, never from here.
-type Role = "builder" | "node";
-const roleNames: Role[] = ["builder", "node"];
-
-export const createJoinCommand = async (form: FormData) => {
-  const roles = form
-    .getAll("role")
-    .filter((r): r is Role => roleNames.includes(r as Role));
-  if (roles.length === 0) {
-    throw new Invalid({ roles: ["pick at least one role"] });
-  }
+export const createJoinCommand = (form: FormData) => {
   return post<JoinTokenCreated>("/api/join-tokens", {
-    roles
+    roles: form.getAll("role") as JoinRole[]
   } satisfies JoinTokenInput);
 };
 

@@ -8,7 +8,6 @@ pub(crate) struct Placed {
     pub(crate) id: Uuid,
     /// The deployment that runs, or is going out: the newest deploying, else the newest active.
     pub(crate) current: Option<Uuid>,
-    deployed: bool,
     /// The id of the volume it mounts, if any.
     pub(super) volume: Option<Uuid>,
     nodes: Option<Vec<Uuid>>,
@@ -19,7 +18,7 @@ pub(crate) struct Placed {
 
 impl Placed {
     pub(super) fn targets(&self, fleet: &Fleet) -> Vec<Uuid> {
-        if !self.deployed {
+        if self.current.is_none() {
             return Vec::new();
         }
         fleet.targets(self.id, self.nodes.as_deref(), self.volume.is_some())
@@ -39,7 +38,7 @@ impl Placed {
     }
 
     pub(super) fn needs_pin(&self, fleet: &Fleet) -> bool {
-        self.deployed
+        self.current.is_some()
             && !fleet.nodes.is_empty()
             && must_move(
                 &self.targets(fleet),
@@ -67,10 +66,9 @@ pub(crate) async fn placed(
     only: Option<&[Uuid]>,
 ) -> Result<Vec<Placed>, sqlx::Error> {
     sqlx::query_as::<_, Placed>(
-        "SELECT s.id, d.id AS current, d.id IS NOT NULL AS deployed,
-             (d.settings ->> 'volume_id')::uuid AS volume, d.nodes,
+        "SELECT s.id, d.id AS current, (d.settings -> 'volume' ->> 'id')::uuid AS volume, d.nodes,
              a.id IS NOT NULL AS holding,
-             (a.settings ->> 'volume_id')::uuid AS held_volume,
+             (a.settings -> 'volume' ->> 'id')::uuid AS held_volume,
              a.nodes AS held_nodes
            FROM services s LEFT JOIN LATERAL (
              SELECT x.id, x.status, x.settings, x.nodes FROM deployments x

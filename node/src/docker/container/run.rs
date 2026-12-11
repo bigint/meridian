@@ -8,7 +8,7 @@ use bollard::query_parameters::{
 use futures_util::StreamExt as _;
 
 use super::Restart;
-use crate::node::docker::{CALL_TIMEOUT, DockerError, Engine, api, short, status};
+use crate::docker::{CALL_TIMEOUT, DockerError, Engine, api, short, status};
 
 impl Engine {
     pub async fn start(&self, id: &str) -> Result<(), DockerError> {

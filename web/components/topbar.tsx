@@ -6,7 +6,6 @@ import { del } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
 import { startOver } from "@/lib/api/query-client";
 import { usePathname } from "@/lib/navigation";
-import { useMac } from "@/lib/use-mac";
 import { usePopover } from "@/lib/use-popover";
 import { Avatar } from "./avatar";
 import { CrumbSwitch } from "./crumb-switch";
@@ -117,14 +116,15 @@ const useSearchShortcut = () => {
   }, []);
 };
 
+const APPLE = /mac|iphone|ipad|ipod/i.test(navigator.platform);
+
 const ShortcutHint = () => {
-  const apple = useMac();
   return (
     <span
       className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 rounded border border-line bg-surface px-1.5 font-mono text-2xs text-ink-faint max-md:hidden group-has-[:focus]/search:hidden group-has-[:not(:placeholder-shown)]/search:hidden"
       aria-hidden="true"
     >
-      {apple ? "⌘K" : "Ctrl K"}
+      {APPLE ? "⌘K" : "Ctrl K"}
     </span>
   );
 };

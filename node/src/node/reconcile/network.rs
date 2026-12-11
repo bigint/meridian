@@ -65,7 +65,7 @@ impl Node {
         };
         self.gateway = self
             .engine
-            .ensure_network(NETWORK, Some(subnet))
+            .ensure_network(NETWORK, subnet)
             .await
             .map_err(PassError::Network)?;
         if let Some(gateway) = self.gateway {

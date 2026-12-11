@@ -4,9 +4,6 @@
 #   1. Tag a commit on main vX.Y.Z and push the tag: the images take their
 #      version from it. A tag on any other commit, or of another shape,
 #      fails the `tag` job and builds nothing.
-#   2. The first time an image name is published, its GHCR package is
-#      private, and the `public` job fails naming it: make that package
-#      public in its settings on GitHub, then re-run the failed jobs.
 name: Release
 
 on:
@@ -24,8 +21,8 @@ concurrency:
 
 # Actions are pinned by commit; Dependabot moves the pins and their tags.
 jobs:
-  # Only a release tag on a commit of main is released: vX.Y.Z, or
-  # vX.Y.Z-pre for a pre-release. Nothing is built for any other.
+  # Only a release tag, vX.Y.Z, on a commit of main is released. Nothing is
+  # built for any other.
   tag:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -41,8 +38,8 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::$TAG isn't a release tag: vX.Y.Z, or vX.Y.Z-pre for a pre-release."
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$TAG isn't a release tag: vX.Y.Z."
             exit 1
           fi
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
@@ -98,12 +95,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # GHCR wants lowercase names; a fork's owner may not be.
-      - name: Name the image
-        id: repo
-        run: echo "images=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
-      # The repository is where the app's join lines fetch install.sh from,
-      # so a fork's are its own.
       - id: image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -113,13 +104,11 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           sbom: true
           provenance: mode=max
-          build-args: |
-            VERSION=${{ github.ref_name }}
-            REPOSITORY=${{ github.repository }}
+          build-args: VERSION=${{ github.ref_name }}
           cache-from: |
             type=gha,scope=${{ matrix.shares || matrix.name }}-${{ matrix.arch }}
             type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
-          outputs: type=image,name=${{ steps.repo.outputs.images }}/${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=ghcr.io/bigint/${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true
       - name: Keep the digest
         env:
           DIGEST: ${{ steps.image.outputs.digest }}
@@ -171,7 +160,7 @@ jobs:
           NAME: ${{ matrix.name }}
           TAG: ${{ github.ref_name }}
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$NAME"
+          image="ghcr.io/bigint/$NAME"
           amd64="$(cat amd64/digest)"
           arm64="$(cat arm64/digest)"
           for digest in "$amd64" "$arm64"; do [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; done
@@ -179,12 +168,10 @@ jobs:
           digest="$(docker buildx imagetools inspect "$image:$TAG" --format '{{json .Manifest}}' | jq -er .digest)"
           cosign sign --yes "$image@$digest"
 
-  # install.sh and meridian-node pull the images on every host without
-  # registry credentials, but GHCR makes a new package private. So nothing
-  # points at the images, neither :latest nor the release, until each can
-  # be pulled, and its signature checked, without logging in. Their digests
-  # go into the release's install.sh.
-  public:
+  # Nothing points at the images, neither :latest nor the release, until
+  # each one's signature is checked. Their digests go into the release's
+  # install.sh.
+  verify:
     needs: images
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -196,35 +183,23 @@ jobs:
       builder: ${{ steps.check.outputs.meridian-builder }}
     steps:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Pull each image as anyone would
+      - name: Check each image's signature
         id: check
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          docker logout ghcr.io >/dev/null 2>&1 || true
-          images="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
-          private=()
           for name in meridian meridian-proxy meridian-node meridian-builder; do
-            if ! digest="$(docker buildx imagetools inspect "$images/$name:$TAG" --format '{{json .Manifest}}' | jq -er .digest)"; then
-              private+=("$name")
-              continue
-            fi
-            cosign verify "$images/$name@$digest" \
+            image="ghcr.io/bigint/$name"
+            digest="$(docker buildx imagetools inspect "$image:$TAG" --format '{{json .Manifest}}' | jq -er .digest)"
+            cosign verify "$image@$digest" \
               --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
             echo "$name=$digest" >> "$GITHUB_OUTPUT"
           done
-          for name in "${private[@]}"; do
-            echo "::error::$images/$name:$TAG can't be pulled without logging in. Make the $name package public (its Package settings on GitHub, Change visibility), then re-run the failed jobs."
-          done
-          [ ${#private[@]} -eq 0 ]
 
-  # :latest moves for all four images together, for every release but a
-  # pre-release: a tag with a hyphen (v1.0.0-rc.1), which fresh installs
-  # don't get.
+  # :latest moves for all four images together.
   latest:
-    needs: public
-    if: ${{ !contains(github.ref_name, '-') }}
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -241,9 +216,9 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          images="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           for name in meridian meridian-proxy meridian-node meridian-builder; do
-            docker buildx imagetools create -t "$images/$name:latest" "$images/$name:$TAG"
+            image="ghcr.io/bigint/$name"
+            docker buildx imagetools create -t "$image:latest" "$image:$TAG"
           done
 
   # The release page, with notes, once its images can be pulled, and its
@@ -252,41 +227,37 @@ jobs:
   # so the script and the images always match. install.sh runs everything
   # from images, so no binaries are attached.
   release:
-    needs: public
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The copy attached names the tag as its default release, its
-      # images' digests, and this repository owner's GHCR as where they
-      # come from, so a fork's release installs the fork's images. The
-      # release is made with it, so the latest release never lacks one.
+      # The copy attached names the tag as its default release and its
+      # images' digests. The release is made with it, so the latest release
+      # never lacks one.
       - name: Create the release with its install.sh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
-          MERIDIAN_DIGEST: ${{ needs.public.outputs.meridian }}
-          PROXY_DIGEST: ${{ needs.public.outputs.proxy }}
-          NODE_DIGEST: ${{ needs.public.outputs.node }}
-          BUILDER_DIGEST: ${{ needs.public.outputs.builder }}
+          MERIDIAN_DIGEST: ${{ needs.verify.outputs.meridian }}
+          PROXY_DIGEST: ${{ needs.verify.outputs.proxy }}
+          NODE_DIGEST: ${{ needs.verify.outputs.node }}
+          BUILDER_DIGEST: ${{ needs.verify.outputs.builder }}
         run: |
           set_line() {
             sed -i "s|^$1=.*|$1=$2|" install.sh
             grep -qxF "$1=$2" install.sh
           }
           set_line DEFAULT_VERSION "$TAG"
-          set_line IMAGES "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           for digest in MERIDIAN_DIGEST PROXY_DIGEST NODE_DIGEST BUILDER_DIGEST; do
             [[ "${!digest}" =~ ^sha256:[0-9a-f]{64}$ ]]
             set_line "$digest" "${!digest}"
           done
           sha256sum install.sh > install.sh.sha256
-          flags=(--latest)
-          case "$TAG" in *-*) flags=(--latest=false --prerelease) ;; esac
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" install.sh install.sh.sha256 --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" install.sh install.sh.sha256 --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes "${flags[@]}"
+            gh release create "$TAG" install.sh install.sh.sha256 --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --latest
           fi

@@ -4,13 +4,12 @@ use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use meridian_proto::build::{BuildResult, MAX_ERROR_BYTES, MAX_FINISH_BYTES};
+use meridian_proto::build::{BuildResult, MAX_FINISH_BYTES};
 use meridian_proto::runtime::report;
 
-use super::log::read_capped;
-use super::{Builder, claimed, image_ref, refuse, without_nul};
+use super::{Builder, claimed, image_ref, read_json, refuse, without_nul};
 use crate::api::{ApiError, AppState};
-use crate::deployments::{self, Status, build_log, truncate};
+use crate::deployments::{self, Status, build_log};
 use crate::{placement, service, store};
 
 pub const REPLACED_LINE: &str = "A newer deployment replaced this one.\n";
@@ -35,15 +34,9 @@ pub(super) async fn finish(
         Ok(d) => d,
         Err(refused) => return Ok(refused),
     };
-    let unreadable = || refuse(StatusCode::BAD_REQUEST, "The result couldn't be read.");
-    let Ok(body) = read_capped(body, MAX_FINISH_BYTES).await else {
-        return Ok(unreadable());
-    };
-    let Some(Ok(result)) = serde_json::Deserializer::from_slice(&body)
-        .into_iter::<BuildResult>()
-        .next()
-    else {
-        return Ok(unreadable());
+    let result: BuildResult = match read_json(body, MAX_FINISH_BYTES).await {
+        Ok(result) => result,
+        Err(refused) => return Ok(refused),
     };
 
     let now = store::now();
@@ -63,7 +56,7 @@ pub(super) async fn finish(
         BuildResult::Pushed { .. } => Err("The build finished without an image digest."),
         BuildResult::Failed { error } => Err(error.as_str()),
     }
-    .map_err(|error| without_nul(Cow::Borrowed(truncate(error, MAX_ERROR_BYTES))));
+    .map_err(|error| without_nul(Cow::Borrowed(error)));
     let outcome = settle(&mut tx, &current, &landed, now).await?;
     tx.commit().await?;
     Ok(answer(&state, &d, outcome).await)

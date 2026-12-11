@@ -19,16 +19,14 @@ pub struct Seen {
     pub agent: Option<OffsetDateTime>,
     /// meridian-node's last word.
     pub node: Option<OffsetDateTime>,
-    pub interval: Option<i64>,
 }
 
 impl Seen {
     /// The newer of each time here and in Postgres.
     pub fn over(self, agent: Option<OffsetDateTime>, node: Option<OffsetDateTime>) -> Self {
         Self {
-            agent: later(self.agent, agent),
-            node: later(self.node, node),
-            interval: self.interval,
+            agent: self.agent.max(agent),
+            node: self.node.max(node),
         }
     }
 }
@@ -72,13 +70,11 @@ impl Presence {
         &self,
         server: Uuid,
         at: OffsetDateTime,
-        interval: Option<i64>,
         memory_free: Option<i64>,
         collect: Option<Value>,
     ) {
         self.hear(server, |heard| {
-            heard.seen.agent = later(heard.seen.agent, Some(at));
-            heard.seen.interval = interval.or(heard.seen.interval);
+            heard.seen.agent = heard.seen.agent.max(Some(at));
             heard.memory_free = memory_free.or(heard.memory_free);
             heard.collect = collect.or(heard.collect.take());
         });
@@ -86,14 +82,14 @@ impl Presence {
 
     pub fn heard_node(&self, server: Uuid, at: OffsetDateTime) {
         self.hear(server, |heard| {
-            heard.seen.node = later(heard.seen.node, Some(at));
+            heard.seen.node = heard.seen.node.max(Some(at));
         });
     }
 
     /// The node reported the connectors it runs, and they are the ones Postgres has.
     pub fn heard_connectors(&self, server: Uuid, at: OffsetDateTime) {
         self.hear(server, |heard| {
-            heard.connectors = later(heard.connectors, Some(at));
+            heard.connectors = heard.connectors.max(Some(at));
         });
     }
 
@@ -121,24 +117,16 @@ impl Presence {
 
     /// Adds what Postgres knows, so a server that never speaks again still goes quiet.
     pub async fn seed(&self, store: &Store) -> Result<(), sqlx::Error> {
-        let rows = sqlx::query_as::<_, (Uuid, Option<OffsetDateTime>, Option<OffsetDateTime>, Option<i64>)>(
-            "SELECT id, last_seen_at, node_seen_at, interval_seconds FROM servers WHERE deleted_at IS NULL",
+        let rows = sqlx::query_as::<_, (Uuid, Option<OffsetDateTime>, Option<OffsetDateTime>)>(
+            "SELECT id, last_seen_at, node_seen_at FROM servers WHERE deleted_at IS NULL",
         )
         .fetch_all(store.read())
         .await?;
         let mut inner = self.lock();
-        for (id, agent, node, interval) in rows {
+        for (id, agent, node) in rows {
             let entry = inner.servers.entry(id).or_default();
-            let seen = entry.heard.seen.over(agent, node);
-            entry.heard.seen = Seen {
-                interval: seen.interval.or(interval),
-                ..seen
-            };
-            entry.written.seen = Seen {
-                agent,
-                node,
-                interval: entry.heard.seen.interval,
-            };
+            entry.heard.seen = entry.heard.seen.over(agent, node);
+            entry.written.seen = Seen { agent, node };
         }
         Ok(())
     }
@@ -259,14 +247,10 @@ async fn write_servers(tx: &mut Tx, servers: &[(Uuid, Heard, bool)]) -> Result<(
 }
 
 fn apply(heard: &Heard, server: &mut Server) {
-    server.last_seen_at = later(server.last_seen_at, heard.seen.agent);
-    server.node_seen_at = later(server.node_seen_at, heard.seen.node);
+    server.last_seen_at = server.last_seen_at.max(heard.seen.agent);
+    server.node_seen_at = server.node_seen_at.max(heard.seen.node);
     server.memory_free = heard.memory_free.or(server.memory_free);
     if let Some(collect) = &heard.collect {
         server.collect_health = Some(Json(collect.clone()));
     }
-}
-
-fn later(a: Option<OffsetDateTime>, b: Option<OffsetDateTime>) -> Option<OffsetDateTime> {
-    a.max(b)
 }

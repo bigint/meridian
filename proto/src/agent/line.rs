@@ -2,8 +2,6 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_MESSAGE_BYTES: usize = 8192;
 pub const ELLIPSIS: &str = "…";
-pub const MAX_LIVE_CONTAINERS: usize = 500;
-pub const MAX_BATCH_LINES: usize = 1000;
 pub const BACKLOG: u32 = 200;
 
 /// One live frame, as the sampler and tails make it; on the wire it is a [`FromNode`].

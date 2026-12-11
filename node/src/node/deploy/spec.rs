@@ -10,7 +10,7 @@ use meridian_proto::node::{RestartPolicy, Unit, volume_name};
 use meridian_proto::sha256_hex;
 use serde::Serialize;
 
-use crate::node::docker::{ImageRef, Limits, Restart, Spec};
+use crate::docker::{ImageRef, Limits, Restart, Spec};
 use crate::node::proxy::NETWORK;
 
 pub const SPEC_HASH_LABEL: &str = "meridian.spec.hash";
@@ -134,10 +134,7 @@ fn spec_hash(spec: &Spec, unit: &Unit) -> String {
     #[derive(Serialize)]
     struct Identity<'a> {
         image: &'a str,
-        // Left out when empty, so a unit without a start command keeps its hash.
-        #[serde(skip_serializing_if = "<[String]>::is_empty")]
         entrypoint: &'a [String],
-        cmd: &'a [String],
         env: &'a [String],
         binds: &'a [String],
         network: &'a str,
@@ -154,7 +151,6 @@ fn spec_hash(spec: &Spec, unit: &Unit) -> String {
     let identity = Identity {
         image: &spec.image,
         entrypoint: &spec.entrypoint,
-        cmd: &spec.cmd,
         env: &spec.env,
         binds: &spec.binds,
         network: &spec.network,

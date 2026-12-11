@@ -1,6 +1,19 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { pathWith } from "@/lib/drift";
 import { usePathname, useRouter } from "@/lib/navigation";
+
+// Built as a string, so a query can never pick the link's host.
+const pathWith = (
+  path: string,
+  query: Record<string, string | undefined>,
+  changes: Record<string, string | undefined>
+): string => {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries({ ...query, ...changes })) {
+    if (value !== undefined && value !== "") params.set(key, value);
+  }
+  const search = params.toString();
+  return `${path}${search ? `?${search}` : ""}`;
+};
 
 // Replace, not push, and keep the scroll so focus stays on the control.
 export const useFilter = (query: Record<string, string | undefined>) => {

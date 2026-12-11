@@ -12,9 +12,9 @@ use tokio_util::sync::CancellationToken;
 use super::batcher::{BATCH_EVERY, Batcher};
 use super::outbox::Outbox;
 use crate::agent::containers::{classify, short};
-use crate::agent::docker::{Docker, DockerError, Inspected, Line, LogError, LogReader, LogsFrom};
+use crate::docker::{Details, DockerError, Engine, Line, LogError, LogReader, LogsFrom, State};
 
-/// A socket proxy cuts streams idle for 10 minutes; reopen after this pause.
+/// Reopen a stream that ended after this pause.
 const REOPEN_AFTER: Duration = Duration::from_secs(1);
 /// As far as one slow write can back Docker's stream up.
 const LINES_AHEAD: usize = 64;
@@ -26,7 +26,7 @@ const REFUSED_DOCKER: &str = "cannot read the container's logs";
 
 #[derive(Debug, Clone)]
 pub struct TailContext {
-    pub docker: Docker,
+    pub docker: Engine,
     pub outbox: Outbox,
     pub id: String,
     pub stop: CancellationToken,
@@ -68,7 +68,7 @@ pub async fn follow(cx: TailContext, backlog: u32, admitted: watch::Sender<bool>
         }
     };
     admitted.send_replace(true);
-    if inspected.status != "running" && backlog == 0 {
+    if inspected.state != State::Running && backlog == 0 {
         // Nothing to replay and nothing new to come; a later lease follows it once it runs again.
         return;
     }
@@ -88,7 +88,7 @@ pub async fn follow(cx: TailContext, backlog: u32, admitted: watch::Sender<bool>
         match pump(&cx, reader, since, backlog > 0, &mut batcher).await {
             Pumped::Stopped => return,
             Pumped::Unopened(err) if !reopened => {
-                let why = if matches!(err, DockerError::NotFound) {
+                let why = if err.not_found() {
                     REFUSED_NOT_FOUND
                 } else {
                     tracing::warn!(
@@ -141,10 +141,10 @@ async fn finish(cx: &TailContext, batcher: &mut Batcher) {
 }
 
 /// Meridian's say-so never replaces this check: never the agent's own container.
-async fn admit(cx: &TailContext) -> Result<Inspected, &'static str> {
+async fn admit(cx: &TailContext) -> Result<Details, &'static str> {
     let inspected = match cx.docker.inspect(&cx.id).await {
-        Ok(inspected) => inspected,
-        Err(DockerError::NotFound) => return Err(REFUSED_NOT_FOUND),
+        Ok(Some(inspected)) => inspected,
+        Ok(None) => return Err(REFUSED_NOT_FOUND),
         Err(err) => {
             tracing::warn!(
                 container = short(&cx.id),
@@ -168,7 +168,7 @@ async fn still_running(cx: &TailContext) -> bool {
     tokio::select! {
         () = cx.stop.cancelled() => false,
         inspected = cx.docker.inspect(&cx.id) => {
-            inspected.is_ok_and(|c| c.id == cx.id && c.status == "running")
+            matches!(inspected, Ok(Some(c)) if c.id == cx.id && c.state == State::Running)
         }
     }
 }

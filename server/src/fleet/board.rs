@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 use super::state::State;
 use crate::ingest;
 use crate::placement::Targets;
-use crate::servers::{Labels, Server};
+use crate::servers::{self, Labels, Server};
 use crate::store::Presence;
 
 pub const LABELS: [&str; 3] = ["region", "provider", "role"];
@@ -98,7 +98,7 @@ impl Board {
         filters: Filters,
         now: OffsetDateTime,
     ) -> Result<Self, FleetError> {
-        let (servers, _) = hosts(&mut *db, presence, &filters, now).await?;
+        let servers = filtered(alive(&mut *db, presence).await?, &filters, now);
         let (apps, assigned) = apps(&mut *db, targets, &filters, &servers).await?;
         let releases = releases(&mut *db, &apps).await?;
         let running = running(&mut *db, &apps, &servers).await?;
@@ -238,10 +238,19 @@ pub async fn hosts(
     filters: &Filters,
     now: OffsetDateTime,
 ) -> Result<(HashMap<Uuid, Host>, BTreeMap<String, Vec<String>>), FleetError> {
-    let mut every = all_servers(db).await?;
-    presence.overlay_all(&mut every);
+    let every = alive(db, presence).await?;
     let label_values = label_values(&every);
-    let servers = every
+    Ok((filtered(every, filters, now), label_values))
+}
+
+async fn alive(db: &mut PgConnection, presence: &Presence) -> Result<Vec<Server>, FleetError> {
+    let mut every = servers::alive_in(db, None).await.map_err(read("servers"))?;
+    presence.overlay_all(&mut every);
+    Ok(every)
+}
+
+fn filtered(every: Vec<Server>, filters: &Filters, now: OffsetDateTime) -> HashMap<Uuid, Host> {
+    every
         .into_iter()
         .filter(|s| filters.server_id.is_none_or(|id| s.id == id))
         .filter(|s| {
@@ -251,21 +260,7 @@ pub async fn hosts(
                 .all(|(key, value)| value.is_empty() || label(s, key) == Some(value))
         })
         .map(|s| (s.id, Host::new(s, now)))
-        .collect();
-    Ok((servers, label_values))
-}
-
-async fn all_servers(db: &mut PgConnection) -> Result<Vec<Server>, FleetError> {
-    sqlx::query_as::<_, Server>(
-        "SELECT id, machine_id, name, hostname, labels,
-             latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
-             roles, node_index, server_key, private_address,
-             proxy_address, memory_free, collect_health, edge, build_concurrency, region, deleted_at
-           FROM servers WHERE deleted_at IS NULL ORDER BY name, id",
-    )
-    .fetch_all(db)
-    .await
-    .map_err(read("servers"))
+        .collect()
 }
 
 /// A server's value for a filter: its region is the column, not an agent label.

@@ -38,12 +38,6 @@ impl FieldErrors {
     }
 }
 
-impl From<BTreeMap<String, Vec<String>>> for FieldErrors {
-    fn from(map: BTreeMap<String, Vec<String>>) -> Self {
-        Self(map)
-    }
-}
-
 impl std::fmt::Display for FieldErrors {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("validation failed: ")?;

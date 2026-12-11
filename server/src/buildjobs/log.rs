@@ -1,13 +1,14 @@
 //! An empty post is the builder's heartbeat.
 
+use std::error;
 use std::time::Duration;
 use uuid::Uuid;
 
-use axum::body::{Body, Bytes};
+use axum::body::{Body, to_bytes};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use futures_util::StreamExt as _;
+use http_body_util::LengthLimitError;
 use meridian_proto::build::MAX_LOG_POST;
 use sqlx::PgConnection;
 
@@ -18,24 +19,6 @@ use crate::store::{self, Scope};
 
 /// A builder posts every second, but a quiet build only fails after minutes.
 const HEAR_EVERY: Duration = Duration::from_secs(30);
-
-pub(super) enum Unread {
-    TooLarge,
-    Broken,
-}
-
-pub(super) async fn read_capped(body: Body, max: usize) -> Result<Bytes, Unread> {
-    let mut stream = body.into_data_stream();
-    let mut out = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|_| Unread::Broken)?;
-        if out.len() + chunk.len() > max {
-            return Err(Unread::TooLarge);
-        }
-        out.extend_from_slice(&chunk);
-    }
-    Ok(out.into())
-}
 
 /// 409 tells the builder to stop. Each build locks only itself, so builds post side by side.
 pub(super) async fn log(
@@ -48,15 +31,18 @@ pub(super) async fn log(
         Ok(d) => d,
         Err(refused) => return Ok(refused),
     };
-    let chunk = match read_capped(body, MAX_LOG_POST).await {
+    let chunk = match to_bytes(body, MAX_LOG_POST).await {
         Ok(chunk) => chunk,
-        Err(Unread::TooLarge) => {
+        Err(err)
+            if error::Error::source(&err)
+                .is_some_and(<dyn error::Error>::is::<LengthLimitError>) =>
+        {
             return Ok(refuse(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "Send at most 64 KiB of log at a time.",
             ));
         }
-        Err(Unread::Broken) => {
+        Err(_) => {
             return Ok(refuse(StatusCode::BAD_REQUEST, "The log couldn't be read."));
         }
     };

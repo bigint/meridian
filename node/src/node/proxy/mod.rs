@@ -8,11 +8,10 @@ use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use meridian_proto::container::PROXY_NAME;
-use meridian_proto::duration::format_duration;
 use meridian_proto::proxy::client::{ControlClient, ControlError};
 
-use super::docker::{DockerError, Engine, Swap, last_host};
 use super::state::Offline;
+use crate::docker::{DockerError, Engine, Swap, last_host};
 
 pub const NETWORK: &str = "meridian";
 pub const HOLDER_NAME: &str = "meridian-proxy-net";
@@ -39,9 +38,9 @@ pub enum ProxyError {
         #[source]
         source: ControlError,
     },
-    #[error("{PROXY_NAME} {call}: no answer within {}", format_duration(*after))]
+    #[error("{PROXY_NAME} {call}: no answer within {after:?}")]
     TimedOut { call: &'static str, after: Duration },
-    #[error("{PROXY_NAME} not ready after {}", format_duration(READY_TIMEOUT))]
+    #[error("{PROXY_NAME} not ready after {READY_TIMEOUT:?}")]
     NotReady(#[source] Box<ProxyError>),
     #[error("the old proxy still holds the control socket")]
     NotYet,
@@ -71,7 +70,7 @@ pub enum SwitchError {
         #[source]
         source: ControlError,
     },
-    #[error("{PROXY_NAME} deploy {service}: no answer within {}", format_duration(*bound))]
+    #[error("{PROXY_NAME} deploy {service}: no answer within {bound:?}")]
     TimedOut { service: String, bound: Duration },
     #[error("{PROXY_NAME} deploy {service}: interrupted")]
     Cancelled { service: String },

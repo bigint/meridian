@@ -62,9 +62,8 @@ COPY --from=build /meridian-proxy /usr/local/bin/meridian-proxy
 COPY LICENSE /usr/share/doc/meridian/LICENSE
 COPY --from=licences /THIRD_PARTY_LICENSES /usr/share/doc/meridian/THIRD_PARTY_LICENSES
 # The proxy runs as distroless's nonroot user, never as root: it serves the
-# internet. Its state and its control socket are its own; a volume
-# mounted on either takes the directory's owner when Docker makes it, and
-# install.sh hands over the ones a proxy that ran as root left.
+# internet. Its state and its control socket are its own: Docker gives an
+# empty volume mounted on either these directories' owner.
 COPY --from=build --chown=65532:65532 /owned /var/lib/meridian-proxy
 COPY --from=build --chown=65532:65532 /owned /run/meridian-proxy
 USER 65532:65532

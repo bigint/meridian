@@ -2,19 +2,11 @@
 
 use std::env;
 use std::path::PathBuf;
-use std::sync::OnceLock;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use url::Url;
 
-// A fork's image sets `MERIDIAN_REPOSITORY`, so its join lines fetch the fork's `install.sh` and images.
-pub fn repository() -> &'static str {
-    static REPOSITORY: OnceLock<String> = OnceLock::new();
-    REPOSITORY.get_or_init(|| {
-        trimmed("MERIDIAN_REPOSITORY").unwrap_or_else(|| "bigint/meridian".to_owned())
-    })
-}
 pub const MIN_SECRET_KEY: usize = 32;
 
 #[derive(Debug, thiserror::Error)]

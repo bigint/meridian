@@ -18,7 +18,7 @@ That one server runs everything. The installer prints Meridian's URL and a setup
 
 The line installs the latest release, with the images that release built; add `--version` and a tag, such as `--version v1.2.3`, for another.
 
-Add `--labels` to give a server a region and a place on the map, such as `--labels region=eu,lat=52.37,lng=4.9`. Servers in one region share its Cloudflare Tunnel; servers without one share `global`. The installer remembers them, and `--labels ''` clears them.
+Add `--labels` to give a server a place on the map and labels to filter by, such as `--labels lat=52.37,lng=4.9,provider=hetzner`. The installer remembers them, and `--labels ''` clears them.
 
 ## Private network
 

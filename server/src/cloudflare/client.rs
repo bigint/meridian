@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use reqwest::{Method, Response};
+use reqwest::Method;
 use serde::Deserialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::{Value, json};
@@ -10,9 +10,7 @@ use url::Url;
 use super::{ApiAnswer, CloudflareError, Zone, or_default};
 
 const API: &str = "https://api.cloudflare.com/client/v4";
-const MAX_BODY: usize = 4 << 20;
 const ZONES_PAGE: usize = 50;
-const ZONE_PAGES: usize = 20;
 /// Cloudflare's own limit.
 const RECORDS_PAGE: usize = 5_000_000;
 pub const RECORD_COMMENT: &str = "Made by Meridian";
@@ -34,8 +32,6 @@ impl fmt::Debug for Client {
 pub struct Tunnel {
     #[serde(default, deserialize_with = "or_default")]
     pub id: String,
-    #[serde(default, deserialize_with = "or_default")]
-    pub name: String,
     #[serde(default, deserialize_with = "or_default")]
     pub status: String,
     #[serde(default, deserialize_with = "or_default")]
@@ -77,8 +73,6 @@ pub struct Record {
     pub id: String,
     #[serde(rename = "type", default, deserialize_with = "or_default")]
     pub kind: String,
-    #[serde(default, deserialize_with = "or_default")]
-    pub name: String,
     #[serde(default, deserialize_with = "or_default")]
     pub content: String,
     #[serde(default, deserialize_with = "or_default")]
@@ -136,7 +130,7 @@ impl Client {
         // The URL holds no secret; the token is only in a header.
         let response = request.send().await.map_err(CloudflareError::Http)?;
         let status = response.status().as_u16();
-        let raw = read_limited(response).await?;
+        let raw = response.bytes().await.map_err(CloudflareError::Read)?;
         let Ok(envelope) = serde_json::from_slice::<Envelope>(&raw) else {
             return Err(CloudflareError::Api(ApiAnswer {
                 status,
@@ -164,10 +158,9 @@ impl Client {
         serde_json::from_value(result).map_err(CloudflareError::Result)
     }
 
-    /// More than 1,000 zones is refused, not cut: a domain past the cut would look unserved and lose its record.
     pub async fn list_zones(&self) -> Result<Vec<Zone>, CloudflareError> {
         let mut all = Vec::new();
-        for page in 1..=ZONE_PAGES {
+        for page in 1.. {
             let mut url = Self::url(&["zones"]);
             url.query_pairs_mut()
                 .append_pair("page", &page.to_string())
@@ -176,13 +169,10 @@ impl Client {
             let last = zones.len() < ZONES_PAGE;
             all.extend(zones);
             if last {
-                return Ok(all);
+                break;
             }
         }
-        Err(CloudflareError::Api(ApiAnswer::refused(format!(
-            "the token sees more than {} zones: give it only the zones Meridian serves",
-            ZONES_PAGE * ZONE_PAGES
-        ))))
+        Ok(all)
     }
 
     fn tunnels(account: &str, rest: &[&str]) -> Url {
@@ -212,7 +202,7 @@ impl Client {
             .append_pair("is_deleted", "false")
             .append_pair("name", name);
         let tunnels: Vec<Tunnel> = self.fetch(Method::GET, url, None).await?;
-        Ok(tunnels.into_iter().find(|t| t.name == name && !t.deleted()))
+        Ok(tunnels.into_iter().next())
     }
 
     pub async fn get_tunnel(&self, account: &str, id: &str) -> Result<Tunnel, CloudflareError> {
@@ -299,9 +289,7 @@ impl Client {
         let mut url = Self::records(zone, &[]);
         url.query_pairs_mut().append_pair("name", name);
         let records: Vec<Record> = self.fetch(Method::GET, url, None).await?;
-        Ok(records
-            .into_iter()
-            .find(|r| r.name.eq_ignore_ascii_case(name)))
+        Ok(records.into_iter().next())
     }
 
     pub async fn put_cname(
@@ -340,16 +328,4 @@ impl Client {
             _ => Ok(()),
         }
     }
-}
-
-async fn read_limited(mut response: Response) -> Result<Vec<u8>, CloudflareError> {
-    let mut raw = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(CloudflareError::Read)? {
-        let room = MAX_BODY - raw.len();
-        raw.extend_from_slice(&chunk[..chunk.len().min(room)]);
-        if raw.len() == MAX_BODY {
-            break;
-        }
-    }
-    Ok(raw)
 }

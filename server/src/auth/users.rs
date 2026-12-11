@@ -1,9 +1,9 @@
-use std::fmt;
 use uuid::Uuid;
 
 use subtle::ConstantTimeEq as _;
 
 use super::{Auth, AuthError, password};
+use crate::api::model::{FirstRunRequest, UserSettingsRequest};
 use crate::form::FieldErrors;
 use crate::store::{self, Store};
 
@@ -68,49 +68,6 @@ pub async fn reset_password(store: &Store, password: String) -> Result<User, Aut
         .map_err(AuthError::store("reset password"))?;
     Ok(user)
 }
-
-#[derive(Clone, Default)]
-pub struct FirstUser {
-    pub setup_code: String,
-    pub name: String,
-    pub email_address: String,
-    pub password: String,
-}
-
-// By hand, so the setup code and the password never reach a log line.
-impl fmt::Debug for FirstUser {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FirstUser")
-            .field("setup_code", &REDACTED)
-            .field("name", &self.name)
-            .field("email_address", &self.email_address)
-            .field("password", &REDACTED)
-            .finish()
-    }
-}
-
-// A new email or password needs `current_password`, so a stolen session can't take the account over.
-#[derive(Clone, Default)]
-pub struct UserUpdate {
-    pub name: String,
-    pub email_address: String,
-    pub password: String,
-    pub current_password: String,
-}
-
-// By hand, so the passwords never reach a log line.
-impl fmt::Debug for UserUpdate {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("UserUpdate")
-            .field("name", &self.name)
-            .field("email_address", &self.email_address)
-            .field("password", &REDACTED)
-            .field("current_password", &REDACTED)
-            .finish()
-    }
-}
-
-const REDACTED: &str = "<redacted>";
 
 pub(super) fn normalize_email(email: &str) -> String {
     email.trim().to_lowercase()
@@ -198,7 +155,7 @@ impl Auth {
         }
     }
 
-    pub async fn create_first_user(&self, form: FirstUser) -> Result<User, AuthError> {
+    pub async fn create_first_user(&self, form: FirstRunRequest) -> Result<User, AuthError> {
         if self.has_user().await? {
             return Err(AuthError::FirstRunClosed);
         }
@@ -215,11 +172,6 @@ impl Auth {
             return Err(AuthError::Invalid(invalid));
         }
 
-        // Racing first runs wait here, so they cost one hash, not one each.
-        let _first = self.first_run_lock().await;
-        if self.has_user().await? {
-            return Err(AuthError::FirstRunClosed);
-        }
         let hash = password::hash(form.password).await?;
         let name = given_name(&form.name);
         let at = store::now();
@@ -283,12 +235,13 @@ impl Auth {
         )))
     }
 
+    // A new email or password needs `current_password`, so a stolen session can't take the account over.
     // The caller also hangs up the ended sessions' live streams.
     pub async fn update_user(
         &self,
         user_id: Uuid,
         keep_session: Uuid,
-        form: UserUpdate,
+        form: UserSettingsRequest,
     ) -> Result<User, AuthError> {
         let password = if form.password.trim().is_empty() {
             String::new()

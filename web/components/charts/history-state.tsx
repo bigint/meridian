@@ -1,6 +1,6 @@
 import { Icon } from "@/components/icon";
 import { Pending, Spinner } from "@/components/pending";
-import { ApiError } from "@/lib/api/client";
+import { isStatus } from "@/lib/api/client";
 
 type Read<T> = {
   error: unknown;
@@ -9,9 +9,7 @@ type Read<T> = {
 };
 
 export const historyCode = (error: unknown): "unavailable" | null => {
-  return error instanceof ApiError && error.code === "E_HISTORY_UNAVAILABLE"
-    ? "unavailable"
-    : null;
+  return isStatus(error, 503) ? "unavailable" : null;
 };
 
 export const HistoryState = <T,>({

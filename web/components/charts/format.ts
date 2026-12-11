@@ -238,18 +238,6 @@ export const niceMax = (raw: number, unit: Unit): number => {
   return step * pow * base;
 };
 
-export const toMs = (t: number | string | null | undefined): number | null => {
-  if (t == null) return null;
-  if (typeof t === "string") {
-    const parsed = Date.parse(t);
-    if (!Number.isNaN(parsed)) return parsed;
-    const n = Number(t);
-    return Number.isFinite(n) ? toMs(n) : null;
-  }
-  if (!Number.isFinite(t)) return null;
-  return Math.abs(t) < 1e11 ? t * 1000 : t;
-};
-
 const long = (range: Range) => range === "7d" || range === "30d";
 
 export const xLabels = (

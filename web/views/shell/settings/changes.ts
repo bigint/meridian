@@ -1,4 +1,4 @@
-import { field, Invalid } from "@/lib/api/action";
+import { coordinate, field } from "@/lib/api/action";
 import { del, put } from "@/lib/api/client";
 import type {
   CloudflareRemoved,
@@ -8,26 +8,11 @@ import type {
   UserSettingsRequest
 } from "@/lib/api/types";
 
-const coordinate = (value: string): number | null => {
-  const text = value.trim();
-  return text === "" ? null : Number(text);
-};
-
-export const saveLocation = async (form: FormData): Promise<void> => {
-  const latitude = coordinate(field(form, "latitude"));
-  const longitude = coordinate(field(form, "longitude"));
-  const errors: Record<string, string[]> = {};
-  if (latitude !== null && !Number.isFinite(latitude)) {
-    errors.latitude = ["is not a number"];
-  }
-  if (longitude !== null && !Number.isFinite(longitude)) {
-    errors.longitude = ["is not a number"];
-  }
-  if (Object.keys(errors).length > 0) throw new Invalid(errors);
-  await put("/api/settings/location", {
+export const saveLocation = (form: FormData): Promise<void> => {
+  return put("/api/settings/location", {
     location_name: field(form, "location_name"),
-    latitude,
-    longitude
+    latitude: coordinate(form, "latitude"),
+    longitude: coordinate(form, "longitude")
   } satisfies HubLocationRequest);
 };
 
@@ -42,11 +27,8 @@ export const saveUser = (user: {
 };
 
 // The token comes from its input, never mutation variables; the API never sends it back.
-export const saveCloudflareToken = async (value: string): Promise<void> => {
-  if (value.trim() === "") throw new Invalid({ value: ["can't be blank"] });
-  await put("/api/cloudflare/token", {
-    value: value.trim()
-  } satisfies CloudflareToken);
+export const saveCloudflareToken = (value: string): Promise<void> => {
+  return put("/api/cloudflare/token", { value } satisfies CloudflareToken);
 };
 
 export const deleteCloudflareToken = async (): Promise<string[]> => {

@@ -15,7 +15,7 @@ import { ChartGrid } from "@/components/charts/stat-tile";
 import { counts } from "@/components/service/metric-series";
 import { averagePerMinute, windowOf } from "@/components/service/window";
 import { fleetNow } from "./figures";
-import { useFleetHour } from "./fleet-now";
+import { useFleetHourRead } from "./fleet-now";
 
 const NONE: ChartSeries[] = [];
 
@@ -47,7 +47,7 @@ export const FleetCharts = ({
     (): ChartSeries[] => (memory ? [{ ...memory, tone: "green" }] : NONE),
     [memory]
   );
-  const now = fleetNow(useFleetHour())?.memory;
+  const now = fleetNow(useFleetHourRead().data)?.memory;
   const total = now?.total;
   const limit = useMemo(
     () => (total != null ? { value: total * 0.9, label: "90%" } : undefined),

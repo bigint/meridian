@@ -5,7 +5,6 @@ use uuid::Uuid;
 
 use super::board::ServerBoard;
 use super::common::StringMap;
-use super::field::Field;
 use super::history::{HistoryRange, HistoryWarning};
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -28,7 +27,6 @@ pub struct ServerSummary {
     pub latitude: Option<f64>,
     pub longitude: Option<f64>,
     pub agent_version: Option<String>,
-    pub interval_seconds: Option<i64>,
     #[serde(with = "time::serde::rfc3339::option")]
     #[ts(as = "Option<String>")]
     pub last_seen_at: Option<OffsetDateTime>,
@@ -47,27 +45,6 @@ pub struct ServerSummary {
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct ServerList {
     pub servers: Vec<ServerSummary>,
-}
-
-#[derive(Debug, Clone, Serialize, TS)]
-pub struct PlacementInfo {
-    pub container_id: String,
-    /// From the meridian.deployment label; null when the container has none.
-    pub deployment_id: Option<Uuid>,
-    pub id: Uuid,
-    pub service_id: Option<Uuid>,
-    pub name: String,
-    /// A service's container (app), or one of Meridian's own.
-    pub kind: String,
-    /// The service name its labels give.
-    pub service: Option<String>,
-    pub image: Option<String>,
-    pub version: Option<String>,
-    pub state: Option<String>,
-    pub health: Option<String>,
-    #[serde(with = "time::serde::rfc3339::option")]
-    #[ts(as = "Option<String>")]
-    pub started_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -100,8 +77,16 @@ pub struct ServerHeaviestParams {
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct HeavyContainer {
-    #[serde(flatten)]
-    pub placement: PlacementInfo,
+    /// The placement's id.
+    pub id: Uuid,
+    pub service_id: Option<Uuid>,
+    /// The service name its labels give.
+    pub service: Option<String>,
+    /// A service's container (app), or one of Meridian's own.
+    pub kind: String,
+    pub name: String,
+    pub state: Option<String>,
+    pub health: Option<String>,
     /// Cores busy, averaged over the range; null when it wasn't measured then.
     pub cpu_cores: Option<f64>,
     /// Bytes, averaged over the range; null when it wasn't measured then.
@@ -152,13 +137,9 @@ pub struct BuildsRequest {
     pub build_concurrency: i32,
 }
 
-/// Both keys are required, so a missing key is a 422; null takes the server off the map.
+/// Null latitude and longitude take the server off the map.
 #[derive(Debug, Clone, Deserialize, TS)]
 pub struct LocationRequest {
-    #[serde(default)]
-    #[ts(as = "Option<f64>")]
-    pub latitude: Field<f64>,
-    #[serde(default)]
-    #[ts(as = "Option<f64>")]
-    pub longitude: Field<f64>,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
 }

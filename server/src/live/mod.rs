@@ -45,10 +45,8 @@ const SESSIONS_EVERY: Duration = Duration::from_secs(60);
 /// A hidden tab's timers slow down.
 pub const SILENCE: Duration = Duration::from_secs(75);
 pub const REFRESH_EVERY: Duration = Duration::from_secs(2);
-pub const MAX_PLACEMENTS: usize = 20;
-fn placements_limit() -> i64 {
-    i64::try_from(MAX_PLACEMENTS).unwrap_or(i64::MAX)
-}
+/// Placements one page reads; its grant holds no more.
+const MAX_PLACEMENTS: i64 = 20;
 const SWEEP_EVERY: Duration = Duration::from_mins(1);
 
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
@@ -222,7 +220,7 @@ impl Hub {
     fn refuse_token(&self, token_id: Uuid) {
         let lines: Vec<_> = self.registry().tokens.members(&token_id).cloned().collect();
         for outbox in lines {
-            refuse(outbox);
+            refuse(&outbox);
         }
     }
 
@@ -318,12 +316,10 @@ impl Hub {
         }
     }
 
-    fn watch_traffic(&self, subject: &str, proxies: &[Placement]) {
-        self.registry().leases.watch_traffic(
-            subject,
-            proxies.iter().map(|p| p.server_id),
-            Instant::now(),
-        );
+    fn watch_traffic(&self, proxies: &[Placement]) {
+        self.registry()
+            .leases
+            .watch_traffic(proxies.iter().map(|p| p.server_id), Instant::now());
     }
 
     /// Closes the pages whose session has ended, should the signal saying so have been lost.
@@ -397,12 +393,10 @@ fn refresh<'a>(lines: impl Iterator<Item = &'a registry::Outbox>) {
     }
 }
 
-fn refuse(outbox: registry::Outbox) {
+/// The writer flushes what's queued before it hangs up.
+fn refuse(outbox: &registry::Outbox) {
     outbox.send(to_agent(&ToNode::Refused));
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        outbox.close();
-    });
+    outbox.close();
 }
 
 fn watch_message(left: Duration) -> ToNode {

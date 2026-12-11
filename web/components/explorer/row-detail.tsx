@@ -232,7 +232,6 @@ const Detail = ({
       {source === "http" && (
         <RouteMap
           trace={text(row, "trace")}
-          cfRay={text(row, "cf_ray")}
           servedBy={text(row, "server_id")}
         />
       )}

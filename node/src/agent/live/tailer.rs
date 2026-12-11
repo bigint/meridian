@@ -15,12 +15,12 @@ use super::TailRequest;
 use super::lease::Lease;
 use super::outbox::Outbox;
 use super::tail::{self, TailContext};
-use crate::agent::docker::Docker;
+use crate::docker::Engine;
 
 const SWEEP_EVERY: Duration = Duration::from_secs(1);
 
 pub struct Tailer {
-    docker: Docker,
+    docker: Engine,
     outbox: Outbox,
     active: HashMap<String, Tail>,
     tasks: TaskTracker,
@@ -37,7 +37,7 @@ struct Tail {
 }
 
 impl Tailer {
-    pub fn new(docker: Docker, outbox: Outbox) -> Self {
+    pub fn new(docker: Engine, outbox: Outbox) -> Self {
         Self {
             docker,
             outbox,

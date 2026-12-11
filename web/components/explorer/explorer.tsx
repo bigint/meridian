@@ -15,7 +15,7 @@ import { type Run, useResults } from "./use-results";
 import { useRun } from "./use-run";
 import { useView, writeView } from "./use-view";
 
-const summarize = (answer: QueryResult | undefined, run: Run | null) => {
+const summarize = (answer: QueryResult | undefined, run: Run) => {
   const total = answer
     ? answer.histogram.buckets.reduce(
         (sum, b) => sum + Object.values(b.counts).reduce((a, n) => a + n, 0),
@@ -28,10 +28,8 @@ const summarize = (answer: QueryResult | undefined, run: Run | null) => {
   const otherWarnings =
     answer?.warnings.filter((w) => w.code !== "W_RANGE_SHORTENED") ?? [];
   const spanText = answer
-    ? `${span(answer.from, answer.to)} UTC${shortened && run ? `, shortened from ${shortDate(run.from * 1000)}` : ""}`
-    : run
-      ? `${span(run.from, run.to)} UTC`
-      : "";
+    ? `${span(answer.from, answer.to)} UTC${shortened ? `, shortened from ${shortDate(run.from * 1000)}` : ""}`
+    : `${span(run.from, run.to)} UTC`;
   return { total, shortened, otherWarnings, spanText };
 };
 
@@ -88,9 +86,7 @@ export const Explorer = ({
   );
   const setRange = (key: RangeKey) => {
     if (key === "custom") {
-      const shown = answer ?? run;
-      const to = shown?.to ?? Math.floor(Date.now() / 1000);
-      const from = shown?.from ?? to - 900;
+      const { from, to } = answer ?? run;
       writeView({ range: "custom", from, to }, false);
     } else writeView({ range: key }, false);
   };
@@ -105,7 +101,7 @@ export const Explorer = ({
 
   const ready = results.current !== undefined;
   const { following, setLive, scroller } = useLive({
-    relative: run?.relative,
+    relative: run.relative,
     ready,
     viewKey,
     setRan

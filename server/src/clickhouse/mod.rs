@@ -12,6 +12,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use clickhouse::error::Error as Driver;
 use clickhouse::{RowOwned, RowRead};
+use meridian_proto::agent::telemetry::Table;
 use meridian_proto::runtime::report;
 use serde_json::Value as Json;
 use tokio::sync::Notify;
@@ -38,14 +39,6 @@ pub const TABLES: [&str; 8] = [
     TABLE_CONTAINER_METRICS_1M,
     TABLE_HTTP_1M,
     TABLE_HTTP_SPLIT_1M,
-];
-
-/// The `_1m` tables are filled from these by materialized views.
-const RAW: [&str; 4] = [
-    TABLE_HOST_METRICS,
-    TABLE_CONTAINER_METRICS,
-    TABLE_LOGS,
-    TABLE_HTTP,
 ];
 
 /// Past a limit is refused, not cut, so a chart never shows a part as the whole.
@@ -80,18 +73,8 @@ pub enum ClickHouseError {
     Refused(String),
     #[error("clickhouse")]
     Other(#[source] Driver),
-    #[error("clickhouse: {0:?} is not a table to insert into")]
-    NotRaw(String),
-    #[error("retention must be at least a day")]
-    Retention,
     #[error("{0}")]
-    Step(&'static str, #[source] Box<ClickHouseError>),
-    #[error("migration {0}")]
-    Migration(&'static str, #[source] Box<ClickHouseError>),
-    #[error("set the TTL of {0}")]
-    Ttl(&'static str, #[source] Box<ClickHouseError>),
-    #[error("truncate {0}")]
-    Truncate(&'static str, #[source] Box<ClickHouseError>),
+    Context(String, #[source] Box<ClickHouseError>),
 }
 
 impl From<Driver> for ClickHouseError {
@@ -111,10 +94,7 @@ impl From<Driver> for ClickHouseError {
 impl ClickHouseError {
     pub fn root(&self) -> &Self {
         match self {
-            Self::Step(_, inner)
-            | Self::Migration(_, inner)
-            | Self::Ttl(_, inner)
-            | Self::Truncate(_, inner) => inner.root(),
+            Self::Context(_, inner) => inner.root(),
             other => other,
         }
     }
@@ -161,8 +141,8 @@ impl ClickHouseError {
         matches!(self.root(), Self::Refused(message) if codes.iter().any(|code| message.contains(code)))
     }
 
-    fn within(self, step: &'static str) -> Self {
-        Self::Step(step, Box::new(self))
+    fn within(self, step: String) -> Self {
+        Self::Context(step, Box::new(self))
     }
 }
 
@@ -218,15 +198,6 @@ pub struct Retention {
     pub metrics_days: i64,
 }
 
-impl Default for Retention {
-    fn default() -> Self {
-        Self {
-            event_days: 14,
-            metrics_days: 90,
-        }
-    }
-}
-
 /// Cloning is cheap: clones share the connection and its readiness.
 #[derive(Clone, Debug)]
 pub struct Client {
@@ -241,15 +212,14 @@ struct Inner {
     conn: Conn,
     health: Mutex<Health>,
     kick: Notify,
-    /// Held while applying, so the keeper's settings read never lands after a newer save.
-    retention_pending: tokio::sync::Mutex<bool>,
+    /// Held while applying, so an older read of the saved retention never lands after a newer one.
+    retention: tokio::sync::Mutex<()>,
 }
 
 #[derive(Debug, Default)]
 struct Health {
     ready: bool,
     said_down: bool,
-    prepared: bool,
 }
 
 impl Client {
@@ -272,7 +242,7 @@ impl Client {
                 conn,
                 health: Mutex::new(Health::default()),
                 kick: Notify::new(),
-                retention_pending: tokio::sync::Mutex::new(false),
+                retention: tokio::sync::Mutex::new(()),
             }),
         }
     }
@@ -301,17 +271,13 @@ impl Client {
         self.note(done)
     }
 
-    /// `token` makes a retry of the same batch a no-op. Unknown fields are
-    /// skipped, so a newer agent doesn't break an older Meridian.
+    /// Into a raw table; `token` makes a retry of the same batch a no-op.
     pub async fn insert(
         &self,
-        table: &str,
+        table: Table,
         token: &str,
         rows: Bytes,
     ) -> Result<(), ClickHouseError> {
-        if !RAW.contains(&table) {
-            return Err(ClickHouseError::NotRaw(table.to_owned()));
-        }
         self.active()?;
         let mut insert = self
             .inner
@@ -319,32 +285,13 @@ impl Client {
             .insert_formatted_with(format!("INSERT INTO {table} FORMAT JSONEachRow"))
             .with_setting("async_insert", "0")
             .with_setting("deduplicate_blocks_in_dependent_materialized_views", "1")
-            .with_setting("insert_deduplication_token", token)
-            .with_setting("input_format_skip_unknown_fields", "1");
+            .with_setting("insert_deduplication_token", token);
         let done = timed(async {
             insert.send(rows).await?;
             insert.end().await
         })
         .await;
         self.note(done)
-    }
-
-    pub async fn apply_retention(&self, retention: Retention) -> Result<(), ClickHouseError> {
-        let mut pending = self.inner.retention_pending.lock().await;
-        self.retain_now(&mut pending, retention).await
-    }
-
-    async fn retain_now(
-        &self,
-        pending: &mut bool,
-        retention: Retention,
-    ) -> Result<(), ClickHouseError> {
-        let done = match self.active() {
-            Ok(()) => self.note(self.retain(retention).await),
-            Err(err) => Err(err),
-        };
-        *pending = done.as_ref().is_err_and(ClickHouseError::is_unavailable);
-        done
     }
 
     fn active(&self) -> Result<(), ClickHouseError> {

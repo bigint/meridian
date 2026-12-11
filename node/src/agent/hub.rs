@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::{FutureExt as _, StreamExt as _};
-use meridian_proto::agent::line::{ContainerStats, MAX_LIVE_CONTAINERS};
+use meridian_proto::agent::line::ContainerStats;
 use meridian_proto::runtime::report;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -13,17 +13,19 @@ use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::agent::containers::classify;
-use crate::agent::docker::{Counters, Docker, DockerError, Listed};
+use crate::docker::{Counters, DockerError, Engine, State, Summary};
 
 const RECONCILE_EVERY: Duration = Duration::from_secs(5);
 /// So a stalled container never shows frozen numbers.
 const STALE_AFTER: Duration = Duration::from_secs(5);
+/// Containers streamed at once.
+const MAX_LIVE_CONTAINERS: usize = 500;
 
 pub type Streams = BTreeMap<String, watch::Receiver<Samples>>;
 
 #[derive(Debug, Clone)]
 pub struct StatsHub {
-    docker: Docker,
+    docker: Engine,
     shared: Arc<Shared>,
 }
 
@@ -46,7 +48,7 @@ pub struct HubLease {
 }
 
 impl StatsHub {
-    pub fn new(docker: Docker) -> Self {
+    pub fn new(docker: Engine) -> Self {
         let (streams, _) = watch::channel(Arc::default());
         Self {
             docker,
@@ -139,7 +141,7 @@ struct Stream {
     samples: watch::Receiver<Samples>,
 }
 
-async fn reconcile_loop(docker: Docker, shared: Arc<Shared>, window: CancellationToken) {
+async fn reconcile_loop(docker: Engine, shared: Arc<Shared>, window: CancellationToken) {
     let mut streams = HashMap::new();
     let mut ticker = tokio::time::interval(RECONCILE_EVERY);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -158,13 +160,13 @@ async fn reconcile_loop(docker: Docker, shared: Arc<Shared>, window: Cancellatio
 }
 
 async fn reconcile(
-    docker: &Docker,
+    docker: &Engine,
     window: &CancellationToken,
     streams: &mut HashMap<String, Stream>,
 ) {
     let listed = tokio::select! {
         () = window.cancelled() => return,
-        listed = docker.list() => listed,
+        listed = docker.list_all() => listed,
     };
     let listed = match listed {
         Ok(listed) => listed,
@@ -193,7 +195,7 @@ async fn reconcile(
         };
         if wanted
             && let Some(Ok(Err(err))) = stream.task.now_or_never()
-            && !matches!(err, DockerError::NotFound)
+            && !err.not_found()
         {
             failed += 1;
             first_error.get_or_insert_with(|| report(&err));
@@ -213,10 +215,10 @@ async fn reconcile(
     }
 }
 
-fn live_ids(listed: &[Listed]) -> HashSet<String> {
+fn live_ids(listed: &[Summary]) -> HashSet<String> {
     let mut ids: Vec<&str> = listed
         .iter()
-        .filter(|c| c.state == "running" && classify(&c.labels).is_some())
+        .filter(|c| c.state == State::Running && classify(&c.labels).is_some())
         .map(|c| c.id.as_str())
         .collect();
     ids.sort_unstable();
@@ -226,7 +228,7 @@ fn live_ids(listed: &[Listed]) -> HashSet<String> {
         .collect()
 }
 
-fn start_stream(docker: &Docker, id: &str, window: &CancellationToken) -> Stream {
+fn start_stream(docker: &Engine, id: &str, window: &CancellationToken) -> Stream {
     let stop = window.child_token();
     let (tx, samples) = watch::channel(Samples::default());
     let stats = docker.stats(id);

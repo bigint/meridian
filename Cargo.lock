@@ -1725,7 +1725,6 @@ dependencies = [
  "futures-util",
  "hex",
  "hickory-proto",
- "httpdate",
  "meridian-proto",
  "mimalloc",
  "nix",
@@ -1795,7 +1794,6 @@ dependencies = [
  "time",
  "tokio",
  "tokio-util",
- "tower",
  "tracing",
  "tracing-subscriber",
 ]

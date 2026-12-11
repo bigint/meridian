@@ -7,7 +7,6 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use meridian_proto::agent::telemetry::{
     BATCH_HEADER, MACHINE_HEADER, NDJSON_CONTENT_TYPE, SKIPPED_HEADER, TELEMETRY_PATH, Table,
-    TelemetryCode, TelemetryRefusal,
 };
 use meridian_proto::runtime::report;
 use reqwest::header::{CONTENT_ENCODING, CONTENT_TYPE, RETRY_AFTER};
@@ -19,8 +18,8 @@ use url::Url;
 use super::positions::Positions;
 use super::shipper::{Event, Queued};
 use crate::agent::config::Config;
-use crate::backoff::{jittered, retry_after, unit};
-use crate::meridian::{self, Meridian, MeridianError, read_answer};
+use crate::backoff::{backoff, retry_after};
+use crate::meridian::{self, Meridian, MeridianError};
 use crate::node::user_agent;
 
 const TELEMETRY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -38,14 +37,6 @@ struct Answer {
     status: StatusCode,
     after: Duration,
     skipped: u64,
-    code: Option<TelemetryCode>,
-}
-
-impl Answer {
-    fn detail(&self) -> String {
-        self.code
-            .map_or_else(String::new, |code| format!(": {}", code.as_str()))
-    }
 }
 
 #[derive(Debug)]
@@ -80,7 +71,7 @@ impl Sender {
             Err(outcome) => return outcome,
         };
         let id = batch_id();
-        let mut backoff = BACKOFF_MIN;
+        let mut failures = 0;
         loop {
             let attempt = tokio::select! {
                 // A batch Meridian answered is settled, even as the agent stops.
@@ -93,11 +84,11 @@ impl Sender {
                 ControlFlow::Break(outcome) => return outcome,
             };
             let wait = if after.is_zero() {
-                jittered(backoff, unit())
+                backoff(BACKOFF_MIN, BACKOFF_MAX, failures)
             } else {
                 after
             };
-            backoff = (backoff * 2).min(BACKOFF_MAX);
+            failures += 1;
             let _ = events.send(Event::Retrying { table, error });
             tokio::select! {
                 () = abort.cancelled() => return Outcome::Aborted,
@@ -132,19 +123,10 @@ impl Sender {
             .and_then(|skipped| skipped.trim().parse::<u64>().ok())
             .filter(|_| status.is_success())
             .unwrap_or(0);
-        let raw = read_answer(response).await;
-        let code = if status.is_success() {
-            None
-        } else {
-            serde_json::from_slice::<TelemetryRefusal>(&raw)
-                .ok()
-                .map(|refusal| refusal.code)
-        };
         Ok(Answer {
             status,
             after,
             skipped,
-            code,
         })
     }
 }
@@ -189,12 +171,8 @@ fn judge(
                 skipped: answer.skipped,
             })
         }
-        Ok(answer) if retries(answer.status, answer.code) => {
-            let error = format!(
-                "Meridian answered {}{}",
-                answer.status.as_u16(),
-                answer.detail()
-            );
+        Ok(answer) if retries(answer.status) => {
+            let error = format!("Meridian answered {}", answer.status.as_u16());
             ControlFlow::Continue((error, answer.after))
         }
         Ok(answer) => {
@@ -202,16 +180,11 @@ fn judge(
                 table = %table,
                 rows,
                 status = answer.status.as_u16(),
-                code = answer.code.map_or("", TelemetryCode::as_str),
                 "telemetry: batch dropped"
             );
             advance();
             ControlFlow::Break(Outcome::Refused {
-                error: format!(
-                    "Meridian refused a batch: {}{}",
-                    answer.status.as_u16(),
-                    answer.detail()
-                ),
+                error: format!("Meridian refused a batch: {}", answer.status.as_u16()),
                 rows,
             })
         }
@@ -222,10 +195,12 @@ fn judge(
 }
 
 /// Busy, down or set up wrong all retry, as none is the rows' fault.
-fn retries(status: StatusCode, code: Option<TelemetryCode>) -> bool {
+fn retries(status: StatusCode) -> bool {
     match status {
-        StatusCode::FORBIDDEN => code != Some(TelemetryCode::WrongServer),
-        StatusCode::TOO_MANY_REQUESTS | StatusCode::UNAUTHORIZED | StatusCode::NOT_FOUND => true,
+        StatusCode::TOO_MANY_REQUESTS
+        | StatusCode::UNAUTHORIZED
+        | StatusCode::FORBIDDEN
+        | StatusCode::NOT_FOUND => true,
         status => status.is_server_error(),
     }
 }

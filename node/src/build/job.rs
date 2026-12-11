@@ -1,8 +1,8 @@
 use std::io;
 use std::time::Duration;
-use uuid::Uuid;
 
-use meridian_proto::build::{BuildJob, BuildResult, MAX_ERROR_BYTES};
+use meridian_proto::build::{BuildJob, BuildResult};
+use meridian_proto::node::MAX_ERROR_BYTES;
 use meridian_proto::runtime::report;
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -24,8 +24,6 @@ const FINISH_WHILE_STOPPING: Duration = Duration::from_secs(20);
 pub enum JobError {
     #[error("making the build's directory")]
     WorkDir(#[source] io::Error),
-    #[error("making the build's directory")]
-    WorkDirTask(#[source] tokio::task::JoinError),
     #[error(transparent)]
     Source(#[from] SourceError),
     #[error(transparent)]
@@ -119,7 +117,10 @@ async fn build_image(
     log: &BuildLog,
     cancel: &CancellationToken,
 ) -> Result<String, JobError> {
-    let work = work_dir(job.id).await?;
+    let work = tempfile::Builder::new()
+        .prefix(&format!("meridian-build-{}-", job.id))
+        .tempdir()
+        .map_err(JobError::WorkDir)?;
     let built = async {
         let dir = work.path();
         log.line(format_args!("Fetching {} at {}", job.repo, job.commit));
@@ -145,17 +146,6 @@ async fn build_image(
     .await;
     remove(work).await;
     built
-}
-
-async fn work_dir(id: Uuid) -> Result<TempDir, JobError> {
-    tokio::task::spawn_blocking(move || {
-        tempfile::Builder::new()
-            .prefix(&format!("meridian-build-{id}-"))
-            .tempdir()
-    })
-    .await
-    .map_err(JobError::WorkDirTask)?
-    .map_err(JobError::WorkDir)
 }
 
 async fn remove(work: TempDir) {

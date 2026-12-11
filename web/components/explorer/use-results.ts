@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { queries } from "@/lib/api/queries";
+import type { OlderState } from "@/lib/logs/tail";
 import type { Filters } from "./filters";
 import type { Row } from "./model";
 
@@ -19,19 +20,16 @@ type Older = {
   rows: Row[];
   cursor: string | null | undefined;
   oldest?: number;
-  state: "idle" | "loading" | "failed";
+  state: OlderState;
 };
 
-export const useResults = (projectId: string, run: Run | null) => {
-  const body = run
-    ? { ...run.filters, from: run.from, to: run.to, limit: PAGE }
-    : { source: "logs" as const, from: 0, to: 0, limit: PAGE };
+export const useResults = (projectId: string, run: Run) => {
+  const body = { ...run.filters, from: run.from, to: run.to, limit: PAGE };
   const asked = JSON.stringify(body);
   // The key includes when it was asked, so rerunning the same filters starts over.
-  const key = `${asked}\n${run?.at ?? 0}`;
+  const key = `${asked}\n${run.at}`;
   const first = useQuery({
     ...queries.runQuery(projectId, body),
-    enabled: run !== null,
     refetchOnWindowFocus: false
   });
   const { refetch } = first;
@@ -39,8 +37,8 @@ export const useResults = (projectId: string, run: Run | null) => {
   useEffect(() => {
     const was = last.current;
     last.current = { asked, key };
-    if (run !== null && was.asked === asked && was.key !== key) void refetch();
-  }, [asked, key, run, refetch]);
+    if (was.asked === asked && was.key !== key) void refetch();
+  }, [asked, key, refetch]);
 
   const fresh = (): Older => ({
     key,
@@ -68,7 +66,7 @@ export const useResults = (projectId: string, run: Run | null) => {
       run: r,
       current: answer
     } = now.current;
-    if (!r || !answer || !c || o.state === "loading") return;
+    if (!answer || !c || o.state === "loading") return;
     const update = (change: (o: Older) => Older) =>
       setOlder((x) =>
         x.key === k ? change(x) : k === now.current.key ? change({ ...o }) : x

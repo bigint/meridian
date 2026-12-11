@@ -9,11 +9,6 @@ const fleetHour = () =>
     range: "1h"
   });
 
-export const useFleetHour = () => {
-  const { data } = useQuery(fleetHour());
-  return data;
-};
-
 export const useFleetHourRead = () => {
   return useQuery(fleetHour());
 };

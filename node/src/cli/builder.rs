@@ -35,11 +35,6 @@ fn dispatch(cli: &Cli) -> Result<(), Exit> {
         Command::Run => {
             let settings = build::Config::from_env().map_err(config)?;
             init_tracing("info");
-            if settings.meridian.is_plain_http() {
-                tracing::warn!(
-                    "MERIDIAN_URL is plain http: the token and every build log cross the network unencrypted. Use https://, or keep Meridian on a network you trust, such as a VPN"
-                );
-            }
             tracing::info!(
                 "meridian-builder: {} starting, BuildKit at {}, asking {}",
                 version(),

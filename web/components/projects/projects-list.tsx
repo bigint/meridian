@@ -8,8 +8,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
 import { pluralize } from "@/lib/text";
 import { healthOfRead, tally } from "./data";
-import { ProjectCard } from "./project-card";
-import type { ProjectRow } from "./project-row";
+import { ProjectCard, type ProjectRow } from "./project-card";
 
 export const ProjectsList = () => {
   useCrumbs([{ label: "Projects", href: "/projects" }]);
@@ -20,7 +19,10 @@ export const ProjectsList = () => {
   const details = useQueries({
     queries: list.map((p) => queries.project(p.id))
   });
-  const board = useQuery(queries.board({}));
+  const servers = useQuery({
+    ...queries.servers(),
+    select: (data) => data.servers.length
+  });
 
   const rows: ProjectRow[] = list.map((project, i) => {
     const detail = details[i];
@@ -35,13 +37,12 @@ export const ProjectsList = () => {
     };
   });
 
-  if (!projects || !settled([...details, board]))
+  if (!projects || !settled([...details, servers]))
     return <Pending queries={[read]} />;
   if (projects.length === 0) return <NoProjects />;
 
   const all = rows.flatMap((r) => r.services ?? []);
   const { active, busy, failed } = tally(all);
-  const servers = board.data?.servers.length;
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
@@ -52,9 +53,7 @@ export const ProjectsList = () => {
         meta={
           <span>
             {pluralize(all.length, "service")}
-            {servers !== undefined &&
-              servers > 0 &&
-              ` across ${pluralize(servers, "server")}`}
+            {!!servers.data && ` across ${pluralize(servers.data, "server")}`}
             {all.length > 0 &&
               `. ${active} ${active === 1 ? "is" : "are"} active${busy > 0 ? `, ${busy} deploying` : ""}${failed > 0 ? `, ${failed} failed` : ""}.`}
           </span>

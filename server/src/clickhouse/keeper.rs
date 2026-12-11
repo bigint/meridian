@@ -1,11 +1,9 @@
 use std::time::Duration;
 
-use clickhouse::Row;
 use meridian_proto::runtime::report;
-use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
-use super::{ClickHouseError, Client, Params, first_line, read, run, scrub, set, timed};
+use super::{ClickHouseError, Client, Params, first_line, run, scrub, set, timed};
 use crate::api::AppState;
 use crate::history;
 use crate::store::Store;
@@ -18,16 +16,8 @@ const PING_EVERY: Duration = Duration::from_secs(30);
 enum PrepareError {
     #[error("make the database")]
     Database(#[source] ClickHouseError),
-    #[error("migrate")]
-    Migrate(#[source] ClickHouseError),
-}
-
-#[derive(Debug, thiserror::Error)]
-enum RetainError {
-    #[error("read retention")]
-    Read(#[source] sqlx::Error),
-    #[error("apply retention")]
-    Apply(#[source] ClickHouseError),
+    #[error("make the tables")]
+    Tables(#[source] ClickHouseError),
 }
 
 pub fn spawn(state: &AppState, tasks: &mut Tasks) {
@@ -38,13 +28,11 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
 }
 
 impl Client {
-    /// After an outage the migrations are checked again, since the tables may be lost.
+    /// After an outage the tables are made again, since they may be lost.
     pub async fn keep(&self, store: &Store, cancel: CancellationToken) {
         let conn = self.conn();
         let mut wait = Duration::ZERO;
         let mut said_unprepared = false;
-        // Reading the settings fails at every ping while Postgres is down, so log once.
-        let mut said_unapplied = false;
         loop {
             tokio::select! {
                 () = cancel.cancelled() => return,
@@ -65,8 +53,7 @@ impl Client {
                 continue;
             }
             if !self.ready() {
-                let again = self.health(|health| health.prepared);
-                let Some(prepared) = cancel.run_until_cancelled(self.prepare(again)).await else {
+                let Some(prepared) = cancel.run_until_cancelled(self.prepare()).await else {
                     return;
                 };
                 if let Err(err) = prepared {
@@ -76,38 +63,39 @@ impl Client {
                     }
                     continue;
                 }
-                self.health(|health| health.prepared = true);
                 self.mark_ready();
                 said_unprepared = false;
                 tracing::info!(database = conn.database, "ClickHouse is ready");
-            }
-            let Some(applied) = cancel.run_until_cancelled(self.apply_pending(store)).await else {
-                return;
-            };
-            match applied {
-                Ok(()) => said_unapplied = false,
-                // Already logged by whoever found it down; it stays pending until ClickHouse is back.
-                Err(RetainError::Apply(err)) if err.is_unavailable() => {}
-                Err(err) => {
-                    if !std::mem::replace(&mut said_unapplied, true) {
-                        let error = scrub(&report(&err), &conn.password);
-                        tracing::warn!(error, "ClickHouse: apply the saved retention");
-                    }
+                // Tables made anew have the schema's default TTL.
+                if cancel
+                    .run_until_cancelled(self.apply_saved_retention(store))
+                    .await
+                    .is_none()
+                {
+                    return;
                 }
             }
             wait = PING_EVERY;
         }
     }
 
-    async fn apply_pending(&self, store: &Store) -> Result<(), RetainError> {
-        let mut pending = self.inner.retention_pending.lock().await;
-        if !*pending {
-            return Ok(());
+    /// Reads the saved retention and applies it; one at a time, so the newest save wins.
+    pub async fn apply_saved_retention(&self, store: &Store) {
+        let _held = self.inner.retention.lock().await;
+        let applied = match history::retention(store).await {
+            Ok(retention) => match self.active() {
+                Ok(()) => self.note(self.retain(retention).await),
+                Err(err) => Err(err),
+            },
+            Err(err) => {
+                tracing::warn!(error = report(&err), "read the saved retention");
+                return;
+            }
+        };
+        if let Err(err) = applied {
+            let error = scrub(&report(&err), &self.conn().password);
+            tracing::warn!(error, "ClickHouse: apply the saved retention");
         }
-        let retention = history::retention(store).await.map_err(RetainError::Read)?;
-        self.retain_now(&mut pending, retention)
-            .await
-            .map_err(RetainError::Apply)
     }
 
     /// Names no database: it may not exist yet.
@@ -115,34 +103,16 @@ impl Client {
         timed(self.inner.bare.query("SELECT 1").execute()).await
     }
 
-    async fn prepare(&self, again: bool) -> Result<(), PrepareError> {
-        self.make_database().await.map_err(PrepareError::Database)?;
-        let migrated = self.migrate().await.map_err(PrepareError::Migrate)?;
-        if !again || migrated {
-            *self.inner.retention_pending.lock().await = true;
-        }
-        Ok(())
-    }
-
-    /// A login that can't create one is fine when it already exists.
-    async fn make_database(&self) -> Result<(), ClickHouseError> {
-        #[derive(Row, Deserialize)]
-        struct Count {
-            n: u64,
-        }
-        let bare = &self.inner.bare;
+    async fn prepare(&self) -> Result<(), PrepareError> {
         let mut db = Params::new();
         set(&mut db, "db", self.conn().database.as_str());
-        let Err(err) = run(bare, "CREATE DATABASE IF NOT EXISTS {db:Identifier}", &db).await else {
-            return Ok(());
-        };
-        let there = read::<Count>(
-            bare,
-            "SELECT count() AS n FROM system.databases WHERE name = {db:String}",
+        run(
+            &self.inner.bare,
+            "CREATE DATABASE IF NOT EXISTS {db:Identifier}",
             &db,
         )
         .await
-        .is_ok_and(|rows| rows.first().is_some_and(|c| c.n > 0));
-        if there { Ok(()) } else { Err(err) }
+        .map_err(PrepareError::Database)?;
+        self.make_tables().await.map_err(PrepareError::Tables)
     }
 }

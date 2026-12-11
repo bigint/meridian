@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { Avatar } from "@/components/avatar";
+import { ActorAvatar } from "@/components/avatar";
 import { useCrumbs } from "@/components/crumbs";
 import { What } from "@/components/deployment/what";
 import { cancellable, DeploymentStatus } from "@/components/deployment-status";
@@ -125,9 +125,9 @@ export const DeploymentsView = () => {
                         // biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows who made it as a tooltip
                         tabIndex={0}
                       >
-                        <Avatar
-                          name={actor}
-                          email={d.actor_email ?? undefined}
+                        <ActorAvatar
+                          actor={d.actor}
+                          email={d.actor_email}
                           small
                         />
                         <span className="sr-only">{actor}</span>

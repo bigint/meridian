@@ -1,4 +1,4 @@
-import { Avatar } from "@/components/avatar";
+import { ActorAvatar } from "@/components/avatar";
 import { Meter } from "@/components/charts/meter";
 import { ConfirmButton } from "@/components/confirm-button";
 import { What } from "@/components/deployment/what";
@@ -85,7 +85,7 @@ export const DeploymentRow = ({
           // biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows who made it as a tooltip
           tabIndex={0}
         >
-          <Avatar name={actor} email={d.actor_email ?? undefined} small />
+          <ActorAvatar actor={d.actor} email={d.actor_email} small />
           <span className="sr-only">{actor}</span>
         </span>
       </td>

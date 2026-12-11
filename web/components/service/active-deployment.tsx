@@ -1,4 +1,4 @@
-import { Avatar } from "@/components/avatar";
+import { ActorAvatar } from "@/components/avatar";
 import { Legend, StackBar } from "@/components/charts/stack-bar";
 import { ConfirmButton } from "@/components/confirm-button";
 import { PinnedImage, shortImage } from "@/components/deployment/image";
@@ -98,11 +98,7 @@ const Summary = ({
     </p>
     <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-ink-muted">
       <span className="inline-flex items-center gap-1.5">
-        <Avatar
-          name={active.actor ?? "Meridian"}
-          email={active.actor_email ?? undefined}
-          small
-        />
+        <ActorAvatar actor={active.actor} email={active.actor_email} small />
         {active.actor ?? "Meridian"} via {kindWords[active.kind]}
       </span>
       {branch && (

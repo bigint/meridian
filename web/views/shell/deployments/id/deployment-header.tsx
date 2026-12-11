@@ -1,4 +1,4 @@
-import { Avatar } from "@/components/avatar";
+import { ActorAvatar } from "@/components/avatar";
 import { DeploymentStatus } from "@/components/deployment-status";
 import { Icon } from "@/components/icon";
 import { Badge, TimeAgo } from "@/components/page";
@@ -61,11 +61,7 @@ export const DeploymentHeader = ({
         )}
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-ink-muted [&_a]:text-ink [&_a]:underline [&_a]:decoration-ink-subtle [&_a]:underline-offset-2 [&_a:hover]:decoration-current">
           <span className="inline-flex items-center gap-1.5">
-            <Avatar
-              name={d.actor ?? "Meridian"}
-              email={d.actor_email ?? undefined}
-              small
-            />
+            <ActorAvatar actor={d.actor} email={d.actor_email} small />
             <span className="text-ink">{d.actor ?? "Meridian"}</span>
             {via[d.kind]}
           </span>

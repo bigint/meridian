@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Icon } from "@/components/icon";
 import { soft } from "@/components/ui/tone";
 import { cx } from "@/lib/cx";
 
@@ -78,4 +79,24 @@ export const Avatar = ({
       )}
     </span>
   );
+};
+
+// Deploys with no actor were started by Meridian itself (a push, a schedule), so they show its mark.
+export const ActorAvatar = ({
+  actor,
+  email,
+  small
+}: {
+  actor: string | null | undefined;
+  email?: string | null;
+  small?: boolean;
+}) => {
+  if (actor == null) {
+    return (
+      <span className={avatarClass(small)} aria-hidden="true">
+        <Icon name="logo" size={small ? 14 : 18} />
+      </span>
+    );
+  }
+  return <Avatar name={actor} email={email ?? undefined} small={small} />;
 };

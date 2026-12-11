@@ -17,6 +17,9 @@ use crate::store::Store;
 use crate::vault::Vault;
 use crate::world::World;
 
+/// How long no record may have moved before a tunnel nothing points at is deleted.
+const RECORDS_SETTLE: time::Duration = time::Duration::minutes(5);
+
 /// By tunnel key, when each connector no node reports was first found.
 pub(super) type Unreported = HashMap<String, HashMap<String, OffsetDateTime>>;
 
@@ -104,7 +107,7 @@ impl<'a> Pass<'a> {
                     .to_owned(),
             );
         }
-        // Left: the per-region tunnels of before the world tunnel, and any tunnel with no edges. Each goes once no record points at it.
+        // Left: the per-region tunnels of before the world tunnel, and any tunnel with no edges. Each goes once no record points at it and none has moved for a while.
         self.drop_unused(kept.into_values()).await
     }
 
@@ -218,6 +221,11 @@ impl<'a> Pass<'a> {
             .into_iter()
             .map(|r| r.content)
             .collect();
+        // Cloudflare's edges take a while to follow a record that moved; until then some still send
+        // its visitors to the tunnel it left.
+        let settled = rows::last_record_change(self.store.read())
+            .await?
+            .is_none_or(|at| crate::store::now() - at >= RECORDS_SETTLE);
         for row in unused {
             if let Some(id) = row
                 .tunnel_id
@@ -235,6 +243,9 @@ impl<'a> Pass<'a> {
                         )),
                     }
                 }
+                continue;
+            }
+            if !settled {
                 continue;
             }
             if let Err(err) = self.drop_tunnel(&row).await {

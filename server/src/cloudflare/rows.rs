@@ -329,6 +329,15 @@ pub async fn put_dns_record(
     .map(drop)
 }
 
+/// When a record was last made or moved, if any is kept.
+pub async fn last_record_change(
+    db: impl PgExecutor<'_>,
+) -> Result<Option<OffsetDateTime>, sqlx::Error> {
+    sqlx::query_scalar("SELECT MAX(updated_at) FROM dns_records")
+        .fetch_one(db)
+        .await
+}
+
 pub async fn delete_dns_record(db: impl PgExecutor<'_>, id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM dns_records WHERE id = $1")
         .bind(id)

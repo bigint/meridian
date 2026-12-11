@@ -30,8 +30,9 @@ const REGISTER_INTERVAL: Duration = Duration::from_secs(1);
 // Longer than cloudflared's own 30 s drain grace period.
 const STOP_TIMEOUT: Duration = Duration::from_secs(35);
 /// How long a connector being replaced or removed keeps serving once it needn't: time for Meridian
-/// to see the change and point the domains elsewhere, so no request finds the tunnel empty.
-const DRAIN: Duration = Duration::from_secs(60);
+/// to see the change and point the domains elsewhere, and for Cloudflare's edges to follow, so no
+/// request finds the tunnel empty.
+const DRAIN: Duration = Duration::from_mins(5);
 
 #[derive(Debug, thiserror::Error)]
 pub enum TunnelError {

@@ -854,10 +854,12 @@ builder() {
   # BuildKit listens only on its unix socket, which meridian-builder reaches
   # through the volume they share, as a member of the socket's group.
   # meridian-builder has no Docker socket: it only runs buildctl and
-  # railpack, and pushes what BuildKit exports.
+  # railpack, and pushes what BuildKit exports. Its build cache stays under
+  # 10 GB: BuildKit's own limit is 80% of the disk, and the cache grows to it.
   unit buildkitd meridian-buildkitd -- --privileged --network meridian-build --dns 1.1.1.1 --dns 9.9.9.9 \
     -v meridian_buildkit:/var/lib/buildkit -v meridian_buildkit_run:/run/buildkit \
-    "$BUILDKIT_IMAGE" --addr "$BUILDKIT_HOST" --group "$UNPRIVILEGED"
+    "$BUILDKIT_IMAGE" --addr "$BUILDKIT_HOST" --group "$UNPRIVILEGED" \
+    --oci-worker-gc-keepstorage 2000,0,10000
   # The registry listens on loopback, where meridian-builder pushes, and on
   # the private address, where nodes pull; until that address is up, as at
   # boot, the unit restarts it. It deletes the tags meridian-builder lets

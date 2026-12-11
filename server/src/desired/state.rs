@@ -119,6 +119,7 @@ async fn serve(
     desired.internal = elsewhere.internal;
     desired.proxy_peers = proxy_peers(&world.targets.fleet.nodes, server.id);
     desired.region = server.region().map(str::to_owned);
+    server.name.trim().clone_into(&mut desired.name);
     desired.drop_volumes = world.dropped(now);
     for (service, m) in world.targets.moving_from(server.id) {
         desired.exports.push(Export {

@@ -1,4 +1,4 @@
-//! `cf-<location>::<node>::…::<ray>`; taken from a peer only where its forwarding headers count.
+//! `cf-<location>::<region>.<server>::…::<ray>`; taken from a peer only where its forwarding headers count.
 
 use std::sync::Arc;
 
@@ -10,19 +10,33 @@ pub const X_MERIDIAN_TRACE: HeaderName = HeaderName::from_static("x-meridian-tra
 const SEPARATOR: &str = "::";
 const CLOUDFLARE: &str = "cf-";
 
-#[derive(Debug, Default)]
-pub struct Region(ArcSwapOption<String>);
+const NAME_MAX: usize = 32;
 
-impl Region {
-    pub fn new(saved: Option<&str>) -> Self {
-        let region = Self::default();
-        region.set(saved);
-        region
+/// This proxy's place in a trace: `<region>.<server>`, or the server alone until it has a region.
+#[derive(Debug, Default)]
+pub struct Hop(ArcSwapOption<String>);
+
+impl Hop {
+    pub fn new(region: Option<&str>, name: &str) -> Self {
+        let hop = Self::default();
+        hop.set(region, name);
+        hop
     }
 
-    pub fn set(&self, region: Option<&str>) {
-        self.0
-            .store(region.map(|region| Arc::new(region.to_owned())));
+    pub fn set(&self, region: Option<&str>, name: &str) {
+        // A name is free text; a header takes only this much of it.
+        let name: String = name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .map(|c| c.to_ascii_lowercase())
+            .take(NAME_MAX)
+            .collect();
+        let hop = match region {
+            Some(region) if name.is_empty() => region.to_owned(),
+            Some(region) => format!("{region}.{name}"),
+            None => name,
+        };
+        self.0.store((!hop.is_empty()).then(|| Arc::new(hop)));
     }
 
     pub fn get(&self) -> Option<Arc<String>> {
@@ -69,9 +83,9 @@ impl Trace {
     }
 
     #[must_use]
-    pub fn then(mut self, region: Option<&str>) -> Self {
-        if let Some(region) = region {
-            self.nodes.push(region.to_owned());
+    pub fn then(mut self, hop: Option<&str>) -> Self {
+        if let Some(hop) = hop {
+            self.nodes.push(hop.to_owned());
         }
         self
     }

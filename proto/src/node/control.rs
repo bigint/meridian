@@ -94,6 +94,8 @@ pub struct Rest {
     pub tunnel: Option<Tunnel>,
     pub proxy_peers: Vec<IpAddr>,
     pub region: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub servers: Vec<IpAddr>,
@@ -112,6 +114,7 @@ impl Desired {
             tunnel: self.tunnel.clone(),
             proxy_peers: self.proxy_peers.clone(),
             region: self.region.clone(),
+            name: self.name.clone(),
             internal: self.internal.clone(),
             servers: self.servers.clone(),
             subnets: self.subnets.clone(),
@@ -185,6 +188,7 @@ impl Desired {
             routes,
             proxy_peers: rest.proxy_peers,
             region: rest.region,
+            name: rest.name,
             internal: rest.internal,
             servers: rest.servers,
             subnets: rest.subnets,

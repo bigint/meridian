@@ -20,7 +20,7 @@ use hyper_util::rt::{TokioExecutor, TokioTimer};
 use crate::access_log::AccessLog;
 use crate::remote::Remote;
 use crate::table::Table;
-use crate::trace::{Region, Trace, X_MERIDIAN_TRACE};
+use crate::trace::{Hop, Trace, X_MERIDIAN_TRACE};
 use crate::trust::Trust;
 use crate::upstream::Lent;
 use meridian_proto::runtime::report;
@@ -59,7 +59,7 @@ pub struct Proxy {
     table: Arc<Table>,
     remote: Option<Arc<Remote>>,
     trust: Arc<Trust>,
-    region: Arc<Region>,
+    hop: Arc<Hop>,
     log: AccessLog,
     client: UpstreamClient,
 }
@@ -67,7 +67,7 @@ pub struct Proxy {
 impl Proxy {
     pub fn new(
         table: Arc<Table>,
-        region: Arc<Region>,
+        hop: Arc<Hop>,
         client: UpstreamClient,
         log: AccessLog,
         trust: Trust,
@@ -76,7 +76,7 @@ impl Proxy {
             table,
             remote: None,
             trust: Arc::new(trust),
-            region,
+            hop,
             log,
             client,
         }
@@ -158,7 +158,7 @@ impl Proxy {
             Trust::Peers(_) => Trace::parse(header(headers, &X_MERIDIAN_TRACE)),
         };
         so_far
-            .then(self.region.get().as_deref().map(String::as_str))
+            .then(self.hop.get().as_deref().map(String::as_str))
             .header()
     }
 }

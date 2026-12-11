@@ -60,6 +60,8 @@ pub struct Offline {
     pub routes: BTreeMap<String, Vec<String>>,
     pub proxy_peers: Vec<IpAddr>,
     pub region: Option<String>,
+    #[serde(default)]
+    pub name: String,
     pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
     pub private: BTreeMap<Uuid, Private>,
     /// Every server's private address.
@@ -80,6 +82,7 @@ impl Offline {
             routes: self.routes.clone().into_iter().collect(),
             peers: self.proxy_peers.clone(),
             region: self.region.clone(),
+            name: self.name.clone(),
         }
     }
 }
@@ -91,6 +94,7 @@ impl From<&Desired> for Offline {
             routes: desired.routes.clone(),
             proxy_peers: desired.proxy_peers.clone(),
             region: desired.region.clone(),
+            name: desired.name.clone(),
             internal: desired.internal.clone(),
             servers: desired.servers.clone(),
             subnets: desired.subnets.clone(),

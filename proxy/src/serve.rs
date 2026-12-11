@@ -28,7 +28,7 @@ use crate::proxy::{Proxy, UpstreamClient, upstream_client};
 use crate::remote::Remote;
 use crate::state::{self, StateError};
 use crate::table::Table;
-use crate::trace::Region;
+use crate::trace::Hop;
 use crate::trust::{Connector, Trust, TrustedPeers};
 use meridian_proto::node::PROXY_PEER_PORT;
 use meridian_proto::proxy::{INSTANCE_ENV, SHUTDOWN_GRACE, SOCKET};
@@ -115,7 +115,7 @@ struct Loaded {
     table: Arc<Table>,
     remote: Arc<Remote>,
     peers: Arc<TrustedPeers>,
-    region: Arc<Region>,
+    hop: Arc<Hop>,
 }
 
 async fn load() -> Result<Loaded, ServeError> {
@@ -128,12 +128,12 @@ async fn load() -> Result<Loaded, ServeError> {
     let remote = Arc::new(Remote::new());
     remote.set(peering.routes);
     let peers = Arc::new(TrustedPeers::new(peering.peers));
-    let region = Arc::new(Region::new(peering.region.as_deref()));
+    let hop = Arc::new(Hop::new(peering.region.as_deref(), &peering.name));
     Ok(Loaded {
         table,
         remote,
         peers,
-        region,
+        hop,
     })
 }
 
@@ -142,7 +142,7 @@ impl Loaded {
         let tunnel_proxy = Arc::new(
             Proxy::new(
                 Arc::clone(&self.table),
-                Arc::clone(&self.region),
+                Arc::clone(&self.hop),
                 client.clone(),
                 log.clone(),
                 Trust::Connector(Connector::default()),
@@ -151,7 +151,7 @@ impl Loaded {
         );
         let peer_proxy = Arc::new(Proxy::new(
             Arc::clone(&self.table),
-            Arc::clone(&self.region),
+            Arc::clone(&self.hop),
             client,
             log,
             Trust::Peers(Arc::clone(&self.peers)),
@@ -164,7 +164,7 @@ impl Loaded {
             table: self.table,
             remote: self.remote,
             peers: self.peers,
-            region: self.region,
+            hop: self.hop,
             health: HealthClient::new(),
             changes: Arc::default(),
             services: Arc::default(),

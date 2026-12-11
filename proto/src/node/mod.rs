@@ -58,6 +58,9 @@ pub struct Desired {
     pub proxy_peers: Vec<IpAddr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
+    /// The server's name, which the proxy writes in its trace.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
     /// Every server's private address.

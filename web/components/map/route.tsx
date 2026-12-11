@@ -30,17 +30,19 @@ type Stop = {
   lng: number | null;
 };
 
-// As the proxy writes it: region code, else name.
-const hopOf = (server: ServerSummary): string =>
-  (server.region?.trim() || server.name.trim())
+// As the proxy writes it: `<region>.<server>`, or the server alone with no region.
+const hopOf = (server: ServerSummary): string => {
+  const name = server.name
+    .replace(/[^A-Za-z0-9-]/g, "")
     .toLowerCase()
-    .replace(/[^a-z0-9-]/g, "")
     .slice(0, 32);
+  return server.region ? `${server.region}.${name}` : name;
+};
 
 const nodeStop = (hop: string, server: ServerSummary | undefined): Stop => ({
   kind: "node",
   name: server?.name ?? hop,
-  detail: server && hopOf(server) !== server.name ? hop : "",
+  detail: server?.region ?? "",
   country: server ? countryOf(server) : "",
   lat: server?.latitude ?? null,
   lng: server?.longitude ?? null
@@ -63,7 +65,7 @@ const cloudflareStop = (code: string): Stop => {
 // As the proxy writes them; the ray, Cloudflare's hex id, is last.
 const RAY = /^[0-9a-f]{16,64}$/i;
 
-// `cf-lhr::edge-blr-01::edge-sin-01::<ray>`.
+// `cf-lhr::eu-west.edge-lhr-01::asia-southeast.edge-sin-01::<ray>`.
 const parseTrace = (
   trace: string
 ): { cloudflare: string | null; nodes: string[] } => {

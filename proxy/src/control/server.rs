@@ -18,7 +18,7 @@ use crate::remote::Remote;
 use crate::service::Service;
 use crate::state::{self, StateError};
 use crate::table::{Table, Target, normalize_host};
-use crate::trace::Region;
+use crate::trace::Hop;
 use crate::trust::TrustedPeers;
 use meridian_proto::proxy::{DRAIN_TIMEOUT, DeployRequest, ErrorBody, Peering};
 use meridian_proto::runtime::report;
@@ -30,7 +30,7 @@ pub struct ControlState {
     pub table: Arc<Table>,
     pub remote: Arc<Remote>,
     pub peers: Arc<TrustedPeers>,
-    pub region: Arc<Region>,
+    pub hop: Arc<Hop>,
     pub health: HealthClient,
     /// Never held across a health check or a drain.
     pub changes: Arc<Mutex<()>>,
@@ -280,11 +280,12 @@ async fn set_peering(
     let guard = ctx.lock().await;
     ctx.remote.set(peering.routes);
     ctx.peers.set(peering.peers);
-    ctx.region.set(peering.region.as_deref());
+    ctx.hop.set(peering.region.as_deref(), &peering.name);
     let peering = Peering {
         routes: ctx.remote.routes(),
         peers: ctx.peers.get(),
-        region: ctx.region.get().map(|region| String::clone(&region)),
+        region: peering.region,
+        name: peering.name,
     };
     persist(guard, async move { state::save_peering(&peering).await })
         .await

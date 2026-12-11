@@ -262,7 +262,6 @@ impl Link {
                 }
                 return Ok(());
             }
-            ToNode::Ping => return Ok(()),
         };
         let Some(next) = next else {
             tracing::warn!("a change didn't fit the desired state held: asking for all of it");

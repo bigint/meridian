@@ -199,7 +199,7 @@ async fn rejoining(
     key: &str,
 ) -> Result<(Option<Server>, Option<i64>), sqlx::Error> {
     let Some((id, deleted, server_key, former)) =
-        sqlx::query_as::<_, (Uuid, bool, Option<String>, Option<i64>)>(
+        sqlx::query_as::<_, (Uuid, bool, String, Option<i64>)>(
             "SELECT id, deleted_at IS NOT NULL, server_key, former_node_index
                FROM servers WHERE machine_id = $1",
         )
@@ -216,7 +216,7 @@ async fn rejoining(
         .bind(id)
         .execute(&mut **tx)
         .await?;
-    let former = former.filter(|_| server_key.as_deref() == Some(key));
+    let former = former.filter(|_| server_key == key);
     Ok((None, former))
 }
 
@@ -230,7 +230,7 @@ async fn place(
 ) -> Result<Option<i64>, JoinError> {
     let mut node_index = None;
     if let Some(server) = existing {
-        if server.key.as_deref() != Some(key) {
+        if server.key != key {
             return Err(JoinError::Taken);
         }
         if server.last_seen_at.is_some() && !ingest::reclaimable(server, now) {

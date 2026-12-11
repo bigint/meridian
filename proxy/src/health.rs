@@ -14,7 +14,7 @@ use meridian_proto::runtime::report;
 /// So a backend that accepts and never answers can't stall the loop.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub enum Probe {
     /// An app with no health path is healthy once it listens, whatever it answers.
     Connect(String),
@@ -66,12 +66,6 @@ impl HealthClient {
                 }
             }
         }
-    }
-}
-
-impl Default for HealthClient {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

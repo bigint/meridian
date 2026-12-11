@@ -1,4 +1,3 @@
-import { Link } from "@/components/link";
 import { cx } from "@/lib/cx";
 import { dotClass } from "./status";
 import type { Tone } from "./tone";
@@ -7,23 +6,19 @@ export const chipClass = (interactive = false): string => {
   return cx(
     "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-line bg-canvas px-2.5 text-control whitespace-nowrap text-ink-muted icons:size-3.5",
     interactive &&
-      "cursor-pointer hover:bg-surface hover:text-ink aria-pressed:border-accent/40 aria-pressed:bg-accent-soft aria-pressed:text-accent-strong aria-[current=true]:border-accent/40 aria-[current=true]:bg-accent-soft aria-[current=true]:text-accent-strong"
+      "cursor-pointer hover:bg-surface hover:text-ink aria-pressed:border-accent/40 aria-pressed:bg-accent-soft aria-pressed:text-accent-strong"
   );
 };
 
 export const Chip = ({
   tone,
   count,
-  href,
-  current,
   pressed,
   onClick,
   children
 }: {
   tone?: Tone;
   count?: number;
-  href?: string;
-  current?: boolean;
   pressed?: boolean;
   onClick?: () => void;
   children: React.ReactNode;
@@ -35,17 +30,6 @@ export const Chip = ({
       {count !== undefined && <b className="font-semibold text-ink">{count}</b>}
     </>
   );
-  if (href !== undefined) {
-    return (
-      <Link
-        href={href}
-        className={chipClass(true)}
-        aria-current={current ? "true" : undefined}
-      >
-        {body}
-      </Link>
-    );
-  }
   if (onClick) {
     return (
       <button

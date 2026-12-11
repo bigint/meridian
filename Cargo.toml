@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["proto", "proxy", "node", "server"]
+members = ["proto", "proxy", "node", "builder", "server"]
 
 [workspace.package]
 version = "0.1.0"

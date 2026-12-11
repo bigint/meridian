@@ -1,6 +1,6 @@
 import type { HistoryPoint } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
-import { type ChartTone, toneText } from "./format";
+import { toneText } from "./format";
 
 const W = 120;
 const H = 32;
@@ -10,77 +10,58 @@ const pointValue = ([, v]: HistoryPoint): number | null =>
 
 const sparkPaths = (
   points: readonly HistoryPoint[],
-  { max, slots }: { max?: number; slots?: number }
-): { line: string; area: string } => {
+  { max }: { max?: number }
+): string => {
   const values = points.map(pointValue);
   const n = values.length;
-  const room = Math.max(slots ?? n, n);
-  if (n < 2 && room < 2) return { line: "", area: "" };
+  if (n < 2) return "";
 
   const peak = Math.max(0, ...values.filter((v): v is number => v != null));
   const top = max ?? peak;
   const span = top > 0 ? top : 1;
-  const x = (i: number) => ((room - n + i) / (room - 1)) * W;
+  const x = (i: number) => (i / (n - 1)) * W;
   const y = (v: number) => H - Math.min(Math.max(v / span, 0), 1) * 30;
 
   let line = "";
-  let area = "";
-  let segment: number[] = [];
+  let segment = 0;
   const close = () => {
-    const first = segment[0];
-    const last = segment[segment.length - 1];
-    if (segment.length === 1) line += "h0.01"; // a lone point: a dot
-    if (first !== undefined && last !== undefined && segment.length > 1) {
-      area += `${line.slice(line.lastIndexOf("M"))}L${x(last).toFixed(1)} ${H}L${x(first).toFixed(1)} ${H}Z`;
-    }
-    segment = [];
+    if (segment === 1) line += "h0.01"; // a lone point: a dot
+    segment = 0;
   };
   values.forEach((v, i) => {
     if (v == null) {
       close();
       return;
     }
-    line += `${segment.length ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
-    segment.push(i);
+    line += `${segment ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+    segment++;
   });
   close();
-  return { line, area };
+  return line;
 };
 
 export const Sparkline = ({
   points,
-  tone = "1",
   max,
-  slots,
-  area = false,
-  floor = false,
   label,
   className
 }: {
   points: readonly HistoryPoint[];
-  tone?: ChartTone;
   max?: number;
-  slots?: number;
-  area?: boolean;
-  floor?: boolean;
   label?: string;
-  className?: string;
+  className: string;
 }) => {
-  const paths = sparkPaths(points, { max, slots });
+  const line = sparkPaths(points, { max });
   return (
     <svg
-      className={cx(className ?? "block h-8 w-full", toneText[tone])}
+      className={cx(className, toneText["1"])}
       viewBox={`0 0 ${W} ${H}`}
       preserveAspectRatio="none"
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
     >
-      {floor && (
-        <line data-chart="floor" x1="0" y1={H - 0.5} x2={W} y2={H - 0.5} />
-      )}
-      {area && paths.area && <path data-chart="area" d={paths.area} />}
-      {paths.line && <path data-chart="line" d={paths.line} />}
+      {line && <path data-chart="line" d={line} />}
     </svg>
   );
 };

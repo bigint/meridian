@@ -71,9 +71,6 @@ jobs:
   # the manifests alone reuses the compiled dependencies and builds only
   # Meridian's crates; a release builds from the same cache. Only pushes to
   # main save it: pull requests read main's and leave the 10 GB quota to it.
-  # The builder image shares the node image's Rust build, so it reads the
-  # node image's layers and saves only its own image's (mode=min), keeping
-  # one copy of that build in the cache.
   images:
     if: ${{ !inputs.checks-only }}
     runs-on: ${{ matrix.runner }}
@@ -88,11 +85,8 @@ jobs:
             file: proxy/Dockerfile
           - name: meridian-node
             file: node/Dockerfile
-            target: node
           - name: meridian-builder
-            file: node/Dockerfile
-            target: builder
-            shares: meridian-node
+            file: builder/Dockerfile
           - arch: amd64
             runner: ubuntu-24.04
           - arch: arm64
@@ -105,10 +99,7 @@ jobs:
         with:
           context: .
           file: ${{ matrix.file }}
-          target: ${{ matrix.target }}
           platforms: linux/${{ matrix.arch }}
           push: false
-          cache-from: |
-            type=gha,scope=${{ matrix.shares || matrix.name }}-${{ matrix.arch }}
-            type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
-          cache-to: ${{ github.event_name == 'push' && format('type=gha,scope={0}-{1},mode={2}', matrix.name, matrix.arch, matrix.shares && 'min' || 'max') || '' }}
+          cache-from: type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
+          cache-to: ${{ github.event_name == 'push' && format('type=gha,scope={0}-{1},mode=max', matrix.name, matrix.arch) || '' }}

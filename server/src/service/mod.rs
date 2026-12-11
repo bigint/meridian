@@ -199,18 +199,6 @@ impl Settings {
         }
     }
 
-    /// A deployment from before every service had limits has none, or ones outside the range.
-    #[must_use]
-    pub fn limited(mut self) -> Self {
-        let limit = |n: i64, default: i64, range: std::ops::RangeInclusive<i64>| match n {
-            0 => default,
-            n => n.clamp(*range.start(), *range.end()),
-        };
-        self.memory_mib = limit(self.memory_mib, DEFAULT_MEMORY_MIB, MEMORY_MIB);
-        self.cpu_millicores = limit(self.cpu_millicores, DEFAULT_CPU_MILLICORES, CPU_MILLICORES);
-        self
-    }
-
     pub fn validate(&self) -> Result<(), FieldErrors> {
         let mut bad = FieldErrors::new();
         let source = &self.source;

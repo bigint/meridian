@@ -62,15 +62,13 @@ impl HostMetrics {
             let busy = (cur.busy - prev.busy) as f64 / (cur.total - prev.total) as f64;
             cpu_cores = round_to(busy * f64::from(cores), 3);
         }
-        let disk = disk_usage().await;
         Some(HostStats {
             cpu_cores,
             cores,
             memory_used,
             memory_total,
             load1,
-            disk_used: disk.map(|usage| usage.used),
-            disk_total: disk.map(|usage| usage.total),
+            disk_used: disk_used().await,
         })
     }
 
@@ -96,8 +94,8 @@ pub async fn memory() -> Option<HostMemory> {
     })
 }
 
-async fn disk_usage() -> Option<disk::Usage> {
-    tokio::task::spawn_blocking(|| disk::usage(Path::new(HOST_DISK_PATH)).ok())
+async fn disk_used() -> Option<u64> {
+    tokio::task::spawn_blocking(|| disk::used(Path::new(HOST_DISK_PATH)).ok())
         .await
         .ok()
         .flatten()

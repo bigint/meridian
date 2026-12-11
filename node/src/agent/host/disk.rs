@@ -1,14 +1,8 @@
 use std::io;
 use std::path::Path;
 
-#[derive(Debug, Clone, Copy)]
-pub struct Usage {
-    pub total: u64,
-    pub used: u64,
-}
-
 #[cfg(target_os = "linux")]
-pub fn usage(path: &Path) -> io::Result<Usage> {
+pub fn used(path: &Path) -> io::Result<u64> {
     let stat = nix::sys::statfs::statfs(path).map_err(io::Error::from)?;
     // The field types differ between architectures and C libraries.
     let (Some(block), Some(blocks), Some(free)) = (
@@ -18,10 +12,7 @@ pub fn usage(path: &Path) -> io::Result<Usage> {
     ) else {
         return Err(io::Error::other("statfs reported a negative size"));
     };
-    Ok(Usage {
-        total: blocks * block,
-        used: (blocks - free) * block,
-    })
+    Ok((blocks - free) * block)
 }
 
 #[cfg(target_os = "linux")]
@@ -30,6 +21,6 @@ fn as_u64<T: TryInto<u64>>(value: T) -> Option<u64> {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn usage(_path: &Path) -> io::Result<Usage> {
+pub fn used(_path: &Path) -> io::Result<u64> {
     Err(io::ErrorKind::Unsupported.into())
 }

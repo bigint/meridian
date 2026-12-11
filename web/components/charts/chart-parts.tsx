@@ -43,7 +43,6 @@ type Row = {
   key: string;
   label: string;
   tone: ChartTone;
-  dash: boolean;
   value: string;
 };
 
@@ -52,7 +51,7 @@ export const ChartLegend = ({ rows }: { rows: readonly Row[] }) =>
     <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-ink-muted">
       {rows.map((row) => (
         <span key={row.key} className="inline-flex items-center gap-1.5">
-          <Key tone={row.tone} dash={row.dash} />
+          <Key tone={row.tone} />
           {row.label}
           <span className="font-medium text-ink">{row.value}</span>
         </span>

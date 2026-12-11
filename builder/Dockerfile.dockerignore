@@ -1,0 +1,24 @@
+# builder/Dockerfile's build context is the repository root, for the Cargo
+# workspace: every crate, since the workspace needs all of its members,
+# Meridian's licence with what lists its crates', and nothing else, so a
+# change elsewhere doesn't rebuild the image.
+*
+!/Cargo.toml
+!/Cargo.lock
+!/rust-toolchain.toml
+!/about.toml
+!/about.hbs
+!/LICENSE
+!/proto/
+!/proxy/
+!/node/
+!/builder/
+!/server/
+
+# Never in the context, wherever they are.
+**/.env*
+**/.DS_Store
+
+# Not part of the build: the images' own files.
+/*/Dockerfile
+/*/Dockerfile.dockerignore

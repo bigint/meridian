@@ -102,7 +102,7 @@ CREATE TABLE servers (
   deleted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL,
-  server_key TEXT,
+  server_key TEXT NOT NULL,
   edge BOOLEAN NOT NULL DEFAULT TRUE,
   private_address TEXT,
   build_concurrency INTEGER NOT NULL DEFAULT 1 CHECK (build_concurrency >= 1),
@@ -114,7 +114,7 @@ CREATE TABLE servers (
 CREATE INDEX servers_name ON servers (name, id);
 CREATE INDEX servers_hostname ON servers (hostname);
 CREATE UNIQUE INDEX servers_live_server_key ON servers (server_key)
-  WHERE deleted_at IS NULL AND server_key IS NOT NULL;
+  WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX servers_live_private_address ON servers (private_address)
   WHERE deleted_at IS NULL AND private_address IS NOT NULL;
 

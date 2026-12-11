@@ -94,16 +94,10 @@ export const nowOf = (
   return null;
 };
 
-export const WindowNote = ({
-  window,
-  className
-}: {
-  window: Pick<Window, "notes">;
-  className?: string;
-}) => {
+export const WindowNote = ({ window }: { window: Pick<Window, "notes"> }) => {
   if (window.notes.length === 0) return null;
   return (
-    <div className={className}>
+    <div>
       {window.notes.map((note) => (
         <p key={note} className="text-xs text-ink-faint">
           {note}

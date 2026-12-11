@@ -54,7 +54,7 @@ pub fn upstream_client() -> UpstreamClient {
         .build(connector)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Proxy {
     table: Arc<Table>,
     remote: Option<Arc<Remote>>,

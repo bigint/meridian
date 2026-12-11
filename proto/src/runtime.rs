@@ -18,6 +18,11 @@ pub fn version() -> &'static str {
     })
 }
 
+/// An environment variable that is set and not empty.
+pub fn env_set(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
 /// 128 + SIGINT, as a shell reports an interrupted command.
 pub const EXIT_INTERRUPTED: i32 = 130;
 

@@ -1712,14 +1712,41 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "meridian-builder"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "cap-std",
+ "clap",
+ "flate2",
+ "futures-util",
+ "hex",
+ "meridian-proto",
+ "mimalloc",
+ "nix",
+ "rand 0.10.5",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "meridian-node"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.23.1",
  "bollard",
  "bytes",
- "cap-std",
  "clap",
  "flate2",
  "futures-util",
@@ -1732,10 +1759,8 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2",
  "socket2",
  "tar",
- "tempfile",
  "thiserror",
  "time",
  "tokio",

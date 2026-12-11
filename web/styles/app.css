@@ -28,14 +28,6 @@
 @custom-variant terms (& dt);
 @custom-variant defs (& dd);
 
-/* A cell marked data-tight: a fixed-width number, as in live-stats.tsx. It
-   beats the table's own cells: padding. */
-@custom-variant tight-cells (& :is(th, td)[data-tight]);
-
-/* While a server's live numbers are paused (components/live-stats.tsx sets
-   data-live on the column that holds them). */
-@custom-variant live-paused (&:where([data-live="paused"] *));
-
 /* A facts list is a column of terms as wide as the longest, then the values. */
 @utility grid-cols-facts {
   grid-template-columns: max-content 1fr;
@@ -230,8 +222,6 @@
   }
 
   code,
-  kbd,
-  samp,
   pre {
     font-family: var(--font-mono);
     font-size: var(--text-xs);
@@ -280,13 +270,7 @@
       opacity: 0.6;
     }
   }
-  select[multiple] {
-    block-size: auto;
-    min-block-size: --spacing(40);
-    padding-block: --spacing(1);
-  }
-
-  /* A filters bar (components/ui/field.tsx) is denser. */
+  /* A filters bar is denser. */
   [data-dense]
     :where(
       input:not(
@@ -428,26 +412,12 @@
     text-align: start;
     font-weight: var(--font-weight-medium);
   }
-
-  details > summary {
-    cursor: pointer;
-    list-style: none;
-  }
-  details > summary::-webkit-details-marker {
-    display: none;
-  }
-
-  hr {
-    border: 0;
-    border-block-start: thin solid var(--color-line);
-    margin: --spacing(4) 0;
-  }
 }
 
 @layer components {
-  /* Exception: the shell (routes/_shell/route.tsx, components/sidebar.tsx,
-     topbar.tsx and ui/split.tsx). Utilities can't express these without
-     bracketed values or arbitrary properties:
+  /* Exception: the shell (routes/_shell/route.tsx, components/sidebar.tsx
+     and topbar.tsx). Utilities can't express these without bracketed values
+     or arbitrary properties:
      - the grid's tracks, the sidebar's width beside the page, which the
        collapsed rail animates;
      - the phone drawer's cap and its ::backdrop (the drawer is a popover);
@@ -708,9 +678,6 @@
     stroke-linejoin: round;
     stroke-linecap: round;
   }
-  [data-chart="line"][data-dash] {
-    stroke-dasharray: 4 3;
-  }
   /* One of many replicas: thin, so the one picked stands out. */
   [data-chart="line"][data-thin] {
     stroke-width: 1.25;
@@ -719,9 +686,6 @@
     fill: currentColor;
     fill-opacity: 0.14;
     stroke: none;
-  }
-  [data-chart="area"][data-tone="1"] {
-    fill-opacity: 0.16;
   }
   [data-chart="bars"] {
     fill: currentColor;
@@ -746,12 +710,5 @@
     fill: none;
     stroke: var(--color-ink-subtle);
     stroke-width: 1;
-  }
-  /* A live sparkline's whole window, before it fills: a dotted floor the
-     line grows along. */
-  [data-chart="floor"] {
-    stroke: var(--color-line);
-    stroke-width: 1;
-    stroke-dasharray: 2 3;
   }
 }

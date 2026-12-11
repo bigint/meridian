@@ -51,7 +51,6 @@ export const readouts = (
           key: s.key,
           label: s.label,
           tone: s.tone,
-          dash: s.dash,
           value:
             (t == null ? o.idle?.legend?.[s.key] : undefined) ??
             formatValue(read(s), o.unit)

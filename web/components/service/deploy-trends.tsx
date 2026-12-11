@@ -124,8 +124,7 @@ const DurationChart = ({
         ? [
             {
               at: Date.parse(active.finished_at) / 1000,
-              label: `#${shortId(active.id)}`,
-              deployment_id: active.id
+              label: `#${shortId(active.id)}`
             }
           ]
         : undefined,

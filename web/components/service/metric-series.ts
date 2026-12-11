@@ -24,8 +24,7 @@ export const METRICS = [
 export const marks = (data: HistorySeries): ChartDeploy[] =>
   data.deploys.map((d) => ({
     at: d.at,
-    label: `#${shortId(d.deployment_id)}`,
-    deployment_id: d.deployment_id
+    label: `#${shortId(d.deployment_id)}`
   }));
 
 // Each container one line, keyed by its group so a pick holds across metrics.

@@ -75,13 +75,8 @@ jobs:
             file: proxy/Dockerfile
           - name: meridian-node
             file: node/Dockerfile
-            target: node
-          # The builder image shares the node image's Rust build, and so its
-          # cached layers.
           - name: meridian-builder
-            file: node/Dockerfile
-            target: builder
-            shares: meridian-node
+            file: builder/Dockerfile
           - arch: amd64
             runner: ubuntu-24.04
           - arch: arm64
@@ -100,14 +95,11 @@ jobs:
         with:
           context: .
           file: ${{ matrix.file }}
-          target: ${{ matrix.target }}
           platforms: linux/${{ matrix.arch }}
           sbom: true
           provenance: mode=max
           build-args: VERSION=${{ github.ref_name }}
-          cache-from: |
-            type=gha,scope=${{ matrix.shares || matrix.name }}-${{ matrix.arch }}
-            type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
+          cache-from: type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
           outputs: type=image,name=ghcr.io/bigint/${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true
       - name: Keep the digest
         env:

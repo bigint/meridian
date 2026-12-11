@@ -54,19 +54,12 @@ impl<'a> Target<'a> {
         Duration::from_secs(self.unit.health_timeout.into())
     }
 
-    pub fn limits_cpu(&self) -> bool {
-        self.unit.cpu_millicores > 0
-    }
-
     // Docker refuses a CPU limit above the host's CPUs, and one equal to them limits nothing.
     fn limits(&self, host_cpus: Option<i64>) -> Limits {
         let unit = self.unit;
         Limits {
-            memory: (unit.memory_mib > 0).then(|| i64::from(unit.memory_mib) << 20),
-            nano_cpus: self
-                .limits_cpu()
-                .then(|| i64::from(unit.cpu_millicores) * 1_000_000)
-                .filter(|&limit| {
+            memory: Some(i64::from(unit.memory_mib) << 20),
+            nano_cpus: Some(i64::from(unit.cpu_millicores) * 1_000_000).filter(|&limit| {
                     host_cpus.is_none_or(|cpus| limit < cpus.saturating_mul(1_000_000_000))
                 }),
             pids: Some(PIDS_LIMIT),

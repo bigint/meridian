@@ -48,7 +48,7 @@ pub struct Server {
     pub node_index: Option<i64>,
     /// Proves a rejoining server is the same machine.
     #[sqlx(rename = "server_key")]
-    pub key: Option<String>,
+    pub key: String,
     pub private_address: Option<String>,
     pub proxy_address: Option<String>,
     pub memory_free: Option<i64>,

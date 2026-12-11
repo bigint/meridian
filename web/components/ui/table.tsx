@@ -31,7 +31,7 @@ export const Table = ({
   return (
     <table
       className={cx(
-        "text-sm cells:border-t cells:border-line cells:px-3 cells:py-2 cells:align-middle body-cells:text-ink-muted head-cells:border-t-0 head-cells:bg-surface head-cells:text-xs head-cells:font-medium head-cells:whitespace-nowrap head-cells:text-ink-muted row-heads:font-medium row-heads:text-ink body-rows:hover:bg-surface tight-cells:px-2",
+        "text-sm cells:border-t cells:border-line cells:px-3 cells:py-2 cells:align-middle body-cells:text-ink-muted head-cells:border-t-0 head-cells:bg-surface head-cells:text-xs head-cells:font-medium head-cells:whitespace-nowrap head-cells:text-ink-muted row-heads:font-medium row-heads:text-ink body-rows:hover:bg-surface",
         className
       )}
       {...props}

@@ -24,7 +24,6 @@ export type Origin = {
 export type Row = {
   // A live line and its stored copy share it.
   id: string;
-  cursor?: string;
   key: number; // ms since the epoch, sub-ms digits as a fraction
   ts: string;
   origin: Origin;
@@ -86,7 +85,6 @@ const record = (fields: Omit<Row, "lower">): Row => {
 
 type LineFields = {
   id: string;
-  cursor?: string;
   origin: Origin;
   ts: string;
   key: number;
@@ -106,7 +104,6 @@ export const storedLine = (raw: Record<string, unknown>) => {
   const message = typeof raw.message === "string" ? raw.message : "";
   return {
     id: `${server}|${replica}|${lineIdentity(at.exact, message)}`,
-    cursor: typeof raw.id === "string" ? raw.id : undefined,
     server,
     replica,
     ts,

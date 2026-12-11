@@ -1,7 +1,6 @@
 import { formatValue } from "@/components/charts/format";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
-import { NoValue } from "@/components/ui/text";
+import { Table, TableWrap } from "@/components/ui/table";
 import type { ClickHouseHealth } from "@/lib/api/types";
 
 type ClickHouse = ClickHouseHealth;
@@ -28,12 +27,11 @@ const tables: Record<
 
 const RAW_DAYS = 7;
 
-const keptFor = (ch: ClickHouse, table: string): React.ReactNode => {
+const keptFor = (ch: ClickHouse, table: string): string => {
   const kept = tables[table]?.kept;
   if (kept === "raw") return `${RAW_DAYS} d`;
   if (kept === "metrics") return `${ch.metrics_days} d`;
-  if (kept === "events") return `${ch.event_days} d`;
-  return <NoValue label="Unknown" />;
+  return `${ch.event_days} d`;
 };
 
 export const totalOf = (ch: ClickHouse): number => {
@@ -43,8 +41,7 @@ export const totalOf = (ch: ClickHouse): number => {
 export const StorageCard = ({ ch }: { ch: ClickHouse }) => {
   const rows = ch.tables.reduce((sum, t) => sum + t.rows, 0);
   const order = Object.keys(tables);
-  const rank = (name: string) =>
-    order.includes(name) ? order.indexOf(name) : order.length;
+  const rank = (name: string) => order.indexOf(name);
   const list = [...ch.tables].sort((a, b) => rank(a.table) - rank(b.table));
   return (
     <Card
@@ -74,13 +71,10 @@ export const StorageCard = ({ ch }: { ch: ClickHouse }) => {
               </tr>
             </thead>
             <tbody>
-              {list.length === 0 && (
-                <EmptyRow columns={5}>No tables yet.</EmptyRow>
-              )}
               {list.map((t) => (
                 <tr key={t.table}>
                   <td className="font-mono text-ink">{t.table}</td>
-                  <td>{tables[t.table]?.holds ?? ""}</td>
+                  <td>{tables[t.table]?.holds}</td>
                   <td className="text-end text-ink tabular-nums">
                     {formatValue(t.rows, "count")}
                   </td>

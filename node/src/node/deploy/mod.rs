@@ -131,11 +131,7 @@ impl Deployer<'_> {
         let image_id = self.prepare(unit, &target).await?;
 
         let name = target.container_name();
-        let host_cpus = if target.limits_cpu() {
-            engine.cpus().await?
-        } else {
-            None
-        };
+        let host_cpus = engine.cpus().await?;
         let spec = target.spec(self.dns, host_cpus);
         let hash = spec
             .labels

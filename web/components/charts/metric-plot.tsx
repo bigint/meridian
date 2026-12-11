@@ -76,7 +76,6 @@ export const MetricPlot = ({
               <path
                 key={`line-${s.key}`}
                 data-chart="line"
-                data-dash={s.dash ? "" : undefined}
                 data-thin={
                   focus !== undefined && s.key !== focus ? "" : undefined
                 }

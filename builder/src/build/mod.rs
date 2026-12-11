@@ -14,20 +14,19 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use meridian_proto::runtime::report;
+use meridian_proto::runtime::{env_set, report, version};
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use self::registry::RegistryError;
-use crate::env_set;
 use crate::meridian::{self, Meridian, MeridianError};
 
 const INTERVAL: Duration = Duration::from_secs(3);
 
 pub fn user_agent() -> String {
-    format!("meridian-builder/{}", crate::version())
+    format!("meridian-builder/{}", version())
 }
 
 #[derive(Debug)]

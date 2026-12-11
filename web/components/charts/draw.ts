@@ -18,14 +18,12 @@ export type ChartSeries = {
   // Times in Unix seconds.
   points: readonly HistoryPoint[];
   tone?: ChartTone;
-  dash?: boolean;
 };
 
 export type ChartDeploy = {
   // Unix seconds.
   at: number;
   label: string;
-  deployment_id?: string;
 };
 
 export type ChartKind = "area" | "line" | "bars";
@@ -38,14 +36,13 @@ type Drawn = {
   key: string;
   label: string;
   tone: ChartTone;
-  dash: boolean;
   values: Map<number, number | null>; // keyed by time, ms
   line: string;
   area: string;
   bars: string;
 };
 
-export type Mark = { key: string; label: string; t: number; at: number };
+export type Mark = { label: string; t: number; at: number };
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -165,7 +162,6 @@ const drawSeries = (
 ): Drawn => {
   const values = read[si] ?? new Map<number, number | null>();
   const tone = s.tone ?? toneAt(si);
-  const dash = s.dash ?? false;
   let line = "";
   let area = "";
   let bars = "";
@@ -173,10 +169,10 @@ const drawSeries = (
     bars = barsPath(values, sc);
   } else {
     ({ line, area } = linePaths(values, sc));
-    const shaded = sc.kind === "area" && !dash && /^([1-4]|green)$/.test(tone);
+    const shaded = sc.kind === "area" && /^([1-4]|green)$/.test(tone);
     if (!shaded) area = "";
   }
-  return { key: s.key, label: s.label, tone, dash, values, line, area, bars };
+  return { key: s.key, label: s.label, tone, values, line, area, bars };
 };
 
 const deployMarks = (
@@ -186,11 +182,10 @@ const deployMarks = (
   x: (t: number) => number
 ): Mark[] =>
   deploys
-    .map((d, i) => ({ d, i, t: d.at * 1000 }))
+    .map((d) => ({ d, t: d.at * 1000 }))
     .filter((m) => m.t >= start && m.t <= end)
     .sort((a, b) => a.t - b.t)
-    .map(({ d, i, t }) => ({
-      key: `${d.deployment_id ?? d.label}-${i}`,
+    .map(({ d, t }) => ({
       label: d.label,
       t,
       at: x(t) / W

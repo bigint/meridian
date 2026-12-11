@@ -8,7 +8,7 @@ pub const VERSION_LABEL: &str = "meridian.version";
 
 pub const PROXY_NAME: &str = "meridian-proxy";
 /// The agent finds proxies by it, even one taking over under another name during an upgrade.
-pub const PROXY_LABEL: &str = "meridian.proxy.hash";
+pub const PROXY_LABEL: &str = "meridian.proxy";
 /// The proxy trusts its tunnel listener only from the IPs Docker's DNS gives for this name.
 pub const CONNECTOR_NAME: &str = "cloudflared";
 

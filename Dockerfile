@@ -26,6 +26,7 @@ COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY proto/ proto/
 COPY proxy/ proxy/
 COPY node/ node/
+COPY builder/ builder/
 COPY server/ server/
 RUN cargo chef prepare --recipe-path recipe.json
 
@@ -47,6 +48,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY proto/ proto/
 COPY proxy/ proxy/
 COPY node/ node/
+COPY builder/ builder/
 COPY server/ server/
 # The version is not compiled in: the image sets it below, so a release reuses this build from main's cache. The target
 # directory goes in the same step: this layer changes with every commit, so
@@ -64,6 +66,7 @@ COPY Cargo.toml Cargo.lock about.toml about.hbs ./
 COPY proto/ proto/
 COPY proxy/ proxy/
 COPY node/ node/
+COPY builder/ builder/
 COPY server/ server/
 RUN cargo fetch --locked \
  && cargo about generate --frozen --fail --target "$(cat /triple)" -m server/Cargo.toml -o /THIRD_PARTY_LICENSES about.hbs

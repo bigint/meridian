@@ -57,7 +57,6 @@ pub enum ToNode {
     Rejected,
     /// The token was revoked.
     Refused,
-    Ping,
     Watch {
         seconds: u32,
     },

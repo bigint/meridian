@@ -29,8 +29,6 @@ pub struct HostStats {
     pub load1: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disk_used: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub disk_total: Option<u64>,
 }
 
 /// Rates are bytes a second.

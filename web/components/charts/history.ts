@@ -86,10 +86,9 @@ export const countOf = (
 export const as = (
   line: HistoryLine | undefined,
   label: string,
-  tone: ChartTone,
-  dash = false
+  tone: ChartTone
 ): ChartSeries[] =>
-  line ? [{ key: line.key, label, tone, dash, points: line.points }] : [];
+  line ? [{ key: line.key, label, tone, points: line.points }] : [];
 
 // 2xx/3xx is the total less 4xx and 5xx: the rollup keeps only those two classes.
 export const statusSeries = (data: HistorySeries): ChartSeries[] => {

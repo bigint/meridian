@@ -128,9 +128,7 @@ pub struct Unit {
     /// Not in the fingerprint, so the unit doesn't redeploy once the move is over.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume_from: Option<Uuid>,
-    /// 0 means no limit.
     pub memory_mib: u32,
-    /// 0 means no limit.
     pub cpu_millicores: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub registry_auth: Option<RegistryAuth>,

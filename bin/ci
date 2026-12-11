@@ -26,9 +26,9 @@ step() {
 step "Shell: shellcheck" "shellcheck install.sh bin/ci bin/dev bin/setup"
 
 # Versions pinned in two places that must move together: buildkitd
-# (install.sh) and buildctl (node/Dockerfile) from one BuildKit, whose
-# licence the builder image carries; the railpack binary (node/Dockerfile)
-# with its frontend (node/src/build/plan.rs); and the cargo-deny bin/setup
+# (install.sh) and buildctl (builder/Dockerfile) from one BuildKit, whose
+# licence the builder image carries; the railpack binary (builder/Dockerfile)
+# with its frontend (builder/src/build/plan.rs); and the cargo-deny bin/setup
 # installs with CI's.
 # shellcheck disable=SC2016 # expanded where step runs it
 step "Pins: one version of each" '
@@ -37,16 +37,16 @@ step "Pins: one version of each" '
   }
   same BuildKit \
     "$(sed -n "s/^BUILDKIT_IMAGE=//p" install.sh)" install.sh \
-    "$(sed -n "s/^FROM \(moby\/buildkit:[^ ]*\) AS buildkit$/\1/p" node/Dockerfile)" node/Dockerfile
+    "$(sed -n "s/^FROM \(moby\/buildkit:[^ ]*\) AS buildkit$/\1/p" builder/Dockerfile)" builder/Dockerfile
   same "BuildKit licence" \
-    "$(sed -n "s/^FROM moby\/buildkit:\(v[0-9.]*\)@.* AS buildkit$/\1/p" node/Dockerfile)" "node/Dockerfile (image)" \
-    "$(sed -n "s|^ADD .*/moby/buildkit/\(v[0-9.]*\)/LICENSE .*|\1|p" node/Dockerfile)" "node/Dockerfile (licence)"
+    "$(sed -n "s/^FROM moby\/buildkit:\(v[0-9.]*\)@.* AS buildkit$/\1/p" builder/Dockerfile)" "builder/Dockerfile (image)" \
+    "$(sed -n "s|^ADD .*/moby/buildkit/\(v[0-9.]*\)/LICENSE .*|\1|p" builder/Dockerfile)" "builder/Dockerfile (licence)"
   same cargo-deny \
     "$(sed -n "s/^CARGO_DENY_VERSION=//p" bin/setup)" bin/setup \
     "$(sed -n "s/.*tool: cargo-deny@//p" .github/workflows/ci.yml)" .github/workflows/ci.yml
   same Railpack \
-    "$(sed -n "s/^ARG RAILPACK_VERSION=//p" node/Dockerfile)" node/Dockerfile \
-    "$(sed -n "s/.*railpack-frontend:v\([0-9.]*\).*/\1/p" node/src/build/plan.rs)" node/src/build/plan.rs
+    "$(sed -n "s/^ARG RAILPACK_VERSION=//p" builder/Dockerfile)" builder/Dockerfile \
+    "$(sed -n "s/.*railpack-frontend:v\([0-9.]*\).*/\1/p" builder/src/build/plan.rs)" builder/src/build/plan.rs
 '
 
 step "Rust: format" "cargo fmt --all --check"

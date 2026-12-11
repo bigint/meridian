@@ -40,12 +40,7 @@ export const FieldErrors = ({
   const messages = errors?.[name];
   if (!messages?.length) return null;
   return (
-    <p
-      id={id}
-      role="alert"
-      className="text-xs text-bad"
-      data-testid="field-error"
-    >
+    <p id={id} role="alert" className="text-xs text-bad">
       {toSentence(messages)}
     </p>
   );

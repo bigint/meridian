@@ -150,33 +150,17 @@ impl Meridian {
     }
 }
 
-#[derive(Debug)]
-pub enum BodyEnd {
-    Complete,
-    Cut,
-    Broke(reqwest::Error),
-}
-
-pub async fn read_body(mut response: reqwest::Response, limit: usize) -> (Vec<u8>, BodyEnd) {
+pub async fn read_answer(mut response: reqwest::Response) -> Vec<u8> {
     let mut body = Vec::new();
-    loop {
-        match response.chunk().await {
-            Ok(Some(chunk)) => {
-                let room = limit - body.len();
-                if chunk.len() > room {
-                    body.extend_from_slice(&chunk[..room]);
-                    return (body, BodyEnd::Cut);
-                }
-                body.extend_from_slice(&chunk);
-            }
-            Ok(None) => return (body, BodyEnd::Complete),
-            Err(err) => return (body, BodyEnd::Broke(err)),
+    while let Ok(Some(chunk)) = response.chunk().await {
+        let room = MAX_ANSWER - body.len();
+        if chunk.len() > room {
+            body.extend_from_slice(&chunk[..room]);
+            break;
         }
+        body.extend_from_slice(&chunk);
     }
-}
-
-pub async fn read_answer(response: reqwest::Response) -> Vec<u8> {
-    read_body(response, MAX_ANSWER).await.0
+    body
 }
 
 pub fn refusal_reason(body: &[u8]) -> String {

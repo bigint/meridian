@@ -33,8 +33,7 @@ export const ServiceLogsView = () => {
         .filter((d) => d.finished_at && wentLive(d))
         .map((d) => ({
           at: Date.parse(d.finished_at as string) / 1000,
-          label: `#${shortId(d.id)}`,
-          deployment_id: d.id
+          label: `#${shortId(d.id)}`
         })),
     [list]
   );

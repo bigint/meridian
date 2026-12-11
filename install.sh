@@ -86,7 +86,7 @@ REGISTRY_DIR=/var/lib/meridian/registry
 # takes it alone, so it never runs during a push.
 REGISTRY_LOCK=/var/lib/meridian/registry.lock
 BACKUP_DIR=/var/lib/meridian/backups
-# Third-party images, by digest. bin/ci checks that node/Dockerfile's
+# Third-party images, by digest. bin/ci checks that builder/Dockerfile's
 # buildctl comes from the same BuildKit; bin/dev runs the same Postgres and
 # ClickHouse.
 BUILDKIT_IMAGE=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
@@ -424,7 +424,6 @@ current() {
 # meridian-WHAT.service, which runs container NAME, and starts it. It is
 # restarted only when its unit, its image or a file it reads at start
 # changed. Options:
-#   --after U    start after unit U
 #   --wants U    start U too, and after it
 #   --pre CMD    an ExecStartPre line, run before the container starts, whose
 #                failure doesn't stop it; none when CMD is empty
@@ -436,7 +435,6 @@ unit() {
   after="" wants="" pre="" stop=15 watch=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --after) after="$after $2"; shift 2 ;;
       --pre) pre="$2"; shift 2 ;;
       --wants) wants="$wants $2"; after="$after $2"; shift 2 ;;
       --stop) stop="$2"; shift 2 ;;
@@ -769,7 +767,7 @@ replace_network() {
   {
     docker ps -aq --no-trunc --filter label=meridian.deployment
     docker ps -aq --no-trunc --filter label=meridian.tunnel.hash
-    docker ps -aq --no-trunc --filter label=meridian.proxy.hash
+    docker ps -aq --no-trunc --filter label=meridian.proxy
     docker ps -aq --no-trunc --filter network=meridian
   } | sort -u | xargs -r docker rm -f >/dev/null
   docker network rm meridian >/dev/null || die "can't remove the meridian network on $have: docker network inspect meridian"

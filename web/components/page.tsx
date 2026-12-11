@@ -66,15 +66,10 @@ export const PageTitle = ({
   );
 };
 
-export const Section = ({
-  className,
-  ...props
-}: {
-  className?: string;
-} & React.ComponentProps<"section">) => {
-  return (
-    <section {...props} className={cx("flex flex-col gap-2.5", className)} />
-  );
+export const Section = (
+  props: Omit<React.ComponentProps<"section">, "className">
+) => {
+  return <section {...props} className="flex flex-col gap-2.5" />;
 };
 
 export const SectionHeader = ({ children }: { children: React.ReactNode }) => {

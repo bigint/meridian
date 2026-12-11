@@ -12,6 +12,7 @@
 !/proto/
 !/proxy/
 !/node/
+!/builder/
 !/server/
 
 # Never in the context, wherever they are.

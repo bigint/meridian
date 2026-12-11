@@ -60,7 +60,6 @@ pub struct Offline {
     pub routes: BTreeMap<String, Vec<String>>,
     pub proxy_peers: Vec<IpAddr>,
     pub region: Option<String>,
-    #[serde(default)]
     pub name: String,
     pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
     pub private: BTreeMap<Uuid, Private>,
@@ -101,7 +100,6 @@ impl From<&Desired> for Offline {
             private: desired
                 .units
                 .iter()
-                .filter(|unit| !unit.private_domain.is_empty())
                 .map(|unit| {
                     let private = Private {
                         project: unit.project,

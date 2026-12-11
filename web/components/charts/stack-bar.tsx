@@ -1,5 +1,5 @@
 import { cx } from "@/lib/cx";
-import { type ChartTone, toneBg, toneText } from "./format";
+import { type ChartTone, toneBg } from "./format";
 import { percent, useVars } from "./vars";
 
 type StackPart = { label: string; value: number; tone: ChartTone };
@@ -8,12 +8,10 @@ const share = (part: number, total: number) => (total > 0 ? part / total : 0);
 
 export const StackBar = ({
   parts,
-  label,
-  className
+  label
 }: {
   parts: readonly StackPart[];
   label?: string;
-  className?: string;
 }) => {
   const total = parts.reduce((sum, p) => sum + Math.max(p.value, 0), 0);
   const said =
@@ -26,10 +24,7 @@ export const StackBar = ({
       .join(", ");
   return (
     <div
-      className={cx(
-        "flex h-2 gap-0.5 overflow-hidden rounded-full bg-raised",
-        className
-      )}
+      className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-raised"
       role="img"
       aria-label={said}
     >
@@ -49,21 +44,10 @@ const Part = ({ share, tone }: { share: number; tone: ChartTone }) => {
   );
 };
 
-export const Key = ({
-  tone,
-  dash = false
-}: {
-  tone: ChartTone;
-  dash?: boolean;
-}) => {
+export const Key = ({ tone }: { tone: ChartTone }) => {
   return (
     <span
-      className={cx(
-        "inline-block w-2.5",
-        dash
-          ? cx("border-t-3 border-dashed border-current", toneText[tone])
-          : cx("h-0.75 rounded-xs", toneBg[tone])
-      )}
+      className={cx("inline-block w-2.5 h-0.75 rounded-xs", toneBg[tone])}
       aria-hidden="true"
     />
   );
@@ -72,7 +56,7 @@ export const Key = ({
 export const Legend = ({
   items
 }: {
-  items: readonly { label: React.ReactNode; tone: ChartTone; dash?: boolean }[];
+  items: readonly { label: React.ReactNode; tone: ChartTone }[];
 }) => {
   return (
     <div className="flex flex-wrap gap-3.5 text-xs text-ink-muted">
@@ -82,7 +66,7 @@ export const Legend = ({
           key={i}
           className="inline-flex items-center gap-1.5"
         >
-          <Key tone={item.tone} dash={item.dash} />
+          <Key tone={item.tone} />
           {item.label}
         </span>
       ))}

@@ -14,7 +14,6 @@ const PAGE = 100;
 
 export type Line = {
   id: string;
-  live: boolean;
   ts: string;
   ms: number;
   level: Level;
@@ -108,7 +107,6 @@ export const useRuntimeLines = ({
         const at = stamp(raw.t);
         return {
           id: `${source.server}|${replica}|${lineIdentity(at?.exact ?? raw.t, raw.m)}`,
-          live: true,
           ts: raw.t,
           ms: at?.key ?? Date.now(),
           level: levelOf(raw.m, raw.s === "err" ? "err" : "out"),
@@ -144,7 +142,7 @@ const lineOf = (raw: Record<string, unknown>): Line | null => {
   const found = storedLine(raw);
   if (!found) return null;
   const { id, ts, key, level, message } = found;
-  return { id, live: false, ts, ms: key, level, message };
+  return { id, ts, ms: key, level, message };
 };
 
 const isLine = (l: Line | null): l is Line => l != null;

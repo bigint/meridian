@@ -1,8 +1,61 @@
+import { useState } from "react";
 import { SettingsTab } from "@/components/settings/layout";
 import { Field } from "@/components/ui/field";
 import { useService, useServiceCrumbs } from "../../frame";
 import { Pair, SectionForm } from "../section-form";
 import { NodesCard } from "./nodes-form";
+
+// A quarter of a GB or vCPU to 8, in quarters; `per` is how many of the field's own unit make one.
+const Limit = ({
+  label,
+  hint,
+  name,
+  id,
+  unit,
+  per,
+  stored,
+  errors
+}: {
+  label: string;
+  hint: string;
+  name: string;
+  id: string;
+  unit: string;
+  per: number;
+  stored: number;
+  errors?: Record<string, string[]>;
+}) => {
+  const [value, setValue] = useState(stored);
+  return (
+    <Field
+      label={
+        <span className="flex justify-between">
+          <span>
+            {label}:{" "}
+            <span className="text-ink">{`${value / per} ${unit}`}</span>
+          </span>
+          <span className="font-normal">{`Up to 8 ${unit}`}</span>
+        </span>
+      }
+      hint={hint}
+      name={name}
+      htmlFor={id}
+      errors={errors}
+    >
+      <input
+        type="range"
+        id={id}
+        name={id}
+        className="w-full accent-accent"
+        min={per / 4}
+        max={per * 8}
+        step={per / 4}
+        defaultValue={stored}
+        onChange={(event) => setValue(Number(event.currentTarget.value))}
+      />
+    </Field>
+  );
+};
 
 export const ServiceDeployView = () => {
   const service = useService();
@@ -91,40 +144,26 @@ export const ServiceDeployView = () => {
               </Field>
             </Pair>
             <Pair>
-              <Field
-                label="Memory limit"
-                hint="MiB each copy may use before it is killed. Blank for no limit."
+              <Limit
+                label="Memory"
+                hint="A copy that uses more is killed."
                 name="memory_mib"
+                id="memory_mib"
+                unit="GB"
+                per={1024}
+                stored={s.memory_mib}
                 errors={state.errors}
-              >
-                <input
-                  type="number"
-                  id="memory_mib"
-                  name="memory_mib"
-                  className="font-mono"
-                  min={6}
-                  placeholder="No limit"
-                  defaultValue={s.memory_mib || ""}
-                />
-              </Field>
-              <Field
-                label="CPU limit"
-                hint="Cores each copy may use, such as 0.5. Blank for no limit."
+              />
+              <Limit
+                label="CPU"
+                hint="The most each copy may use."
                 name="cpu_millicores"
-                htmlFor="cpus"
+                id="cpus"
+                unit="vCPU"
+                per={1}
+                stored={s.cpu_millicores / 1000}
                 errors={state.errors}
-              >
-                <input
-                  type="number"
-                  id="cpus"
-                  name="cpus"
-                  className="font-mono"
-                  min={0.01}
-                  step="any"
-                  placeholder="No limit"
-                  defaultValue={s.cpu_millicores ? s.cpu_millicores / 1000 : ""}
-                />
-              </Field>
+              />
             </Pair>
           </>
         )}

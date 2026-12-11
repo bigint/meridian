@@ -68,7 +68,6 @@ const edited = (
       if (form.has("memory_mib")) {
         next.memory_mib = Number(field(form, "memory_mib"));
       }
-      // Blank is no limit, 0.
       if (form.has("cpus")) {
         next.cpu_millicores = Math.round(Number(field(form, "cpus")) * 1000);
       }

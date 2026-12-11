@@ -31,7 +31,8 @@ pub async fn rollback(
     let settings = service::Settings {
         volume: svc.settings.volume.clone(),
         ..old.settings.0.clone()
-    };
+    }
+    .limited();
     let vars = service::open_deployment_variables(vault, svc.id, &old.variables)?;
     service::set_settings(&mut *tx, svc.id, &settings, now).await?;
     set_variables(&mut tx, vault, svc.id, &vars, now).await?;

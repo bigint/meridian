@@ -32,10 +32,12 @@ const MAX_WATCH_PATHS: usize = 100;
 /// Kept short: a node applies units one at a time, so a container that never answers holds up the node.
 const DEFAULT_HEALTH_TIMEOUT: i64 = 60;
 const MAX_HEALTH_TIMEOUT: i64 = node::MAX_HEALTH_TIMEOUT.as_secs().cast_signed();
-/// In MiB: Docker's least to 1 TiB.
-const MEMORY_MIB: std::ops::RangeInclusive<i64> = 6..=1 << 20;
-/// In thousandths of a core: Docker's least, a hundredth, to 1000 cores.
-const CPU_MILLICORES: std::ops::RangeInclusive<i64> = 10..=1_000_000;
+/// In MiB: a quarter of a GiB to 8 GiB.
+const MEMORY_MIB: std::ops::RangeInclusive<i64> = 256..=8192;
+const DEFAULT_MEMORY_MIB: i64 = 1024;
+/// In thousandths of a core: a quarter of a core to 8 cores.
+const CPU_MILLICORES: std::ops::RangeInclusive<i64> = 250..=8000;
+const DEFAULT_CPU_MILLICORES: i64 = 1000;
 
 /// A service's settings, as the UI edits them and a deployment keeps them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -61,9 +63,9 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub volume: Option<Volume>,
-    /// Memory limit per container, in MiB; 0 for none.
+    /// Memory limit per container, in MiB: 256 to 8192.
     pub memory_mib: i64,
-    /// CPU limit per container, in thousandths of a core; 0 for none.
+    /// CPU limit per container, in thousandths of a core: 250 to 8000.
     pub cpu_millicores: i64,
     /// Gitignore-style patterns a push must change to deploy, `!` to exclude; empty is the whole root directory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -191,10 +193,22 @@ impl Settings {
             },
             auto_deploy: kind == SourceKind::Repo,
             volume: None,
-            memory_mib: 0,
-            cpu_millicores: 0,
+            memory_mib: DEFAULT_MEMORY_MIB,
+            cpu_millicores: DEFAULT_CPU_MILLICORES,
             watch_paths: Vec::new(),
         }
+    }
+
+    /// A deployment from before every service had limits has none, or ones outside the range.
+    #[must_use]
+    pub fn limited(mut self) -> Self {
+        let limit = |n: i64, default: i64, range: std::ops::RangeInclusive<i64>| match n {
+            0 => default,
+            n => n.clamp(*range.start(), *range.end()),
+        };
+        self.memory_mib = limit(self.memory_mib, DEFAULT_MEMORY_MIB, MEMORY_MIB);
+        self.cpu_millicores = limit(self.cpu_millicores, DEFAULT_CPU_MILLICORES, CPU_MILLICORES);
+        self
     }
 
     pub fn validate(&self) -> Result<(), FieldErrors> {
@@ -257,14 +271,11 @@ impl Settings {
         if let Some(Err(message)) = self.volume.as_ref().map(|v| check_volume_path(&v.path)) {
             bad.add("volume", message);
         }
-        if self.memory_mib != 0 && !MEMORY_MIB.contains(&self.memory_mib) {
-            bad.add("memory_mib", "must be between 6 and 1048576 MiB, or 0");
+        if !MEMORY_MIB.contains(&self.memory_mib) {
+            bad.add("memory_mib", "must be between 256 and 8192 MiB");
         }
-        if self.cpu_millicores != 0 && !CPU_MILLICORES.contains(&self.cpu_millicores) {
-            bad.add(
-                "cpu_millicores",
-                "must be between 0.01 and 1000 cores, or 0",
-            );
+        if !CPU_MILLICORES.contains(&self.cpu_millicores) {
+            bad.add("cpu_millicores", "must be between 0.25 and 8 cores");
         }
         if let Err(message) = check_watch_paths(&self.watch_paths) {
             bad.add("watch_paths", message);

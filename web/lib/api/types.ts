@@ -804,11 +804,11 @@ health_timeout: number, restart: ServiceRestart, auto_deploy: boolean,
  */
 volume?: ServiceVolume, 
 /**
- * Memory limit per container, in MiB; 0 for none.
+ * Memory limit per container, in MiB: 256 to 8192.
  */
 memory_mib: number, 
 /**
- * CPU limit per container, in thousandths of a core; 0 for none.
+ * CPU limit per container, in thousandths of a core: 250 to 8000.
  */
 cpu_millicores: number, 
 /**

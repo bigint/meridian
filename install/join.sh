@@ -52,7 +52,7 @@ enter_network() {
 }
 
 join() {
-  step "Joining $join_url"
+  step "Joining ${join_url:-$(setting MERIDIAN_URL)}"
   if [ "$rejoin" = yes ]; then
     say "Meridian no longer knows server $(setting MERIDIAN_SERVER_ID); joining again."
   elif joined; then

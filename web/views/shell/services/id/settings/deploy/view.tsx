@@ -2,7 +2,7 @@ import { SettingsTab } from "@/components/settings/layout";
 import { Field } from "@/components/ui/field";
 import { useService, useServiceCrumbs } from "../../frame";
 import { Pair, SectionForm } from "../section-form";
-import { RegionsCard } from "./regions-form";
+import { NodesCard } from "./nodes-form";
 
 export const ServiceDeployView = () => {
   const service = useService();
@@ -13,11 +13,10 @@ export const ServiceDeployView = () => {
   const s = service.draft ?? service.settings;
   return (
     <SettingsTab title="Deploy">
-      <RegionsCard
+      <NodesCard
         id={service.id}
-        regions={service.regions}
-        draftRegions={service.draft_regions}
-        short={service.short}
+        nodeIds={service.node_ids}
+        draftNodeIds={service.draft_node_ids}
         hasVolume={Boolean(service.volume)}
       />
       <SectionForm

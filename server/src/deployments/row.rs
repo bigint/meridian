@@ -4,7 +4,6 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{Kind, Status};
-use crate::placement::Want;
 use crate::service::Settings;
 
 #[derive(Clone, Debug, sqlx::FromRow)]
@@ -29,15 +28,13 @@ pub struct Deployment {
     pub image_removed_at: Option<OffsetDateTime>,
     /// The nodes it runs on, in id order.
     pub nodes: Option<Vec<Uuid>>,
-    /// The regions it was made with, when they changed; the service takes them as it goes live.
-    pub regions: Option<Json<Vec<Want>>>,
 }
 
 macro_rules! columns {
     () => {
         "id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables,
          status, error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at,
-         image_removed_at, nodes, regions"
+         image_removed_at, nodes"
     };
 }
 

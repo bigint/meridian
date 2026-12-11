@@ -22,23 +22,23 @@ export const PendingBanner = ({
   service: Service;
   deployments: Deployment[];
 }) => {
-  const draftRegions = service.draft_regions;
+  const nodeIds = service.draft_node_ids;
   const names = [
     ...staged(service.settings, service.draft),
-    ...(draftRegions ? ["regions"] : [])
+    ...(nodeIds ? ["nodes"] : [])
   ];
   const what = service.variables_changed ? [...names, "variables"] : names;
-  const hasDraft = Boolean(service.draft || draftRegions);
+  const hasDraft = Boolean(service.draft || nodeIds);
   const from = service.nodes[0];
   const moves =
     Boolean(service.settings.volume_path) &&
     from !== undefined &&
-    draftRegions !== null &&
-    draftRegions[0]?.region !== service.regions[0]?.region;
-  const regions = useQuery({ ...queries.regions(), enabled: moves });
+    nodeIds !== null &&
+    !service.nodes.some((n) => nodeIds.includes(n.id));
+  const servers = useQuery({ ...queries.servers(), enabled: moves });
   const to =
-    regions.data?.find((r) => r.code === draftRegions?.[0]?.region)?.city ??
-    "the new region";
+    servers.data?.servers.find((s) => s.id === nodeIds?.[0])?.name ??
+    "the new node";
   const rollback = deployments.find((d) => d.kind === "rollback");
   const active = service.active;
   const apply = useAction({

@@ -66,7 +66,7 @@ pub use servers::{
 };
 pub use services::{
     DomainInput, DraftInput, RegistryCredentials, RegistrySignIn, RemoveServiceDomainParams,
-    RestartPolicy, ServiceDetail, ServiceInput, ServiceRegionsInput, ServiceSummary, Variables,
+    RestartPolicy, ServiceDetail, ServiceInput, ServiceNodesInput, ServiceSummary, Variables,
     VolumeDetail, VolumeInput, VolumeSummary,
 };
 pub use session::{FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User};
@@ -122,14 +122,14 @@ decls! {
     RegionInfo, RegionRequest, ServerDetail, ServerHeaviest, ServerHeaviestParams, ServerList,
     ServerSummary,
     DomainInput, DraftInput, RegistryCredentials, RegistrySignIn, RestartPolicy, ServiceDetail,
-    ServiceInput, ServiceRegionsInput, ServiceSummary, Variables, VolumeDetail, VolumeInput,
+    ServiceInput, ServiceNodesInput, ServiceSummary, Variables, VolumeDetail, VolumeInput,
     VolumeSummary,
     FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User,
     HubLocation, HubLocationRequest, Settings, UserSettingsRequest,
     JoinRole, JoinTokenCreated, JoinTokenInput,
     crate::deployments::Kind, crate::deployments::Status, crate::fleet::State,
     crate::service::Restart, crate::service::Settings, crate::service::Source,
-    crate::service::SourceKind, crate::placement::Want,
+    crate::service::SourceKind,
     crate::live::frames::Batch, crate::live::frames::ContainerStats, crate::live::frames::Host,
     crate::live::frames::Line, crate::live::frames::Sourced<'static>,
     crate::live::frames::Stats,

@@ -162,11 +162,7 @@ async fn go_live(
     .bind(d.id)
     .execute(&mut *conn)
     .await?;
-    // Its regions and nodes become the service's, so a later deployment that moves nothing runs
-    // there too.
-    if let Some(regions) = &d.regions {
-        placement::set_wants(&mut *conn, d.service_id, &regions.0).await?;
-    }
+    // Its nodes become the service's, so a later deployment that moves nothing runs there too.
     if let Some(nodes) = &d.nodes {
         placement::set_nodes(&mut *conn, d.service_id, nodes, now).await?;
     }

@@ -7,13 +7,11 @@ use std::collections::HashMap;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::regions::{copies, set_draft_regions};
-use super::{deploy_error, deployed};
+use super::{deploy_error, deployed, nodes};
 use crate::api::model::{Created, IdParams, VolumeInput};
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::deployments::{self, Deployment, Volume};
 use crate::form::FieldErrors;
-use crate::placement::{Targets, Want, set_wants, wants};
 use crate::{desired, service, store};
 
 async fn done(state: &AppState, id: Uuid, d: Option<Deployment>) -> Response {
@@ -52,32 +50,20 @@ pub(super) async fn put_service_volume(
             }
         },
     };
-    let runs = wants(&mut tx, id).await?;
-    let keeps = match input.region {
-        _ if copies(&runs) < 2 => None,
-        Some(region) if runs.iter().any(|w| w.region == region) => Some(region),
-        _ => {
-            return Err(
-                FieldErrors::one("region", "Pick the region that keeps the volume.").into(),
-            );
-        }
+    // Nodes staged for the next deploy count: it runs there next.
+    let on = match &svc.draft_nodes {
+        Some(staged) => staged.clone(),
+        None => nodes::named(&mut tx, id).await?,
     };
-    // That region drops to one copy and the others go, at once: on the first server it runs on
-    // there.
-    let node = match keeps {
-        Some(region) => {
-            let targets = Targets::of_service(&mut tx, id).await?;
-            let node = targets.of(id).iter().copied().find(|n| {
-                targets
-                    .fleet
-                    .node(*n)
-                    .is_some_and(|s| s.region() == Some(region.as_str()))
-            });
-            set_wants(&mut tx, id, &[Want { region, count: 1 }]).await?;
-            set_draft_regions(&mut tx, id, None).await?;
-            node
+    let node = match input.node_id {
+        _ if on.len() < 2 => None,
+        None => {
+            return Err(FieldErrors::one("node_id", "Pick the node that keeps the volume.").into());
         }
-        None => None,
+        Some(node) if !on.contains(&node) => {
+            return Err(FieldErrors::one("node_id", "Pick one of the nodes it runs on.").into());
+        }
+        Some(node) => Some(node),
     };
     let d = deployments::change_volume(&mut tx, &svc, Some(&volume), node, user.id, store::now())
         .await

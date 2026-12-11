@@ -6,7 +6,7 @@ import type {
   DraftInput,
   RegistryCredentials,
   ServiceDetail,
-  ServiceRegionsInput,
+  ServiceNodesInput,
   ServiceRestart,
   ServiceSettings,
   Variables,
@@ -151,20 +151,14 @@ export const cancelDeployment = (id: string): Promise<void> => {
   return post(`/api/deployments/${id}/cancel`);
 };
 
-export const setServiceRegions = (
-  id: string,
-  form: FormData
-): Promise<void> => {
-  const regions = [...form.entries()].map(([region, count]) => ({
-    region,
-    count: limit(String(count))
-  }));
-  if (regions.some((w) => Number.isNaN(w.count))) {
-    throw new Invalid({ regions: ["Counts are whole numbers."] });
+export const setServiceNodes = (id: string, form: FormData): Promise<void> => {
+  const nodeIds = form.getAll("node").map(String);
+  if (nodeIds.length === 0) {
+    throw new Invalid({ node_ids: ["Pick at least one node."] });
   }
-  return put(`/api/services/${id}/regions`, {
-    regions: regions.filter((w) => w.count > 0)
-  } satisfies ServiceRegionsInput);
+  return put(`/api/services/${id}/nodes`, {
+    node_ids: nodeIds
+  } satisfies ServiceNodesInput);
 };
 
 export const resumeAutoDeploy = (id: string): Promise<void> => {
@@ -205,10 +199,10 @@ export const attachVolume = (
   id: string,
   form: FormData
 ): Promise<Created | undefined> => {
-  const region = field(form, "region");
+  const node = field(form, "node");
   return put<Created | undefined>(`/api/services/${id}/volume`, {
     path: field(form, "path").trim(),
-    region: region === "" ? undefined : region
+    node_id: node === "" ? undefined : node
   } satisfies VolumeInput);
 };
 

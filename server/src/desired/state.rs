@@ -357,8 +357,6 @@ fn unit(
         private_domain: private_domain.clone(),
         node: server.name.trim().to_owned(),
         region: server.region().unwrap_or_default().to_owned(),
-        // A copy is the service on one server: the same id every deploy, and no other copy's.
-        replica: Uuid::from_u128(svc.id.as_u128() ^ server.id.as_u128()),
         commit: d.commit_sha.clone().unwrap_or_default(),
     };
     let command = settings

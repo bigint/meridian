@@ -776,7 +776,7 @@ export type ServiceDetail = { id: string, name: string, project: NamedRef,
  */
 variables_count: number, settings: ServiceSettings, draft: ServiceSettings | null, 
 /**
- * Draft settings changed, plus one for staged regions, plus one for changed variables.
+ * Draft settings changed, plus one for staged nodes, plus one for changed variables.
  */
 pending_changes: number, 
 /**
@@ -792,18 +792,13 @@ domains: Array<string>,
  */
 registry: RegistrySignIn | null, 
 /**
- * The regions it runs in, and its copies in each; one copy in one region is picked on the
- * first deploy, none before then.
+ * One by default, picked on the first deploy; none before then.
  */
-regions: Array<Want>, 
+node_ids: Array<string>, 
 /**
- * Take over `regions` on the next apply; null when none are staged.
+ * Take over `node_ids` on the next apply; null when none are staged.
  */
-draft_regions: Array<Want> | null, 
-/**
- * Each of its regions with fewer servers than its copies, said in a line.
- */
-short: Array<string>, 
+draft_node_ids: Array<string> | null, 
 /**
  * Live nodes its current deployment runs on; with a volume only the first.
  */
@@ -829,11 +824,11 @@ from: string,
  */
 to: string, };
 
-export type ServiceRegionsInput = { 
+export type ServiceNodesInput = { 
 /**
- * Regions with live servers: at least one copy, and only one for a service with a volume.
+ * Live nodes: at least one, and only one for a service with a volume.
  */
-regions: Array<Want>, };
+node_ids: Array<string>, };
 
 export type ServiceRestart = { policy: RestartPolicy, max_retries: number, };
 
@@ -947,9 +942,9 @@ export type VolumeInput = {
  */
 path: string, 
 /**
- * The region that keeps it, for a service that runs more than one copy.
+ * The node that keeps it, for a service that runs on more than one.
  */
-region?: string, };
+node_id?: string, };
 
 export type VolumeSummary = { 
 /**
@@ -960,8 +955,6 @@ path: string,
  * What it holds, as last measured; null before the first measurement.
  */
 used_bytes: number | null, };
-
-export type Want = { region: string, count: number, };
 
 export type WorldMap = { hub: MapHub | null, sites: Array<MapSite>, flows: Array<MapPath>, unlocated: Array<string>, 
 /**

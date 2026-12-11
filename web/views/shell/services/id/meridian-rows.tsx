@@ -14,8 +14,7 @@ export const meridianVars = (service: Service): [string, string][] => {
     ["MERIDIAN_SERVICE_NAME", service.name],
     ["MERIDIAN_PRIVATE_DOMAIN", `${service.name}.meridian.internal`],
     ["MERIDIAN_NODE_NAME", service.nodes.map((n) => n.name).join(", ")],
-    ["MERIDIAN_REGION", service.regions.map((r) => r.region).join(", ")],
-    ["MERIDIAN_REPLICA_ID", "One for each copy"],
+    ["MERIDIAN_REGION", "The region of the server it runs on"],
     ...(commit
       ? ([["MERIDIAN_GIT_COMMIT_SHA", commit]] as [string, string][])
       : []),

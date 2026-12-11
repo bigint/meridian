@@ -31,20 +31,20 @@ const RepoStep = ({
   summary: (draft: Draft) => React.ReactNode;
 }) => {
   const github = useQuery(queries.github());
-  const repos = useQuery(queries.githubRepos());
+  const connected = github.data?.connected === true;
+  const repos = useQuery({ ...queries.githubRepos(), enabled: connected });
   const usedBy = useRepoUsage();
   if (!github.data) return <Pending queries={[github]} />;
+  if (!connected) return <NoGithub />;
   if (repos.isPending) return <Spinner />;
   if (!repos.data) {
-    return github.data.connected ? (
+    return (
       <Alert tone="bad" title="GitHub didn't list the repositories">
         <p>
           {(repos.error instanceof ApiError && repos.error.said) ||
             "Try again in a minute."}
         </p>
       </Alert>
-    ) : (
-      <NoGithub />
     );
   }
   const [first, ...rest] = repos.data.repos;

@@ -29,7 +29,7 @@ const SettingsNav = ({
   return (
     <nav
       aria-label={label}
-      className="top-17 max-w-50 flex-[1_1_160px] lg:sticky"
+      className="top-17 max-w-50 flex-[1_1_160px] xl:sticky"
     >
       <div className="flex flex-col gap-1">
         {sections.map(([id, label, icon]) => {

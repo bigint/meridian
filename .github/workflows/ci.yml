@@ -19,10 +19,11 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  # BUILD_RUNNER names a self-hosted runner label. Pushes and this repo's own
-  # pull requests run there, never forks; otherwise GitHub's runners are used.
+  # BUILD_RUNNER names a self-hosted runner label. Only pushes run there, the
+  # runner that also signs releases; every pull request, Dependabot's too, runs
+  # on GitHub's runners, so unmerged code never reaches it.
   checks:
-    runs-on: ${{ vars.BUILD_RUNNER && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.BUILD_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.BUILD_RUNNER && github.event_name == 'push' && vars.BUILD_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,7 +69,7 @@ jobs:
 
   images:
     if: ${{ !inputs.checks-only }}
-    runs-on: ${{ vars.BUILD_RUNNER && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.BUILD_RUNNER || matrix.runner }}
+    runs-on: ${{ vars.BUILD_RUNNER && github.event_name == 'push' && vars.BUILD_RUNNER || matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false

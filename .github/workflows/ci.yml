@@ -22,16 +22,25 @@ concurrency:
 
 # Actions are pinned by commit; Dependabot moves the pins and their tags.
 jobs:
+  # On the BUILD_RUNNER, as the images below, or else on a GitHub runner.
+  # There the Rust toolchain, the crates, cargo's build output and pnpm's
+  # store stay on the runner's disk between runs, so nothing is cached in
+  # GitHub Actions; the build output is one directory all its runners share,
+  # which cargo locks, outside the checkout, which is cleaned each run.
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.BUILD_RUNNER && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.BUILD_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: runner.environment == 'self-hosted'
+        name: Keep cargo's build output between runs
+        run: echo "CARGO_TARGET_DIR=$HOME/cargo-target" >> "$GITHUB_ENV"
 
       # Rust: rustup installs the toolchain rust-toolchain.toml pins.
       - name: Install the Rust toolchain
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
         with:
           tool: cargo-deny@0.22.3
@@ -46,11 +55,13 @@ jobs:
 
       # pnpm's store, keyed on the lockfile. Like the image layers, only
       # pushes to main save it.
-      - name: Find the pnpm store
+      - if: runner.environment == 'github-hosted'
+        name: Find the pnpm store
         id: pnpm
         working-directory: web
         run: echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm.outputs.store }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
@@ -59,7 +70,7 @@ jobs:
       - name: bin/ci
         run: bin/ci
 
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - if: runner.environment == 'github-hosted' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm.outputs.store }}

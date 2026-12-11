@@ -93,6 +93,9 @@ BUILDKIT_IMAGE=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840e
 REGISTRY_IMAGE=registry:3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469
 POSTGRES_IMAGE=postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
+# The tables ClickHouse logs itself into, every one that image's config.xml
+# turns on. Meridian turns them all off.
+CLICKHOUSE_LOGS='query_log query_thread_log query_views_log query_metric_log part_log text_log trace_log metric_log asynchronous_metric_log error_log processors_profile_log asynchronous_insert_log opentelemetry_span_log crash_log backup_log blob_storage_log s3queue_log iceberg_metadata_log'
 # Where Meridian's images come from.
 IMAGES=ghcr.io/bigint
 # The release this script installs without --version. A release's own copy,
@@ -538,17 +541,32 @@ run_clickhouse() {
   save MERIDIAN_CLICKHOUSE_USER meridian
   save MERIDIAN_CLICKHOUSE_PASSWORD "$(password CLICKHOUSE_PASSWORD "$CLICKHOUSE_ENV")"
   save MERIDIAN_CLICKHOUSE_DB meridian
-  # Its own logs at warning, and none of its trace or profile tables:
-  # at trace it logs every insert and merge, into tables that it merges too.
+  # Its own logs at warning, and none of the tables it logs itself into:
+  # nothing reads them, and it would write to each every few seconds and
+  # merge what it wrote.
   # Its caches default to 5–8 GiB each, more than its whole limit, so full
   # caches left inserts and merges no room; they are held to 256 MiB each.
-  printf '%s\n' '<clickhouse>' '  <logger><level>warning</level></logger>' \
-    '  <text_log remove="1"/>' '  <trace_log remove="1"/>' '  <processors_profile_log remove="1"/>' \
-    '  <mark_cache_size>268435456</mark_cache_size>' \
-    '  <index_mark_cache_size>268435456</index_mark_cache_size>' \
-    '  <primary_index_cache_size>268435456</primary_index_cache_size>' \
-    '  <uncompressed_cache_size>0</uncompressed_cache_size>' \
-    '</clickhouse>' >"$CLICKHOUSE_XML"
+  # Its thread pools are sized for a cluster: 512 threads to schedule work,
+  # and 8 to 16 each for replicas, message queues, Buffer and Distributed
+  # tables and moves between disks, none of which Meridian has. Every
+  # thread holds memory while it waits.
+  {
+    printf '%s\n' '<clickhouse>' '  <logger><level>warning</level></logger>'
+    for log in $CLICKHOUSE_LOGS; do
+      printf '  <%s remove="1"/>\n' "$log"
+    done
+    printf '%s\n' '  <mark_cache_size>268435456</mark_cache_size>' \
+      '  <index_mark_cache_size>268435456</index_mark_cache_size>' \
+      '  <primary_index_cache_size>268435456</primary_index_cache_size>' \
+      '  <uncompressed_cache_size>0</uncompressed_cache_size>' \
+      '  <background_schedule_pool_size>16</background_schedule_pool_size>' \
+      '  <background_fetches_pool_size>1</background_fetches_pool_size>' \
+      '  <background_message_broker_schedule_pool_size>1</background_message_broker_schedule_pool_size>' \
+      '  <background_buffer_flush_schedule_pool_size>1</background_buffer_flush_schedule_pool_size>' \
+      '  <background_distributed_schedule_pool_size>1</background_distributed_schedule_pool_size>' \
+      '  <background_move_pool_size>1</background_move_pool_size>' \
+      '</clickhouse>'
+  } >"$CLICKHOUSE_XML"
   chmod 0644 "$CLICKHOUSE_XML"
   # Half of the machine's memory. ClickHouse sizes itself from its
   # container's limit; without one it takes the whole host's memory as its

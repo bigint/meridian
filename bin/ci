@@ -59,7 +59,7 @@ step "Rust: deny" "cargo deny check"
 step "Rust: workspace dependencies are used" '
   unused=()
   while read -r dep; do
-    grep -qE "^$dep(\.workspace *= *true| *=.*workspace *= *true)" {server,node,proxy,proto}/Cargo.toml \
+    grep -qE "^$dep(\.workspace *= *true| *=.*workspace *= *true)" {server,node,builder,proxy,proto}/Cargo.toml \
       || unused+=("$dep")
   done < <(sed -n "/^\[workspace\.dependencies\]/,/^\[/s/^\([A-Za-z0-9_-]*\) *=.*/\1/p" Cargo.toml)
   [ ${#unused[@]} -eq 0 ] || { echo "no member uses: ${unused[*]}" >&2; exit 1; }

@@ -60,8 +60,8 @@ impl<'a> Target<'a> {
         Limits {
             memory: Some(i64::from(unit.memory_mib) << 20),
             nano_cpus: Some(i64::from(unit.cpu_millicores) * 1_000_000).filter(|&limit| {
-                    host_cpus.is_none_or(|cpus| limit < cpus.saturating_mul(1_000_000_000))
-                }),
+                host_cpus.is_none_or(|cpus| limit < cpus.saturating_mul(1_000_000_000))
+            }),
             pids: Some(PIDS_LIMIT),
         }
     }

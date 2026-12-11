@@ -87,6 +87,7 @@ pub(super) async fn claim(
     let settings = &d.settings;
     let job = BuildJob {
         id: d.id,
+        service: svc.id,
         repo,
         commit,
         root_dir: settings.source.root_dir.clone(),

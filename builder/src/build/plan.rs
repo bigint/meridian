@@ -170,6 +170,8 @@ pub(super) async fn plan(work: &Path, job: &BuildJob) -> Result<Vec<Step>, PlanE
                 .arg("filename=railpack-plan.json")
                 .arg("--opt")
                 .arg(format!("{BUILD_ARG}secrets-hash={}", secrets_hash(job)))
+                .arg("--opt")
+                .arg(format!("{BUILD_ARG}cache-key={}", job.service))
                 .secrets(job),
         ),
     ])

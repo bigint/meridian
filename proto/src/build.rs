@@ -52,6 +52,8 @@ pub struct ClaimRequest {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildJob {
     pub id: Uuid,
+    /// Railpack's cache key, so no two services share a cache mount.
+    pub service: Uuid,
     pub repo: String,
     pub commit: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -74,6 +76,7 @@ impl fmt::Debug for BuildJob {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BuildJob")
             .field("id", &self.id)
+            .field("service", &self.service)
             .field("repo", &self.repo)
             .field("commit", &self.commit)
             .field("root_dir", &self.root_dir)

@@ -74,7 +74,7 @@ RUN cargo fetch --locked \
 # The web app, built to static files the server serves. Built on the build
 # machine's own platform, since the output is JavaScript: an arm64 image
 # doesn't build it under emulation.
-FROM --platform=$BUILDPLATFORM docker.io/library/node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS web
+FROM --platform=$BUILDPLATFORM docker.io/library/node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS web
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /src/web

@@ -10,7 +10,7 @@ use sha2::{Digest as _, Sha256};
 use super::path::inside;
 
 /// Must match the `railpack` binary in meridian-builder's image.
-pub(super) const RAILPACK_FRONTEND: &str = "ghcr.io/railwayapp/railpack-frontend:v0.45.0@sha256:3620d603951c274718afae19c23b6fb86cfa1b2a48b0b5e107b8c8e8d6a2ef01";
+pub(super) const RAILPACK_FRONTEND: &str = "ghcr.io/railwayapp/railpack-frontend:v0.46.1@sha256:b496b103f716c43992c61bb525411f505942136811c336b30329421a038a59ef";
 
 pub(super) fn source_dir(work: &Path) -> PathBuf {
     work.join("src")

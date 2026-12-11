@@ -289,7 +289,10 @@ impl Client {
         let mut url = Self::records(zone, &[]);
         url.query_pairs_mut().append_pair("name", name);
         let records: Vec<Record> = self.fetch(Method::GET, url, None).await?;
-        Ok(records.into_iter().next())
+        // Only these can't sit beside a CNAME; MX and TXT records stay.
+        Ok(records
+            .into_iter()
+            .find(|r| matches!(r.kind.as_str(), "CNAME" | "A" | "AAAA")))
     }
 
     pub async fn put_cname(

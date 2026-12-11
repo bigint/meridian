@@ -2,12 +2,13 @@ use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 use uuid::Uuid;
 
-use meridian_proto::node::{Desired, Unit};
+use meridian_proto::node::{Desired, MAX_ERROR_BYTES, Unit, UnitStatus};
 use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 
 use super::{Node, PassError};
 use crate::docker::{State as ContainerState, Summary};
+use crate::meridian::cut;
 use crate::node::deploy::Target;
 use crate::node::revive;
 use crate::node::state::{Outcome, UnitRecord};
@@ -74,6 +75,46 @@ impl Node {
                 }
             },
             _ => true,
+        }
+    }
+
+    // Else Meridian waits on this node until the deployment times out, with nothing to show why.
+    pub async fn fail_waiting(&mut self, desired: &Desired, err: &PassError) {
+        let error = format!("the server couldn't apply it: {}", report(err));
+        let error = cut(&error, MAX_ERROR_BYTES).to_owned();
+        let at = OffsetDateTime::now_utc();
+        let off_version = BTreeSet::new();
+        for unit in &desired.units {
+            if !self.due(unit, &off_version) {
+                continue;
+            }
+            // Nothing of the unit was touched: what served it, and its image, stay.
+            let previous = self.state.units.get(&unit.key);
+            let address = previous.and_then(|record| record.address.clone());
+            let image = previous.and_then(|record| record.image.clone());
+            self.record(
+                &unit.key,
+                unit.deployment,
+                UnitStatus::Failed,
+                Some(&error),
+                address.as_deref(),
+            );
+            self.state.units.insert(
+                unit.key.clone(),
+                UnitRecord {
+                    service: unit.service,
+                    deployment: unit.deployment,
+                    app: Target::new(unit).app,
+                    fingerprint: unit.fingerprint.clone(),
+                    outcome: Outcome::Failed { at },
+                    error: Some(error.clone()),
+                    address,
+                    image,
+                },
+            );
+        }
+        if let Err(err) = self.flush().await {
+            tracing::warn!("{}", report(&err));
         }
     }
 

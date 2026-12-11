@@ -123,9 +123,14 @@ pub async fn run(
             }
         }
         let desired = latest.borrow_and_update().clone();
-        match node.pass(desired).await {
+        match node.pass(desired.clone()).await {
             Ok(()) | Err(PassError::Cancelled) => {}
-            Err(err) => tracing::warn!("pass: {}", report(&err)),
+            Err(err) => {
+                tracing::warn!("pass: {}", report(&err));
+                if let Some(desired) = &desired {
+                    node.fail_waiting(desired, &err).await;
+                }
+            }
         }
     }
 }

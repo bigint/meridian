@@ -65,15 +65,24 @@ jobs:
           path: ${{ steps.pnpm.outputs.store }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
 
-  # Every image builds, beside the checks, for both platforms, each on a
-  # runner of its own platform, so nothing runs under emulation. Layers are
-  # cached in GitHub Actions per image and platform, so a change that leaves
-  # the manifests alone reuses the compiled dependencies and builds only
-  # Meridian's crates; a release builds from the same cache. Only pushes to
-  # main save it: pull requests read main's and leave the 10 GB quota to it.
+  # Every image builds, beside the checks, for both platforms.
+  #
+  # When the repository variable BUILD_RUNNER names the label of a
+  # self-hosted runner, pushes and this repository's own pull requests build
+  # there, never a fork's. That runner keeps one BuildKit running at
+  # unix:///run/buildkit/buildkitd.sock, whose cache stays on its disk, so
+  # nothing is downloaded or uploaded, and builds running at once (CI and a
+  # release of the same commit) share their work. The Rust and web stages
+  # cross-compile on the runner's own platform; only the final stage of the
+  # other platform's image runs under BuildKit's own emulation, and it is
+  # cached until its base image changes.
+  #
+  # Otherwise each platform builds on a GitHub runner of its own platform,
+  # with layers cached in GitHub Actions per image and platform. Only pushes
+  # to main save it: pull requests read main's and leave the 10 GB quota to it.
   images:
     if: ${{ !inputs.checks-only }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ vars.BUILD_RUNNER && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.BUILD_RUNNER || matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -95,11 +104,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: ${{ runner.environment == 'self-hosted' && 'remote' || 'docker-container' }}
+          endpoint: ${{ runner.environment == 'self-hosted' && 'unix:///run/buildkit/buildkitd.sock' || '' }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ${{ matrix.file }}
           platforms: linux/${{ matrix.arch }}
           push: false
-          cache-from: type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
-          cache-to: ${{ github.event_name == 'push' && format('type=gha,scope={0}-{1},mode=max', matrix.name, matrix.arch) || '' }}
+          cache-from: ${{ runner.environment == 'github-hosted' && format('type=gha,scope={0}-{1}', matrix.name, matrix.arch) || '' }}
+          cache-to: ${{ runner.environment == 'github-hosted' && github.event_name == 'push' && format('type=gha,scope={0}-{1},mode=max', matrix.name, matrix.arch) || '' }}

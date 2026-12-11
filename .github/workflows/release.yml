@@ -53,15 +53,17 @@ jobs:
     with:
       checks-only: true
 
-  # Each image is built once per platform, on a runner of that platform, so
-  # nothing runs under emulation and the two build side by side. Beside the
+  # Each image is built once per platform, the two side by side: on the
+  # BUILD_RUNNER when it is set, as in CI, or else on a GitHub runner of that
+  # platform, so nothing runs under emulation. Beside the
   # checks: each is pushed by digest only, with no tag, so nothing points at
   # it until `images` below names it, once the checks pass. Each carries an
-  # SBOM and full provenance. The layers come from CI's cache on main, for
-  # both platforms; a release saves none, as no later tag could read it.
+  # SBOM and full provenance. On the BUILD_RUNNER CI uses, the layers come
+  # from that runner's BuildKit; otherwise from CI's cache on main, for both
+  # platforms, and a release saves none, as no later tag could read it.
   build:
     needs: tag
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ vars.BUILD_RUNNER || matrix.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -84,7 +86,14 @@ jobs:
     name: build (${{ matrix.name }}, ${{ matrix.arch }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The job's own Docker config: jobs side by side on one runner each
+      # log in to ghcr, and one logging out mustn't drop another's login.
+      - name: Keep Docker's config to this job
+        run: echo "DOCKER_CONFIG=$RUNNER_TEMP/docker" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: ${{ runner.environment == 'self-hosted' && 'remote' || 'docker-container' }}
+          endpoint: ${{ runner.environment == 'self-hosted' && 'unix:///run/buildkit/buildkitd.sock' || '' }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -99,7 +108,7 @@ jobs:
           sbom: true
           provenance: mode=max
           build-args: VERSION=${{ github.ref_name }}
-          cache-from: type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
+          cache-from: ${{ runner.environment == 'github-hosted' && format('type=gha,scope={0}-{1}', matrix.name, matrix.arch) || '' }}
           outputs: type=image,name=ghcr.io/bigint/${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true
       - name: Keep the digest
         env:

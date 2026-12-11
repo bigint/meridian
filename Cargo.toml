@@ -44,7 +44,7 @@ cap-std = "4.0.3"
 clap = { version = "4.6.10", features = ["derive"] }
 # ClickHouse over HTTP: typed binary rows, LZ4, rustls on aws-lc-rs.
 clickhouse = { version = "0.15.3", default-features = false, features = ["lz4", "uuid", "rustls-tls-aws-lc", "rustls-tls-native-roots"] }
-flate2 = "1.1.11"
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs", "runtime_detection"] }
 futures-util = "0.3.34"
 hex = "0.4.3"
 # DNS messages for meridian-node's private DNS; no resolver, no DNSSEC.

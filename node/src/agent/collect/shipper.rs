@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use meridian_proto::agent::telemetry::{Row, SourceHealth, Table};
+use meridian_proto::agent::telemetry::{MAX_TELEMETRY_BYTES, Row, SourceHealth, Table};
 use time::OffsetDateTime;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
@@ -15,11 +15,11 @@ use super::send::{Outcome, Sender};
 
 /// Each batch is a new ClickHouse part, so fewer is cheaper.
 const SHIP_EVERY: Duration = Duration::from_secs(10);
-/// NDJSON before gzip.
-const MAX_BATCH_BYTES: usize = 1 << 20;
-const MAX_BATCH_ROWS: usize = 10_000;
+/// NDJSON before gzip: as much as Meridian takes in one batch.
+const MAX_BATCH_BYTES: usize = MAX_TELEMETRY_BYTES;
 const MAX_METRICS_BUFFER: usize = 16 << 20;
-const MAX_EVENTS_PENDING: usize = 4 << 20;
+/// Room for the next batch while one is sent, so reading never waits on a send.
+const MAX_EVENTS_PENDING: usize = 2 * MAX_BATCH_BYTES;
 const EVENTS_WAITING: usize = 64;
 
 #[derive(Debug)]
@@ -119,7 +119,7 @@ impl Queue {
             return None;
         }
         // A full batch has been due since its first row: a fresh now would land after dispatch's and never ship.
-        if self.rows.len() >= MAX_BATCH_ROWS || self.bytes >= MAX_BATCH_BYTES {
+        if self.bytes >= MAX_BATCH_BYTES {
             return self.first;
         }
         self.first.map(|first| first + SHIP_EVERY)
@@ -128,7 +128,7 @@ impl Queue {
     fn cut(&mut self) -> Vec<Queued> {
         let (mut size, mut n) = (0, 0);
         for row in &self.rows {
-            if n == MAX_BATCH_ROWS || (n > 0 && size + row.line.len() > MAX_BATCH_BYTES) {
+            if n > 0 && size + row.line.len() > MAX_BATCH_BYTES {
                 break;
             }
             size += row.line.len();

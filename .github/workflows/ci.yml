@@ -4,7 +4,6 @@ on:
   pull_request:
   push:
     branches: [ main ]
-  # The release runs the checks first.
   workflow_call:
     inputs:
       checks-only:
@@ -15,18 +14,13 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request replaces its run; every push to main runs.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-# Actions are pinned by commit; Dependabot moves the pins and their tags.
 jobs:
-  # On the BUILD_RUNNER, as the images below, or else on a GitHub runner.
-  # There the Rust toolchain, the crates, cargo's build output and pnpm's
-  # store stay on the runner's disk between runs, so nothing is cached in
-  # GitHub Actions; the build output is one directory all its runners share,
-  # which cargo locks, outside the checkout, which is cleaned each run.
+  # BUILD_RUNNER names a self-hosted runner label. Pushes and this repo's own
+  # pull requests run there, never forks; otherwise GitHub's runners are used.
   checks:
     runs-on: ${{ vars.BUILD_RUNNER && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.BUILD_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
@@ -36,7 +30,6 @@ jobs:
         name: Keep cargo's build output between runs
         run: echo "CARGO_TARGET_DIR=$HOME/cargo-target" >> "$GITHUB_ENV"
 
-      # Rust: rustup installs the toolchain rust-toolchain.toml pins.
       - name: Install the Rust toolchain
         run: rustup toolchain install
       - if: runner.environment == 'github-hosted'
@@ -45,7 +38,6 @@ jobs:
         with:
           tool: cargo-deny@0.22.3
 
-      # The web app: pnpm comes from corepack, at the version package.json pins.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -53,8 +45,6 @@ jobs:
       - name: Install pnpm
         run: corepack enable
 
-      # pnpm's store, keyed on the lockfile. Like the image layers, only
-      # pushes to main save it.
       - if: runner.environment == 'github-hosted'
         name: Find the pnpm store
         id: pnpm
@@ -76,21 +66,6 @@ jobs:
           path: ${{ steps.pnpm.outputs.store }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
 
-  # Every image builds, beside the checks, for both platforms.
-  #
-  # When the repository variable BUILD_RUNNER names the label of a
-  # self-hosted runner, pushes and this repository's own pull requests build
-  # there, never a fork's. That runner keeps one BuildKit running at
-  # unix:///run/buildkit/buildkitd.sock, whose cache stays on its disk, so
-  # nothing is downloaded or uploaded, and builds running at once (CI and a
-  # release of the same commit) share their work. The Rust and web stages
-  # cross-compile on the runner's own platform; only the final stage of the
-  # other platform's image runs under BuildKit's own emulation, and it is
-  # cached until its base image changes.
-  #
-  # Otherwise each platform builds on a GitHub runner of its own platform,
-  # with layers cached in GitHub Actions per image and platform. Only pushes
-  # to main save it: pull requests read main's and leave the 10 GB quota to it.
   images:
     if: ${{ !inputs.checks-only }}
     runs-on: ${{ vars.BUILD_RUNNER && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && vars.BUILD_RUNNER || matrix.runner }}

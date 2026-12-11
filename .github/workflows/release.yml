@@ -1,9 +1,4 @@
-# Builds and publishes the app, proxy, node and builder images when a version tag is pushed.
-#
-# Releasing:
-#   1. Tag a commit on main vX.Y.Z and push the tag: the images take their
-#      version from it. A tag on any other commit, or of another shape,
-#      fails the `tag` job and builds nothing.
+# Push a vX.Y.Z tag on a commit of main to release.
 name: Release
 
 on:
@@ -13,23 +8,18 @@ on:
 permissions:
   contents: read
 
-# One release at a time, in the order the tags came, so two never move
-# :latest or the latest release at once.
+# One release at a time.
 concurrency:
   group: release
   cancel-in-progress: false
 
-# Actions are pinned by commit; Dependabot moves the pins and their tags.
 jobs:
-  # Only a release tag, vX.Y.Z, on a commit of main is released. Nothing is
-  # built for any other.
   tag:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     steps:
-      # All of history, so main's is here to look the commit up in.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -47,20 +37,12 @@ jobs:
             exit 1
           fi
 
-  # Nothing is published from a commit that fails CI's checks.
   checks:
     uses: ./.github/workflows/ci.yml
     with:
       checks-only: true
 
-  # Each image is built once per platform, the two side by side: on the
-  # BUILD_RUNNER when it is set, as in CI, or else on a GitHub runner of that
-  # platform, so nothing runs under emulation. Beside the
-  # checks: each is pushed by digest only, with no tag, so nothing points at
-  # it until `images` below names it, once the checks pass. Each carries an
-  # SBOM and full provenance. On the BUILD_RUNNER CI uses, the layers come
-  # from that runner's BuildKit; otherwise from CI's cache on main, for both
-  # platforms, and a release saves none, as no later tag could read it.
+  # Pushed by digest only: nothing points at an image until the checks pass.
   build:
     needs: tag
     runs-on: ${{ vars.BUILD_RUNNER || matrix.runner }}
@@ -86,8 +68,7 @@ jobs:
     name: build (${{ matrix.name }}, ${{ matrix.arch }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The job's own Docker config: jobs side by side on one runner each
-      # log in to ghcr, and one logging out mustn't drop another's login.
+      # Own Docker config, so jobs on one runner don't log each other out.
       - name: Keep Docker's config to this job
         run: echo "DOCKER_CONFIG=$RUNNER_TEMP/docker" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -123,11 +104,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Nothing is published from a commit that fails CI's checks: each image's
-  # two platforms are joined under the tag only once they pass. :latest
-  # moves below, once all four are out. Each is signed with cosign, keyless,
-  # as this workflow, by digest: what was pushed, whatever the tag names
-  # later. The only job that may ask GitHub for an identity token.
+  # Join both platforms under the tag and sign the image.
   images:
     needs: [ checks, build ]
     runs-on: ubuntu-latest
@@ -169,14 +146,7 @@ jobs:
           digest="$(docker buildx imagetools inspect "$image:$TAG" --format '{{json .Manifest}}' | jq -er .digest)"
           cosign sign --yes "$image@$digest"
 
-  # One job, so the end of a release waits for one runner, not three.
-  # Nothing points at the images, neither :latest nor the release, until
-  # each one's signature is checked. Then :latest moves for all four images
-  # together, and the release page is made, with notes, and its own
-  # install.sh with that file's SHA-256: the README's line fetches the
-  # latest release's copy, which installs that release's images by digest,
-  # so the script and the images always match. install.sh runs everything
-  # from images, so no binaries are attached.
+  # Check the signatures, then move :latest and make the release page.
   release:
     needs: images
     runs-on: ubuntu-latest
@@ -216,9 +186,6 @@ jobs:
             docker buildx imagetools create -t "$image:latest" "$image:$TAG"
           done
 
-      # The copy attached names the tag as its default release and its
-      # images' digests. The release is made with it, so the latest release
-      # never lacks one.
       - name: Create the release with its install.sh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

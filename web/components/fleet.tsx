@@ -1,28 +1,23 @@
 import { Flag } from "@/components/flag";
 import { Badge } from "@/components/page";
 import { NoValue } from "@/components/ui/text";
-import {
-  cloudflareLocation,
-  nearestCloudflareLocation
-} from "@/lib/cloudflare-locations";
+import { nearestCloudflareLocation } from "@/lib/cloudflare-locations";
 
 type Labelled = {
   labels: Record<string, string>;
   latitude?: number | null;
   longitude?: number | null;
+  region?: string | null;
 };
 
 const PLACE_LABELS = ["city", "region", "country", "lat", "lng"];
 
 const NEAR_KM = 150;
 
-// Country label, else a region that is a Cloudflare airport code, else the nearest Cloudflare location.
+// Country label, else the nearest Cloudflare location.
 export const countryOf = (server: Labelled): string => {
   const label = server.labels.country?.trim();
   if (label) return label.toUpperCase();
-  const region = server.labels.region?.trim() ?? "";
-  const byCode = /^[a-z]{3}$/i.test(region) ? cloudflareLocation(region) : null;
-  if (byCode) return byCode.country;
   if (server.latitude != null && server.longitude != null)
     return (
       nearestCloudflareLocation(server.latitude, server.longitude, NEAR_KM)
@@ -33,7 +28,7 @@ export const countryOf = (server: Labelled): string => {
 
 export const Place = ({ server }: { server: Labelled }) => {
   const city = server.labels.city;
-  const region = server.labels.region;
+  const region = server.region;
   const country = countryOf(server);
   if (!city && !region && !country) return <NoValue />;
   return (

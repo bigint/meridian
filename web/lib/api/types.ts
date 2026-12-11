@@ -46,7 +46,7 @@ export type Cloudflare = { token_set: boolean,
  */
 status: string | null, tone: Tone | null, problems: Array<string>, 
 /**
- * A tunnel per region with edges, whose edges run its connectors; in region order.
+ * The fleet's one tunnel, whose connectors run on edges spread over regions, plus any older per-region tunnel until no record points at it.
  */
 tunnels: Array<CloudflareTunnel>, 
 /**
@@ -660,6 +660,18 @@ actor_email: string | null, created_at: string, started_at: string | null, finis
 
 export type RecentDeploymentList = { deployments: Array<RecentDeployment>, };
 
+export type RegionInfo = { code: string, name: string, city: string, 
+/**
+ * The ISO country code.
+ */
+country: string, 
+/**
+ * Live servers in it.
+ */
+live_servers: number, };
+
+export type RegionRequest = { region: string, };
+
 export type RegistryCredentials = { username: string, 
 /**
  * Or a token, such as a GitHub token that can read packages for GHCR.
@@ -706,11 +718,11 @@ running: number,
  */
 stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, interval_seconds: number | null, last_seen_at: string | null, reporting: boolean, stale: boolean, 
 /**
- * A node, not deleted: a service's nodes are chosen among these.
+ * A node, not deleted: services' copies are placed on these, by region.
  */
 live_node: boolean, 
 /**
- * Takes public traffic: runs its region's tunnel connector and gets the public routes.
+ * Takes public traffic: runs the world tunnel's connector when the connector limit allows, and gets the public routes.
  */
 edge: boolean, 
 /**
@@ -718,9 +730,9 @@ edge: boolean,
  */
 build_concurrency: number, 
 /**
- * Its region label, or `global`; a tunnel serves each region.
+ * A code from the region list; null until one is set.
  */
-region: string, };
+region: string | null, };
 
 export type ServerHeaviest = { rows: Array<HeavyContainer>, warnings: Array<HistoryWarning>, };
 
@@ -742,11 +754,11 @@ running: number,
  */
 stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, interval_seconds: number | null, last_seen_at: string | null, reporting: boolean, stale: boolean, 
 /**
- * A node, not deleted: a service's nodes are chosen among these.
+ * A node, not deleted: services' copies are placed on these, by region.
  */
 live_node: boolean, 
 /**
- * Takes public traffic: runs its region's tunnel connector and gets the public routes.
+ * Takes public traffic: runs the world tunnel's connector when the connector limit allows, and gets the public routes.
  */
 edge: boolean, 
 /**
@@ -754,9 +766,9 @@ edge: boolean,
  */
 build_concurrency: number, 
 /**
- * Its region label, or `global`; a tunnel serves each region.
+ * A code from the region list; null until one is set.
  */
-region: string, };
+region: string | null, };
 
 export type ServiceDetail = { id: string, name: string, project: NamedRef, 
 /**
@@ -764,7 +776,7 @@ export type ServiceDetail = { id: string, name: string, project: NamedRef,
  */
 variables_count: number, settings: ServiceSettings, draft: ServiceSettings | null, 
 /**
- * Draft settings changed, plus one for staged nodes, plus one for changed variables.
+ * Draft settings changed, plus one for staged regions, plus one for changed variables.
  */
 pending_changes: number, 
 /**
@@ -780,13 +792,18 @@ domains: Array<string>,
  */
 registry: RegistrySignIn | null, 
 /**
- * One by default, picked on the first deploy; none before then.
+ * The regions it runs in, and its copies in each; one copy in one region is picked on the
+ * first deploy, none before then.
  */
-node_ids: Array<string>, 
+regions: Array<Want>, 
 /**
- * Take over `node_ids` on the next apply; null when none are staged.
+ * Take over `regions` on the next apply; null when none are staged.
  */
-draft_node_ids: Array<string> | null, 
+draft_regions: Array<Want> | null, 
+/**
+ * Each of its regions with fewer servers than its copies, said in a line.
+ */
+short: Array<string>, 
 /**
  * Live nodes its current deployment runs on; with a volume only the first.
  */
@@ -812,11 +829,11 @@ from: string,
  */
 to: string, };
 
-export type ServiceNodesInput = { 
+export type ServiceRegionsInput = { 
 /**
- * Live nodes: at least one, and only one for a service with a volume.
+ * Regions with live servers: at least one copy, and only one for a service with a volume.
  */
-node_ids: Array<string>, };
+regions: Array<Want>, };
 
 export type ServiceRestart = { policy: RestartPolicy, max_retries: number, };
 
@@ -930,9 +947,9 @@ export type VolumeInput = {
  */
 path: string, 
 /**
- * The node that keeps it, for a service that runs on more than one.
+ * The region that keeps it, for a service that runs more than one copy.
  */
-node_id?: string, };
+region?: string, };
 
 export type VolumeSummary = { 
 /**
@@ -943,6 +960,8 @@ path: string,
  * What it holds, as last measured; null before the first measurement.
  */
 used_bytes: number | null, };
+
+export type Want = { region: string, count: number, };
 
 export type WorldMap = { hub: MapHub | null, sites: Array<MapSite>, flows: Array<MapPath>, unlocated: Array<string>, 
 /**

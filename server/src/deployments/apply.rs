@@ -6,10 +6,11 @@ use super::queue::{Request, enqueue};
 use super::row::{self, Deployment, New};
 use super::variables::{pending_variables, sealed_as_now, snapshot};
 use super::{DeployError, Kind, Status};
+use crate::placement::{Targets, choose};
+use crate::registry;
 use crate::service::{self, Service, Settings, Source, SourceKind};
 use crate::store::Store;
 use crate::vault::Vault;
-use crate::{registry, servers};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Head {
@@ -31,7 +32,7 @@ async fn stage(
     let old = &svc.settings.0;
     let next = match &svc.draft {
         Some(draft) => draft.0.clone(),
-        None if pending || svc.draft_nodes.is_some() => old.clone(),
+        None if pending || svc.draft_regions.is_some() => old.clone(),
         None => return Err(DeployError::NothingToApply),
     };
     let has_image = row::active(&mut *conn, svc.id)
@@ -81,15 +82,19 @@ pub async fn apply(
         service::set_settings(&mut *tx, svc.id, &draft, now).await?;
         svc.settings = draft;
     }
-    let nodes = match svc.draft_nodes.take() {
-        Some(mut nodes) => {
-            sqlx::query("UPDATE services SET draft_nodes = NULL WHERE id = $1")
+    // Staged regions pick the servers it runs on now, keeping those it runs on that still fit.
+    let regions = match svc.draft_regions.take() {
+        Some(regions) => {
+            sqlx::query("UPDATE services SET draft_regions = NULL WHERE id = $1")
                 .bind(svc.id)
                 .execute(&mut *tx)
                 .await?;
-            let live = servers::live_nodes(&mut *tx).await?;
-            nodes.retain(|id| live.iter().any(|n| n.id == *id));
-            Some(nodes).filter(|nodes| !nodes.is_empty())
+            let mut targets = Targets::of_service(&mut tx, svc.id).await?;
+            store.presence().overlay_all(&mut targets.fleet.nodes);
+            targets.fleet.mark_stale(now);
+            let with_volume = svc.settings.has_volume();
+            let nodes = choose(&targets.fleet, &regions.0, targets.of(svc.id), with_volume);
+            Some((regions, nodes))
         }
         None => None,
     };
@@ -107,13 +112,21 @@ pub async fn apply(
         now,
     )
     .await?;
-    if let Some(nodes) = nodes {
-        sqlx::query("UPDATE deployments SET nodes = $1 WHERE id = $2")
-            .bind(&nodes)
-            .bind(deployment.id)
-            .execute(&mut *tx)
-            .await?;
-        deployment.nodes = Some(nodes);
+    if let Some((regions, nodes)) = regions {
+        // With no server left in its regions it stays where it is.
+        let nodes = Some(nodes).filter(|nodes| !nodes.is_empty());
+        sqlx::query(
+            "UPDATE deployments SET nodes = COALESCE($1, nodes), regions = $2 WHERE id = $3",
+        )
+        .bind(nodes.as_deref())
+        .bind(&regions)
+        .bind(deployment.id)
+        .execute(&mut *tx)
+        .await?;
+        if nodes.is_some() {
+            deployment.nodes = nodes;
+        }
+        deployment.regions = Some(regions);
     }
     tx.commit().await?;
     Ok(deployment)

@@ -29,7 +29,7 @@ export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
     <Card as="section" aria-labelledby="dns-records">
       <CardHeader id="dns-records" title="DNS records">
         <span className="text-xs font-normal text-ink-muted">
-          CNAMEs to a region's tunnel, kept by Meridian
+          CNAMEs to the world tunnel, kept by Meridian
         </span>
       </CardHeader>
       <TableWrap flush>

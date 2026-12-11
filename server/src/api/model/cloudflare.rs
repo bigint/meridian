@@ -27,7 +27,7 @@ pub struct Cloudflare {
     pub status: Option<String>,
     pub tone: Option<Tone>,
     pub problems: Vec<String>,
-    /// A tunnel per region with edges, whose edges run its connectors; in region order.
+    /// The fleet's one tunnel, whose connectors run on edges spread over regions, plus any older per-region tunnel until no record points at it.
     pub tunnels: Vec<CloudflareTunnel>,
     /// By name, with their DNS records as Meridian last made them.
     pub domains: Vec<CloudflareDomain>,

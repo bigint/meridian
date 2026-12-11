@@ -12,7 +12,7 @@ export const EdgeCard = ({
 }: {
   id: string;
   edge: boolean;
-  region: string;
+  region: string | null;
 }) => {
   const save = useAction({
     run: (form: FormData) => setServerEdge(id, form),
@@ -23,7 +23,7 @@ export const EdgeCard = ({
     <Card as="section" id="edge" aria-labelledby="h-edge" className="min-w-0">
       <CardHeader id="h-edge" title="Edge">
         <span className="text-xs font-normal text-ink-muted">
-          region <span className="font-mono">{region}</span>
+          region <span className="font-mono">{region ?? "none"}</span>
         </span>
       </CardHeader>
       <form onSubmit={onSubmit((fields) => save.mutate(fields))}>
@@ -43,9 +43,9 @@ export const EdgeCard = ({
             <span className="flex flex-col gap-0.5">
               <span>Takes public traffic</span>
               <span className="text-xs text-ink-muted">
-                An edge serves the public routes and runs its region&apos;s
-                tunnel connector; the first 25 edges of a region do. Off, it
-                still runs services and serves them to the edges.
+                An edge serves the public routes; up to 25 edges, spread over
+                regions, run the tunnel&apos;s connector. Off, it still runs
+                services and serves them to the edges.
               </span>
             </span>
           </Check>

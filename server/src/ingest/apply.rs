@@ -12,6 +12,7 @@ use super::snapshot::Snapshot;
 use super::{placements, reclaimable, stale};
 use crate::agents::{self, AgentToken, AgentTokenError};
 use crate::join::{self, JoinError};
+use crate::regions;
 use crate::servers::{self, Labels, Server};
 use crate::store::{Presence, Scope, Store};
 
@@ -222,9 +223,15 @@ async fn note(
 ) -> Result<bool, sqlx::Error> {
     let noted = Noted::new(server, snapshot);
     let changed = noted.differs(server);
+    // A server with no region yet starts in the nearest one to its place.
+    let nearest = noted
+        .latitude
+        .zip(noted.longitude)
+        .map(|(latitude, longitude)| regions::nearest(latitude, longitude).code);
     sqlx::query(
         "UPDATE servers SET machine_id = $1, labels = $2, agent_version = $3, interval_seconds = $4,
-           latitude = $5, longitude = $6, last_seen_at = GREATEST(last_seen_at, $7), updated_at = $7
+           latitude = $5, longitude = $6, region = COALESCE(region, $9),
+           last_seen_at = GREATEST(last_seen_at, $7), updated_at = $7
          WHERE id = $8",
     )
     .bind(noted.machine_id)
@@ -235,9 +242,10 @@ async fn note(
     .bind(noted.longitude)
     .bind(now)
     .bind(server.id)
+    .bind(nearest)
     .execute(db)
     .await?;
-    Ok(changed)
+    Ok(changed || (server.region.is_none() && nearest.is_some()))
 }
 
 async fn claim(

@@ -66,6 +66,11 @@ export const ServerRow = ({
       </th>
       <td className="whitespace-nowrap">
         <Place server={s} />
+        {s.roles.includes("node") && !s.region && (
+          <div>
+            <Badge tone="info">Needs a region</Badge>
+          </div>
+        )}
         {s.labels.provider && (
           <div className="text-xs text-ink-muted">{s.labels.provider}</div>
         )}

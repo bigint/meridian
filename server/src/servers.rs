@@ -54,10 +54,12 @@ pub struct Server {
     pub proxy_address: Option<String>,
     pub memory_free: Option<i64>,
     pub collect_health: Option<sqlx::types::Json<serde_json::Value>>,
-    /// Takes public traffic: runs its region's tunnel connector and gets the public routes.
+    /// Takes public traffic: runs the world tunnel's connector when the connector limit allows, and gets the public routes.
     pub edge: bool,
     /// How many builds it runs at once, when a builder.
     pub build_concurrency: i32,
+    /// A code from [`crate::regions`], set from the UI; none until a user or its place sets one.
+    pub region: Option<String>,
     pub deleted_at: Option<OffsetDateTime>,
 }
 
@@ -82,21 +84,10 @@ impl Server {
         self.is_live_node() && self.edge
     }
 
-    /// Its `region` label, or [`DEFAULT_REGION`], which every node without one shares.
-    pub fn region(&self) -> String {
-        region_of(self.labels.get("region").map(String::as_str))
+    pub fn region(&self) -> Option<&str> {
+        self.region.as_deref()
     }
 }
-
-/// `EU` and ` eu ` are one region, with one tunnel.
-fn region_of(label: Option<&str>) -> String {
-    label
-        .map(str::trim)
-        .filter(|region| !region.is_empty())
-        .map_or_else(|| DEFAULT_REGION.to_owned(), str::to_lowercase)
-}
-
-pub const DEFAULT_REGION: &str = "global";
 
 pub fn short_name(name: &str) -> &str {
     if crate::ingest::is_ip(name) {
@@ -110,7 +101,7 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Server>, sq
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, node_index, server_key, private_address,
-             proxy_address, memory_free, collect_health, edge, build_concurrency, deleted_at
+             proxy_address, memory_free, collect_health, edge, build_concurrency, region, deleted_at
            FROM servers WHERE id = $1",
     )
     .bind(id)
@@ -123,7 +114,7 @@ pub async fn live_nodes(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Er
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, node_index, server_key, private_address,
-             proxy_address, memory_free, collect_health, edge, build_concurrency, deleted_at
+             proxy_address, memory_free, collect_health, edge, build_concurrency, region, deleted_at
            FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id",
     )
     .fetch_all(db)
@@ -139,7 +130,7 @@ pub async fn alive_in(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, node_index, server_key, private_address,
-             proxy_address, memory_free, collect_health, edge, build_concurrency, deleted_at
+             proxy_address, memory_free, collect_health, edge, build_concurrency, region, deleted_at
            FROM servers WHERE deleted_at IS NULL
              AND ($1::uuid[] IS NULL OR id = ANY($1))
            ORDER BY id",

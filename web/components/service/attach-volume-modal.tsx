@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Flag } from "@/components/flag";
-import { countryOf } from "@/components/fleet";
 import { FieldErrors } from "@/components/form-errors";
 import { Icon } from "@/components/icon";
 import { Spinner } from "@/components/pending";
@@ -14,36 +13,32 @@ import { queries } from "@/lib/api/queries";
 import { attachVolume } from "@/views/shell/services/changes";
 
 export const VOLUME_NOTE =
-  "A service with a volume runs on one node and restarts on deploy.";
+  "A service with a volume runs one copy in one region and restarts on deploy.";
 
-// Only a service on more than one node asks which keeps the volume.
-const NodePicker = ({ serviceId }: { serviceId: string }) => {
+// Only a service on more than one copy asks which region keeps the volume.
+const RegionPicker = ({ serviceId }: { serviceId: string }) => {
   const service = useQuery(queries.service(serviceId));
-  const servers = useQuery(queries.servers());
-  if (!service.data || !servers.data) return <Spinner />;
-  // Staged nodes count: it runs there on its next deploy.
-  const on = service.data.draft_node_ids ?? service.data.node_ids;
-  if (on.length < 2) return null;
-  const nodes = servers.data.servers.filter((s) => on.includes(s.id));
+  const regions = useQuery(queries.regions());
+  if (!service.data || !regions.data) return <Spinner />;
+  const on = service.data.regions;
+  if (on.length < 2 && !on.some((w) => w.count > 1)) return null;
+  const choices = regions.data.filter((r) =>
+    on.some((w) => w.region === r.code)
+  );
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="mb-2 text-sm font-medium">Node that keeps it</legend>
-      {nodes.map((n) => {
-        const country = countryOf(n);
-        return (
-          <Check key={n.id} align="center">
-            <input type="radio" name="node" value={n.id} required />
-            <span className="inline-flex min-w-0 items-center gap-2">
-              {country && <Flag code={country} />}
-              <span className="font-mono">{n.name}</span>
-              {n.labels.city && (
-                <span className="truncate text-ink-muted">{n.labels.city}</span>
-              )}
-            </span>
-          </Check>
-        );
-      })}
-      <p className="text-sm text-ink-muted">The others stop running it.</p>
+      <legend className="mb-2 text-sm font-medium">Region that keeps it</legend>
+      {choices.map((r) => (
+        <Check key={r.code} align="center">
+          <input type="radio" name="region" value={r.code} required />
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <Flag code={r.country} />
+            <span className="font-mono">{r.code}</span>
+            <span className="truncate text-ink-muted">{r.city}</span>
+          </span>
+        </Check>
+      ))}
+      <p className="text-sm text-ink-muted">It runs one copy there.</p>
     </fieldset>
   );
 };
@@ -129,8 +124,8 @@ const AttachForm = ({
           data-autofocus=""
         />
       </Field>
-      <NodePicker key={target} serviceId={target} />
-      <FieldErrors errors={errors} name="node_id" />
+      <RegionPicker key={target} serviceId={target} />
+      <FieldErrors errors={errors} name="region" />
       <p className="text-sm text-ink-muted">{VOLUME_NOTE}</p>
       <div className="flex flex-wrap justify-end gap-2">
         <Button

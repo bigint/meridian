@@ -83,7 +83,7 @@ fn report_flow(site: &Site) -> MapPath {
 
 fn site_json(site: &Site) -> MapSite {
     let mut regions: Vec<&str> = Vec::new();
-    for region in site.servers.iter().map(|s| s.label("region")) {
+    for region in site.servers.iter().map(|s| s.region()) {
         if !region.is_empty() && !regions.contains(&region) {
             regions.push(region);
         }

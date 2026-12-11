@@ -14,6 +14,7 @@ export const ServerLocationView = () => {
         id={server.id}
         latitude={server.latitude}
         longitude={server.longitude}
+        region={server.region}
       />
     </SettingsTab>
   );

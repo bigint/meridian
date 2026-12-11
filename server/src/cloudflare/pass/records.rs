@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::Pass;
 use crate::cloudflare::client::RECORD_COMMENT;
 use crate::cloudflare::rows::{self, DnsRow, NewRecord};
-use crate::cloudflare::{CloudflareError, Record, Zone, zone_for};
+use crate::cloudflare::{CloudflareError, Record, WORLD_TUNNEL, Zone, zone_for};
 use crate::store;
 
 struct Want {
@@ -16,7 +16,7 @@ struct Want {
 }
 
 impl Pass<'_> {
-    /// `targets` is each region's tunnel, and never empty; `serving` those a connector is connected to.
+    /// `targets` is the tunnel by key, and never empty; `serving` those a connector is connected to.
     pub(super) async fn records(
         &mut self,
         zones: &[Zone],
@@ -114,17 +114,6 @@ impl Pass<'_> {
         Ok(have)
     }
 
-    /// The regions the service runs in, its first node's first.
-    fn regions_of(&self, service: Uuid) -> Vec<String> {
-        let mut nodes = self.world.targets.of(service).to_vec();
-        nodes.sort_unstable();
-        nodes
-            .iter()
-            .filter_map(|id| self.world.server(*id))
-            .map(crate::servers::Server::region)
-            .collect()
-    }
-
     async fn wanted(
         &mut self,
         zones: &[Zone],
@@ -150,9 +139,8 @@ impl Pass<'_> {
                     ),
                 ),
                 Some(zone) => {
-                    let regions = self.regions_of(domain.service_id);
                     let now = pointed.get(&name).map(String::as_str);
-                    let Some(target) = choose(&regions, serving, targets, now) else {
+                    let Some(target) = choose(serving, targets, now) else {
                         continue;
                     };
                     let want = Want {
@@ -248,24 +236,16 @@ impl Pass<'_> {
 }
 
 /// The tunnel a domain points at. Only a tunnel a connector is connected to takes it over, so a
-/// domain never moves to a tunnel nothing serves yet, such as a new region's before its first
-/// edge connects; the tunnel of a region the service runs in is preferred. While no tunnel is
-/// connected, a domain stays where it points, and a new one points at its region's tunnel.
+/// domain never moves to a tunnel nothing serves yet. While no tunnel is connected, a domain stays
+/// where it points, and a new one points at the world tunnel.
 fn choose(
-    regions: &[String],
     serving: &BTreeMap<String, String>,
     all: &BTreeMap<String, String>,
     now: Option<&str>,
 ) -> Option<String> {
-    let first_of = |tunnels: &BTreeMap<String, String>| {
-        regions
-            .iter()
-            .find_map(|region| tunnels.get(region))
-            .or_else(|| tunnels.values().next())
-            .cloned()
-    };
+    let world = |tunnels: &BTreeMap<String, String>| tunnels.get(WORLD_TUNNEL).cloned();
     if !serving.is_empty() {
-        return first_of(serving);
+        return world(serving);
     }
-    now.map(str::to_owned).or_else(|| first_of(all))
+    now.map(str::to_owned).or_else(|| world(all))
 }

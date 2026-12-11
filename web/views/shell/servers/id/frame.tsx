@@ -59,11 +59,7 @@ export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
       : []),
     { path: "settings", label: "Settings" }
   ];
-  const place = [
-    server.labels.city,
-    server.labels.region,
-    server.labels.provider
-  ]
+  const place = [server.labels.city, server.region, server.labels.provider]
     .filter(Boolean)
     .join(" · ");
 

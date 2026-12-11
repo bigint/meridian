@@ -36,9 +36,9 @@ type Stop = {
   lng: number | null;
 };
 
-// As the proxy writes it: region label, else name.
+// As the proxy writes it: region code, else name.
 const hopOf = (server: Server): string =>
-  (server.labels.region?.trim() || server.name.trim())
+  (server.region?.trim() || server.name.trim())
     .toLowerCase()
     .replace(/[^a-z0-9-]/g, "")
     .slice(0, 32);

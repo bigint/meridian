@@ -33,7 +33,7 @@ pub struct World {
     reported: Arc<HashMap<Uuid, Arc<Vec<Reported>>>>,
     /// Volumes removed, or whose service was deleted, by volume id.
     dropped: Arc<HashMap<Uuid, Dropped>>,
-    /// Each region's tunnel token, still sealed.
+    /// Each tunnel's token, still sealed, by key.
     tunnels: Arc<BTreeMap<String, Vec<u8>>>,
 }
 
@@ -100,9 +100,9 @@ impl World {
         out
     }
 
-    /// The region's tunnel token, still sealed.
-    pub fn tunnel(&self, region: &str) -> Option<&[u8]> {
-        self.tunnels.get(region).map(Vec::as_slice)
+    /// The tunnel's token, still sealed.
+    pub fn tunnel(&self, key: &str) -> Option<&[u8]> {
+        self.tunnels.get(key).map(Vec::as_slice)
     }
 }
 

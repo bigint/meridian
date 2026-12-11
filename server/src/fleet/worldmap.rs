@@ -22,8 +22,16 @@ impl Site<'_> {
     }
 
     pub fn label_value(&self, key: &str) -> &str {
+        self.most_common(|s| s.label(key))
+    }
+
+    fn region_value(&self) -> &str {
+        self.most_common(Host::region)
+    }
+
+    fn most_common(&self, of: impl Fn(&Host) -> &str) -> &str {
         let mut counts: Vec<(&str, usize)> = Vec::new();
-        for value in self.servers.iter().map(|s| s.label(key)) {
+        for value in self.servers.iter().map(|s| of(s)) {
             if value.is_empty() {
                 continue;
             }
@@ -43,10 +51,11 @@ impl Site<'_> {
 
     // Never a server's name: a place is not one server.
     pub fn name(&self) -> &str {
-        [self.label_value("city"), self.label_value("region")]
-            .into_iter()
-            .find(|v| !v.is_empty())
-            .unwrap_or_default()
+        let city = self.label_value("city");
+        if !city.is_empty() {
+            return city;
+        }
+        crate::regions::get(self.region_value()).map_or("", |r| r.city)
     }
 
     pub fn radius(&self) -> f64 {

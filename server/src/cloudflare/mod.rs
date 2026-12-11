@@ -1,4 +1,4 @@
-//! The API token's zones must all be in one account, where each region's tunnel is made.
+//! The API token's zones must all be in one account, where the fleet's one tunnel is made.
 
 mod client;
 mod pass;
@@ -11,9 +11,12 @@ use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::PgExecutor;
+use uuid::Uuid;
 
 use self::client::{Client, Record};
 pub use self::reconciler::{Reconciler, spawn};
+use crate::regions;
+use crate::servers::Server;
 use crate::store::Store;
 use crate::vault::{Binding, Secret, Vault, VaultError, secrets};
 
@@ -22,6 +25,36 @@ pub const ORIGIN: &str = "http://meridian-proxy:8080";
 pub const EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 /// Cloudflare runs at most this many connectors of one tunnel.
 pub const MAX_CONNECTORS: usize = 25;
+/// The key of the fleet's one tunnel in `tunnels.region`.
+pub const WORLD_TUNNEL: &str = "world";
+
+/// The edges that run the tunnel's connector: every region's first edge, then every region's second,
+/// and so on, by id inside a region, up to the limit. Edges with no region come last.
+pub fn connectors(nodes: &[Server]) -> Vec<Uuid> {
+    let mut groups: Vec<Vec<Uuid>> = vec![Vec::new(); regions::ALL.len()];
+    let mut rest = Vec::new();
+    for node in nodes.iter().filter(|n| n.is_edge()) {
+        let group = node
+            .region()
+            .and_then(|code| regions::ALL.iter().position(|r| r.code == code));
+        match group {
+            Some(i) => groups[i].push(node.id),
+            None => rest.push(node.id),
+        }
+    }
+    for group in &mut groups {
+        group.sort_unstable();
+    }
+    rest.sort_unstable();
+    let rounds = groups.iter().map(Vec::len).max().unwrap_or(0);
+    let mut out = Vec::new();
+    for round in 0..rounds {
+        out.extend(groups.iter().filter_map(|g| g.get(round)));
+    }
+    out.extend(rest);
+    out.truncate(MAX_CONNECTORS);
+    out
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum CloudflareError {
@@ -130,7 +163,7 @@ pub async fn has_token(db: impl PgExecutor<'_>) -> Result<bool, CloudflareError>
     Ok(secrets::exists(db, Secret::CloudflareApiToken).await?)
 }
 
-/// Each region's tunnel token, still sealed, for the tunnels Cloudflare has made.
+/// Each tunnel's token, still sealed, for the tunnels Cloudflare has made.
 pub async fn sealed_tunnel_tokens(
     db: impl PgExecutor<'_>,
 ) -> Result<BTreeMap<String, Vec<u8>>, sqlx::Error> {

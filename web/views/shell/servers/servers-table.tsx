@@ -23,6 +23,12 @@ export const labelValues = (servers: Server[], key: string): string[] => {
   ].sort();
 };
 
+export const regionValues = (servers: Server[]): string[] => {
+  return [
+    ...new Set(servers.map((s) => s.region).filter((v): v is string => !!v))
+  ].sort();
+};
+
 const filterServers = (
   servers: Server[],
   {
@@ -49,7 +55,7 @@ const filterServers = (
       .toLowerCase();
     return (
       (!q || hay.includes(q)) &&
-      (!region || s.labels.region === region) &&
+      (!region || s.region === region) &&
       (!provider || s.labels.provider === provider) &&
       (!role || s.roles.includes(role)) &&
       (!silentOnly || s.stale)
@@ -76,7 +82,7 @@ export const ServersTable = ({
   const silentOnly = search.get("silent") === "1";
   const now = useServersNow();
 
-  const regions = labelValues(servers, "region");
+  const regions = regionValues(servers);
   const providers = labelValues(servers, "provider");
   const roles = [...new Set(servers.flatMap((s) => s.roles))].sort();
   const silent = servers.filter((s) => s.stale).length;

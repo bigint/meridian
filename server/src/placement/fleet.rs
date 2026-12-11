@@ -3,21 +3,30 @@ use uuid::Uuid;
 
 use sqlx::PgConnection;
 
+use super::regions::{Want, all_wants};
 use crate::servers::{self, Server};
 
 #[derive(Clone, Debug)]
 pub struct Fleet {
     pub nodes: Vec<Server>,
     named: HashMap<Uuid, HashSet<Uuid>>,
+    /// Each service's regions; none unless [`Fleet::load`] read them.
+    wants: HashMap<Uuid, Vec<Want>>,
     /// Nodes silent so long their services go elsewhere; none unless [`Fleet::mark_dead`] says.
     pub(super) dead: HashSet<Uuid>,
+    /// Nodes behind on their reports; none unless [`Fleet::mark_stale`] says.
+    pub(super) stale: HashSet<Uuid>,
 }
 
 impl Fleet {
     pub async fn load(conn: &mut PgConnection) -> Result<Self, sqlx::Error> {
         let nodes = servers::live_nodes(&mut *conn).await?;
         let pins = pins(&mut *conn, None).await?;
-        Ok(Self::new(nodes, pins))
+        let wants = all_wants(&mut *conn).await?;
+        Ok(Self {
+            wants,
+            ..Self::new(nodes, pins)
+        })
     }
 
     /// The nodes in id order, and the (service, node) pins.
@@ -29,7 +38,9 @@ impl Fleet {
         Self {
             nodes,
             named,
+            wants: HashMap::new(),
             dead: HashSet::new(),
+            stale: HashSet::new(),
         }
     }
 
@@ -41,6 +52,22 @@ impl Fleet {
             .filter(|n| crate::desired::dead(n.last_seen_at, n.node_seen_at, now, started))
             .map(|n| n.id)
             .collect();
+        self.mark_stale(now);
+    }
+
+    /// Marks the nodes behind on their reports, as their times read now.
+    pub fn mark_stale(&mut self, now: time::OffsetDateTime) {
+        self.stale = self
+            .nodes
+            .iter()
+            .filter(|n| crate::ingest::stale(n, now))
+            .map(|n| n.id)
+            .collect();
+    }
+
+    /// The regions a service is set to.
+    pub fn wants(&self, service: Uuid) -> &[Want] {
+        self.wants.get(&service).map_or(&[], Vec::as_slice)
     }
 
     /// The nodes not dead.

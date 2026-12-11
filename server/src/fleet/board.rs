@@ -56,6 +56,11 @@ impl Host {
         &self.server.name
     }
 
+    /// The region code, or "" until one is set.
+    pub fn region(&self) -> &str {
+        self.server.region.as_deref().unwrap_or_default()
+    }
+
     pub fn label(&self, key: &str) -> &str {
         self.server.labels.get(key).map_or("", String::as_str)
     }
@@ -243,7 +248,7 @@ pub async fn hosts(
             filters
                 .labels
                 .iter()
-                .all(|(key, value)| value.is_empty() || s.labels.get(key) == Some(value))
+                .all(|(key, value)| value.is_empty() || label(s, key) == Some(value))
         })
         .map(|s| (s.id, Host::new(s, now)))
         .collect();
@@ -255,12 +260,20 @@ async fn all_servers(db: &mut PgConnection) -> Result<Vec<Server>, FleetError> {
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, node_index, server_key, private_address,
-             proxy_address, memory_free, collect_health, edge, build_concurrency, deleted_at
+             proxy_address, memory_free, collect_health, edge, build_concurrency, region, deleted_at
            FROM servers WHERE deleted_at IS NULL ORDER BY name, id",
     )
     .fetch_all(db)
     .await
     .map_err(read("servers"))
+}
+
+/// A server's value for a filter: its region is the column, not an agent label.
+fn label<'a>(server: &'a Server, key: &str) -> Option<&'a String> {
+    match key {
+        "region" => server.region.as_ref(),
+        _ => server.labels.get(key),
+    }
 }
 
 fn label_values(servers: &[Server]) -> BTreeMap<String, Vec<String>> {
@@ -269,7 +282,7 @@ fn label_values(servers: &[Server]) -> BTreeMap<String, Vec<String>> {
         .map(|key| {
             let values: BTreeSet<&str> = servers
                 .iter()
-                .filter_map(|s| s.labels.get(*key))
+                .filter_map(|s| label(s, key))
                 .map(String::as_str)
                 .filter(|v| !v.is_empty())
                 .collect();

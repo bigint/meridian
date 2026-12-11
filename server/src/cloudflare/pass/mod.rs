@@ -17,7 +17,7 @@ use crate::store::Store;
 use crate::vault::Vault;
 use crate::world::World;
 
-/// By region, when each connector no node reports was first found.
+/// By tunnel key, when each connector no node reports was first found.
 pub(super) type Unreported = HashMap<String, HashMap<String, OffsetDateTime>>;
 
 pub(super) struct Pass<'a> {
@@ -104,35 +104,34 @@ impl<'a> Pass<'a> {
                     .to_owned(),
             );
         }
-        // Left: regions without edges. Each goes once no record points at it.
+        // Left: the per-region tunnels of before the world tunnel, and any tunnel with no edges. Each goes once no record points at it.
         self.drop_unused(kept.into_values()).await
     }
 
-    /// The regions with edges, and how many past the connector limit.
+    /// The world tunnel, when any edge exists; warns of the edges past the connector limit.
     fn regions(&mut self) -> BTreeSet<String> {
-        let mut edges: BTreeMap<String, usize> = BTreeMap::new();
-        for node in self
+        let edges = self
             .world
             .targets
             .fleet
             .nodes
             .iter()
             .filter(|n| n.is_edge())
-        {
-            *edges.entry(node.region()).or_default() += 1;
+            .count();
+        if edges > super::MAX_CONNECTORS {
+            self.problem(format!(
+                "{edges} edges; {} run the tunnel's connector",
+                super::MAX_CONNECTORS
+            ));
         }
-        for (region, count) in &edges {
-            if *count > super::MAX_CONNECTORS {
-                self.problem(format!(
-                    "{region} has {count} edges; only {} run its tunnel's connector",
-                    super::MAX_CONNECTORS
-                ));
-            }
+        if edges == 0 {
+            BTreeSet::new()
+        } else {
+            BTreeSet::from([super::WORLD_TUNNEL.to_owned()])
         }
-        edges.into_keys().collect()
     }
 
-    /// The region's tunnel, and whether a connector is connected to it.
+    /// The tunnel under `region`'s key, and whether a connector is connected to it.
     async fn tunnel(
         &mut self,
         region: &str,

@@ -12,26 +12,47 @@ use time::OffsetDateTime;
 
 use super::board::server_board_json;
 use super::model::{
-    BuildsRequest, EdgeRequest, IdParams, LocationRequest, LogShipping, ServerDetail, ServerList,
-    ServerSummary, StringMap,
+    BuildsRequest, EdgeRequest, IdParams, LocationRequest, LogShipping, RegionInfo, RegionRequest,
+    ServerDetail, ServerList, ServerSummary, StringMap,
 };
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::fleet::{Board, Filters, Host};
 use crate::form::FieldErrors;
 use crate::placement::Targets;
 use crate::store::Presence;
-use crate::{join, servers, store};
+use crate::{join, placement, regions, servers, store};
 
 pub mod recent;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/api/regions", get(list_regions))
         .route("/api/servers", get(list_servers))
         .route("/api/servers/{id}", get(get_server))
         .route("/api/servers/{id}/location", put(update_server_location))
+        .route("/api/servers/{id}/region", put(update_server_region))
         .route("/api/servers/{id}/edge", put(update_server_edge))
         .route("/api/servers/{id}/builds", put(update_server_builds))
         .route("/api/deployments", get(recent::list_recent_deployments))
+}
+
+/// Every region, with how many live servers it has
+async fn list_regions(State(state): State<AppState>) -> Result<Json<Vec<RegionInfo>>, ApiError> {
+    let live = servers::live_nodes(state.store.read()).await?;
+    let regions = regions::ALL
+        .iter()
+        .map(|region| RegionInfo {
+            code: region.code.to_owned(),
+            name: region.name.to_owned(),
+            city: region.city.to_owned(),
+            country: region.country.to_owned(),
+            live_servers: live
+                .iter()
+                .filter(|server| server.region() == Some(region.code))
+                .count(),
+        })
+        .collect();
+    Ok(Json(regions))
 }
 
 /// Every server, by name
@@ -152,12 +173,51 @@ async fn update_server_location(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    // A server with no region yet starts in the nearest one.
+    if let (Some(latitude), Some(longitude)) = (latitude, longitude) {
+        sqlx::query("UPDATE servers SET region = $1 WHERE id = $2 AND region IS NULL")
+            .bind(regions::nearest(latitude, longitude).code)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     state.changed(state.server_topics(id));
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Turn public traffic on or off for a node: an edge runs its region's tunnel connector
+/// Put a server in a region; copies on it that the region no longer holds move at the next placement pass
+async fn update_server_region(
+    State(state): State<AppState>,
+    _: SignedIn,
+    Path(IdParams { id }): Path<IdParams>,
+    JsonBody(body): JsonBody<RegionRequest>,
+) -> Result<StatusCode, ApiError> {
+    let Some(region) = regions::get(&body.region) else {
+        return Err(FieldErrors::one("region", "Pick a region.").into());
+    };
+    let mut tx = state.store.write().await?;
+    let changed = sqlx::query(
+        "UPDATE servers SET region = $1, updated_at = $2 WHERE id = $3 AND deleted_at IS NULL",
+    )
+    .bind(region.code)
+    .bind(store::now())
+    .bind(id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Err(ApiError::not_found("server"));
+    }
+    tx.commit().await?;
+    placement::repin(&state.store, store::now(), state.started)
+        .await
+        .map_err(ApiError::internal)?;
+    state.changed(state.server_topics(id));
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Turn public traffic on or off for a node: an edge runs the world tunnel's connector when the connector limit allows, and gets the public routes
 async fn update_server_edge(
     State(state): State<AppState>,
     _: SignedIn,
@@ -316,6 +376,6 @@ fn summary(host: &Host, running: usize, stray: usize) -> ServerSummary {
         live_node: server.is_live_node(),
         edge: server.edge,
         build_concurrency: server.build_concurrency,
-        region: server.region(),
+        region: server.region.clone(),
     }
 }

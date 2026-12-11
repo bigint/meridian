@@ -5,7 +5,8 @@ import type {
   EdgeRequest,
   JoinTokenCreated,
   JoinTokenInput,
-  LocationRequest
+  LocationRequest,
+  RegionRequest
 } from "@/lib/api/types";
 
 const coordinate = (value: string): number | null => {
@@ -29,6 +30,12 @@ export const locateServer = async (
     latitude,
     longitude
   } satisfies LocationRequest);
+};
+
+export const setServerRegion = (id: string, region: string): Promise<void> => {
+  return put(`/api/servers/${id}/region`, {
+    region
+  } satisfies RegionRequest);
 };
 
 export const setServerEdge = (id: string, form: FormData): Promise<void> => {

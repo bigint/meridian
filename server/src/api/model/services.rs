@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::common::{NamedRef, StringMap};
 use super::deployments::Deployment;
 use crate::deployments::Status;
+use crate::placement::Want;
 use crate::service::{Settings, Source};
 
 // The type of `node::RestartPolicy`; proto has no TypeScript derive.
@@ -92,7 +93,7 @@ pub struct ServiceDetail {
     pub variables_count: i64,
     pub settings: Settings,
     pub draft: Option<Settings>,
-    /// Draft settings changed, plus one for staged nodes, plus one for changed variables.
+    /// Draft settings changed, plus one for staged regions, plus one for changed variables.
     pub pending_changes: usize,
     /// Variables changed since the newest deployment; counts as a pending change.
     pub variables_changed: bool,
@@ -102,29 +103,32 @@ pub struct ServiceDetail {
     pub domains: Vec<String>,
     /// The credentials its image is pulled with from a private registry.
     pub registry: Option<RegistrySignIn>,
-    /// One by default, picked on the first deploy; none before then.
-    pub node_ids: Vec<Uuid>,
-    /// Take over `node_ids` on the next apply; null when none are staged.
-    pub draft_node_ids: Option<Vec<Uuid>>,
+    /// The regions it runs in, and its copies in each; one copy in one region is picked on the
+    /// first deploy, none before then.
+    pub regions: Vec<Want>,
+    /// Take over `regions` on the next apply; null when none are staged.
+    pub draft_regions: Option<Vec<Want>>,
+    /// Each of its regions with fewer servers than its copies, said in a line.
+    pub short: Vec<String>,
     /// Live nodes its current deployment runs on; with a volume only the first.
     pub nodes: Vec<NamedRef>,
     pub volume: Option<VolumeDetail>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
-pub struct ServiceNodesInput {
-    /// Live nodes: at least one, and only one for a service with a volume.
-    pub node_ids: Vec<Uuid>,
+pub struct ServiceRegionsInput {
+    /// Regions with live servers: at least one copy, and only one for a service with a volume.
+    pub regions: Vec<Want>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
 pub struct VolumeInput {
     /// Absolute mount path.
     pub path: String,
-    /// The node that keeps it, for a service that runs on more than one.
+    /// The region that keeps it, for a service that runs more than one copy.
     #[serde(default)]
     #[ts(optional)]
-    pub node_id: Option<Uuid>,
+    pub region: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]

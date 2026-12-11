@@ -16,7 +16,7 @@ const states: Record<string, Omit<Look, "label">> = {
 const look = (tunnel: Tunnel) =>
   (tunnel.status && states[tunnel.status]) || { tone: "mute", icon: "unknown" };
 
-/** A tunnel per region with edges; its edges run its connectors. */
+/** The world tunnel; its edges run its connectors. */
 export const TunnelFacts = ({ tunnels }: { tunnels: Tunnel[] }) => {
   if (tunnels.length === 0) {
     return (

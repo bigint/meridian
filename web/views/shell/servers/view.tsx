@@ -13,7 +13,7 @@ import { pluralize } from "@/lib/text";
 import { FleetLoad, useFleetLoadRead } from "./fleet-load";
 import { FleetSummary, useFleetSummaryReads } from "./fleet-summary";
 import { IssuesModal } from "./issues";
-import { labelValues, ServersTable } from "./servers-table";
+import { labelValues, regionValues, ServersTable } from "./servers-table";
 
 export const ServersView = () => {
   useCrumbs([{ label: "Servers", href: "/servers" }]);
@@ -35,7 +35,7 @@ export const ServersView = () => {
 
   const servers = list.data.servers;
   const silent = servers.filter((s) => s.stale).length;
-  const regions = labelValues(servers, "region").length;
+  const regions = regionValues(servers).length;
   const providers = labelValues(servers, "provider").length;
   const release = releaseOf(session.data.version);
   const agents = {

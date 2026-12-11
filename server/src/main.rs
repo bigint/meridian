@@ -31,6 +31,7 @@ mod live;
 mod liveness;
 mod middleware;
 mod placement;
+mod regions;
 mod registry;
 mod scheduler;
 mod serve;

@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::convert::{changes, deployment_with_actor, source_in};
 use super::registry::credentials_in;
 use super::{
-    MSG_BAD_NAME, Target, deployed, head, is_foreign_key, is_unique, nodes, pin_with, volume,
+    MSG_BAD_NAME, Target, deployed, head, is_foreign_key, is_unique, pin_with, regions, volume,
 };
 use crate::api::github::github_failure;
 use crate::api::model::{
@@ -18,7 +18,7 @@ use crate::api::model::{
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::deployments::{self, Kind};
 use crate::form::FieldErrors;
-use crate::placement::Targets;
+use crate::placement::{self, Targets};
 use crate::service::{self, Settings, SourceKind, valid_name};
 use crate::store;
 
@@ -141,7 +141,7 @@ pub(super) async fn get_service(
         }
         None => None,
     };
-    if svc.draft_nodes.is_some() {
+    if svc.draft_regions.is_some() {
         pending_changes += 1;
     }
     let variables_changed = deployments::pending_variables(&mut conn, &state.vault, &svc)
@@ -154,8 +154,9 @@ pub(super) async fn get_service(
         Some(d) => Some(deployment_with_actor(&mut *conn, &d).await?),
         None => None,
     };
-    let node_ids = nodes::named(&mut conn, svc.id).await?;
+    let wants = placement::wants(&mut conn, svc.id).await?;
     let targets = Targets::of_service(&mut conn, svc.id).await?;
+    let short = regions::short(&targets.fleet, &wants, targets.of(svc.id));
     let nodes: Vec<NamedRef> = targets
         .of(svc.id)
         .iter()
@@ -195,8 +196,9 @@ pub(super) async fn get_service(
         auto_deploy_paused: svc.auto_deploy_paused_at.is_some(),
         domains,
         registry,
-        node_ids,
-        draft_node_ids: svc.draft_nodes,
+        regions: wants,
+        draft_regions: svc.draft_regions.map(|r| r.0),
+        short,
         nodes,
         volume,
     }))

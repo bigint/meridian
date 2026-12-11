@@ -34,14 +34,14 @@ pub struct ServerSummary {
     pub last_seen_at: Option<OffsetDateTime>,
     pub reporting: bool,
     pub stale: bool,
-    /// A node, not deleted: a service's nodes are chosen among these.
+    /// A node, not deleted: services' copies are placed on these, by region.
     pub live_node: bool,
-    /// Takes public traffic: runs its region's tunnel connector and gets the public routes.
+    /// Takes public traffic: runs the world tunnel's connector when the connector limit allows, and gets the public routes.
     pub edge: bool,
     /// How many builds it runs at once, when a builder.
     pub build_concurrency: i32,
-    /// Its region label, or `global`; a tunnel serves each region.
-    pub region: String,
+    /// A code from the region list; null until one is set.
+    pub region: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -128,6 +128,22 @@ pub struct LogShipping {
 #[derive(Debug, Clone, Deserialize, TS)]
 pub struct EdgeRequest {
     pub edge: bool,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct RegionInfo {
+    pub code: String,
+    pub name: String,
+    pub city: String,
+    /// The ISO country code.
+    pub country: String,
+    /// Live servers in it.
+    pub live_servers: usize,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+pub struct RegionRequest {
+    pub region: String,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]

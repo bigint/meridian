@@ -14,6 +14,7 @@ use crate::deployments::Deployment;
 use crate::ingest;
 use crate::join;
 use crate::placement::Targets;
+use crate::regions;
 use crate::servers::{Role, Server};
 use crate::service::{self, Named, Names, Sealed, SourceKind};
 use crate::store::{self, Presence, Seen, Store};
@@ -105,23 +106,22 @@ async fn serve(
     started: Started,
     desired: &mut Desired,
 ) -> Result<(), DesiredError> {
-    let region = server.region();
-    // Only an edge takes public traffic, and a tunnel runs at most so many connectors.
-    if connects(&world.targets.fleet.nodes, server, &region) {
+    // Only an edge takes public traffic, and the tunnel runs at most so many connectors.
+    if connects(&world.targets.fleet.nodes, server) {
         desired.tunnel = world
-            .tunnel(&region)
+            .tunnel(cloudflare::WORLD_TUNNEL)
             .map(|sealed| cloudflare::open_tunnel_token(vault, sealed))
             .transpose()?
             .map(|token| Tunnel { token });
     }
     let now = store::now();
-    let elsewhere = elsewhere(world, presence, server.id, now, started);
+    let elsewhere = elsewhere(world, presence, server.id, server.region(), now, started);
     if server.edge {
         desired.routes = elsewhere.routes;
     }
     desired.internal = elsewhere.internal;
     desired.proxy_peers = proxy_peers(&world.targets.fleet.nodes, server.id);
-    desired.region = Some(region);
+    desired.region = server.region().map(str::to_owned);
     desired.drop_volumes = world.dropped(now);
     for (service, m) in world.targets.moving_from(server.id) {
         desired.exports.push(Export {
@@ -142,14 +142,9 @@ fn removals(reported: &[Reported], placed: &HashSet<String>) -> Vec<String> {
         .collect()
 }
 
-/// Whether the server runs its region's tunnel connector: an edge among the first of its region by id.
-fn connects(nodes: &[Server], server: &Server, region: &str) -> bool {
-    server.is_edge()
-        && nodes
-            .iter()
-            .filter(|n| n.is_edge() && n.region() == region)
-            .take(cloudflare::MAX_CONNECTORS)
-            .any(|n| n.id == server.id)
+/// Whether the server runs the tunnel's connector: an edge among those `cloudflare::connectors` picks.
+fn connects(nodes: &[Server], server: &Server) -> bool {
+    server.is_edge() && cloudflare::connectors(nodes).contains(&server.id)
 }
 
 /// Every server's private address, sorted.
@@ -205,11 +200,12 @@ fn elsewhere(
     world: &World,
     presence: &Presence,
     server_id: Uuid,
+    edge_region: Option<&str>,
     now: OffsetDateTime,
     started: Started,
 ) -> Elsewhere {
     let targets = &world.targets;
-    let mut proxies: BTreeMap<Uuid, BTreeSet<&str>> = BTreeMap::new();
+    let mut proxies: BTreeMap<Uuid, BTreeMap<Option<&str>, BTreeSet<&str>>> = BTreeMap::new();
     let mut addresses: BTreeMap<Uuid, BTreeSet<IpAddr>> = BTreeMap::new();
     for node in &targets.fleet.nodes {
         if node.id == server_id {
@@ -226,14 +222,22 @@ fn elsewhere(
                 continue;
             };
             if let Some(proxy) = node.proxy_address.as_deref() {
-                proxies.entry(service).or_default().insert(proxy);
+                proxies
+                    .entry(service)
+                    .or_default()
+                    .entry(node.region())
+                    .or_default()
+                    .insert(proxy);
             }
             addresses.entry(service).or_default().insert(ip);
         }
     }
     let mut out = Elsewhere::default();
-    for (service, proxies) in proxies {
+    for (service, groups) in proxies {
         let Some(svc) = world.service(service) else {
+            continue;
+        };
+        let Some(proxies) = nearest_group(groups, edge_region) else {
             continue;
         };
         for name in &svc.domains {
@@ -253,6 +257,26 @@ fn elsewhere(
             .insert(svc.named.name.clone(), ips.into_iter().collect());
     }
     out
+}
+
+/// The proxies in the edge's own region, else in the nearest region; a missing region is the farthest.
+fn nearest_group<'a>(
+    groups: BTreeMap<Option<&str>, BTreeSet<&'a str>>,
+    edge_region: Option<&str>,
+) -> Option<BTreeSet<&'a str>> {
+    let from = edge_region.and_then(regions::get);
+    let distance = |code: Option<&str>| match (from, code.and_then(regions::get)) {
+        (Some(a), Some(b)) => regions::distance_km(a, b),
+        _ => f64::INFINITY,
+    };
+    groups
+        .into_iter()
+        .min_by(|(a, _), (b, _)| {
+            distance(*a)
+                .total_cmp(&distance(*b))
+                .then(a.is_none().cmp(&b.is_none()))
+        })
+        .map(|(_, proxies)| proxies)
 }
 
 fn serving(

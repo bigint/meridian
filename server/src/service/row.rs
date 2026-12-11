@@ -6,6 +6,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::Settings;
+use crate::placement::Want;
 
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Service {
@@ -15,8 +16,8 @@ pub struct Service {
     pub name: String,
     pub settings: Json<Settings>,
     pub draft: Option<Json<Settings>>,
-    /// `None` is no change.
-    pub draft_nodes: Option<Vec<Uuid>>,
+    /// The regions staged for the next deploy; `None` is no change.
+    pub draft_regions: Option<Json<Vec<Want>>>,
     /// For an image service, its image pinned to the digest last seen.
     pub last_head: Option<String>,
     /// Set while a rollback holds pushes back.
@@ -27,7 +28,7 @@ pub struct Service {
 pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Service>, sqlx::Error> {
     sqlx::query_as::<_, Service>(
         "SELECT services.id, project_id, projects.name AS project_name, services.name,
-             settings, draft, draft_nodes, last_head, auto_deploy_paused_at, variables_changed_at
+             settings, draft, draft_regions, last_head, auto_deploy_paused_at, variables_changed_at
            FROM services JOIN projects ON projects.id = services.project_id
            WHERE services.id = $1",
     )
@@ -39,7 +40,7 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Service>, s
 pub async fn auto_deploying(db: impl PgExecutor<'_>) -> Result<Vec<Service>, sqlx::Error> {
     sqlx::query_as::<_, Service>(
         r#"SELECT services.id, project_id, projects.name AS project_name, services.name,
-             settings, draft, draft_nodes, last_head, auto_deploy_paused_at, variables_changed_at
+             settings, draft, draft_regions, last_head, auto_deploy_paused_at, variables_changed_at
            FROM services JOIN projects ON projects.id = services.project_id
            WHERE settings @> '{"auto_deploy": true}'
            ORDER BY services.id"#,

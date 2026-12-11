@@ -23,10 +23,10 @@ fn with_volume(settings: &Settings, volume: Option<&Volume>) -> Settings {
 }
 
 /// Sets the service's volume and deploys that alone: the build that runs, or is going out, with
-/// its own variables and nodes. Pending variables and drafts stay pending. A build on its way
-/// takes the new volume and deploys it when it lands; with nothing built yet it is only saved, and
-/// the next deploy carries it. Either way it answers `None`. `node`, if given, is where the service
-/// runs from now on.
+/// its own variables, nodes and regions. Pending variables and drafts stay pending. A build on its
+/// way takes the new volume and deploys it when it lands; with nothing built yet it is only saved,
+/// and the next deploy carries it. Either way it answers `None`. `node`, if given, is where the
+/// service runs from now on: the caller sets its regions to that node's and drops staged ones.
 pub async fn change_volume(
     conn: &mut PgConnection,
     svc: &Service,
@@ -38,15 +38,11 @@ pub async fn change_volume(
     service::set_settings(&mut *conn, svc.id, &with_volume(&svc.settings, volume), now).await?;
     let draft = svc.draft.as_ref().map(|d| Json(with_volume(d, volume)));
     let nodes = node.map(|n| vec![n]);
-    // A picked node is staged for the next deploy, unless this one takes it below.
-    sqlx::query(
-        "UPDATE services SET draft = $1, draft_nodes = COALESCE($2, draft_nodes) WHERE id = $3",
-    )
-    .bind(draft)
-    .bind(nodes.as_deref())
-    .bind(svc.id)
-    .execute(&mut *conn)
-    .await?;
+    sqlx::query("UPDATE services SET draft = $1 WHERE id = $2")
+        .bind(draft)
+        .bind(svc.id)
+        .execute(&mut *conn)
+        .await?;
     let patch = volume.map_or_else(
         || serde_json::json!({}),
         |v| serde_json::json!({ "volume_path": v.path, "volume_id": v.id }),
@@ -54,7 +50,8 @@ pub async fn change_volume(
     let on_its_way = sqlx::query(
         "UPDATE deployments
            SET settings = (settings - 'volume_path' - 'volume_id') || $1,
-               nodes = COALESCE($3, nodes)
+               nodes = COALESCE($3, nodes),
+               regions = CASE WHEN $3 IS NULL THEN regions END
            WHERE service_id = $2 AND status IN ('queued', 'building')",
     )
     .bind(Json(&patch))
@@ -65,7 +62,6 @@ pub async fn change_volume(
     .rows_affected();
     // Deploying now would cancel the build when it lands.
     if on_its_way > 0 {
-        clear_draft_nodes(conn, svc.id, nodes.is_some()).await?;
         return Ok(None);
     }
     let Some(running) = row::current(&mut *conn, svc.id)
@@ -92,31 +88,28 @@ pub async fn change_volume(
     .await?;
     row::cancel_older_deploying(&mut *conn, svc.id, deployment.id, now).await?;
     // Where the running one is, so a move on its way isn't undone.
-    let nodes = nodes.or_else(|| running.nodes.clone());
-    if let Some(nodes) = nodes {
-        sqlx::query("UPDATE deployments SET nodes = $1 WHERE id = $2")
-            .bind(&nodes)
-            .bind(deployment.id)
-            .execute(&mut *conn)
-            .await?;
-        deployment.nodes = Some(nodes);
+    let (nodes, regions) = match nodes {
+        Some(nodes) => (Some(nodes), None),
+        None => (
+            running.nodes.clone(),
+            (running.status == Status::Deploying)
+                .then(|| running.regions.clone())
+                .flatten(),
+        ),
+    };
+    if nodes.is_some() || regions.is_some() {
+        sqlx::query(
+            "UPDATE deployments SET nodes = COALESCE($1, nodes), regions = $2 WHERE id = $3",
+        )
+        .bind(nodes.as_deref())
+        .bind(&regions)
+        .bind(deployment.id)
+        .execute(&mut *conn)
+        .await?;
+        if nodes.is_some() {
+            deployment.nodes = nodes;
+        }
+        deployment.regions = regions;
     }
-    clear_draft_nodes(conn, svc.id, node.is_some()).await?;
     Ok(Some(deployment))
-}
-
-/// The picked node went out with a deployment: nothing is left staged.
-async fn clear_draft_nodes(
-    conn: &mut PgConnection,
-    service: Uuid,
-    picked: bool,
-) -> Result<(), sqlx::Error> {
-    if !picked {
-        return Ok(());
-    }
-    sqlx::query("UPDATE services SET draft_nodes = NULL WHERE id = $1")
-        .bind(service)
-        .execute(conn)
-        .await
-        .map(drop)
 }

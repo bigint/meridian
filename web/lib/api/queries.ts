@@ -31,6 +31,7 @@ import type {
   QueryRequest,
   QueryResult,
   RecentDeploymentList,
+  RegionInfo,
   ServerDetail,
   ServerHeaviest,
   ServerHeaviestParams,
@@ -181,6 +182,11 @@ export const queries = {
     queryOptions({
       queryKey: ["deployments", deploymentId, "build-log"],
       queryFn: () => get<BuildLog>(`/api/deployments/${deploymentId}/build-log`)
+    }),
+  regions: () =>
+    queryOptions({
+      queryKey: ["regions"],
+      queryFn: () => get<RegionInfo[]>("/api/regions")
     }),
   servers: () =>
     queryOptions({

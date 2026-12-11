@@ -1,4 +1,5 @@
-//! `cf-<location>::<region>.<server>::…::<ray>`; taken from a peer only where its forwarding headers count.
+//! `cf:<location> | <region>: <server> > <server> | … | <ray>`, a region written once for its servers in a row;
+//! taken from a peer only where its forwarding headers count.
 
 use std::sync::Arc;
 
@@ -7,14 +8,22 @@ use http::{HeaderName, HeaderValue};
 
 pub const X_MERIDIAN_TRACE: HeaderName = HeaderName::from_static("x-meridian-trace");
 
-const SEPARATOR: &str = "::";
-const CLOUDFLARE: &str = "cf-";
+const GROUP: &str = " | ";
+const NEXT: &str = " > ";
+const CLOUDFLARE: &str = "cf:";
 
 const NAME_MAX: usize = 32;
 
-/// This proxy's place in a trace: `<region>.<server>`, or the server alone until it has a region.
+/// One server a request passed through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Node {
+    region: Option<String>,
+    name: String,
+}
+
+/// This proxy's place in a trace: its region, if it has one, and its server.
 #[derive(Debug, Default)]
-pub struct Hop(ArcSwapOption<String>);
+pub struct Hop(ArcSwapOption<Node>);
 
 impl Hop {
     pub fn new(region: Option<&str>, name: &str) -> Self {
@@ -31,15 +40,12 @@ impl Hop {
             .map(|c| c.to_ascii_lowercase())
             .take(NAME_MAX)
             .collect();
-        let hop = match region {
-            Some(region) if name.is_empty() => region.to_owned(),
-            Some(region) => format!("{region}.{name}"),
-            None => name,
-        };
-        self.0.store((!hop.is_empty()).then(|| Arc::new(hop)));
+        let region = region.filter(|r| !r.is_empty()).map(str::to_owned);
+        let node = (region.is_some() || !name.is_empty()).then(|| Arc::new(Node { region, name }));
+        self.0.store(node);
     }
 
-    pub fn get(&self) -> Option<Arc<String>> {
+    pub fn get(&self) -> Option<Arc<Node>> {
         self.0.load_full()
     }
 }
@@ -48,7 +54,7 @@ impl Hop {
 #[derive(Debug, Default)]
 pub struct Trace {
     cloudflare: Option<(String, String)>,
-    nodes: Vec<String>,
+    nodes: Vec<Node>,
 }
 
 impl Trace {
@@ -63,29 +69,46 @@ impl Trace {
     }
 
     pub fn parse(value: &str) -> Self {
-        if value.is_empty() {
-            return Self::default();
-        }
-        let mut nodes: Vec<String> = value.split(SEPARATOR).map(str::to_owned).collect();
-        let cloudflare = match nodes
+        let mut groups: Vec<&str> = value
+            .split(GROUP.trim())
+            .map(str::trim)
+            .filter(|g| !g.is_empty())
+            .collect();
+        let cloudflare = match groups
             .first()
             .and_then(|first| first.strip_prefix(CLOUDFLARE))
         {
-            Some(location) if nodes.len() > 1 => {
-                let location = location.to_owned();
-                let ray = nodes.pop().unwrap_or_default();
-                nodes.remove(0);
+            Some(location) if groups.len() > 1 => {
+                let location = location.trim().to_owned();
+                let ray = groups.pop().unwrap_or_default().to_owned();
+                groups.remove(0);
                 Some((location, ray))
             }
             _ => None,
         };
+        let nodes = groups
+            .into_iter()
+            .flat_map(|group| {
+                let (region, names) = match group.split_once(':') {
+                    Some((region, names)) => (Some(region.trim().to_owned()), names),
+                    None => (None, group),
+                };
+                names
+                    .split(NEXT.trim())
+                    .map(|name| Node {
+                        region: region.clone(),
+                        name: name.trim().to_owned(),
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
         Self { cloudflare, nodes }
     }
 
     #[must_use]
-    pub fn then(mut self, hop: Option<&str>) -> Self {
+    pub fn then(mut self, hop: Option<&Node>) -> Self {
         if let Some(hop) = hop {
-            self.nodes.push(hop.to_owned());
+            self.nodes.push(hop.clone());
         }
         self
     }
@@ -95,13 +118,20 @@ impl Trace {
         if let Some((location, _)) = &self.cloudflare {
             parts.push(format!("{CLOUDFLARE}{location}"));
         }
-        parts.extend(self.nodes.iter().cloned());
+        for run in self.nodes.chunk_by(|a, b| a.region == b.region) {
+            let names: Vec<&str> = run.iter().map(|n| n.name.as_str()).collect();
+            let names = names.join(NEXT);
+            parts.push(match &run[0].region {
+                Some(region) => format!("{region}: {names}").trim_end().to_owned(),
+                None => names,
+            });
+        }
         if let Some((_, ray)) = &self.cloudflare {
             parts.push(ray.clone());
         }
         if parts.is_empty() {
             return None;
         }
-        HeaderValue::from_str(&parts.join(SEPARATOR)).ok()
+        HeaderValue::from_str(&parts.join(GROUP)).ok()
     }
 }

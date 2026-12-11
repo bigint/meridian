@@ -157,8 +157,6 @@ impl Proxy {
             Trust::Connector(_) => Trace::from_cf_ray(header(headers, &CF_RAY)),
             Trust::Peers(_) => Trace::parse(header(headers, &X_MERIDIAN_TRACE)),
         };
-        so_far
-            .then(self.hop.get().as_deref().map(String::as_str))
-            .header()
+        so_far.then(self.hop.get().as_deref()).header()
     }
 }

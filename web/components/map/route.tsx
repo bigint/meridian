@@ -65,16 +65,29 @@ const cloudflareStop = (code: string): Stop => {
 // As the proxy writes them; the ray, Cloudflare's hex id, is last.
 const RAY = /^[0-9a-f]{16,64}$/i;
 
-// `cf-lhr::eu-west.edge-lhr-01::asia-southeast.edge-sin-01::<ray>`.
+// `cf:lhr | eu-west: edge-lhr-01 > edge-lhr-02 | asia-southeast: edge-sin-01 | <ray>`;
+// each hop comes back as `<region>.<server>`, as hopOf writes it.
 const parseTrace = (
   trace: string
 ): { cloudflare: string | null; nodes: string[] } => {
-  const parts = trace.split("::").filter(Boolean);
-  if (RAY.test(parts.at(-1) ?? "")) parts.pop();
-  const first = parts[0] ?? "";
-  const cloudflare = first.startsWith("cf-") ? first.slice(3) : null;
-  if (cloudflare !== null) parts.shift();
-  return { cloudflare, nodes: parts };
+  const groups = trace
+    .split("|")
+    .map((g) => g.trim())
+    .filter(Boolean);
+  if (RAY.test(groups.at(-1) ?? "")) groups.pop();
+  const first = groups[0] ?? "";
+  const cloudflare = first.startsWith("cf:") ? first.slice(3).trim() : null;
+  if (cloudflare !== null) groups.shift();
+  const nodes = groups.flatMap((group) => {
+    const colon = group.indexOf(":");
+    const region = colon === -1 ? null : group.slice(0, colon).trim();
+    const names = colon === -1 ? group : group.slice(colon + 1);
+    return names
+      .split(">")
+      .map((name) => name.trim())
+      .map((name) => (region ? `${region}.${name}` : name));
+  });
+  return { cloudflare, nodes };
 };
 
 // With no hops, the serving server stands in.

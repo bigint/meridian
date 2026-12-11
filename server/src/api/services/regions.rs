@@ -48,7 +48,8 @@ pub(super) async fn put_service_regions(
     let svc = service::get(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
-    let live = servers::live_nodes(&mut *tx).await?;
+    let mut fleet = Fleet::new(servers::live_nodes(&mut *tx).await?, []);
+    fleet.judge(state.store.presence(), state.started);
     let stored = wants(&mut tx, id).await?;
     for want in &next {
         // A count it already has stays, even when the region is short.
@@ -59,10 +60,7 @@ pub(super) async fn put_service_regions(
         if want.count <= kept {
             continue;
         }
-        let n = live
-            .iter()
-            .filter(|s| s.region() == Some(want.region.as_str()))
-            .count();
+        let n = fleet.alive_in(&want.region);
         if want.count as usize > n {
             let message = format!("{} has {}.", want.region, servers_count(n));
             return Err(FieldErrors::one("regions", message).into());
@@ -95,19 +93,16 @@ pub(super) async fn set_draft_regions(
         .map(drop)
 }
 
-/// Each region with fewer live servers than its copies, and how many of them it runs.
+/// Each region with fewer alive servers than its copies, and how many of them it runs.
 pub(super) fn short(fleet: &Fleet, wants: &[Want], targets: &[Uuid]) -> Vec<String> {
-    let in_region =
-        |region: &str, id: &Uuid| fleet.node(*id).is_some_and(|n| n.region() == Some(region));
+    let in_region = |region: &str, id: &Uuid| {
+        fleet.is_alive(*id) && fleet.node(*id).is_some_and(|n| n.region() == Some(region))
+    };
     wants
         .iter()
         .filter_map(|want| {
             let region = want.region.as_str();
-            let n = fleet
-                .nodes
-                .iter()
-                .filter(|s| s.region() == Some(region))
-                .count();
+            let n = fleet.alive_in(region);
             if n >= want.count as usize {
                 return None;
             }

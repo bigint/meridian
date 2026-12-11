@@ -36,9 +36,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/deployments", get(recent::list_recent_deployments))
 }
 
-/// Every region, with how many live servers it has
+/// Every region, with how many of its servers are alive
 async fn list_regions(State(state): State<AppState>) -> Result<Json<Vec<RegionInfo>>, ApiError> {
-    let live = servers::live_nodes(state.store.read()).await?;
+    let mut fleet = placement::Fleet::new(servers::live_nodes(state.store.read()).await?, []);
+    fleet.judge(state.store.presence(), state.started);
     let regions = regions::ALL
         .iter()
         .map(|region| RegionInfo {
@@ -46,10 +47,7 @@ async fn list_regions(State(state): State<AppState>) -> Result<Json<Vec<RegionIn
             name: region.name.to_owned(),
             city: region.city.to_owned(),
             country: region.country.to_owned(),
-            live_servers: live
-                .iter()
-                .filter(|server| server.region() == Some(region.code))
-                .count(),
+            live_servers: fleet.alive_in(region.code),
         })
         .collect();
     Ok(Json(regions))

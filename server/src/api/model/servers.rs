@@ -137,7 +137,7 @@ pub struct RegionInfo {
     pub city: String,
     /// The ISO country code.
     pub country: String,
-    /// Live servers in it.
+    /// Servers in it that are alive: a server silent 5 minutes is not.
     pub live_servers: usize,
 }
 

@@ -666,7 +666,7 @@ export type RegionInfo = { code: string, name: string, city: string,
  */
 country: string, 
 /**
- * Live servers in it.
+ * Servers in it that are alive: a server silent 5 minutes is not.
  */
 live_servers: number, };
 

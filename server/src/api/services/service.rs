@@ -156,7 +156,9 @@ pub(super) async fn get_service(
     };
     let wants = placement::wants(&mut conn, svc.id).await?;
     let targets = Targets::of_service(&mut conn, svc.id).await?;
-    let short = regions::short(&targets.fleet, &wants, targets.of(svc.id));
+    let mut fleet = targets.fleet.clone();
+    fleet.judge(state.store.presence(), state.started);
+    let short = regions::short(&fleet, &wants, targets.of(svc.id));
     let nodes: Vec<NamedRef> = targets
         .of(svc.id)
         .iter()

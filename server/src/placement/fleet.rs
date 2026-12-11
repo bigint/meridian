@@ -75,6 +75,22 @@ impl Fleet {
         self.nodes.iter().filter(|n| !self.dead.contains(&n.id))
     }
 
+    /// Marks the dead nodes by what this replica last heard, the way placement does.
+    pub fn judge(&mut self, presence: &crate::store::Presence, started: crate::desired::Started) {
+        presence.overlay_all(&mut self.nodes);
+        self.mark_dead(crate::store::now(), started);
+    }
+
+    /// Whether it is a node and not dead.
+    pub fn is_alive(&self, id: Uuid) -> bool {
+        self.alive().any(|n| n.id == id)
+    }
+
+    /// How many nodes in the region are not dead.
+    pub fn alive_in(&self, region: &str) -> usize {
+        self.alive().filter(|n| n.region() == Some(region)).count()
+    }
+
     pub fn node(&self, id: Uuid) -> Option<&Server> {
         self.nodes.iter().find(|n| n.id == id)
     }

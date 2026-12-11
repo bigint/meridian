@@ -148,6 +148,10 @@ fn is_agent(method: &Method, path: &str) -> bool {
     if path.starts_with("/agent/peer/volumes/") {
         return *method == Method::GET;
     }
+    // A node sending or taking a moved volume.
+    if path.starts_with("/agent/volumes/") {
+        return matches!(*method, Method::PUT | Method::GET | Method::POST);
+    }
     match *method {
         Method::POST => matches!(
             path,

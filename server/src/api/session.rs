@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use super::model::{FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User};
 use super::{ApiError, AppState, JsonBody, SignedIn};
+use crate::auth::password::PasswordError;
 use crate::auth::{self, AuthError};
 
 pub fn routes() -> Router<AppState> {
@@ -32,6 +33,7 @@ pub fn user_json(user: &auth::User) -> User {
 pub fn auth_failure(err: AuthError) -> ApiError {
     match err {
         AuthError::Invalid(errors) => ApiError::invalid(errors),
+        AuthError::Password(PasswordError::Busy) => ApiError::busy(),
         err => ApiError::internal(err),
     }
 }
@@ -65,7 +67,7 @@ async fn sign_in(
                 "Try another email address or password.",
             ));
         }
-        Err(err) => return Err(ApiError::internal(err)),
+        Err(err) => return Err(auth_failure(err)),
     };
     signed_in(&state, user.id, StatusCode::NO_CONTENT).await
 }

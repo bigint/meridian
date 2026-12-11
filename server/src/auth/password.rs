@@ -23,6 +23,8 @@ pub enum PasswordError {
     Join(#[source] tokio::task::JoinError),
     #[error("password hashing stopped")]
     Closed(#[source] tokio::sync::AcquireError),
+    #[error("every password check is in use")]
+    Busy,
 }
 
 pub async fn hash(password: String) -> Result<String, PasswordError> {
@@ -33,8 +35,9 @@ pub async fn hash(password: String) -> Result<String, PasswordError> {
 }
 
 // `None` checks against a dummy hash, so an unknown email can't be told apart by timing.
+// Busy rather than waiting, so a flood of sign-ins can't queue the owner out.
 pub async fn verify(password: String, hash: Option<String>) -> Result<bool, PasswordError> {
-    let _turn = RUNNING.acquire().await.map_err(PasswordError::Closed)?;
+    let _turn = RUNNING.try_acquire().map_err(|_| PasswordError::Busy)?;
     tokio::task::spawn_blocking(move || {
         let hash = match hash {
             Some(hash) => hash,

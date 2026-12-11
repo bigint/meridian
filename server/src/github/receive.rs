@@ -16,8 +16,8 @@ use crate::live::Topic;
 
 type HmacSha256 = Hmac<Sha256>;
 
-// GitHub's largest delivery.
-const MAX_DELIVERY: usize = 25 << 20;
+// Far above any push or installation event GitHub sends.
+const MAX_DELIVERY: usize = 5 << 20;
 // GitHub's head for a deleted branch.
 const NO_COMMIT: &str = "0000000000000000000000000000000000000000";
 
@@ -49,14 +49,19 @@ struct HeadCommit {
     message: String,
 }
 
+// The App and the signature header are checked before the body is read.
 async fn receive(State(state): State<AppState>, headers: HeaderMap, body: Body) -> StatusCode {
-    let Ok(body) = to_bytes(body, MAX_DELIVERY).await else {
-        return StatusCode::PAYLOAD_TOO_LARGE;
-    };
     let Some(secret) = app::webhook_secret(&state.store, &state.vault).await else {
         return StatusCode::NOT_FOUND;
     };
-    if !signed(&secret, &headers, &body) {
+    let Some(given) = signature(&headers) else {
+        tracing::warn!("a GitHub delivery wasn't signed");
+        return StatusCode::UNAUTHORIZED;
+    };
+    let Ok(body) = to_bytes(body, MAX_DELIVERY).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE;
+    };
+    if !signed(&secret, &given, &body) {
         tracing::warn!("a GitHub delivery wasn't signed with the App's webhook secret");
         return StatusCode::UNAUTHORIZED;
     }
@@ -100,18 +105,18 @@ async fn receive(State(state): State<AppState>, headers: HeaderMap, body: Body) 
     }
 }
 
-fn signed(secret: &str, headers: &HeaderMap, body: &[u8]) -> bool {
-    let Some(given) = headers
+fn signature(headers: &HeaderMap) -> Option<Vec<u8>> {
+    headers
         .get("x-hub-signature-256")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("sha256="))
         .and_then(|v| hex::decode(v).ok())
-    else {
-        return false;
-    };
+}
+
+fn signed(secret: &str, given: &[u8], body: &[u8]) -> bool {
     let Ok(mut mac) = HmacSha256::new_from_slice(secret.as_bytes()) else {
         return false;
     };
     mac.update(body);
-    mac.verify_slice(&given).is_ok()
+    mac.verify_slice(given).is_ok()
 }

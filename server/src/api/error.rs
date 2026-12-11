@@ -58,6 +58,14 @@ impl ApiError {
         }
     }
 
+    pub fn busy() -> Self {
+        Self::Message {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            message: MSG_BUSY.to_owned(),
+            retry_after: Some(BUSY_RETRY_AFTER),
+        }
+    }
+
     pub fn unavailable(message: impl Into<String>) -> Self {
         Self::message(StatusCode::SERVICE_UNAVAILABLE, message)
     }

@@ -6,10 +6,7 @@ import { queries } from "@/lib/api/queries";
 import { AccountCard } from "../forms";
 
 export const AccountView = () => {
-  useCrumbs([
-    { label: "Settings", href: "/settings" },
-    { label: "Account", href: "/settings/account" }
-  ]);
+  useCrumbs([{ label: "Settings", href: "/settings" }]);
   const session = useQuery(queries.session());
   return (
     <SettingsTab title="Account">

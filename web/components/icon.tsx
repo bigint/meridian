@@ -20,6 +20,7 @@ import {
   Copy,
   Cpu,
   Database,
+  ExternalLink,
   Eye,
   EyeOff,
   FolderGit2,
@@ -37,14 +38,14 @@ import {
   type LucideIcon,
   Map as MapIcon,
   MapPin,
+  Maximize,
   MemoryStick,
   Menu,
   Minus,
   Monitor,
   Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
   Pause,
+  Pencil,
   Play,
   Plus,
   QuestionMark,
@@ -59,7 +60,9 @@ import {
   Trash2,
   TriangleAlert,
   Wrench,
-  X
+  X,
+  ZoomIn,
+  ZoomOut
 } from "lucide-react";
 
 const ICONS = {
@@ -81,8 +84,6 @@ const ICONS = {
   switch: ChevronsUpDown,
   previous: ChevronLeft,
   next: ChevronRight,
-  collapse: PanelLeftClose,
-  expand: PanelLeftOpen,
   sign_out: LogOut,
   spinner: LoaderCircle,
   copy: Copy,
@@ -126,7 +127,12 @@ const ICONS = {
   check: Check,
   off: CircleMinus,
   show: Eye,
-  hide: EyeOff
+  hide: EyeOff,
+  "zoom-in": ZoomIn,
+  "zoom-out": ZoomOut,
+  fit: Maximize,
+  external: ExternalLink,
+  pencil: Pencil
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS | "logo";

@@ -22,6 +22,15 @@ use crate::placement::Targets;
 use crate::service::{self, Settings, SourceKind, valid_name};
 use crate::store;
 
+/// Draft settings changed, plus one for staged nodes, plus one for changed variables
+pub(crate) fn staged(svc: &service::Service, variables_changed: bool) -> usize {
+    svc.draft
+        .as_ref()
+        .map_or(0, |draft| changes(&svc.settings, draft))
+        + usize::from(svc.draft_nodes.is_some())
+        + usize::from(variables_changed)
+}
+
 /// Make a service and queue its first deployment
 pub(super) async fn create_service(
     State(state): State<AppState>,
@@ -133,23 +142,11 @@ pub(super) async fn get_service(
             .bind(svc.id)
             .fetch_one(&mut *conn)
             .await?;
-    let mut pending_changes = 0;
-    let draft = match &svc.draft {
-        Some(draft) => {
-            pending_changes = changes(&svc.settings, draft);
-            Some(draft.0.clone())
-        }
-        None => None,
-    };
-    if svc.draft_nodes.is_some() {
-        pending_changes += 1;
-    }
+    let draft = svc.draft.as_ref().map(|draft| draft.0.clone());
     let variables_changed = deployments::pending_variables(&mut conn, &state.vault, &svc)
         .await
         .map_err(ApiError::internal)?;
-    if variables_changed {
-        pending_changes += 1;
-    }
+    let pending_changes = staged(&svc, variables_changed);
     let active = match deployments::active(&mut *conn, svc.id).await? {
         Some(d) => deployment(&mut *conn, d.id).await?,
         None => None,

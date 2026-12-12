@@ -36,6 +36,22 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Service>, s
     .await
 }
 
+/// A project's services, by name
+pub async fn of_project(
+    db: impl PgExecutor<'_>,
+    project_id: Uuid,
+) -> Result<Vec<Service>, sqlx::Error> {
+    sqlx::query_as::<_, Service>(
+        "SELECT services.id, project_id, projects.name AS project_name, services.name,
+             settings, draft, draft_nodes, last_head, auto_deploy_paused_at, variables_changed_at
+           FROM services JOIN projects ON projects.id = services.project_id
+           WHERE project_id = $1 ORDER BY services.name, services.id",
+    )
+    .bind(project_id)
+    .fetch_all(db)
+    .await
+}
+
 pub async fn auto_deploying(db: impl PgExecutor<'_>) -> Result<Vec<Service>, sqlx::Error> {
     sqlx::query_as::<_, Service>(
         r#"SELECT services.id, project_id, projects.name AS project_name, services.name,

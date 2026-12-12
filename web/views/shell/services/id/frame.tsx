@@ -28,6 +28,7 @@ export const useService = (): Service => useFrame().service;
 
 export const useDeployments = (): Deployment[] => useFrame().deployments;
 
+// The tab names go in the title; the page's tabs show them already.
 export const useServiceCrumbs = (
   ...more: { label: string; href?: string }[]
 ) => {
@@ -37,15 +38,13 @@ export const useServiceCrumbs = (
     { label: "Projects", href: "/projects" },
     {
       label: service.project.name,
-      href: `/projects/${service.project.id}`,
-      switch: { kind: "project", id: service.project.id }
+      href: `/projects/${service.project.id}`
     },
     {
       label: service.name,
       href: `/services/${service.id}`,
-      switch: { kind: "service", id: service.id, project: service.project.id }
-    },
-    ...more
+      switch: { id: service.id, project: service.project.id }
+    }
   ]);
 };
 

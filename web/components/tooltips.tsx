@@ -17,8 +17,6 @@ const triggerFor = (event: Event): Trigger | null => {
   if (!(target instanceof Element)) return null;
   const found = target.closest("[data-tooltip]") as Trigger | null;
   if (!found?.dataset.tooltip) return null;
-  if (getComputedStyle(found).getPropertyValue("--tooltip").trim() === "off")
-    return null;
   return found;
 };
 
@@ -45,20 +43,9 @@ const place = (
   const { width, height } = el.getBoundingClientRect();
   const clamp = (value: number, size: number, room: number) =>
     Math.min(Math.max(value, GUTTER), room - GUTTER - size);
-  let left: number;
-  let top: number;
-
-  if (
-    getComputedStyle(trigger).getPropertyValue("--tooltip-side").trim() ===
-    "right"
-  ) {
-    left = anchor.right + GAP;
-    top = (anchor.top + anchor.bottom) / 2 - height / 2;
-  } else {
-    left = (anchor.left + anchor.right) / 2 - width / 2;
-    top = anchor.top - GAP - height;
-    if (top < GUTTER) top = anchor.bottom + GAP;
-  }
+  const left = (anchor.left + anchor.right) / 2 - width / 2;
+  let top = anchor.top - GAP - height;
+  if (top < GUTTER) top = anchor.bottom + GAP;
 
   el.style.setProperty(
     "left",

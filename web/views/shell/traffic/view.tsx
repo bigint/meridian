@@ -42,11 +42,7 @@ const TrafficTabs = ({ tab }: { tab: TrafficTab }) => {
 };
 
 export const TrafficView = ({ tab }: { tab: TrafficTab }) => {
-  useCrumbs(
-    tab === "live"
-      ? [{ label: "Traffic", href: "/traffic" }, { label: "Live" }]
-      : [{ label: "Traffic" }]
-  );
+  useCrumbs([{ label: "Traffic" }]);
   const [range, setRange] = useRange();
 
   const byService = useQuery(

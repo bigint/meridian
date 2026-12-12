@@ -19,7 +19,6 @@ type Prefs = {
   requestClass: Class;
   deploymentFilter: DeploymentFilter;
   metricsSplit: boolean;
-  sidebarCollapsed: boolean;
 };
 
 type Store = Prefs & {
@@ -38,7 +37,6 @@ export const usePrefs = create<Store>()(
       requestClass: "all",
       deploymentFilter: "all",
       metricsSplit: false,
-      sidebarCollapsed: false,
       setPref: (key, value) => set({ [key]: value })
     }),
     { name: "meridian:prefs", version: 1 }

@@ -28,8 +28,7 @@ export const useServerCrumbs = (
   useDocumentTitle(titleOf(more.at(-1)?.label, server.short_name, "Server"));
   useCrumbs([
     { label: "Servers", href: "/servers" },
-    { label: server.short_name, href: `/servers/${server.id}` },
-    ...more
+    { label: server.short_name, href: `/servers/${server.id}` }
   ]);
 };
 

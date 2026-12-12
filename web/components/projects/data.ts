@@ -10,7 +10,7 @@ import { pluralize } from "@/lib/text";
 
 export type { ServiceSummary };
 
-export const healthOf = (
+const healthOf = (
   services: readonly Pick<ServiceSummary, "name" | "status">[]
 ): Look => {
   if (services.length === 0) {

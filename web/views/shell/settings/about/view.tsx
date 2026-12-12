@@ -6,10 +6,7 @@ import { SettingsTab } from "@/components/settings/layout";
 import { queries } from "@/lib/api/queries";
 
 export const AboutView = () => {
-  useCrumbs([
-    { label: "Settings", href: "/settings" },
-    { label: "About", href: "/settings/about" }
-  ]);
+  useCrumbs([{ label: "Settings", href: "/settings" }]);
   const session = useQuery(queries.session());
   return (
     <SettingsTab title="About">

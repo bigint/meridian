@@ -62,3 +62,16 @@ pub struct ServiceLink {
 pub struct ProjectLinks {
     pub links: Vec<ServiceLink>,
 }
+
+/// Where cards sit on a project's canvas. Services left out keep theirs.
+#[derive(Debug, Clone, Deserialize, TS)]
+pub struct ProjectLayoutInput {
+    pub positions: Vec<ServicePosition>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+pub struct ServicePosition {
+    pub service_id: Uuid,
+    pub x: i32,
+    pub y: i32,
+}

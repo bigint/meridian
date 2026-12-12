@@ -7,7 +7,6 @@ import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { usePathname } from "@/lib/navigation";
 import { deploymentLook } from "@/lib/states";
-import { pluralize } from "@/lib/text";
 import { usePopover } from "@/lib/use-popover";
 import type { CrumbSwitch as Switch } from "./crumbs";
 
@@ -30,16 +29,6 @@ const samePlace = (
   if (pathname === prefix || pathname.startsWith(`${prefix}/`))
     return `${base}/${to}${pathname.slice(prefix.length)}`;
   return `${base}/${to}`;
-};
-
-const useProjectChoices = (open: boolean) => {
-  const read = useQuery({ ...queries.projects(), enabled: open });
-  const choices: Choice[] | undefined = read.data?.projects.map((p) => ({
-    id: p.id,
-    name: p.name,
-    meta: pluralize(p.services_count, "service")
-  }));
-  return { read, choices };
 };
 
 const useServiceChoices = (open: boolean, project: string) => {
@@ -142,14 +131,9 @@ export const CrumbSwitch = ({
   const filter = useRef<HTMLInputElement>(null);
   const menu = usePopover<HTMLDivElement>("menu", opener);
   const [query, setQuery] = useState("");
-  const projects = useProjectChoices(menu.open && of.kind === "project");
-  const services = useServiceChoices(
-    menu.open && of.kind === "service",
-    of.kind === "service" ? of.project : ""
-  );
-  const { read, choices } = of.kind === "project" ? projects : services;
-  const noun = of.kind === "project" ? "project" : "service";
-  const base = of.kind === "project" ? "/projects" : "/services";
+  const { read, choices } = useServiceChoices(menu.open, of.project);
+  const noun = "service";
+  const base = "/services";
 
   const { close } = menu;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new pathname is what closes the menu
@@ -195,8 +179,7 @@ export const CrumbSwitch = ({
 
   const words = query.trim().toLowerCase();
   const shown = choices?.filter((c) => c.name.toLowerCase().includes(words));
-  const newHref =
-    of.kind === "project" ? "/projects/new" : `/projects/${of.project}/new`;
+  const newHref = `/projects/${of.project}/new`;
 
   return (
     <>

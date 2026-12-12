@@ -256,10 +256,7 @@ const AppCard = ({
 };
 
 export const GitHubTab = () => {
-  useCrumbs([
-    { label: "Settings", href: "/settings" },
-    { label: "GitHub", href: "/settings/github" }
-  ]);
+  useCrumbs([{ label: "Settings", href: "/settings" }]);
   const read = useQuery(queries.github());
   return (
     <SettingsTab title="GitHub">

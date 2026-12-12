@@ -56,6 +56,11 @@ pub(super) async fn put_service_project(
         Err(err) if is_foreign_key(&err) => return Err(ApiError::not_found("project")),
         Err(err) => return Err(err.into()),
     }
+    // Its card would land where it sat in the old project; the new one's page lays it out.
+    sqlx::query("DELETE FROM service_positions WHERE service_id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     // The world still files it under the old project until the change feed reaches it.
     let mut topics = state.service_topics(id);

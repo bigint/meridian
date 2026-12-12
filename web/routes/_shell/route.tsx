@@ -8,11 +8,9 @@ import { SkipLink } from "@/components/skip-link";
 import { Topbar } from "@/components/topbar";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
-import { usePrefs } from "@/lib/prefs";
 
 // Hidden until the user and servers answer, so late header and footer parts don't push things.
 const ShellLayout = () => {
-  const collapsed = usePrefs((p) => p.sidebarCollapsed);
   const session = useQuery(queries.session());
   const servers = useQuery(queries.servers());
   const ready = !session.isPending && !servers.isPending;
@@ -23,7 +21,6 @@ const ShellLayout = () => {
       <div
         className={cx("lg:grid lg:min-h-svh", !ready && "invisible")}
         data-shell=""
-        data-collapsed={collapsed ? "" : undefined}
       >
         <Sidebar />
         <div className="min-w-0">
@@ -31,7 +28,7 @@ const ShellLayout = () => {
           <main
             id="main"
             tabIndex={-1}
-            className="mx-auto flex w-full max-w-310 min-w-0 flex-col gap-5 px-4 py-5 has-data-wide:mx-0 has-data-wide:max-w-none outline-none lg:px-8"
+            className="mx-auto flex w-full max-w-310 min-w-0 flex-col gap-5 px-4 py-5 has-data-wide:mx-0 has-data-wide:max-w-none has-data-bleed:p-0 outline-none lg:px-8"
           >
             <HoverSyncProvider>
               <Outlet />

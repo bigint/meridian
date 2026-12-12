@@ -1,6 +1,5 @@
 import { countryOf } from "@/components/fleet";
 import type { BoardCell, WorldMap } from "@/lib/api/types";
-import { pluralize } from "@/lib/text";
 
 type Cell = BoardCell;
 
@@ -47,17 +46,6 @@ export const groupByPlace = (
   return [...by.values()].sort((a, b) =>
     a.place.name.localeCompare(b.place.name)
   );
-};
-
-export const serversIn = (
-  ids: string[],
-  places: Map<string, Place>
-): string => {
-  const groups = groupByPlace(ids, places);
-  const servers = pluralize(ids.length, "server");
-  if (groups.length === 0) return servers;
-  if (groups.length === 1) return `${servers} in ${groups[0]?.place.name}`;
-  return `${servers} in ${pluralize(groups.length, "place")}`;
 };
 
 export const troubled = (c: Cell): boolean => {

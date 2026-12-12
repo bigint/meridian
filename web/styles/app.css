@@ -13,10 +13,6 @@
 /* icons:size-4 styles the svg inside a button. */
 @custom-variant icons (& svg);
 
-/* Inside the collapsed shell (routes/_shell/route.tsx sets data-collapsed).
-   The sidebar collapses only from 64rem up, so it is used as lg:collapsed:. */
-@custom-variant collapsed (&:where([data-collapsed] *));
-
 /* A table's cells, headings and rows, styled from the table
    (components/ui/table.tsx), and a facts list's terms and definitions
    (components/ui/facts.tsx). */
@@ -31,6 +27,15 @@
 /* A facts list is a column of terms as wide as the longest, then the values. */
 @utility grid-cols-facts {
   grid-template-columns: max-content 1fr;
+}
+
+/* The dots behind a project's canvas (components/projects/project-canvas.tsx),
+   which sets their spacing and offset as it pans and zooms. */
+@utility bg-dots {
+  background-image: radial-gradient(
+    var(--color-line-strong) 1px,
+    transparent 1px
+  );
 }
 
 /* Cards as many across as fit: small at 220px (a field pair, a figure),
@@ -418,25 +423,12 @@
   /* Exception: the shell (routes/_shell/route.tsx, components/sidebar.tsx
      and topbar.tsx). Utilities can't express these without bracketed values
      or arbitrary properties:
-     - the grid's tracks, the sidebar's width beside the page, which the
-       collapsed rail animates;
+     - the grid's tracks, the sidebar's width beside the page;
      - the phone drawer's cap and its ::backdrop (the drawer is a popover);
-     - --tooltip and --tooltip-side, which components/tooltips.tsx reads from
-       the computed style: the expanded sidebar's names are on screen, so its
-       tooltips are off, and the collapsed rail turns them on, to the right;
      - the cap that keeps the account menu on screen. */
   [data-shell] {
     @variant lg {
       grid-template-columns: --spacing(60) minmax(0, 1fr);
-      transition: grid-template-columns var(--default-transition-duration);
-    }
-    @variant motion-reduce {
-      transition: none;
-    }
-  }
-  [data-shell][data-collapsed] {
-    @variant lg {
-      grid-template-columns: --spacing(16) minmax(0, 1fr);
     }
   }
 
@@ -445,15 +437,6 @@
 
     &::backdrop {
       background: var(--color-backdrop);
-    }
-  }
-  #sidebar [data-tooltip] {
-    --tooltip: off;
-  }
-  [data-collapsed] #sidebar [data-tooltip] {
-    @variant lg {
-      --tooltip: on;
-      --tooltip-side: right;
     }
   }
 

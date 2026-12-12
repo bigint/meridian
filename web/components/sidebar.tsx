@@ -1,25 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { AccountMenu } from "@/components/account-menu";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { formatValue } from "@/components/charts/format";
-import { Meter } from "@/components/charts/meter";
 import { Link } from "@/components/link";
-import { fleetNow } from "@/components/overview/figures";
-import { useFleetHourRead } from "@/components/overview/fleet-now";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { usePathname } from "@/lib/navigation";
-import { usePrefs } from "@/lib/prefs";
 import { isBusy } from "@/lib/states";
-import { formatNumber, pluralize } from "@/lib/text";
+import { formatNumber } from "@/lib/text";
 import { usePopover } from "@/lib/use-popover";
 import { Icon } from "./icon";
 import { type Count, isCurrent, PLACES, type Place } from "./places";
 
-// The shell exception in app.css switches the tooltips on.
 const item =
-  "items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-ink-muted icons:size-4.5 hover:bg-raised hover:text-ink lg:collapsed:size-10 lg:collapsed:justify-center lg:collapsed:p-0";
-const label = "min-w-0 flex-1 truncate lg:collapsed:sr-only";
+  "items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-ink-muted icons:size-4.5 hover:bg-raised hover:text-ink";
+const label = "min-w-0 flex-1 truncate";
 
 // The shell outlives pages, so the counts refresh on their own topics.
 const RECENT = { limit: 100 };
@@ -92,7 +87,6 @@ const PlaceLink = ({
         item,
         "relative flex aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent"
       )}
-      data-tooltip={place.label}
       aria-current={isCurrent(place.href, pathname) ? "page" : undefined}
     >
       <Icon name={place.icon} />
@@ -100,7 +94,7 @@ const PlaceLink = ({
       {count && (
         <span
           className={cx(
-            "text-xs tabular-nums lg:collapsed:sr-only",
+            "text-xs tabular-nums",
             count.warn ? "text-warn" : "text-ink-muted"
           )}
         >
@@ -111,106 +105,11 @@ const PlaceLink = ({
   );
 };
 
-const usedOf = (used: number, total: number): string => {
-  const a = formatValue(used, "bytes");
-  const b = formatValue(total, "bytes");
-  const unit = b.split(" ")[1];
-  return a.endsWith(` ${unit}`) ? `${a.split(" ")[0]} / ${b}` : `${a} / ${b}`;
-};
-
-const FootMeter = ({
-  label,
-  value,
-  share
-}: {
-  label: string;
-  value: string;
-  share: number;
-}) => {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex justify-between text-xs text-ink-muted">
-        <span>{label}</span>
-        <span>{value}</span>
-      </div>
-      <Meter value={share} max={1} className="w-full" />
-    </div>
-  );
-};
-
-const FleetFoot = () => {
-  const { data } = useQuery(queries.servers());
-  const hour = useFleetHourRead();
-  const now = fleetNow(hour.data);
-  if (!data) return null;
-  const total = data.servers.length;
-  const reporting = data.servers.filter(
-    (server) => server.reporting && !server.stale
-  ).length;
-  const healthy = total > 0 && reporting === total;
-  const title =
-    total === 0
-      ? "No servers yet"
-      : healthy
-        ? "Fleet healthy"
-        : reporting === 0
-          ? "No server reporting"
-          : "Fleet degraded";
-  const detail = `${formatNumber(reporting)} of ${pluralize(total, "server")} reporting`;
-  return (
-    <div
-      className="flex flex-col gap-2.5 border-t border-line px-2.5 pt-3 lg:collapsed:items-center lg:collapsed:px-0"
-      data-tooltip={total > 0 ? `${title}: ${detail}` : title}
-    >
-      <div className="flex items-center gap-2 text-sm font-medium">
-        <span
-          className={cx(
-            "size-2 shrink-0 rounded-full",
-            healthy ? "bg-ok" : total === 0 ? "bg-ink-subtle" : "bg-warn"
-          )}
-          aria-hidden="true"
-        />
-        <span className="lg:collapsed:sr-only">{title}</span>
-      </div>
-      {total > 0 && (
-        <p className="text-xs text-ink-muted lg:collapsed:sr-only">{detail}</p>
-      )}
-      {/* Keep the meters' room while the hour loads so the footer doesn't grow. */}
-      {hour.isPending && reporting > 0 && (
-        <div className="invisible flex flex-col gap-1.5 lg:collapsed:hidden">
-          <FootMeter label="CPU" value="" share={0} />
-          <FootMeter label="Memory" value="" share={0} />
-        </div>
-      )}
-      {now && (now.cpu != null || now.memory) && (
-        <div className="flex flex-col gap-1.5 lg:collapsed:hidden">
-          {now.cpu != null && (
-            <FootMeter
-              label="CPU"
-              value={formatValue(now.cpu, "percent")}
-              share={now.cpu / 100}
-            />
-          )}
-          {now.memory && (
-            <FootMeter
-              label="Memory"
-              value={usedOf(now.memory.used, now.memory.total)}
-              share={now.memory.used / now.memory.total}
-            />
-          )}
-        </div>
-      )}
-    </div>
-  );
-};
-
 // The width is a saved pref, read before the first render, so a reload doesn't flicker.
 export const Sidebar = () => {
   const pathname = usePathname();
   const counts = useCounts();
   const { data: session } = useQuery(queries.session());
-  const collapsed = usePrefs((p) => p.sidebarCollapsed);
-  const setPref = usePrefs((p) => p.setPref);
   const drawer = usePopover<HTMLElement>("drawer");
 
   // The sidebar outlives navigation, so the phone drawer has to be closed
@@ -219,10 +118,6 @@ export const Sidebar = () => {
   useEffect(() => {
     drawer.close();
   }, [pathname]);
-
-  const flip = () => setPref("sidebarCollapsed", !collapsed);
-
-  const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
     <aside
@@ -233,16 +128,15 @@ export const Sidebar = () => {
       aria-label="Navigation"
     >
       <AutoRefresh topics={["projects", "fleet"]} keys={COUNTED} />
-      <div className="flex h-full flex-col gap-1 p-3 lg:collapsed:items-center">
+      <div className="flex h-full flex-col gap-1 p-3">
         <Link
           href="/"
-          className="mb-3 flex items-center gap-2.25 px-1.75 text-sm font-semibold lg:collapsed:px-0"
-          data-tooltip="Meridian"
+          className="mb-3 flex items-center gap-2.25 px-1.75 text-sm font-semibold"
         >
           <Icon name="logo" className="text-accent" size={24} />
-          <span className="lg:collapsed:sr-only">Meridian</span>
+          <span>Meridian</span>
           {session && (
-            <span className="ms-auto rounded border border-line px-1.5 font-mono text-xs font-normal text-ink-muted lg:collapsed:sr-only">
+            <span className="ms-auto rounded border border-line px-1.5 font-mono text-xs font-normal text-ink-muted">
               {/^\d/.test(session.version)
                 ? `v${session.version}`
                 : session.version}
@@ -261,23 +155,8 @@ export const Sidebar = () => {
           ))}
         </nav>
 
-        <div className="mt-auto flex flex-col gap-3 pt-3">
-          <FleetFoot />
-          <button
-            type="button"
-            className={cx(
-              item,
-              "hidden cursor-pointer border-0 bg-transparent text-start lg:flex"
-            )}
-            onClick={flip}
-            aria-label={toggleLabel}
-            aria-expanded={!collapsed}
-            data-tooltip={toggleLabel}
-          >
-            <Icon name="collapse" className="lg:collapsed:hidden" />
-            <Icon name="expand" className="hidden lg:collapsed:block" />
-            <span className={label}>{toggleLabel}</span>
-          </button>
+        <div className="mt-auto border-t border-line pt-3">
+          <AccountMenu />
         </div>
       </div>
     </aside>

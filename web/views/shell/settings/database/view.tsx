@@ -8,10 +8,7 @@ import { StorageCard } from "@/components/settings/storage";
 import { queries } from "@/lib/api/queries";
 
 export const DatabaseView = () => {
-  useCrumbs([
-    { label: "Settings", href: "/settings" },
-    { label: "Database", href: "/settings/database" }
-  ]);
+  useCrumbs([{ label: "Settings", href: "/settings" }]);
   const read = useQuery(queries.database());
   if (!read.data) {
     return (

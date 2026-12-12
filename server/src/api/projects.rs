@@ -6,16 +6,18 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, put};
 use sqlx::types::Json as Stored;
 use time::OffsetDateTime;
 
 use meridian_proto::node;
 
 use super::model::{
-    Created, IdParams, LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList,
-    ServiceLink, ServiceSummary, VolumeSummary,
+    Created, IdParams, LastDeploy, LatestDeployments, Position, Project, ProjectDetail,
+    ProjectInput, ProjectLayoutInput, ProjectLinks, ProjectList, ServiceLink, ServiceSummary,
+    VolumeSummary,
 };
+use super::services::convert::{DeploymentRow, deployment_columns};
 use super::services::{MSG_BAD_NAME, is_unique};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::deployments::Status;
@@ -34,6 +36,14 @@ pub fn routes() -> Router<AppState> {
                 .delete(delete_project),
         )
         .route("/api/projects/{id}/links", get(get_project_links))
+        .route(
+            "/api/projects/{id}/deployments",
+            get(get_project_deployments),
+        )
+        .route(
+            "/api/projects/{id}/layout",
+            put(put_project_layout).delete(delete_project_layout),
+        )
 }
 
 /// Every project, by name
@@ -138,22 +148,33 @@ async fn get_project(
             Stored<Settings>,
             Option<Status>,
             Option<String>,
+            Option<i32>,
+            Option<i32>,
         ),
     >(
         "SELECT services.id, services.name, services.settings,
              (SELECT d.status FROM deployments d WHERE d.service_id = services.id
                ORDER BY d.id DESC LIMIT 1) AS status,
              (SELECT sd.name FROM service_domains sd WHERE sd.service_id = services.id
-               ORDER BY sd.id LIMIT 1) AS domain
-           FROM services WHERE project_id = $1 ORDER BY services.name, services.id",
+               ORDER BY sd.id LIMIT 1) AS domain,
+             p.x, p.y
+           FROM services LEFT JOIN service_positions p ON p.service_id = services.id
+           WHERE project_id = $1 ORDER BY services.name, services.id",
     )
     .bind(project_id)
     .fetch_all(&mut *conn)
     .await?;
     let ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
     let measured = super::services::volume::measured(&mut conn, &ids).await?;
+    let mut staged = HashMap::new();
+    for svc in service::of_project(&mut *conn, project_id).await? {
+        let variables = crate::deployments::pending_variables(&mut conn, &state.vault, &svc)
+            .await
+            .map_err(ApiError::internal)?;
+        staged.insert(svc.id, super::services::service::staged(&svc, variables));
+    }
     let mut services = Vec::with_capacity(rows.len());
-    for (id, name, settings, status, domain) in rows {
+    for (id, name, settings, status, domain, x, y) in rows {
         services.push(ServiceSummary {
             id,
             name,
@@ -164,6 +185,8 @@ async fn get_project(
             source: settings.0.source,
             status,
             domain,
+            position: x.zip(y).map(|(x, y)| Position { x, y }),
+            staged: staged.get(&id).copied().unwrap_or(0),
         });
     }
     Ok(Json(ProjectDetail {
@@ -172,6 +195,33 @@ async fn get_project(
         created_at,
         services,
     }))
+}
+
+/// Each service's newest deployment, in one read rather than one per service
+async fn get_project_deployments(
+    State(state): State<AppState>,
+    Path(IdParams { id }): Path<IdParams>,
+) -> Result<Json<LatestDeployments>, ApiError> {
+    let mut conn = state.store.read().acquire().await?;
+    sqlx::query_scalar::<_, Uuid>("SELECT id FROM projects WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| ApiError::not_found("project"))?;
+    let rows = sqlx::query_as::<_, DeploymentRow>(concat!(
+        "SELECT ",
+        deployment_columns!(),
+        " FROM services s
+           JOIN LATERAL (SELECT * FROM deployments
+                          WHERE service_id = s.id ORDER BY id DESC LIMIT 1) d ON true
+           LEFT JOIN users u ON u.id = d.actor_id
+         WHERE s.project_id = $1"
+    ))
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let deployments = rows.into_iter().map(Into::into).collect();
+    Ok(Json(LatestDeployments { deployments }))
 }
 
 /// Which of a project's services reach which
@@ -235,6 +285,66 @@ fn names_host(value: &str, host: &str) -> bool {
         let part = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '.';
         !before.is_some_and(part) && !after.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-')
     })
+}
+
+/// Save where cards sit on a project's canvas; services of other projects are skipped
+async fn put_project_layout(
+    State(state): State<AppState>,
+    _: SignedIn,
+    Path(IdParams { id }): Path<IdParams>,
+    JsonBody(input): JsonBody<ProjectLayoutInput>,
+) -> Result<StatusCode, ApiError> {
+    let ids: Vec<Uuid> = input.positions.iter().map(|p| p.service_id).collect();
+    let xs: Vec<i32> = input.positions.iter().map(|p| p.x).collect();
+    let ys: Vec<i32> = input.positions.iter().map(|p| p.y).collect();
+    let mut tx = state.store.write().await?;
+    sqlx::query_scalar::<_, Uuid>("SELECT id FROM projects WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::not_found("project"))?;
+    // The last of a service named twice wins, as one statement can't write a row twice.
+    sqlx::query(
+        "INSERT INTO service_positions (service_id, x, y)
+           SELECT DISTINCT ON (p.service_id) p.service_id, p.x, p.y
+             FROM UNNEST($2::uuid[], $3::int[], $4::int[]) WITH ORDINALITY AS p (service_id, x, y, n)
+             JOIN services s ON s.id = p.service_id AND s.project_id = $1
+            ORDER BY p.service_id, p.n DESC
+         ON CONFLICT (service_id) DO UPDATE SET x = EXCLUDED.x, y = EXCLUDED.y",
+    )
+    .bind(id)
+    .bind(&ids)
+    .bind(&xs)
+    .bind(&ys)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    state.changed([Topic::Project(id)]);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Forget where cards sit on a project's canvas, so the page lays them all out again
+async fn delete_project_layout(
+    State(state): State<AppState>,
+    _: SignedIn,
+    Path(IdParams { id }): Path<IdParams>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = state.store.write().await?;
+    sqlx::query_scalar::<_, Uuid>("SELECT id FROM projects WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::not_found("project"))?;
+    sqlx::query(
+        "DELETE FROM service_positions
+          WHERE service_id IN (SELECT id FROM services WHERE project_id = $1)",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    state.changed([Topic::Project(id)]);
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Rename a project

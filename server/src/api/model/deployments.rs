@@ -44,6 +44,13 @@ pub struct DeploymentList {
     pub deployments: Vec<Deployment>,
 }
 
+/// Each of a project's services' newest deployment; a service with none
+/// isn't in it.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct LatestDeployments {
+    pub deployments: Vec<Deployment>,
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct BuildLog {
     pub log: String,

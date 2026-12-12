@@ -6,9 +6,8 @@ import {
   useState
 } from "react";
 
-export type CrumbSwitch =
-  | { kind: "project"; id: string }
-  | { kind: "service"; id: string; project: string };
+// Another service of the same project, picked from the crumb.
+export type CrumbSwitch = { id: string; project: string };
 
 export type Crumb = {
   label: string;

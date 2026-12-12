@@ -29,8 +29,8 @@ pub use cloudflare::{
 pub use common::{Created, IdParams, NamedRef, StringMap};
 pub use database::{ClickHouseHealth, ClickHouseTable, Database, PostgresHealth, RetentionInput};
 pub use deployments::{
-    BuildLog, Deployment, DeploymentList, ListRecentDeploymentsParams, RecentDeployment,
-    RecentDeploymentList,
+    BuildLog, Deployment, DeploymentList, LatestDeployments, ListRecentDeploymentsParams,
+    RecentDeployment, RecentDeploymentList,
 };
 pub use explorer::{
     QueryBucket, QueryError, QueryErrorCode, QueryHistogram, QueryLevel, QueryRequest, QueryResult,
@@ -51,7 +51,8 @@ pub use logs::{
 };
 pub use map::{GetMapParams, MapHub, MapPath, MapSite, WorldMap};
 pub use projects::{
-    LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList, ServiceLink,
+    LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLayoutInput, ProjectLinks,
+    ProjectList, ServiceLink, ServicePosition,
 };
 pub use servers::{
     BuildsRequest, EdgeRequest, HeaviestBy, HeavyContainer, LocationRequest, LogShipping,
@@ -59,9 +60,9 @@ pub use servers::{
     ServerSummary,
 };
 pub use services::{
-    DomainInput, DraftInput, RegistryCredentials, RegistrySignIn, RemoveServiceDomainParams,
-    RestartPolicy, ServiceDetail, ServiceInput, ServiceNodesInput, ServiceProjectInput,
-    ServiceSummary, Variables, VolumeDetail, VolumeInput, VolumeSummary,
+    DomainInput, DraftInput, Position, RegistryCredentials, RegistrySignIn,
+    RemoveServiceDomainParams, RestartPolicy, ServiceDetail, ServiceInput, ServiceNodesInput,
+    ServiceProjectInput, ServiceSummary, Variables, VolumeDetail, VolumeInput, VolumeSummary,
 };
 pub use session::{FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User};
 pub use settings::{HubLocation, HubLocationRequest, Settings, UserSettingsRequest};
@@ -96,8 +97,8 @@ decls! {
     Tone,
     Created, NamedRef, StringMap,
     ClickHouseHealth, ClickHouseTable, Database, PostgresHealth, RetentionInput,
-    BuildLog, Deployment, DeploymentList, ListRecentDeploymentsParams, RecentDeployment,
-    RecentDeploymentList,
+    BuildLog, Deployment, DeploymentList, LatestDeployments, ListRecentDeploymentsParams,
+    RecentDeployment, RecentDeploymentList,
     QueryBucket, QueryError, QueryErrorCode, QueryHistogram, QueryLevel, QueryRequest, QueryResult,
     QuerySource, QueryStatus, QueryStream,
     GitHubApp, GitHubAppInput, GitHubBranchList, GitHubInstallation, GitHubInstallationList,
@@ -109,11 +110,13 @@ decls! {
     JumpKind, JumpParams, JumpResult, JumpResults,
     LogContainers, LogPlacement, LogSource, LogStream, LogView, PlacementLogView, TrafficView,
     GetMapParams, MapHub, MapPath, MapSite, WorldMap,
-    LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLinks, ProjectList, ServiceLink,
+    LastDeploy, Project, ProjectDetail, ProjectInput, ProjectLayoutInput, ProjectLinks,
+    ProjectList, ServiceLink, ServicePosition,
     BuildsRequest, EdgeRequest, HeaviestBy, HeavyContainer, LocationRequest, LogShipping,
     RegionInfo, RegionRequest, ServerDetail, ServerHeaviest, ServerHeaviestParams, ServerList,
     ServerSummary,
-    DomainInput, DraftInput, RegistryCredentials, RegistrySignIn, RestartPolicy, ServiceDetail,
+    DomainInput, DraftInput, Position, RegistryCredentials, RegistrySignIn, RestartPolicy,
+    ServiceDetail,
     ServiceInput, ServiceNodesInput, ServiceProjectInput, ServiceSummary, Variables,
     VolumeDetail, VolumeInput, VolumeSummary,
     FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User,

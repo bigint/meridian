@@ -55,3 +55,8 @@ export const useIdParam = (): string => {
   const { id = "" } = useParams({ strict: false });
   return id.toLowerCase();
 };
+
+// A project's Services tab, the canvas, which takes the rest of the window:
+// the project's tabs move into the top bar.
+export const isCanvasPath = (pathname: string): boolean =>
+  /^\/projects\/(?!new\/?$)[^/]+\/?$/i.test(pathname);

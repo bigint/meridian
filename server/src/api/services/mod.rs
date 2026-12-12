@@ -5,7 +5,7 @@ mod history;
 mod nodes;
 mod project;
 mod registry;
-mod service;
+pub(super) mod service;
 mod variables;
 pub(crate) mod volume;
 

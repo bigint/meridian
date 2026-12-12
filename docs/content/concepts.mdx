@@ -9,6 +9,8 @@ A **project** groups services that belong together, such as an API, its web app 
 
 A **service** is one thing that runs: a GitHub repo and branch that Meridian builds, or an image from a registry. Each service has its own settings, [variables](/docs/deploy/variables), [domains](/docs/deploy/domains) and, if it needs one, a [volume](/docs/deploy/volumes).
 
+A project's **Services** tab is a canvas: each service is a card, with arrows to the services it reaches by private name, its public domain above it and its volume below. Scroll or drag the empty canvas to move around, pinch or hold Ctrl and scroll to zoom, and drag a card to move it; Meridian keeps where you put it. **Tidy up** puts every card back where Meridian lays it out. Click a card to see its deployment, servers and staged changes beside the canvas. A service with [staged changes](#staged-changes-and-deployments) has a dashed card, and **Deploy** in the top bar deploys every one of them.
+
 A project's **Settings** tab renames it under **General**. Under **Danger zone**, **Delete project** stops its services and removes their containers, and deletes their deploy history, variables and volumes' data. You type the project's name to confirm. It can't be undone.
 
 ## Staged changes and deployments

@@ -21,6 +21,7 @@ import type {
   HistoryTop,
   HistoryTopParams,
   JumpResults,
+  LatestDeployments,
   ListRecentDeploymentsParams,
   LogContainers,
   LogView,
@@ -129,6 +130,11 @@ export const queries = {
     queryOptions({
       queryKey: ["projects", id, "links"],
       queryFn: () => get<ProjectLinks>(`/api/projects/${id}/links`)
+    }),
+  projectDeployments: (id: string) =>
+    queryOptions({
+      queryKey: ["projects", id, "deployments"],
+      queryFn: () => get<LatestDeployments>(`/api/projects/${id}/deployments`)
     }),
   service: (id: string) =>
     queryOptions({

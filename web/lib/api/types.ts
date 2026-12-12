@@ -328,6 +328,8 @@ export type JumpResults = { results: Array<JumpResult>, };
 
 export type LastDeploy = { id: string, service_name: string, status: DeploymentStatus, created_at: string, };
 
+export type LatestDeployments = { deployments: Array<Deployment>, };
+
 export type ListRecentDeploymentsParams = { 
 /**
  * Comma list of statuses
@@ -466,6 +468,8 @@ export type PlacementLogView = { stream: LogStream, grant: string, sources: Arra
  */
 targets: StringMap, placement: LogPlacement, };
 
+export type Position = { x: number, y: number, };
+
 export type PostgresHealth = { ready: boolean, version: string, bytes: number | null, };
 
 export type Project = { id: string, name: string, services_count: number, 
@@ -477,6 +481,8 @@ last_deploy?: LastDeploy, };
 export type ProjectDetail = { id: string, name: string, created_at: string, services: Array<ServiceSummary>, };
 
 export type ProjectInput = { name: string, };
+
+export type ProjectLayoutInput = { positions: Array<ServicePosition>, };
 
 export type ProjectLinks = { links: Array<ServiceLink>, };
 
@@ -761,6 +767,8 @@ export type ServiceNodesInput = {
  */
 node_ids: Array<string>, };
 
+export type ServicePosition = { service_id: string, x: number, y: number, };
+
 export type ServiceProjectInput = { 
 /**
  * The project to move it to.
@@ -825,7 +833,15 @@ domain: string | null,
 /**
  * Its volume, if it has one; with one it runs on one node.
  */
-volume: VolumeSummary | null, };
+volume: VolumeSummary | null, 
+/**
+ * Where its card sits on the project's canvas; null until someone moves it.
+ */
+position: Position | null, 
+/**
+ * Changes staged for its next deploy, as ServiceDetail counts them.
+ */
+staged: number, };
 
 export type ServiceVolume = { path: string, 
 /**

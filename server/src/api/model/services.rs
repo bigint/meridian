@@ -28,6 +28,17 @@ pub struct ServiceSummary {
     pub domain: Option<String>,
     /// Its volume, if it has one; with one it runs on one node.
     pub volume: Option<VolumeSummary>,
+    /// Where its card sits on the project's canvas; null until someone moves it.
+    pub position: Option<Position>,
+    /// Changes staged for its next deploy, as ServiceDetail counts them.
+    pub staged: usize,
+}
+
+/// A point on a project's canvas, in pixels.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
+pub struct Position {
+    pub x: i32,
+    pub y: i32,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

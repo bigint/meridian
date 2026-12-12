@@ -27,10 +27,7 @@ const looks: Record<NonNullable<Cloudflare["tone"]>, [Tone, IconName]> = {
 };
 
 export const CloudflareTab = () => {
-  useCrumbs([
-    { label: "Settings", href: "/settings" },
-    { label: "Cloudflare", href: "/settings/cloudflare" }
-  ]);
+  useCrumbs([{ label: "Settings", href: "/settings" }]);
   const read = useQuery(queries.cloudflare());
   const remove = useAction({
     run: deleteCloudflareToken,

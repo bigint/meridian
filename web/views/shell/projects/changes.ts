@@ -1,6 +1,12 @@
 import { field } from "@/lib/api/action";
-import { del, patch, post } from "@/lib/api/client";
-import type { Created, ProjectInput, ServiceInput } from "@/lib/api/types";
+import { del, patch, post, put } from "@/lib/api/client";
+import type {
+  Created,
+  ProjectInput,
+  ProjectLayoutInput,
+  ServiceInput,
+  ServicePosition
+} from "@/lib/api/types";
 
 export const createProject = (form: FormData) => {
   return post<Created>("/api/projects", {
@@ -16,6 +22,19 @@ export const renameProject = (id: string, form: FormData): Promise<void> => {
 
 export const deleteProject = (id: string): Promise<void> => {
   return del(`/api/projects/${id}`);
+};
+
+export const saveLayout = (
+  id: string,
+  positions: ServicePosition[]
+): Promise<void> => {
+  return put(`/api/projects/${id}/layout`, {
+    positions
+  } satisfies ProjectLayoutInput);
+};
+
+export const clearLayout = (id: string): Promise<void> => {
+  return del(`/api/projects/${id}/layout`);
 };
 
 const inputOf = (form: FormData): ServiceInput => {

@@ -6,10 +6,7 @@ import { queries } from "@/lib/api/queries";
 import { GeneralCard } from "../forms";
 
 export const HubView = () => {
-  useCrumbs([
-    { label: "Settings", href: "/settings" },
-    { label: "Location", href: "/settings/hub" }
-  ]);
+  useCrumbs([{ label: "Settings", href: "/settings" }]);
   const settings = useQuery(queries.settings());
   return (
     <SettingsTab title="Location">

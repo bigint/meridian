@@ -39,12 +39,12 @@ export const XLabels = ({ xs }: { xs: readonly string[] }) => (
   </div>
 );
 
-type Row = {
+interface Row {
   key: string;
   label: string;
   tone: ChartTone;
   value: string;
-};
+}
 
 export const ChartLegend = ({ rows }: { rows: readonly Row[] }) =>
   rows.length > 0 && (

@@ -12,11 +12,11 @@ import { groupByPlace, type Place, troubled } from "./where";
 
 type Cell = BoardCell;
 
-export type ServiceRow = {
+export interface ServiceRow {
   service: ServiceSummary;
   latest: Deployment | undefined;
   cells: Cell[];
-};
+}
 
 // Past this many regions a card shows the first few and counts the rest.
 const SHOWN_REGIONS = 4;
@@ -24,13 +24,13 @@ const SHOWN_REGIONS = 4;
 const MAX_LAYERS = 2;
 const LAYER = 8;
 
-type Region = {
+interface Region {
   place: Place;
   ids: string[];
   trouble: number;
   // On a deploy's way out: whether every server here runs its version.
   done: boolean | null;
-};
+}
 
 // The version a deployment's image carries, as servers report it.
 const tagOf = (image: string): string => {
@@ -142,7 +142,10 @@ const VOLUME_H = 44;
 const VOLUME_GAP = 16;
 const VOLUME_ROOM = VOLUME_GAP + VOLUME_H;
 
-type Box = { x: number; y: number };
+interface Box {
+  x: number;
+  y: number;
+}
 
 const layout = (rows: ServiceRow[], links: ServiceLink[]) => {
   const ids = rows.map((r) => r.service.id);

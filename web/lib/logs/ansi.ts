@@ -1,6 +1,9 @@
 // Container text only ever reaches the page as text, never as markup.
 
-export type Segment = { text: string; classes: readonly string[] };
+export interface Segment {
+  text: string;
+  classes: readonly string[];
+}
 
 // Control characters, other than tab and newline, are cut from whatever is drawn.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
@@ -13,13 +16,13 @@ export const PLAIN: readonly string[] = Object.freeze([]);
 const ESCAPE =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: matching escape sequences is the point
   /\x1b(?:\[([0-?]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_]|[\s\S]?)/g;
-type Style = {
+interface Style {
   color: number | null;
   bold: boolean;
   dim: boolean;
   italic: boolean;
   underline: boolean;
-};
+}
 
 const RESET: Readonly<Style> = Object.freeze({
   color: null,

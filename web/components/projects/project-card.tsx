@@ -9,12 +9,12 @@ import { shortId } from "@/lib/uuid";
 import { type ServiceSummary, serviceLook } from "./data";
 import { HealthBadge, Tile } from "./parts";
 
-export type ProjectRow = {
+export interface ProjectRow {
   project: Project;
   services: ServiceSummary[] | undefined;
   health: Look;
   newest: LastDeploy | undefined;
-};
+}
 
 const lastDeploy = (d: LastDeploy | undefined) => {
   if (!d) return undefined;

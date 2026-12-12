@@ -9,7 +9,7 @@ import type { Filter as DeploymentFilter } from "@/views/shell/services/id/deplo
 export type Theme = "light" | "dark" | null;
 
 // Choices kept in this browser, so they stay picked across visits.
-type Prefs = {
+interface Prefs {
   theme: Theme;
   chartRange: Range;
   explorerRange: Exclude<RangeKey, "custom">;
@@ -20,7 +20,7 @@ type Prefs = {
   deploymentFilter: DeploymentFilter;
   metricsSplit: boolean;
   sidebarCollapsed: boolean;
-};
+}
 
 type Store = Prefs & {
   setPref: <K extends keyof Prefs>(key: K, value: Prefs[K]) => void;

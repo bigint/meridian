@@ -5,7 +5,9 @@ import {
 } from "@tanstack/react-router";
 import { useMemo } from "react";
 
-type Move = { scroll?: boolean };
+interface Move {
+  scroll?: boolean;
+}
 
 export const useRouter = () => {
   const router = useTanStackRouter();

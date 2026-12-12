@@ -18,11 +18,11 @@ import { agentsLook, type WorldMap } from "./world";
 const north = (v: number) => `${Math.abs(v).toFixed(2)} ${v < 0 ? "S" : "N"}`;
 const east = (v: number) => `${Math.abs(v).toFixed(2)} ${v < 0 ? "W" : "E"}`;
 
-type Figures = {
+interface Figures {
   requests: number | null;
   p95: number | null;
   cpu: number | null;
-};
+}
 
 // The last 5 minutes at the hour range's 30 s step.
 const WINDOW = 10;

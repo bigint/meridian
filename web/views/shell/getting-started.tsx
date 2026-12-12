@@ -4,12 +4,12 @@ import { Section, SectionHeader, SectionTitle } from "@/components/page";
 import type { GettingStarted as Started } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 
-type Step = {
+interface Step {
   title: string;
   detail: string;
   href: string;
   done: boolean | undefined;
-};
+}
 
 export const gettingStartedSteps = ({
   github,

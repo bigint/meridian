@@ -12,19 +12,19 @@ import {
 } from "./format";
 import { percent } from "./vars";
 
-export type ChartSeries = {
+export interface ChartSeries {
   key: string;
   label: string;
   // Times in Unix seconds.
   points: readonly HistoryPoint[];
   tone?: ChartTone;
-};
+}
 
-export type ChartDeploy = {
+export interface ChartDeploy {
   // Unix seconds.
   at: number;
   label: string;
-};
+}
 
 export type ChartKind = "area" | "line" | "bars";
 
@@ -32,7 +32,7 @@ export const W = 600; // viewBox width
 export const NO_DEPLOYS: readonly ChartDeploy[] = [];
 const MAX_SLOTS = 400;
 
-type Drawn = {
+interface Drawn {
   key: string;
   label: string;
   tone: ChartTone;
@@ -40,9 +40,13 @@ type Drawn = {
   line: string;
   area: string;
   bars: string;
-};
+}
 
-export type Mark = { label: string; t: number; at: number };
+export interface Mark {
+  label: string;
+  t: number;
+  at: number;
+}
 
 const f1 = (n: number) => n.toFixed(1);
 
@@ -94,7 +98,7 @@ const peakOf = (kind: ChartKind, read: Map<number, number | null>[]) => {
   return peak;
 };
 
-type Scale = {
+interface Scale {
   kind: ChartKind;
   H: number;
   slot: number;
@@ -102,7 +106,7 @@ type Scale = {
   below: Map<number, number>;
   x: (t: number) => number;
   y: (v: number) => number;
-};
+}
 
 const barsPath = (values: Map<number, number | null>, sc: Scale) => {
   const { slot, below, x, y } = sc;

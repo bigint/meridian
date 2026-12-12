@@ -11,14 +11,14 @@ import { type HistoryMode, PAGE, useStoredTail } from "./use-stored-tail";
 
 type LogView = Pick<Log, "stream" | "grant" | "sources">;
 
-type Counts = {
+interface Counts {
   shown: number;
   total: number;
-};
+}
 
 const SPAN = 30 * 86_400; // the server shortens it to what it keeps
 
-type Props = {
+interface Props {
   view: LogView;
   // Names the app containers a proxy's request lines point at.
   targets?: Record<string, string>;
@@ -28,7 +28,7 @@ type Props = {
   explorer?: string;
   chart?: React.ReactNode;
   foot: (counts: Counts, mode: HistoryMode) => React.ReactNode;
-};
+}
 
 export const LogStream = (props: Props) => {
   // A different stream or grant starts over.

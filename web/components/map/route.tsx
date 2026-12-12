@@ -21,14 +21,14 @@ const project = (lat: number, lng: number) => ({
 const MIN_SPAN = 140;
 const MARGIN = 40;
 
-type Stop = {
+interface Stop {
   kind: "cloudflare" | "node";
   name: string;
   detail: string;
   country: string;
   lat: number | null;
   lng: number | null;
-};
+}
 
 // As the proxy writes it: `<region>.<server>`, or the server alone with no region.
 const hopOf = (server: ServerSummary): string => {

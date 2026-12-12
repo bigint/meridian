@@ -1,12 +1,12 @@
 import { drawDiagram } from "./diagram";
 
-type Node = {
+interface Node {
   type: string;
   lang?: string | null;
   value?: string;
   children?: Node[];
   [key: string]: unknown;
-};
+}
 
 // Turns each ```mermaid block into <Mermaid svg="…" />, drawn here, so a
 // page's code holds the SVG and not the renderer.

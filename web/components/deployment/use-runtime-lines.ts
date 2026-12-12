@@ -12,13 +12,13 @@ import { lineIdentity, stamp } from "@/lib/logs/time";
 
 const PAGE = 100;
 
-export type Line = {
+export interface Line {
   id: string;
   ts: string;
   ms: number;
   level: Level;
   message: string;
-};
+}
 
 // Still running or on its way: its life runs up to now.
 const ongoing = (d: Deployment): boolean =>

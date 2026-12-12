@@ -18,12 +18,12 @@ const spanWords = (ms: number): string => {
   return `last ${Math.round(hours / 24)} days`;
 };
 
-export type Window = {
+export interface Window {
   label: string;
   shortened: boolean;
   ms: number;
   notes: string[];
-};
+}
 
 // A table keeping less than the range says so in its warnings and moves `from`.
 export const windowOf = (

@@ -2,10 +2,10 @@ import type { Segment } from "./ansi";
 
 type Range = [number, number];
 
-type MarkedRun = {
+interface MarkedRun {
   classes: readonly string[];
   parts: { text: string; mark: boolean }[];
-};
+}
 
 const MAX_MARKS = 200;
 

@@ -3,12 +3,12 @@ const RENEW_EVERY = 10_000;
 const RETRY_FIRST = 1_000;
 const RETRY_MAX = 30_000;
 
-type LiveHandlers = {
+interface LiveHandlers {
   received: (data: unknown, type: string) => void;
   connected?: () => void;
   disconnected?: () => void;
   rejected?: () => void;
-};
+}
 
 export const openLive = (
   params: Record<string, string>,

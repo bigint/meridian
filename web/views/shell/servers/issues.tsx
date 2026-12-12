@@ -6,14 +6,14 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import type { ServerSummary } from "@/lib/api/types";
 
-type Issue = {
+interface Issue {
   key: string;
   badge: string;
   tone: "warn" | "info";
   title: React.ReactNode;
   meta: React.ReactNode;
   command?: { code: string; label: string };
-};
+}
 
 const upgradeOf = (release: string): Pick<Issue, "meta" | "command"> => ({
   meta: "Servers don't update themselves. Run this on the server as root to move it to Meridian's release.",

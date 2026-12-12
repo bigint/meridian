@@ -3,7 +3,11 @@ import { ShellNotFound } from "@/components/route-states";
 import { Button } from "@/components/ui/button";
 import { isStatus } from "@/lib/api/client";
 
-type Read = { data: unknown; error: unknown; refetch: () => unknown };
+interface Read {
+  data: unknown;
+  error: unknown;
+  refetch: () => unknown;
+}
 
 // A 401 keeps the spinner: the query client is already going to sign-in.
 export const Pending = ({ queries }: { queries: Read[] }) => {
@@ -38,12 +42,12 @@ export const Pending = ({ queries }: { queries: Read[] }) => {
   return <Spinner />;
 };
 
-type Settling = {
+interface Settling {
   data: unknown;
   error: unknown;
   isPending: boolean;
   fetchStatus: string;
-};
+}
 
 // Wait for every read so the page appears whole, not growing as each answers.
 export const settled = (reads: Settling[]): boolean => {

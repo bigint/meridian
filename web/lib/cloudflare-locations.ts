@@ -1,11 +1,11 @@
 // From https://speed.cloudflare.com/locations, keyed by the IATA code that ends a CF-Ray.
 
-export type CloudflareLocation = {
+export interface CloudflareLocation {
   city: string;
   country: string;
   lat: number;
   lng: number;
-};
+}
 
 const RAW: Record<string, [string, string, number, number]> = {
   AAE: ["Annabah", "DZ", 36.822, 7.809],

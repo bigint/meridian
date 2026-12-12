@@ -15,10 +15,10 @@ import {
 const toggle = <T,>(list: readonly T[] | undefined, v: T): T[] =>
   list?.includes(v) ? list.filter((x) => x !== v) : [...(list ?? []), v];
 
-type Props = {
+interface Props {
   filters: Filters;
   set: (patch: Partial<Filters>) => void;
-};
+}
 
 export const TermFilters = ({ filters, set }: Props) => {
   const { source } = filters;

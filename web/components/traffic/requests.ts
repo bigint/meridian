@@ -4,7 +4,7 @@ import { stamp } from "@/lib/logs/time";
 import { asId, UUID_SOURCE } from "@/lib/uuid";
 
 // A forwarding node also logs it ("remote"); like ClickHouse, that line is left out.
-export type Request = {
+export interface Request {
   key: string;
   at: number;
   server: string;
@@ -16,7 +16,7 @@ export type Request = {
   service: string;
   serviceId: string | null;
   ray: string;
-};
+}
 
 export type Class = "all" | "2xx" | "3xx" | "4xx" | "5xx";
 export const CLASSES: Class[] = ["all", "2xx", "3xx", "4xx", "5xx"];

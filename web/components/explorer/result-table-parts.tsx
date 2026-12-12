@@ -4,11 +4,11 @@ import { Button } from "@/components/ui/button";
 import type { OlderState } from "@/lib/logs/tail";
 import type { Source } from "./filters";
 
-type Older = {
+interface Older {
   more: boolean;
   state: OlderState;
   load: () => void;
-};
+}
 
 export const useOlderOnView = (
   scroller: React.RefObject<HTMLElement | null>,

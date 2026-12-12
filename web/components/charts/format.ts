@@ -269,7 +269,10 @@ export const readoutTime = (t: number, range: Range): string => {
 
 export type Better = "up" | "down" | "none";
 export type DeltaTone = "good" | "bad" | "flat";
-export type Delta = { text: string; tone: DeltaTone };
+export interface Delta {
+  text: string;
+  tone: DeltaTone;
+}
 
 export const deltaOf = (
   value: number | null | undefined,

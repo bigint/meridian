@@ -8,7 +8,10 @@ import { pluralize } from "@/lib/text";
 
 export type { WorldMap };
 
-type GeoPoint = { lat: number; lng: number };
+interface GeoPoint {
+  lat: number;
+  lng: number;
+}
 
 // Same crop as /world.svg's land.
 const W = 1000;
@@ -16,7 +19,10 @@ const NORTH = 84;
 const SOUTH = -58;
 const H = 394.4;
 
-type Point = { x: number; y: number };
+interface Point {
+  x: number;
+  y: number;
+}
 
 const project = (p: GeoPoint): Point => ({
   x: ((p.lng + 180) / 360) * W,

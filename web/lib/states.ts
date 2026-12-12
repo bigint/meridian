@@ -3,7 +3,11 @@ import { stateTone, type Tone } from "@/components/ui/tone";
 import type { DeploymentStatus, DriftState } from "@/lib/api/types";
 import { LABELS } from "@/lib/drift";
 
-export type Look = { tone: Tone; icon: IconName; label: string };
+export interface Look {
+  tone: Tone;
+  icon: IconName;
+  label: string;
+}
 
 export type DeploymentState = DeploymentStatus | "superseded";
 

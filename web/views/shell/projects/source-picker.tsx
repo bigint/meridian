@@ -7,12 +7,12 @@ import type { Tone } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 
-type SourceChoice = {
+interface SourceChoice {
   value: "repo" | "image" | "empty";
   icon: IconName;
   title: string;
   description: string;
-};
+}
 
 export const repoChoice: SourceChoice = {
   value: "repo",

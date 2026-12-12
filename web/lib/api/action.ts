@@ -10,10 +10,10 @@ import { ApiError } from "./client";
 
 const tryAgain = "Something went wrong. Try again.";
 
-export type Problems = {
+export interface Problems {
   error?: string;
   errors?: Record<string, string[]>;
-};
+}
 
 export const problemsOf = (error: unknown): Problems => {
   if (!error) return {};

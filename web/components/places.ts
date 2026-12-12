@@ -1,10 +1,10 @@
 import type { IconName } from "./icon";
 
-export type Place = {
+export interface Place {
   label: string;
   href: string;
   icon: IconName;
-};
+}
 
 export type Count = "projects" | "deployments" | "servers";
 

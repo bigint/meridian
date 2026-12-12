@@ -169,19 +169,14 @@ export const MapView = () => {
         <div className="border-t border-line px-4 py-2.5">
           <MapLegend hub={Boolean(map.hub)} />
         </div>
-        <CardFooter>
-          Positions come from each server&apos;s location.{" "}
-          {map.unlocated.length > 0 ? (
-            <>
-              {pluralize(map.unlocated.length, "server")} without a location (
-              {map.unlocated.slice(0, 5).join(", ")}
-              {map.unlocated.length > 5 && "…"}). Run their install line again
-              with <code>--labels lat=…,lng=…</code>.
-            </>
-          ) : (
-            "Every server has one."
-          )}
-        </CardFooter>
+        {map.unlocated.length > 0 && (
+          <CardFooter>
+            {pluralize(map.unlocated.length, "server")} without a location (
+            {map.unlocated.slice(0, 5).join(", ")}
+            {map.unlocated.length > 5 && "…"}). Run their install line again
+            with <code>--labels lat=…,lng=…</code>.
+          </CardFooter>
+        )}
       </Card>
 
       <Places map={map} />

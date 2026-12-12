@@ -113,6 +113,7 @@ impl<'a> Target<'a> {
                 RestartPolicy::OnFailure => Restart::OnFailure(unit.restart.max_retries),
             },
             cap_drop: CAP_DROP.map(str::to_owned).to_vec(),
+            sysctls: HashMap::new(),
             stop_timeout: None,
             limits: self.limits(host_cpus),
             healthcheck: true,

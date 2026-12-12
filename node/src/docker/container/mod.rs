@@ -162,6 +162,8 @@ pub struct Spec {
     pub dns: Vec<IpAddr>,
     pub restart: Restart,
     pub cap_drop: Vec<String>,
+    /// Kernel settings of its own network namespace.
+    pub sysctls: HashMap<String, String>,
     pub stop_timeout: Option<Duration>,
     pub limits: Limits,
     pub healthcheck: bool,

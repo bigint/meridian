@@ -25,6 +25,7 @@ impl Proxy<'_> {
             dns: Vec::new(),
             restart: Restart::UnlessStopped,
             cap_drop: Vec::new(),
+            sysctls: HashMap::new(),
             stop_timeout: Some(PROXY_STOP_TIMEOUT),
             limits: Limits::default(),
             healthcheck: true,
@@ -46,6 +47,9 @@ impl Proxy<'_> {
             dns: Vec::new(),
             restart: Restart::UnlessStopped,
             cap_drop: Vec::new(),
+            sysctls: SYSCTLS
+                .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                .into(),
             stop_timeout: Some(HOLDER_STOP_TIMEOUT),
             limits: Limits::default(),
             // The image's health check is the proxy's, which the holder doesn't run.
@@ -58,7 +62,8 @@ impl Proxy<'_> {
                 &spec.network,
                 spec.address,
                 &spec.aliases,
-                spec.restart
+                spec.restart,
+                SYSCTLS
             )
         );
         let mut hash = sha256_hex(made.as_bytes());
@@ -69,6 +74,11 @@ impl Proxy<'_> {
         }
     }
 }
+
+/// The proxy's network, which it shares. Under load a pooled connection to a backend or another
+/// node's proxy can idle out while new ones open, and each close holds its port in TIME_WAIT
+/// for 60 s: without reuse the ports run out and every request to that backend fails.
+const SYSCTLS: [(&str, &str); 1] = [("net.ipv4.tcp_tw_reuse", "1")];
 
 const PROXY_BINDS: [&str; 2] = [
     "meridian_proxy_state:/var/lib/meridian-proxy",

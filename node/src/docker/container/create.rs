@@ -41,6 +41,7 @@ impl Engine {
             host_config: Some(HostConfig {
                 binds: Some(spec.binds),
                 cap_drop: (!spec.cap_drop.is_empty()).then_some(spec.cap_drop),
+                sysctls: (!spec.sysctls.is_empty()).then_some(spec.sysctls),
                 restart_policy: Some(spec.restart.policy()),
                 log_config: Some(HostConfigLogConfig {
                     typ: Some("json-file".to_owned()),

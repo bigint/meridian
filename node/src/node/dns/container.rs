@@ -111,6 +111,7 @@ fn spec(image: &str, instance: &str) -> Spec {
         dns: Vec::new(),
         restart: Restart::UnlessStopped,
         cap_drop: Vec::new(),
+        sysctls: HashMap::new(),
         stop_timeout: Some(STOP_TIMEOUT),
         limits: Limits::default(),
         healthcheck: true,

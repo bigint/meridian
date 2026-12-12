@@ -11,13 +11,11 @@ pub struct Deployment {
     pub id: Uuid,
     pub service_id: Uuid,
     pub kind: Kind,
-    /// Null for an image deployment.
     pub commit_sha: Option<String>,
     /// That commit's message's first line.
     pub commit_message: Option<String>,
     /// `owner/name`; null for an image deployment.
     pub repo: Option<String>,
-    /// Null for an image deployment.
     pub branch: Option<String>,
     /// Null until a build pushes one.
     pub image: Option<String>,
@@ -60,7 +58,6 @@ pub struct BuildLog {
 pub struct RecentDeployment {
     pub id: Uuid,
     pub kind: Kind,
-    /// Null for an image deployment.
     pub commit_sha: Option<String>,
     /// That commit's message's first line.
     pub commit_message: Option<String>,

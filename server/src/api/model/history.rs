@@ -30,7 +30,6 @@ pub struct HistoryLine {
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct DeployMarker {
-    /// Unix seconds
     pub at: i64,
     pub deployment_id: Uuid,
 }
@@ -79,9 +78,7 @@ impl HistoryWarning {
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct HistorySeries {
-    /// Unix seconds
     pub from: i64,
-    /// Unix seconds
     pub to: i64,
     /// Seconds
     pub step: i64,

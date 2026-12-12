@@ -39,7 +39,6 @@ pub struct QueryRequest {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub search: String,
-    /// Unix seconds
     pub from: i64,
     /// Unix seconds; rows before it
     pub to: i64,
@@ -106,7 +105,6 @@ pub struct QueryResult {
     pub oldest: Option<i64>,
     /// Unix seconds; later than asked when the range was shortened
     pub from: i64,
-    /// Unix seconds
     pub to: i64,
     pub histogram: QueryHistogram,
     pub warnings: Vec<HistoryWarning>,

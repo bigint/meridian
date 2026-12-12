@@ -77,7 +77,6 @@ pub struct Settings {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(rename = "ServiceVolume")]
 pub struct Volume {
-    /// Absolute mount path.
     pub path: String,
     /// New on every attach; the Docker volume is named after it.
     pub id: Uuid,

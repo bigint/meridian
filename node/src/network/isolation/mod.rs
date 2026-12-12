@@ -16,11 +16,9 @@ pub(super) use self::rules::{FORWARD, KEEP, SERVERS};
 pub struct Isolation {
     /// This server's containers' subnet.
     pub subnet: Option<String>,
-    /// Every other node's containers' subnet.
     pub others: BTreeSet<String>,
     /// The private network's interface; none for a server alone.
     pub interface: Option<String>,
-    /// Every server's private address.
     pub servers: BTreeSet<Ipv4Addr>,
     /// This server's proxy.
     pub proxies: BTreeSet<Ipv4Addr>,

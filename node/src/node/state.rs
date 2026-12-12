@@ -63,9 +63,7 @@ pub struct Offline {
     pub name: String,
     pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
     pub private: BTreeMap<Uuid, Private>,
-    /// Every server's private address.
     pub servers: Vec<IpAddr>,
-    /// Every other node's containers' subnet.
     pub subnets: Vec<String>,
 }
 

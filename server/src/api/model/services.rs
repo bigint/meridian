@@ -32,7 +32,6 @@ pub struct ServiceSummary {
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct VolumeSummary {
-    /// Absolute mount path.
     pub path: String,
     /// What it holds, as last measured; null before the first measurement.
     pub used_bytes: Option<i64>,
@@ -40,7 +39,6 @@ pub struct VolumeSummary {
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct VolumeDetail {
-    /// Absolute mount path.
     pub path: String,
     /// The node that holds its data; null before the first deploy.
     pub node: Option<NamedRef>,
@@ -119,7 +117,6 @@ pub struct ServiceNodesInput {
 
 #[derive(Debug, Clone, Deserialize, TS)]
 pub struct VolumeInput {
-    /// Absolute mount path.
     pub path: String,
     /// The node that keeps it, for a service that runs on more than one.
     #[serde(default)]

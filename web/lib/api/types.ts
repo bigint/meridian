@@ -90,17 +90,9 @@ export type Created = { id: string, };
 
 export type Database = { postgres: PostgresHealth, clickhouse: ClickHouseHealth, };
 
-export type DeployMarker = { 
-/**
- * Unix seconds
- */
-at: number, deployment_id: string, };
+export type DeployMarker = { at: number, deployment_id: string, };
 
-export type Deployment = { id: string, service_id: string, kind: DeploymentKind, 
-/**
- * Null for an image deployment.
- */
-commit_sha: string | null, 
+export type Deployment = { id: string, service_id: string, kind: DeploymentKind, commit_sha: string | null, 
 /**
  * That commit's message's first line.
  */
@@ -108,11 +100,7 @@ commit_message: string | null,
 /**
  * `owner/name`; null for an image deployment.
  */
-repo: string | null, 
-/**
- * Null for an image deployment.
- */
-branch: string | null, 
+repo: string | null, branch: string | null, 
 /**
  * Null until a build pushes one.
  */
@@ -264,15 +252,7 @@ export type HistoryRange = "1h" | "6h" | "24h" | "7d" | "30d";
 
 export type HistoryScope = "fleet" | "server" | "project" | "service";
 
-export type HistorySeries = { 
-/**
- * Unix seconds
- */
-from: number, 
-/**
- * Unix seconds
- */
-to: number, 
+export type HistorySeries = { from: number, to: number, 
 /**
  * Seconds
  */
@@ -544,11 +524,7 @@ status?: Array<QueryStatus>,
 /**
  * Text the message (logs) or path (http) holds, any case
  */
-search?: string, 
-/**
- * Unix seconds
- */
-from: number, 
+search?: string, from: number, 
 /**
  * Unix seconds; rows before it
  */
@@ -582,11 +558,7 @@ oldest?: number,
 /**
  * Unix seconds; later than asked when the range was shortened
  */
-from: number, 
-/**
- * Unix seconds
- */
-to: number, histogram: QueryHistogram, warnings: Array<HistoryWarning>, };
+from: number, to: number, histogram: QueryHistogram, warnings: Array<HistoryWarning>, };
 
 export type QuerySource = "logs" | "http";
 
@@ -594,11 +566,7 @@ export type QueryStatus = "2xx" | "3xx" | "4xx" | "5xx";
 
 export type QueryStream = "stdout" | "stderr";
 
-export type RecentDeployment = { id: string, kind: DeploymentKind, 
-/**
- * Null for an image deployment.
- */
-commit_sha: string | null, 
+export type RecentDeployment = { id: string, kind: DeploymentKind, commit_sha: string | null, 
 /**
  * That commit's message's first line.
  */
@@ -848,11 +816,7 @@ domain: string | null,
  */
 volume: VolumeSummary | null, };
 
-export type ServiceVolume = { 
-/**
- * Absolute mount path.
- */
-path: string, 
+export type ServiceVolume = { path: string, 
 /**
  * New on every attach; the Docker volume is named after it.
  */
@@ -886,11 +850,7 @@ current_password?: string, };
 
 export type Variables = { vars: StringMap, };
 
-export type VolumeDetail = { 
-/**
- * Absolute mount path.
- */
-path: string, 
+export type VolumeDetail = { path: string, 
 /**
  * The node that holds its data; null before the first deploy.
  */
@@ -900,21 +860,13 @@ node: NamedRef | null,
  */
 used_bytes: number | null, measured_at: string | null, };
 
-export type VolumeInput = { 
-/**
- * Absolute mount path.
- */
-path: string, 
+export type VolumeInput = { path: string, 
 /**
  * The node that keeps it, for a service that runs on more than one.
  */
 node_id?: string, };
 
-export type VolumeSummary = { 
-/**
- * Absolute mount path.
- */
-path: string, 
+export type VolumeSummary = { path: string, 
 /**
  * What it holds, as last measured; null before the first measurement.
  */

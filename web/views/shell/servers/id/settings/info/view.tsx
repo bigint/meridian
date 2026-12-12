@@ -31,9 +31,16 @@ export const ServerInfoView = () => {
               <code>{server.hostname}</code>
             </dd>
             <dt>Private address</dt>
-            <dd>
+            <dd className="flex flex-wrap items-center gap-1.5">
               {server.private_address ? (
-                <code>{server.private_address}</code>
+                <>
+                  <code>{server.private_name ?? server.private_address}</code>
+                  {server.private_name && (
+                    <span className="text-xs text-ink-muted">
+                      {server.private_address}
+                    </span>
+                  )}
+                </>
               ) : (
                 "None: it runs alone"
               )}

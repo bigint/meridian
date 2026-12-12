@@ -118,6 +118,7 @@ pub async fn delete(
 ) -> Result<Vec<Uuid>, JoinError> {
     let removed = sqlx::query(
         "UPDATE servers SET deleted_at = $1, node_index = NULL, private_address = NULL,
+           private_name = NULL,
            former_node_index = node_index, updated_at = $1
          WHERE id = $2 AND deleted_at IS NULL",
     )

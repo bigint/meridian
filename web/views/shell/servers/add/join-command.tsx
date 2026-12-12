@@ -17,8 +17,9 @@ export const JoinCommand = ({
       <p className="text-xs text-ink-muted">
         Servers reach one another over your Tailscale or NetBird network. Put
         the server on it and add <code>--private-address IP</code>, its address
-        there; the installer prints the subnet to route to it. A second server
-        joins only once every server has one, the first included.
+        there, or its name there, such as a MagicDNS name; the installer prints
+        the subnet to route to it. A second server joins only once every server
+        has one, the first included.
       </p>
       <Alert
         tone="warn"

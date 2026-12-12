@@ -31,7 +31,9 @@ Install Tailscale or NetBird on each server and join it to your network.
 
 ### Give each server its address
 
-Install each server with `--private-address` and its address on the network, such as `--private-address 100.64.0.2`. The installer remembers it.
+Install each server with `--private-address` and its address on the network, such as `--private-address 100.64.0.2`, or its name there, such as `--private-address node-2.example.ts.net`. The installer remembers it.
+
+A name is looked up on the server on every install, so the server must resolve it: on Tailscale, keep MagicDNS on there (`tailscale up --accept-dns`). Meridian keeps the name to show in the server's **Settings → Info**, and still reaches the server at its address.
 
 The first server needs one too. Run its installer again with `--private-address` before you add a second:
 
@@ -60,7 +62,7 @@ Meridian lets traffic between containers on different nodes through by the sendi
 
 ## Which addresses work
 
-A private address is an IPv4 address that an interface on the server holds: the installer stops if none does. Meridian refuses:
+A private address is an IPv4 address that an interface on the server holds: the installer stops if none does. Given a name, the installer stops if it doesn't resolve on the server or resolves to more than one IPv4 address. Meridian refuses:
 
 - Addresses in `10.0.0.0/8`: containers use that range.
 - Loopback, link-local, multicast, broadcast and documentation addresses, and `0.0.0.0/8`.

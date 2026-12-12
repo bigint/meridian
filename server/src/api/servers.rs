@@ -104,6 +104,7 @@ async fn get_server(
 
     let stray = board.stray_counts().get(&id).copied().unwrap_or_default();
     let private_address = server.private_address.clone();
+    let private_name = server.private_name.clone();
     let subnet = server.node_index.map(join::subnet);
     let log_shipping = log_shipping(&server);
     Ok(Json(ServerDetail {
@@ -114,6 +115,7 @@ async fn get_server(
         ),
         board: server_board_json(&board),
         private_address,
+        private_name,
         subnet,
         log_shipping,
     }))

@@ -5,7 +5,7 @@
 #   install.sh join URL      another server, with MERIDIAN_JOIN_TOKEN
 #   install.sh               again, as installed: to upgrade
 #
-# Each also takes --private-address IP, --labels K=V,… and --version V, and
+# Each also takes --private-address IP|NAME, --labels K=V,… and --version V, and
 # remembers them. The source is install/*.sh; bin/installer joins it.
 set -eu
 umask 077
@@ -25,7 +25,7 @@ BUILDER_DIGEST=
 # distroless's nonroot user, which meridian-proxy and meridian-builder run as.
 UNPRIVILEGED=65532
 
-command="" roles="" join_url="" url="" version="" private_address="" interface="" server_key=""
+command="" roles="" join_url="" url="" version="" private_address="" private_name="" interface="" server_key=""
 labels="" labels_given=no want_builder=yes want_node=yes role_flags=no
 in_lxc=no backup="" rejoin=no
 token="${MERIDIAN_JOIN_TOKEN:-}"
@@ -145,16 +145,30 @@ password() {
   setting "$1" "${2:-}"
 }
 
-# private_network: sets private_address and interface, the one that holds it.
+# private_network: sets private_address, private_name when it was given as a
+# name, and interface, the one that holds the address. A name is looked up on
+# every run and saved as given.
 private_network() {
   [ -n "$private_address" ] || private_address="$(setting MERIDIAN_PRIVATE_ADDRESS)"
   [ -n "$private_address" ] || return 0
+  given="$private_address"
+  case "$given" in
+    *[!0-9.]*)
+      case "$given" in
+        *[!A-Za-z0-9.-]*) die "--private-address takes an IPv4 address or a host name, not $given" ;;
+      esac
+      private_name="$given"
+      private_address="$(getent ahostsv4 "$given" | awk '{ print $1 }' | sort -u)"
+      [ -n "$private_address" ] || die "$given doesn't resolve on this server: turn on your private network's DNS here, such as MagicDNS, or give the IP"
+      [ "$(printf '%s\n' "$private_address" | wc -l)" -eq 1 ] || die "$given resolves to more than one IPv4 address: give the IP"
+      ;;
+  esac
   interface="$(ip -o -4 address show | awk -v a="$private_address" '{ split($4, p, "/") } p[1] == a { n = $2; sub(/@.*/, "", n); print n; exit }')"
-  [ -n "$interface" ] || die "no interface on this server holds $private_address: put it on your private network first"
+  [ -n "$interface" ] || die "no interface on this server holds $private_address${private_name:+, which $private_name resolves to}: put it on your private network first"
   case "$interface" in
     *[!A-Za-z0-9._-]*) die "$interface, which holds $private_address, isn't a name Meridian takes" ;;
   esac
-  save MERIDIAN_PRIVATE_ADDRESS "$private_address"
+  save MERIDIAN_PRIVATE_ADDRESS "$given"
 }
 
 # server_labels: saves --labels ('' forgets them), or reads the saved ones.

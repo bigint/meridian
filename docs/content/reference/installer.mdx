@@ -40,7 +40,7 @@ A server that runs Meridian itself can't join another. A server that has joined 
 | `--url URL` | `control` | The saved URL. Required the first time. | The address people, other servers and GitHub reach Meridian at: the HTTPS proxy or Cloudflare Tunnel in front of `127.0.0.1:80` on this server. Must start with `http://` or `https://`. A trailing `/` is dropped. With `http://`, the installer reminds you to put HTTPS in front and run it again. |
 | `--no-builder` | `control`, first install | Builder on | The control server runs no builder. |
 | `--no-node` | `control`, first install | Node on | The control server runs no services. |
-| `--private-address IP` | All | The saved address, or none | This server's IPv4 address on your private network. An interface on the server must already hold it. Meridian refuses addresses in `10.0.0.0/8`, which containers use, and loopback, link-local, multicast, broadcast and documentation addresses. A builder also serves its registry on this address. Without it, the server runs alone. |
+| `--private-address IP\|NAME` | All | The saved address, or none | This server's IPv4 address on your private network, or a name that resolves to it on this server, such as a MagicDNS name. A name must resolve to one IPv4 address, is looked up again on every run, and is shown in the server's **Settings → Info**. An interface on the server must already hold the address. Meridian refuses addresses in `10.0.0.0/8`, which containers use, and loopback, link-local, multicast, broadcast and documentation addresses. A builder also serves its registry on this address. Without it, the server runs alone. |
 | `--labels K=V,…` | All | The saved labels, or none | Labels for the server, comma-separated `key=value` pairs. `--labels ''` removes them. |
 | `--version V` | All | The saved release, or the release this copy of `install.sh` came from | The release tag to install, such as `v1.2.3`. Once given, it is saved and used by every later run until you give another. |
 
@@ -72,11 +72,11 @@ Each run does these steps in order. A step whose result is already in place does
 
 1. Checks the OS, systemd and that it runs as root. In an LXC container, it checks later that Docker can run a container, and stops with what to change on the host if not.
 2. Installs `curl`, `openssl`, `jq`, `iproute2` and `ca-certificates` if missing.
-3. Checks the private address is on an interface, and saves it, the labels and the release.
+3. Looks up the private address if given a name, checks it is on an interface, and saves it as given, the labels and the release.
 4. Makes the server's key, `/etc/meridian/server.key`, 32 random bytes, once. Its SHA-256 is the server's identity in Meridian.
 5. Installs Docker from `download.docker.com` if missing, and starts it.
 6. On the control server: see [Control server](#control-server).
-7. Joins Meridian, or, if already joined, sends Meridian its identity and private address again and saves the container subnet Meridian answers with.
+7. Joins Meridian, or, if already joined, sends Meridian its identity, private address and private name again and saves the container subnet Meridian answers with.
 8. Starts `meridian-node`. See [Every server](#every-server).
 9. On a builder: starts BuildKit, the registry and `meridian-builder`. A server that joined again without the builder role has them removed; its images and BuildKit's cache stay on disk.
 10. Prints Meridian's URL and the setup code (on the control server), the server's private address and interface, and the container subnet to route to it.
@@ -151,7 +151,7 @@ The installer remembers its settings between runs. `/etc/meridian` is readable b
 | `MERIDIAN_TOKEN` | Meridian's answer to the join: the server's own token | Every server |
 | `MERIDIAN_SERVER_ID` | Meridian's answer to the join | Every server |
 | `MERIDIAN_SUBNET` | Meridian's answer: the node's container subnet | Nodes |
-| `MERIDIAN_PRIVATE_ADDRESS` | `--private-address` | When given |
+| `MERIDIAN_PRIVATE_ADDRESS` | `--private-address`, an address or a name | When given |
 | `MERIDIAN_LABELS` | `--labels` | When given |
 | `MERIDIAN_RELEASE` | `--version` | When given |
 | `MERIDIAN_SECRET_KEY`, `MERIDIAN_SECRETS_KEY` | Made once | Control |

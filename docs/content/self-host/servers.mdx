@@ -33,7 +33,7 @@ Go to **Servers → Add server**. Under **Choose roles**, tick **Node**, **Build
 
 ### Run it on the server
 
-Run the line on the new server as root, and add `--private-address` with its address on your private network:
+Run the line on the new server as root, and add `--private-address` with its address or name on your private network:
 
 ```bash
 curl -fsSL https://github.com/bigint/meridian/releases/download/v1.2.3/install.sh | MERIDIAN_JOIN_TOKEN=meridian_join_... sh -s -- join https://meridian.example.com --version v1.2.3 --private-address 100.64.0.2
@@ -81,7 +81,7 @@ A server's region isn't a label. Meridian sets it from `lat` and `lng` when the 
 
 Open a server under **Servers**, then **Settings**:
 
-- **Info**: its hostname, private address, subnet, agent version, log shipping, roles, when it was last seen and its location.
+- **Info**: its hostname, private name and address, subnet, agent version, log shipping, roles, when it was last seen and its location.
 - **Location**: **Latitude**, **Longitude** and **Region**. Leave both coordinates blank to take it off the map. A server with no region gets the built-in region nearest its location. See [Servers and regions](/docs/deploy/servers-and-regions).
 - **Builds**, on a builder: **Builds at once**, how many builds it runs side by side. The default is 1. They share its CPU, memory and disk.
 - **Edge**, on a node: whether it takes public traffic. See below.

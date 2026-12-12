@@ -23,8 +23,8 @@ identity() {
 }
 
 identity_body() {
-  jq -nc --arg k "$server_key" --arg p "$private_address" \
-    '{key: $k} + (if $p == "" then {} else {private_address: $p} end)'
+  jq -nc --arg k "$server_key" --arg p "$private_address" --arg n "$private_name" \
+    '{key: $k} + (if $p == "" then {} else {private_address: $p} end) + (if $n == "" then {} else {private_name: $n} end)'
 }
 
 # enter_network: sends Meridian this server's identity and saves the subnet

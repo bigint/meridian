@@ -16,6 +16,10 @@ pub struct Identity {
     /// None for a server that runs alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private_address: Option<Ipv4Addr>,
+    /// The name the installer looked `private_address` up by, such as a Tailscale MagicDNS name;
+    /// None when it was given the address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_name: Option<String>,
 }
 
 pub fn key(text: &str) -> Option<String> {
@@ -34,4 +38,17 @@ pub fn private_address(ip: Ipv4Addr) -> Option<Ipv4Addr> {
         || ip.octets()[0] == 0
         || ip.octets()[0] == 10);
     usable.then_some(ip)
+}
+
+/// A DNS host name, in lower case and without a trailing dot.
+pub fn private_name(text: &str) -> Option<String> {
+    let name = text.trim().trim_end_matches('.').to_ascii_lowercase();
+    let label = |l: &str| {
+        !l.is_empty()
+            && l.len() <= 63
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+            && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    };
+    (name.len() <= 253 && name.split('.').all(label)).then_some(name)
 }

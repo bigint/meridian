@@ -50,6 +50,8 @@ pub struct Server {
     #[sqlx(rename = "server_key")]
     pub key: String,
     pub private_address: Option<String>,
+    /// The host name the installer looked `private_address` up by.
+    pub private_name: Option<String>,
     pub proxy_address: Option<String>,
     pub memory_free: Option<i64>,
     pub collect_health: Option<sqlx::types::Json<serde_json::Value>>,
@@ -99,7 +101,7 @@ pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Server>, sq
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, last_seen_at, node_seen_at,
-             roles, node_index, server_key, private_address,
+             roles, node_index, server_key, private_address, private_name,
              proxy_address, memory_free, collect_health, edge, build_concurrency, region, deleted_at
            FROM servers WHERE id = $1",
     )
@@ -112,7 +114,7 @@ pub async fn live_nodes(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Er
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, last_seen_at, node_seen_at,
-             roles, node_index, server_key, private_address,
+             roles, node_index, server_key, private_address, private_name,
              proxy_address, memory_free, collect_health, edge, build_concurrency, region, deleted_at
            FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id",
     )
@@ -128,7 +130,7 @@ pub async fn alive_in(
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, last_seen_at, node_seen_at,
-             roles, node_index, server_key, private_address,
+             roles, node_index, server_key, private_address, private_name,
              proxy_address, memory_free, collect_health, edge, build_concurrency, region, deleted_at
            FROM servers WHERE deleted_at IS NULL
              AND ($1::uuid[] IS NULL OR id = ANY($1))

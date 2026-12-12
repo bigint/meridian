@@ -54,6 +54,9 @@ pub struct ServerDetail {
     pub board: ServerBoard,
     /// Null for a server that runs alone.
     pub private_address: Option<String>,
+    /// The host name the installer looked `private_address` up by, such as a MagicDNS name; null
+    /// when it was given the address.
+    pub private_name: Option<String>,
     /// Such as 10.0.8.0/22 on a node; null otherwise.
     pub subnet: Option<String>,
     /// Log shipping to history, as its agent last reported; null before.

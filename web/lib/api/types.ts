@@ -624,6 +624,11 @@ export type ServerDetail = { board: ServerBoard,
  */
 private_address: string | null, 
 /**
+ * The host name the installer looked `private_address` up by, such as a MagicDNS name; null
+ * when it was given the address.
+ */
+private_name: string | null, 
+/**
  * Such as 10.0.8.0/22 on a node; null otherwise.
  */
 subnet: string | null, 

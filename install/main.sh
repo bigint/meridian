@@ -2,7 +2,7 @@
 # --- the run ----------------------------------------------------------------
 
 usage() {
-  die "usage: install.sh [control [--url URL] [--no-builder] [--no-node] | join URL] [--private-address IP] [--labels K=V,…] [--version V], with MERIDIAN_JOIN_TOKEN to join"
+  die "usage: install.sh [control [--url URL] [--no-builder] [--no-node] | join URL] [--private-address IP|NAME] [--labels K=V,…] [--version V], with MERIDIAN_JOIN_TOKEN to join"
 }
 
 # check_flags: the flags fit the command.
@@ -59,7 +59,7 @@ done_message() {
     say "It has no private address, so it runs alone. To add servers, run this again on each with --private-address."
     return 0
   fi
-  say "The other servers reach this one at $private_address, on $interface."
+  say "The other servers reach this one at ${private_name:+$private_name, }$private_address, on $interface."
   subnet="$(setting MERIDIAN_SUBNET)"
   [ -z "$subnet" ] ||
     say "Route $subnet, this server's containers, to it without SNAT: https://github.com/bigint/meridian#private-network"

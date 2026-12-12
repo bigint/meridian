@@ -20,7 +20,7 @@ pub async fn join(
     request: &JoinRequest,
     now: OffsetDateTime,
 ) -> Result<JoinResult, JoinError> {
-    let (key, private_address) = identity(&request.identity)?;
+    let (key, private_address, private_name) = identity(&request.identity)?;
     let mut tx = store.write().await?;
     let digest = agents::digest(&request.token).to_vec();
     let (token_id, Json(roles), expires_at, used_at) =
@@ -58,6 +58,7 @@ pub async fn join(
         roles: &roles,
         key: &key,
         private_address: private_address.map(|ip| ip.to_string()),
+        private_name,
         node_index,
     };
     let id = save(&mut tx, existing.map(|e| e.id), &server, now).await?;
@@ -85,7 +86,9 @@ pub async fn join(
     })
 }
 
-fn identity(identity: &Identity) -> Result<(String, Option<Ipv4Addr>), JoinError> {
+type Checked = (String, Option<Ipv4Addr>, Option<String>);
+
+fn identity(identity: &Identity) -> Result<Checked, JoinError> {
     let key = network::key(&identity.key).ok_or(JoinError::Invalid(
         "identity.key must be the SHA-256, in hex, of a secret this server keeps",
     ))?;
@@ -97,7 +100,18 @@ fn identity(identity: &Identity) -> Result<(String, Option<Ipv4Addr>), JoinError
             ))
         })
         .transpose()?;
-    Ok((key, private_address))
+    let private_name = identity
+        .private_name
+        .as_deref()
+        .map(|name| {
+            network::private_name(name)
+                .filter(|_| private_address.is_some())
+                .ok_or(JoinError::Invalid(
+                    "identity.private_name must be the host name private_address was looked up by",
+                ))
+        })
+        .transpose()?;
+    Ok((key, private_address, private_name))
 }
 
 fn serves(roles: &[Role]) -> bool {
@@ -172,6 +186,7 @@ struct Joined<'a> {
     roles: &'a [Role],
     key: &'a str,
     private_address: Option<String>,
+    private_name: Option<String>,
     node_index: Option<i64>,
 }
 
@@ -263,14 +278,15 @@ async fn save(
     if let Some(id) = existing {
         sqlx::query(
             "UPDATE servers SET name = $1, hostname = $2, roles = $3, server_key = $4,
-               private_address = $5, node_index = $6, updated_at = $7
-             WHERE id = $8",
+               private_address = $5, private_name = $6, node_index = $7, updated_at = $8
+             WHERE id = $9",
         )
         .bind(server.host)
         .bind(server.host)
         .bind(roles)
         .bind(server.key)
         .bind(&server.private_address)
+        .bind(&server.private_name)
         .bind(server.node_index)
         .bind(at)
         .bind(id)
@@ -289,8 +305,8 @@ async fn save(
     }
     sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO servers (name, hostname, machine_id, roles, server_key, private_address,
-           node_index, labels, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, '{}', $8, $9)
+           private_name, node_index, labels, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '{}', $9, $10)
          RETURNING id",
     )
     .bind(server.host)
@@ -299,6 +315,7 @@ async fn save(
     .bind(roles)
     .bind(server.key)
     .bind(&server.private_address)
+    .bind(&server.private_name)
     .bind(server.node_index)
     .bind(at)
     .bind(at)
@@ -319,14 +336,14 @@ async fn used_node_indexes(tx: &mut Tx) -> Result<Vec<i64>, sqlx::Error> {
     .await
 }
 
-/// A joined server's key and private address, sent on every install.
+/// A joined server's key, private address and private name, sent on every install.
 pub async fn enter(
     store: &Store,
     server: &Server,
     identity: &Identity,
     now: OffsetDateTime,
 ) -> Result<Placed, JoinError> {
-    let (key, private_address) = self::identity(identity)?;
+    let (key, private_address, private_name) = self::identity(identity)?;
     let mut tx = store.write().await?;
     taken_elsewhere(&mut tx, Some(server), &key).await?;
     let roles = sqlx::query_scalar::<_, Json<Vec<Role>>>(
@@ -339,11 +356,12 @@ pub async fn enter(
     let others = others(&mut tx, Some(server.id)).await?;
     on_the_network(private_address, serves(&roles), false, &others)?;
     sqlx::query(
-        "UPDATE servers SET server_key = $1, private_address = $2, updated_at = $3
-         WHERE id = $4 AND (server_key, private_address) IS DISTINCT FROM ($1, $2)",
+        "UPDATE servers SET server_key = $1, private_address = $2, private_name = $3, updated_at = $4
+         WHERE id = $5 AND (server_key, private_address, private_name) IS DISTINCT FROM ($1, $2, $3)",
     )
     .bind(&key)
     .bind(private_address.map(|ip| ip.to_string()))
+    .bind(&private_name)
     .bind(now)
     .bind(server.id)
     .execute(&mut *tx)

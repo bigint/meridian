@@ -44,7 +44,10 @@ pub const RENEW_EVERY: Duration = Duration::from_secs(10);
 const SESSIONS_EVERY: Duration = Duration::from_secs(60);
 /// A hidden tab's timers slow down.
 pub const SILENCE: Duration = Duration::from_secs(75);
-pub const REFRESH_EVERY: Duration = Duration::from_secs(2);
+/// After the first topic moves, so the rest of a burst goes in the same signal.
+const GATHER: Duration = Duration::from_millis(50);
+/// Between signals, so a busy fleet sends a few a second, not one per move.
+const MIN_GAP: Duration = Duration::from_millis(500);
 /// Placements one page reads; its grant holds no more.
 const MAX_PLACEMENTS: i64 = 20;
 const SWEEP_EVERY: Duration = Duration::from_mins(1);
@@ -70,6 +73,8 @@ struct Inner {
     kick: Arc<Notify>,
     /// A kick asked for since the last signal.
     kicked: AtomicBool,
+    /// Rung when a topic moves or a kick is asked for.
+    wake: Notify,
     said: mpsc::UnboundedSender<String>,
     asks: mpsc::UnboundedSender<Ask>,
     /// Taken once, by the tasks that drain them.
@@ -100,6 +105,7 @@ impl Hub {
                 replica,
                 kick,
                 kicked: AtomicBool::new(false),
+                wake: Notify::new(),
                 said,
                 asks,
                 queues: Mutex::new(Some(Queues {
@@ -137,28 +143,54 @@ impl Hub {
         peers::is_peer(&self.inner.replica, headers)
     }
 
-    /// The leader's Cloudflare pass runs, within [`REFRESH_EVERY`].
+    /// The leader's Cloudflare pass runs, within [`MIN_GAP`].
     pub fn kick_cloudflare(&self) {
         self.inner.kicked.store(true, Ordering::Relaxed);
+        self.inner.wake.notify_one();
     }
 
-    /// Tells every replica's browsers, within [`REFRESH_EVERY`].
+    /// Tells every replica's browsers, within [`MIN_GAP`].
     pub fn publish(&self, topics: impl IntoIterator<Item = Topic>) {
         self.inner
             .pending
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .extend(topics);
+        self.inner.wake.notify_one();
     }
 
-    /// Tells this replica's browsers within [`REFRESH_EVERY`]: the feed's changes, which every
-    /// replica takes itself.
+    /// Tells this replica's browsers within [`MIN_GAP`]: the feed's changes, which every replica
+    /// takes itself.
     pub fn publish_here(&self, topics: impl IntoIterator<Item = Topic>) {
         self.inner
             .local
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .extend(topics);
+        self.inner.wake.notify_one();
+    }
+
+    /// What moved since the last signal, to every replica and to this one's pages.
+    fn signal(&self) {
+        let topics = std::mem::take(
+            &mut *self
+                .inner
+                .pending
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        self.say_topics(topics);
+        if self.inner.kicked.swap(false, Ordering::Relaxed) {
+            self.say(&Signal::Kick);
+        }
+        let here = std::mem::take(
+            &mut *self
+                .inner
+                .local
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        self.fan_out(here);
     }
 
     fn fan_out(&self, topics: impl IntoIterator<Item = Topic>) {
@@ -234,25 +266,21 @@ impl Hub {
     }
 
     /// Hangs up every line at the end, since HTTP's drain doesn't close upgraded connections.
+    /// Signals as soon as something moves, then rests [`MIN_GAP`]; a move meanwhile goes next.
     pub async fn run(&self, cancel: CancellationToken) {
-        let mut signal = tokio::time::interval(REFRESH_EVERY);
-        signal.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut sweep = tokio::time::interval_at(Instant::now() + SWEEP_EVERY, SWEEP_EVERY);
+        sweep.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 () = cancel.cancelled() => break,
-                _ = signal.tick() => {
-                    let topics = std::mem::take(
-                        &mut *self.inner.pending.lock().unwrap_or_else(PoisonError::into_inner),
-                    );
-                    self.say_topics(topics);
-                    if self.inner.kicked.swap(false, Ordering::Relaxed) {
-                        self.say(&Signal::Kick);
+                () = self.inner.wake.notified() => {
+                    if cancel.run_until_cancelled(tokio::time::sleep(GATHER)).await.is_none() {
+                        break;
                     }
-                    let here = std::mem::take(
-                        &mut *self.inner.local.lock().unwrap_or_else(PoisonError::into_inner),
-                    );
-                    self.fan_out(here);
+                    self.signal();
+                    if cancel.run_until_cancelled(tokio::time::sleep(MIN_GAP)).await.is_none() {
+                        break;
+                    }
                 }
                 _ = sweep.tick() => self.registry().leases.sweep(Instant::now()),
             }

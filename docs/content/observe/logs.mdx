@@ -1,0 +1,83 @@
+---
+title: Logs
+description: Read what your services print, live and stored, search it, and know how Meridian collects and keeps it.
+---
+
+Meridian keeps what your service containers print to stdout and stderr. You can watch new lines as they come and search the lines it has stored. A build's output is separate: see [Builds](/docs/deploy/builds).
+
+## Where to read logs
+
+| Page | How to get there | What it shows |
+| --- | --- | --- |
+| Service logs | A service → **Logs** | Every container of the service, merged: stored lines, then live ones |
+| Runtime logs | A deployment → **Runtime logs** | The lines that deployment's own containers printed, 100 to a page, kept up to date while it runs |
+| Container logs | A server → **Overview** → **Heaviest containers** → the logs button | One container, live only |
+| Explorer | A project → **Observability** | A search of the stored logs and requests of the project |
+| Build log | A deployment → **Build log** | The build's output |
+
+## A service's logs
+
+The **Logs** tab merges the lines of the service's containers on every server, newest at the bottom. It opens with the newest 500 stored lines, then adds new lines as each server sends them. A divider marks where stored lines end and live ones start.
+
+It streams up to 20 containers at once. Each one has a chip under **Containers**: press it to hide or show that container's lines. When a service has more, the footer says how many it merged.
+
+Scroll up to load older stored lines, 500 at a time. The page holds at most 5,000 lines; for older ones, use **Open in explorer**. Above the lines, a chart shows log lines per minute over the last hour by level, with deploys marked.
+
+| Control | What it does |
+| --- | --- |
+| **Filter lines** | Shows only the lines on the page that hold this text, in any case |
+| **All**, **Errors**, **Warnings** | Shows every level, only errors, or only warnings, with a count of each |
+| **Both**, **stdout**, **stderr** | Shows one stream or both |
+| **Wrap** | Wraps long lines |
+| **Follow** | Keeps the newest line in view. Scrolling up turns it off; **Jump to latest** turns it on |
+| **Open in explorer** | Searches this service's stored lines of the last 30 days in the explorer |
+
+Your browser remembers the level, stream and **Wrap**. A JSON line shows its message and a few fields; press it to see every field. Colour codes are drawn as colours.
+
+The stream adds a note when a container stops, when a container logs faster than the agent sends (with how many lines were skipped), or when the agent refuses to read a container. After 10 seconds without a line, the toolbar says **Waiting for new lines**.
+
+## One container's logs
+
+A server's **Heaviest containers** table has a logs button for each container. That page shows one container: its state, health, image and start time, its CPU, memory and network while it runs, and its lines. It starts with the container's last 200 lines and adds new ones. It reads nothing from storage. The button **All of** followed by the service's name opens the service's logs.
+
+## Search stored logs
+
+A project's **Observability** tab is the explorer. It searches what ClickHouse has stored. There is no query language: you pick filters and type one piece of text.
+
+| Filter | Values |
+| --- | --- |
+| Source | **Logs**, or **HTTP** for requests (see [Traffic](/docs/observe/traffic#search-stored-requests)) |
+| **Service** | **All services**, or one |
+| Level | **error**, **warn**, **info**, **debug**: any you pick; none picked is all |
+| **Stream** | **Both**, **stdout** or **stderr** |
+| Search | **Message contains…**: text the message holds, in any case. Press Enter to run it |
+| Range | **15 min** (the default), **1 hour**, **6 hours**, **24 hours**, **7 days**, **30 days**, or **Custom** with a start and end in UTC |
+
+A chart of 60 bars counts the lines over the range, stacked by level; press a level to keep only it. Rows come newest first, 100 at a time, and more load as you scroll. Press a row to see every field, copy it with **Copy JSON**, or narrow the search to its level, stream, service, deployment, container or server.
+
+**Live** reads the range again every 10 seconds while it ends now. **Copy link** copies a link with the filters and range in it. A range that starts before the oldest kept day is shortened, and the explorer says so.
+
+## How the level is read
+
+Meridian gives each line a level when it stores it, and the live view reads it the same way:
+
+1. A JSON line's `level`, `severity` or `lvl` field: `debug` or `trace` is debug; `info` is info; `warn` or `warning` is warn; `error`, `err`, `fatal`, `panic` or `critical` is error.
+2. Otherwise the line's first word, if it is `debug`, `info`, `warn`, `warning`, `error`, `fatal` or `panic`, in any case and after an optional `[`.
+3. Otherwise error for stderr and info for stdout.
+
+## How logs are collected
+
+`meridian-node` runs on every server, and its agent collects logs. Every 5 seconds it lists the server's containers and follows the output of each service container through Docker. Docker keeps each container's output on the server in up to three files of 10 MB.
+
+- The agent sends lines to Meridian in batches, every 10 seconds or at 8 MiB, and Meridian writes them to ClickHouse.
+- It records how far it has sent each container, so after a restart it carries on from there. A container it sees for the first time is read from its start, at most an hour back.
+- While Meridian or ClickHouse can't take lines, it stops reading and retries, then reads on from where it stopped. Lines Docker has rotated out by then are lost.
+- A stored line keeps its first 8 KiB. A JSON line's fields are kept too: up to 64, with nested keys joined by dots, each value up to 1 KiB.
+
+When the agent dropped lines in the last hour or can't send, the server's page says **Logs aren't all being stored from this server.** Live lines take another path: while a logs page is open, Meridian asks each agent to tail the containers and passes the lines on. They still stream while ClickHouse is down.
+
+## How long logs are kept
+
+Stored lines are kept for 14 days by default. Change it with **Events** under **Settings → Database → Retention**, from 1 to 365 days; whole days past the limit are dropped. See [Database](/docs/self-host/database).
+
+A build log is kept in Postgres with its deployment, up to its last 1 MiB. It lasts as long as the deployment does, and Meridian keeps at least the newest 100 deployments of each service.

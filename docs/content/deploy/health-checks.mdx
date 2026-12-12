@@ -1,0 +1,61 @@
+---
+title: Health checks and restarts
+description: How Meridian decides a new container is healthy, and the settings that start, restart and limit it.
+---
+
+Every deploy starts a new container and checks it before it takes the old one's place. If the check fails, the old container keeps serving.
+
+## Settings
+
+These are under the service's **Settings → Deploy**, except **Start command**, which is under **Settings → Build**. Saving stages them; **Deploy changes** applies them.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Health check path** | Blank | A path, starting with `/`, that must answer before a new container takes traffic. Blank waits for the port to open. |
+| **Health check timeout** | 60 | Seconds a new container has to pass, migrations and warm-up included: 1 to 600. |
+| **Restart policy** | On failure | What Docker does when the container exits: **On failure**, **Always** or **Never**. |
+| **Max retries** | 10 | For **On failure**: how many times Docker restarts it before giving up. |
+| **Memory** | 1 GB | The most memory each copy may use: 0.25 to 8 GB, in quarters. |
+| **CPU** | 1 vCPU | The most CPU each copy may use: 0.25 to 8 vCPU, in quarters. |
+| **Start command** | Blank | Runs in place of the image's own command. |
+
+## How a new container is judged healthy
+
+It depends on whether the service has a [domain](/docs/deploy/domains).
+
+### With a domain
+
+The node's `meridian-proxy` checks the new container once a second, until it passes or the timeout runs out.
+
+- With a health check path, it sends a `GET` for that path to the service's **Port**, with the service's first domain as the host. Any 2xx or 3xx answer passes; it doesn't follow redirects. Each try waits at most 5 seconds for an answer.
+- With no path, the container passes once its port accepts a connection, whatever the app answers.
+
+Meanwhile the container must keep running. If it exits, restarts, or its image's own Docker `HEALTHCHECK` reports it unhealthy, the check fails at once.
+
+Once it passes, the proxy sends new requests to the new container and gives the old one up to 30 seconds to finish its requests. Then the old container stops.
+
+### Without a domain
+
+Nothing sends the service requests, so the health check path isn't asked. The node waits 5 seconds and checks that the container is still running. If the image has its own Docker `HEALTHCHECK`, the node also waits, within the timeout, for it to report healthy.
+
+In both cases, a new container can already reach its project's other services by name while it is checked, so a health path can check the database too.
+
+## When the check fails
+
+The node stops and removes the new container, and the old one keeps serving. A service with a [volume](/docs/deploy/volumes) stopped its old container first, so the node starts it again. The deployment fails and shows why, such as the status the health path last answered. See [Deployments](/docs/deploy/deployments).
+
+## Start command
+
+Blank runs the image's own entrypoint and command. A start command replaces both: Meridian runs it with `sh -c`, so the image needs `sh`, and the command can use variables such as `$PORT`. For a repo service built by Railpack, it is Railpack's start command too, and changing it builds again.
+
+## Restarts
+
+- **On failure:** Docker restarts the container when it exits with an error, up to **Max retries** times.
+- **Always:** Docker restarts it whenever it stops.
+- **Never:** it stays stopped.
+
+When a server or its Docker restarts, `meridian-node` starts each service's container that stopped with it, whatever its policy.
+
+## CPU and memory
+
+Each copy has its own limits. A copy that uses more memory than its limit is killed, with no swap to spill into, and its restart policy decides what happens next. CPU is a ceiling: a copy can use up to its limit, and a limit as high as the server's CPU count isn't applied. Each container can also run at most 4,096 processes.

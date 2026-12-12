@@ -1,0 +1,66 @@
+---
+title: Quickstart
+description: Install Meridian on one server and deploy a GitHub repo on your own domain.
+---
+
+This guide puts Meridian on one server that runs everything: the control plane, the builds and your services. You can add more servers later.
+
+You need:
+
+- A fresh Ubuntu 22.04/24.04 or Debian 12/13 server, VM or LXC container, with root.
+- An HTTPS address for Meridian, such as `https://meridian.example.com`, that reaches the server's `127.0.0.1:80`. See [Put HTTPS in front](/docs/self-host/install#put-https-in-front).
+- A GitHub account, and a domain on Cloudflare to serve your services on.
+
+<Steps>
+<Step>
+
+### Install
+
+On the server, as root:
+
+```bash
+curl -fsSL https://github.com/bigint/meridian/releases/latest/download/install.sh | sh -s -- control --url https://meridian.example.com
+```
+
+The installer sets up Meridian, Postgres and ClickHouse, then prints Meridian's URL and a setup code. See [Install](/docs/self-host/install) for what it does and its options.
+
+</Step>
+<Step>
+
+### Create your account
+
+Open the URL. Enter the **Setup code**, your **Email** and a **Password**. This is the one account that runs Meridian: keep its password somewhere safe.
+
+</Step>
+<Step>
+
+### Connect GitHub and Cloudflare
+
+Under **Settings → GitHub**, connect a GitHub App so Meridian can read your repos and hear about pushes. See [Connect GitHub](/docs/self-host/github-app).
+
+Under **Settings → Cloudflare**, add an API token so Meridian can serve your services on your domains. See [Connect Cloudflare](/docs/self-host/cloudflare).
+
+</Step>
+<Step>
+
+### Deploy a repo
+
+Go to **Projects → New project** and pick **GitHub repository**. Choose the **Repository** and **Branch**. If your service lives in a folder of the repo, set its **Root directory**.
+
+Meridian builds the repo with its Dockerfile, or with Railpack if it has none, then starts it. Follow the build on the service's **Deployments** tab. See [Deploy from GitHub](/docs/deploy/github).
+
+</Step>
+<Step>
+
+### Add a domain
+
+On the service, open **Settings → Domains** and **Add a domain**, such as `app.example.com`. Meridian makes its DNS record in Cloudflare, and the service is live over HTTPS. See [Domains](/docs/deploy/domains).
+
+</Step>
+</Steps>
+
+## Next
+
+- Every push to the branch now builds and deploys. See [Deployments and rollback](/docs/deploy/deployments).
+- Add [variables](/docs/deploy/variables), a [volume](/docs/deploy/volumes) or a [database](/docs/deploy/databases).
+- Add servers in other places: [Add servers](/docs/self-host/servers).

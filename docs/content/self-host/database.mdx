@@ -1,0 +1,75 @@
+---
+title: Postgres and ClickHouse
+description: The two databases on the control server, what each holds, how Meridian connects to them, and how long history is kept.
+---
+
+Meridian keeps two databases on the control server. The installer runs each in its own container, under its own systemd unit:
+
+| | Postgres | ClickHouse |
+| --- | --- | --- |
+| Holds | The records: your account, projects, services, settings, variables, deployments, build logs and servers | The history: runtime logs, HTTP requests and metrics |
+| Image | `postgres:18` | `clickhouse/clickhouse-server:25.8` |
+| Container | `meridian-postgres` | `meridian-clickhouse` |
+| Unit | `meridian-postgres.service` | `meridian-clickhouse.service` |
+| Docker volume | `meridian_postgres` | `meridian_clickhouse` |
+| User, database, password | `/etc/meridian/postgres.env` | `/etc/meridian/clickhouse.env` |
+
+Both sit on the Docker network `meridian-control` and publish no port, so nothing outside the control server reaches them. Meridian reaches them at `meridian-postgres:5432` and `meridian-clickhouse:8123`. The user and database are both `meridian`; the installer makes a random password for each the first time it runs.
+
+The installer limits ClickHouse to half the server's memory, and its settings in `/etc/meridian/clickhouse.xml` keep it small: warning-level logs, none of ClickHouse's own log tables, 256 MiB caches and small background pools.
+
+## When one stops answering
+
+- **Postgres** is the record. Meridian can't read or save anything until it answers.
+- **ClickHouse** is history only. Logs, metrics and traffic are unavailable, and everything else works. Meridian tries again every 10 seconds, and makes its database and tables again if they are gone.
+
+To see why, read the unit's log: `journalctl -u meridian-postgres` or `journalctl -u meridian-clickhouse`.
+
+## Settings → Database
+
+**Settings → Database** shows:
+
+- **Postgres** and **ClickHouse:** each one's health (**Healthy** or **Not answering**), version and size on disk.
+- **Storage:** each ClickHouse table, its rows, size and how long it is kept.
+- **Danger:** **Delete stored data**.
+
+## Retention
+
+Press **Retention** on the ClickHouse card to set how long history is kept:
+
+| Name | Default | What it keeps |
+| --- | --- | --- |
+| Events | 14 days | Runtime logs and HTTP requests |
+| Metrics | 90 days | Per-minute metrics and request counts behind the charts |
+
+Each takes 1 to 365 days. The 10-second samples are kept 7 days, or the Metrics days if fewer.
+
+Each day is a partition of its own, and goes whole once all of it is past the limit. When you save, Meridian drops the days past the new limit at once. It keeps the retention in Postgres, so if ClickHouse isn't answering, it applies it when ClickHouse is back.
+
+Postgres keeps no history by days. It keeps each service's 100 newest deployments; every hour Meridian deletes older ones that are finished and no longer in use. A deployment's build log in Postgres holds up to 1 MiB; past that, its oldest part goes.
+
+## Delete stored data
+
+**Delete stored data** empties Meridian's tables in ClickHouse: metrics, runtime logs and HTTP requests. Type `meridian` to confirm. The tables stay, and collection goes on. Build logs on deployment pages stay, as they come from Postgres. This can't be undone.
+
+## How Meridian connects
+
+Meridian reads its databases from environment variables, which the installer writes to `/etc/meridian/meridian.env`. Nothing in the web app changes them.
+
+| Name | Default | What it does |
+| --- | --- | --- |
+| `MERIDIAN_DATABASE_URL` | none, required | The Postgres URL, such as `postgres://meridian:…@meridian-postgres:5432/meridian` |
+| `MERIDIAN_CLICKHOUSE_URL` | none, required | ClickHouse's HTTP address, such as `http://meridian-clickhouse:8123` |
+| `MERIDIAN_CLICKHOUSE_USER` | ClickHouse's `default` user | The ClickHouse user |
+| `MERIDIAN_CLICKHOUSE_PASSWORD` | none | Its password |
+| `MERIDIAN_CLICKHOUSE_DB` | `meridian` | The database Meridian makes and uses |
+
+On every start, Meridian migrates Postgres to its release's schema, and makes the ClickHouse database and tables if they don't exist.
+
+### An outside Postgres or ClickHouse
+
+Meridian connects to whatever these variables name. The installer, though, always runs its own two containers and writes their addresses into `meridian.env` each time it runs, upgrades included, so a change you make there is undone at the next run. If you run Meridian against another Postgres, its migrations need Postgres 18 or newer, and a user that can make tables. A ClickHouse user needs to make the database and its tables.
+
+## Backups before upgrades
+
+Before a new release of Meridian migrates the records, the installer dumps Postgres to `/var/lib/meridian/backups/` and keeps the newest five. See [Back up and restore](/docs/self-host/backups).

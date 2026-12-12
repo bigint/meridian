@@ -1,0 +1,111 @@
+---
+title: Board and map
+description: The Overview page and what needs attention, the drift state of each service on each server, a server's own pages, and the world map of servers.
+---
+
+Meridian compares where it places each service with what each server's agent reports running. The **Overview** page puts what is wrong first. The **Map** shows where your servers are and whether their agents report.
+
+## The Overview page
+
+**Overview** is the first page after you sign in. From the top, it shows:
+
+- How many services run on how many servers, how many projects there are, how many servers are reporting, and when the page last updated. **Add server** and **New project** are beside them.
+- Until you have done them all, the first steps: **Connect GitHub**, **Connect Cloudflare**, **Add a server**, **Create a project** and **Deploy something**.
+- The fleet's figures over the range you pick. See [Metrics](/docs/observe/metrics#the-whole-fleet).
+- **Needs attention**, below.
+- **Deploying now**, with each deploy's phases (**Queued**, **Build**, **Start**, **Healthy**), and **Recent deploys**.
+
+## What needs attention
+
+**Needs attention** lists problems in plain sentences: missing services first, then stray ones, then silent servers, then failed deploys.
+
+| Item | What it means | Button |
+| --- | --- | --- |
+| **Missing** | Meridian places the service on a server, but nothing runs there. A deploy may have failed, or the container stopped. | **Open service** |
+| **Stray** | The service runs on a server where Meridian doesn't place it: left over from a move, or started by hand. | **Inspect on** and the server's name |
+| **Silent** | A server's agent stopped reporting, so its services can't be checked. More than three silent servers make one line. | **Check servers** |
+| **Failed** | A service's newest deploy failed. The line says which deployment still serves, if one does. | **Open build log** |
+
+A cancelled deploy is not a failure here. When the list is empty, the card is gone.
+
+## Drift states
+
+Each pair of a service and a server where it is placed or runs has a state. Meridian takes the first rule that holds:
+
+| State | When |
+| --- | --- |
+| **Unknown** | The server's agent has never reported, or something runs but the service has no active deployment. |
+| **Stale** | The agent sends a report every 15 seconds and none has come for 45. This is **Silent** on the Overview, the map and the server's page. |
+| **Stray** | Something runs, but Meridian doesn't place the service on this server. |
+| **Missing** | Meridian places the service here, but nothing runs. |
+| **In sync** | It runs where Meridian places it. |
+
+**In sync** is about place, not version: a container on another version than its deployment's is not drift, as the node moves it to the right version on its own.
+
+Each server's [Services](#services) tab shows these states. On a project's **Services** tab, a service's place is marked when one of its servers there is missing it or silent.
+
+## A server's pages
+
+Open a server from **Servers** or from the map. Its header shows its name, a badge (**Reporting**, **Silent** or **No agent yet**), its roles and labels, its place (city, region and `provider` label), its hostname, and **Runs Meridian itself** on the control server. It has three tabs.
+
+### Overview
+
+**Overview** has a range picker from **1h** to **30d**, then:
+
+- tiles for **CPU**, **Memory**, **Load**, **Disk** and **Network**
+- charts of **CPU**, **Memory**, **Load**, **Disk I/O**, **Network** and **Disk usage**, with each deploy to the server marked
+- **Traffic through this server**: **Requests**, **p95** and **5xx** for the requests its containers served
+- **Heaviest containers**: each container with its **State** (and **Unhealthy** when its health check fails), and its **CPU** and **Memory** averaged over the range. Sort by **CPU** or **Memory**. The logs button opens [that container's logs](/docs/observe/logs#one-containers-logs).
+
+[Metrics](/docs/observe/metrics#a-server) says what each figure measures.
+
+When the agent can't store all of the server's logs, a warning sits at the top: **Logs aren't all being stored from this server.** It gives the agent's last error, or how many rows it dropped in the last hour. The containers keep running and live logs still work. See [How logs are collected](/docs/observe/logs#how-logs-are-collected).
+
+### Services
+
+**Services**, on a server with the `node` role, lists each service the server runs or should run, with a count on the tab:
+
+| Column | What it shows |
+| --- | --- |
+| **Running** | The version the server reports, or the state when it isn't **In sync** |
+| **Service** | The service, linked to its page |
+| **State** | Its drift state, above |
+
+**Nothing assigned here.** means no service is placed on or runs on the server.
+
+### Settings
+
+**Settings** holds the server's own settings, **Location** among them. See [Add servers](/docs/self-host/servers).
+
+## The map
+
+**Map** draws a dot for each place that has servers, larger for more servers. Servers within 60 km of each other share a place. A place takes its name from its servers' `city` label, else from their region's city. Press a place to open its server, or the **Overview** when it has more than one.
+
+A place is **Silent** when none of its agents reports; the header names silent places. Filter the map by region, and by the `provider` and `role` labels.
+
+Meridian's own location, the hub, is set under its main **Settings → Location**, or with **Set hub** on the map. With a hub, each place draws a line to it, which moves while the agents there report.
+
+The **Places** table lists each place with its region, servers and agents, and over the last 5 completed minutes its requests per minute, its slowest p95 and its average CPU. Only the 10 busiest servers have these figures.
+
+## How a server gets its place
+
+Give the server's install line `--labels` with its latitude and longitude:
+
+```text
+--labels lat=52.37,lng=4.9,city=Amsterdam
+```
+
+The installer remembers the labels, and `--labels ''` clears them. The node agent sends them with every report, so they reach Meridian only from a server with the `node` role. `lat` must be from -90 to 90 and `lng` from -180 to 180, and the server needs both. See [Installer](/docs/reference/installer).
+
+You can also place a server by hand on its **Settings → Location**: **Latitude** and **Longitude**. Leave both blank to take it off the map. An agent that reports `lat` and `lng` labels overrides them on its next report.
+
+A server's region is not a label. When a server without a region first gets a place, from its labels or by hand, Meridian puts it in the built-in region nearest to it. To move it, pick another under **Region** on the same page, which lists the regions your fleet has servers in. The map's footer lists the servers without a place.
+
+Other labels the pages read:
+
+| Label | What it does |
+| --- | --- |
+| `city` | Names the server's place |
+| `country` | Sets the server's flag; without it, the flag comes from the server's place |
+| `provider` | A map filter |
+| `role` | A map filter |

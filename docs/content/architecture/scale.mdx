@@ -1,0 +1,86 @@
+---
+title: Scale and availability
+description: What keeps working when each part of Meridian fails, how the work grows with the fleet, and how to run a service on more than one server.
+---
+
+Meridian splits the work so that serving traffic doesn't depend on the control plane. This page says what each part's failure stops, and what keeps running.
+
+## When a part fails
+
+### The control server
+
+Nodes keep serving. Each `meridian-node` keeps its last desired state on disk and runs from it, even if it restarts while Meridian is out of reach. Containers, `meridian-proxy`, `meridian-dns` and `cloudflared` are containers of their own, and the tunnel is between `cloudflared` and Cloudflare. So public traffic and private names keep working.
+
+What stops:
+
+- The web app and API, and with them every change and deploy.
+- Builds, as builders take work from Meridian.
+- Routes and private names stop following the fleet. If a node goes down meanwhile, the others still list its copies; a proxy that can't connect tries the next address.
+- New history: logs and metrics wait on the nodes (see [ClickHouse](#clickhouse)).
+- GitHub pushes. When Meridian is back, it asks GitHub to send again any push it missed in the last 3 days, a minute after it starts and then every hour.
+
+When Meridian starts again, nodes dial back within 30 seconds. A server's silence counts only from when Meridian started, so no node looks dead because Meridian was down.
+
+### A builder
+
+Builds wait in the queue for any builder. A build the builder had already taken fails after 10 minutes without word, with "The builder stopped answering."
+
+Each builder's registry holds the only copy of the images it built. While it is down, a node that doesn't already hold an image can't pull it. A rollback to an image still on the node works, as a node doesn't pull an image it holds by its digest. Deploying to a new server, or moving a service, needs the builder that built the image.
+
+### A node
+
+Its containers stop with it. After 45 seconds without word from its `meridian-node`, Meridian takes its copies out of other nodes' routes and private names. Until then, a proxy that can't connect to it tries another copy.
+
+After 5 minutes, a service without a volume whose every server is down moves to the live node with the most free memory. A service with a volume stays where its data is. When the node comes back, it gets the current state and removes what moved away. See [How a deploy runs](/docs/architecture/deploys#when-a-node-goes-offline).
+
+### An edge node
+
+A connector goes down with its node, and Cloudflare sends visitors to the tunnel's other connectors. Meridian picks the connectors by region and order, not by which edges are answering. So with more than 25 edges, a down edge keeps its place in the list.
+
+### A region
+
+There is one Cloudflare Tunnel for the whole fleet, not one per region. If every edge in a region is down, the tunnel's connectors in other regions still take traffic. Each edge sends a request to copies in its own region, or else in the nearest region that has one.
+
+### The private network
+
+Requests that stay on one node keep working: an edge with a copy of the service serves it. Hops to other nodes' proxies, calls to private names on other nodes, and image pulls fail.
+
+Meridian doesn't see it. It judges a node by the reports that reach its URL, not by the private network, so routes keep listing copies across the break. A proxy tries a second address when the first doesn't connect, then answers 502.
+
+### Postgres
+
+Meridian can't read or change the record, so the web app and deploys stop. The leader lets go of its lock when Postgres doesn't answer within 5 seconds, so no deployments settle. Nodes keep running what they have. Before an upgrade migrates the database, the installer saves a copy of it. See [Back up and restore](/docs/self-host/backups).
+
+### ClickHouse
+
+Only history stops: logs, metrics and request logs in the web app. Deploys, builds and build logs, which are in Postgres, keep working. Nodes retry. Each node keeps its place in every container's log, so logs pick up where they stopped, as far back as Docker still keeps them: three files of 10 MB per container. Metrics wait in a 16 MiB buffer on each node, past which they are dropped. Meridian notices within 30 seconds, retries every 10 seconds, and makes its tables again when ClickHouse comes back.
+
+## Single points of failure
+
+<Callout type="warn" title="One control server">
+The installer sets up one control server, with Meridian, Postgres and ClickHouse on it. While it is down, nothing can change. If its disk is lost, the record is lost: keep backups of Postgres off that server.
+</Callout>
+
+- **The control server.** See above. The `meridian` program can run as several copies on one Postgres, with a lock to pick the leader, but the installer has no way to set that up.
+- **Each builder's registry.** It is the only copy of the images that builder made. Meridian keeps the images of each service's five newest deployments there.
+- **A service with a volume.** It runs on one server, and its data is only there.
+- **The tunnel.** All public traffic goes through one Cloudflare Tunnel.
+- **Moving a volume.** The data passes through the control server.
+
+## More than one copy
+
+A service runs a copy on each server you tick under its **Settings → Deploy → Servers**, one per server. Tick servers in more than one region to serve it from each. A service with a volume runs on one server only. See [Servers and regions](/docs/deploy/servers-and-regions).
+
+- **Public traffic** goes to a copy on the edge that took it, or to the copies in the edge's region, or else in the nearest region, in turn.
+- **Private traffic** to `<service>.meridian.internal` gets every copy, this node's first.
+- **Deploys** start the new version beside the old on every server. The old copies serve until the new ones are healthy.
+
+A server's region comes from Meridian's built-in list: the nearest to its `lat` and `lng` labels at first, or the one you pick under its **Settings → Location**.
+
+## How the work grows
+
+- **Nodes.** Each node gets a `/22` of `10.0.0.0/8`, so a fleet holds up to 16,383 nodes, each a range of 1,024 addresses for its containers.
+- **Desired state.** Every node's state lists every server's private address, every other node's subnet, and every running copy's address in every project, so it grows with the fleet. Meridian builds it from a copy of the record in memory, kept current by notices from Postgres, and sends a node only what changed after the first time. A control message holds up to 8 MiB.
+- **Snapshots.** Each server sends one every 15 seconds. Meridian queues up to 4,000 at once, over four workers. When the queue is full, it answers 429 and the server waits 15 seconds. It writes when it last heard each server to Postgres in batches, every 10 seconds.
+- **Connectors.** One tunnel runs at most 25 connectors.
+- **Builds.** Each builder runs as many builds at once as its **Settings → Builds → Builds at once**, 1 unless set. Add builders for more.

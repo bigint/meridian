@@ -1,0 +1,52 @@
+---
+title: Variables
+description: Set a service's environment variables, and see the ones Meridian sets for you.
+---
+
+Variables are the environment a service's containers start with. A build of the service sees them too. Each service has its own set, kept encrypted in Meridian's database.
+
+## Add and edit variables
+
+1. Open the service and its **Variables** tab.
+2. Press **Add variable**, and type a name and a value. A name uses letters, digits and `_`, and doesn't start with a digit.
+3. Press **Save variables**.
+
+Values are hidden. The eye button shows or hides one, and the bin button removes its row. A value can span several lines: show it to edit it. **Filter by name** narrows the list. There is no bulk or `.env` editor: each variable is a row.
+
+Saving replaces the whole set with what the page shows. If the variables changed elsewhere since the page read them, a **Changed elsewhere** warning says so, and saving still replaces them.
+
+## Deploy to apply them
+
+Saving stages the change: running containers keep their old values, and the service shows a staged change for its variables. **Deploy changes**, in the banner at the top of the service, applies it, and so does a push to the branch. **Redeploy** and **Deploy latest commit** are hidden while anything is staged.
+
+For a service built from a repo, a deploy with changed variables builds again, since the build sees them. An image service runs the same image with the new values.
+
+**Discard** in the banner puts back staged settings, not variables. To undo a variable change, edit it back and save.
+
+Each deployment keeps the variables it ran with, so a rollback restores them exactly.
+
+## Encrypted, and kept out of output
+
+- Each value is sealed with AES-256-GCM under `MERIDIAN_SECRETS_KEY`, and bound to its service and name, so a value copied to another row doesn't open. See [Secrets](/docs/security/secrets).
+- In the app, only you, signed in, can read them back. Anyone with root or Docker access on the control server, on a node that runs the service, or on a builder during a build can read them too.
+- Meridian's own logs and events never hold a value. The build log shows each command Meridian runs with every value hidden, as `NAME=…`.
+- What your build or your app prints is kept as printed. Don't print secrets, and don't bake them into the image: a Dockerfile `ARG` can stay in the image's history.
+- Meridian opens them only to hand them to the builder for a build, and to the nodes that run the service.
+
+## Variables Meridian sets
+
+Every container gets these. They win over a variable of yours with the same name. The **Variables** tab lists them under **Set by Meridian**.
+
+| Name | Value |
+| --- | --- |
+| `PORT` | The service's **Port**, under **Settings → Networking**: 8080 unless set. |
+| `MERIDIAN_SERVICE_NAME` | The service's name. |
+| `MERIDIAN_PRIVATE_DOMAIN` | Its private name, `<service>.meridian.internal`. See [Private networking](/docs/deploy/private-networking). |
+| `MERIDIAN_NODE_NAME` | The name of the server this copy runs on. |
+| `MERIDIAN_REGION` | That server's region, if it has one. |
+| `MERIDIAN_GIT_COMMIT_SHA` | The commit it was built from, for a repo service. |
+| `MERIDIAN_PUBLIC_DOMAIN` | The service's first domain, if it has one. See [Domains](/docs/deploy/domains). |
+
+## Variables in builds
+
+A build of a repo service gets all the service's variables, plus a few of Meridian's own, such as `MERIDIAN_GIT_COMMIT_SHA`. A Dockerfile reads them as build arguments or build secrets. A build argument's value can stay in the image's history, so read a token or password as a secret. See [Variables in the build](/docs/deploy/builds#variables-in-the-build).

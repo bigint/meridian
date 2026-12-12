@@ -1,0 +1,3 @@
+{
+  "pages": ["requirements", "install", "servers", "private-network", "github-app", "cloudflare", "database", "upgrades", "backups", "troubleshooting"]
+}

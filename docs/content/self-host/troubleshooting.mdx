@@ -1,0 +1,131 @@
+---
+title: Troubleshooting
+description: What to check when a build fails, a deploy doesn't pass its health check, a server goes quiet, a domain doesn't answer, a push doesn't deploy or sign-in is busy.
+---
+
+Start with the message Meridian shows, then read the log of the program involved.
+
+## Where the logs are
+
+Every Meridian program runs in a Docker container. The installer runs some under systemd units; `meridian-node` starts the rest.
+
+| Program | Runs on | Unit | Container |
+| --- | --- | --- | --- |
+| meridian | Control server | `meridian-server` | `meridian` |
+| Postgres | Control server | `meridian-postgres` | `meridian-postgres` |
+| ClickHouse | Control server | `meridian-clickhouse` | `meridian-clickhouse` |
+| meridian-node | Every server | `meridian-node` | `meridian-node` |
+| meridian-builder | Builders | `meridian-builder` | `meridian-builder` |
+| BuildKit | Builders | `meridian-buildkitd` | `meridian-buildkitd` |
+| Registry | Builders | `meridian-registry` | `meridian-registry` |
+| Registry cleanup | Builders | `meridian-registry-gc.timer`, daily | |
+| meridian-proxy | Nodes | | `meridian-proxy` |
+| Private DNS | Nodes | | `meridian-dns` |
+| Tunnel connector | Edge nodes | | `cloudflared` |
+| Your services | Nodes | | `svc-<service id>-…` |
+
+Read a unit's log with `journalctl`, and any container's with `docker logs`:
+
+```bash
+journalctl -u meridian-server -n 200
+systemctl status meridian-node
+docker logs --tail 200 meridian-proxy
+```
+
+Meridian's own programs log one JSON object a line. Docker keeps three files of 10 MB for each container.
+
+## A build fails
+
+A failed build leaves the previous deployment serving. Its deployment page opens on the **Build log**, whose last line starts `Build failed:` and says why. A step that fails shows its command, then its exit status.
+
+| Message | What to check |
+| --- | --- |
+| `root directory "…" isn't in the repository` | **Root directory** in the service's **Settings → Source** |
+| `Dockerfile "…" isn't a file in the root directory` | **Dockerfile path** in **Settings → Build** |
+| `source: the repository unpacks to more than 4 GiB` | The repository is too big to build |
+| `the build took longer than 60 minutes` | The build's own steps |
+| `The builder stopped answering.` | The builder was silent for 10 minutes: check `meridian-builder` on it |
+| `meridian-builder stopped before the build finished` | `meridian-builder` restarted mid-build |
+
+If the log stops after `Fetching <repo> at <commit>`, Meridian couldn't get the code from GitHub: check that the App is installed on the repository's owner and can read the repository. See [Connect GitHub](/docs/self-host/github-app).
+
+## A deploy fails its health check
+
+A new container must pass its health check within the service's **Health check timeout**, 60 seconds unless set, at most 600, in **Settings → Deploy**. Until it does, the old container keeps serving.
+
+- A service with no domain passes if its container is still running after 5 seconds, and its image's own `HEALTHCHECK`, if it has one, says it is healthy.
+- A service with a domain and no **Health check path** passes once its **Port** accepts a connection.
+- With a path, the proxy asks it for the service's domain, and wants a 2xx or 3xx answer.
+
+See [Health checks and restarts](/docs/deploy/health-checks).
+
+The reason shows under the deployment in **Deployments**, and as **Note** on the service's page.
+
+| Message | What it means |
+| --- | --- |
+| `unhealthy after 60s: status 503` | The app answered the health check path with an error |
+| `unhealthy after 60s:` and a connection error | Nothing listened on the port in time. Check **Port** in **Settings → Networking** |
+| `container exited after start` | The app stopped. Read its **Runtime logs** |
+| `container restarted after start` | The app crashed and Docker started it again |
+
+A slow start, such as migrations, needs a longer timeout.
+
+## A server is Silent or Behind
+
+**Servers** marks each server:
+
+- **Silent:** it hasn't reported for 45 seconds; it reports every 15. On that server, run `systemctl status meridian-node` and `journalctl -u meridian-node`, and check it can reach `--url`. At start, `meridian-node` waits up to a minute for that address to resolve.
+- **Behind:** it runs an older release than Meridian. Servers don't update themselves: run the line Meridian shows on it, as root. See [Upgrade](/docs/self-host/upgrades).
+- **No agent yet:** it joined but hasn't reported.
+- **Stray:** it runs services Meridian didn't place.
+
+A server Meridian deleted is turned away. To bring it back, run a new join line from **Servers → Add server** on it.
+
+## A domain doesn't answer
+
+Check in this order:
+
+1. **Settings → Cloudflare:** the token is set, the tunnel is **Healthy** with connections, and **Problems** is empty.
+2. The domain's status under **DNS records**. **Pending** means Meridian hasn't made the record yet, and it checks every 30 seconds; **Problem** says what is wrong; **No record** means the domain is in no zone the token sees.
+3. `No edge server is connected to Cloudflare, so the public domains don't answer`: no edge node's connector is up. Run `docker logs cloudflared` on an edge node, and check that the node is online and is an edge.
+4. A plain `404 page not found` comes from a node's proxy: no service there answers for that name. Check the domain under the service's **Settings → Domains**, and that the service has an active deployment.
+
+See [Connect Cloudflare](/docs/self-host/cloudflare).
+
+## A push doesn't deploy
+
+1. **Settings → GitHub** says **Connected**, and **Installed on** lists the repository's owner. With **picked repositories**, the repository must be one of them.
+2. The service's **Settings → Source**: **Deploy on every push** is ticked, and the branch is the one you pushed. After a rollback, **Auto-deploy is off** until you press **Turn back on**.
+3. **Watch paths**: a push deploys only when it changes a matching file.
+4. The commit message: `[skip ci]`, `[ci skip]` or `[skip deploy]` skips it.
+
+`meridian-server`'s log says `GitHub sent a push` for each push it took, and `a push changed no file the service watches` when watch paths skip one.
+
+### Meridian's answers to GitHub
+
+The App's page on GitHub lists its recent deliveries and Meridian's answer to each:
+
+| Answer | What it means |
+| --- | --- |
+| 202 | Meridian took the push |
+| 204 | Not a branch push, a deleted branch, or an event Meridian ignores |
+| 401 | The signature doesn't match: the webhook secret was changed on GitHub. Forget the App and save it again |
+| 403 | The proxy in front of Meridian changed the `Host` header |
+| 404 | Meridian has no GitHub App |
+| No answer | GitHub can't reach `--url` |
+
+Meridian asks GitHub for missed deliveries a minute after it starts and every hour, so a push sent while it was out of reach deploys then.
+
+## Sign-in answers 429
+
+Meridian checks at most four passwords at a time, as each check holds 19 MiB. When all four are busy, sign-in answers 429, `Meridian is busy; try again in a moment.`, rather than making you wait in line behind a flood of sign-ins. Try again after a few seconds. `meridian-server`'s log lists every request, without its body, if you want to see where the sign-ins come from.
+
+If you've lost your password, set a new one on the control server. It signs out every session:
+
+```bash
+docker exec -it meridian meridian reset-password
+```
+
+## Postgres or ClickHouse doesn't answer
+
+**Settings → Database** shows **Not answering**. Read `journalctl -u meridian-postgres` or `journalctl -u meridian-clickhouse`. If Meridian itself won't start and its log says `MERIDIAN_SECRETS_KEY is not the key these records were sealed with`, restore the key from your backup of `/etc/meridian/meridian.env`. See [Postgres and ClickHouse](/docs/self-host/database) and [Back up and restore](/docs/self-host/backups).

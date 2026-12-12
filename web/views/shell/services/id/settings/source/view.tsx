@@ -112,7 +112,7 @@ export const ServiceSourceView = () => {
               </Pair>
               <Field
                 label="Watch paths"
-                hint="A push deploys only when it changes a matching file. One pattern a line; ! leaves files out. Blank watches every file."
+                hint="A push deploys only when it changes a matching file. One pattern a line; ! leaves files out. Blank watches every file in the root directory."
                 name="watch_paths"
                 className="max-w-160"
                 errors={state.errors}

@@ -1,0 +1,99 @@
+---
+title: Install
+description: Install Meridian on its first server, create the one account, and run the installer again later.
+---
+
+One line installs Meridian on its first server, the control server. Check the [requirements](/docs/self-host/requirements) first.
+
+## Install the control server
+
+On the server, as root:
+
+```bash
+curl -fsSL https://github.com/bigint/meridian/releases/latest/download/install.sh | sh -s -- control --url https://meridian.example.com
+```
+
+When it's done, the installer prints Meridian's URL and a setup code.
+
+### The URL
+
+`--url` is the HTTPS address you put in front of Meridian. Meridian listens on the control server's `127.0.0.1:80` and speaks plain HTTP, so something on that server has to serve HTTPS and pass requests to it: a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/), or another proxy. People, the other servers and GitHub all reach Meridian at this address.
+
+- The first install needs `--url`. The installer remembers it.
+- An `http://` URL works, but the installer warns you to put HTTPS in front and run it again with an `https://` URL.
+- Port 80 must be free on the server: the installer stops if anything listens on it.
+- Each server that joins keeps the URL it joined with, so set the right one before you add servers.
+
+### Put HTTPS in front
+
+Set this up before you install, so the URL works when the installer finishes. Whatever you use must:
+
+- serve HTTPS on the URL's domain, from the public internet, since GitHub sends pushes there;
+- pass requests to `http://127.0.0.1:80` on the control server;
+- keep the `Host` header. Meridian answers 403 to a request for any other host, except health checks and the servers' own connections.
+
+With a **Cloudflare Tunnel**: in Cloudflare's Zero Trust dashboard, make a tunnel, install its connector on the control server as Cloudflare shows you, and give it a public hostname, such as `meridian.example.com`, that sends to `http://127.0.0.1:80`. This tunnel is yours. It is separate from the one Meridian makes for your services under **Settings → Cloudflare**, and Meridian never changes it.
+
+Another proxy on the control server works too. Port 80 on `127.0.0.1` is Meridian's, so the proxy must not listen on port 80 itself.
+
+### Roles
+
+By default the control server has all three roles: `control`, `builder` and `node`. It runs Meridian, builds your repos and runs your services. To keep builds or services off it, add these the first time:
+
+| Flag | What it does |
+| --- | --- |
+| `--no-builder` | No `builder` role: builds run on other servers. |
+| `--no-node` | No `node` role: services run on other servers. |
+
+The roles are set at the first install. Running it again with a different set fails. Without a builder or a node, add one under [Add servers](/docs/self-host/servers).
+
+## What it sets up
+
+Each part runs in its own container, as a systemd unit that starts it at boot.
+
+| Unit | Role | What it runs |
+| --- | --- | --- |
+| `meridian-server` | control | Meridian: the API and the web app, on `127.0.0.1:80`. |
+| `meridian-postgres` | control | Postgres 18, Meridian's records, in the `meridian_postgres` volume. |
+| `meridian-clickhouse` | control | ClickHouse 25.8, Meridian's history of logs and metrics, in the `meridian_clickhouse` volume. |
+| `meridian-buildkitd` | builder | BuildKit, in a privileged container on a Docker network of its own. |
+| `meridian-registry` | builder | The registry that holds built images, on port 5000. |
+| `meridian-builder` | builder | Takes build jobs from Meridian and runs them in BuildKit. |
+| `meridian-node` | every server | Reports the server to Meridian and, on a node, runs your services' containers. |
+
+The control server joins its own Meridian like any other server, so it shows under **Servers**.
+
+The installer keeps its settings and keys in `/etc/meridian`, readable only by root. `meridian.env` there holds the key that encrypts your variables: without it, Meridian can't read them. See [Back up and restore](/docs/self-host/backups).
+
+## Create your account
+
+Open the URL. The **Welcome to Meridian** page asks for:
+
+- **Setup code**: the code the installer printed. It proves you run the server. To print it again, run `docker exec meridian meridian setup-code` on the control server.
+- **Name (optional)**, **Email** and **Password**. The password is 12 to 72 characters.
+
+**Create account** makes the one account that runs Meridian. There is only one: once it exists, the page is closed. Next, connect [GitHub](/docs/self-host/github-app) and [Cloudflare](/docs/self-host/cloudflare), then [add servers](/docs/self-host/servers) if you want more than one.
+
+## Labels and versions
+
+`--labels` gives the server labels, such as a place on the map:
+
+```bash
+curl -fsSL https://github.com/bigint/meridian/releases/latest/download/install.sh | sh -s -- control --url https://meridian.example.com --labels lat=52.37,lng=4.9,city=Amsterdam
+```
+
+`--labels ''` clears them. See [Labels](/docs/self-host/servers#labels).
+
+`--version` installs a given release, such as `--version v1.2.3`. Without it, the line installs the release the `install.sh` came from: the latest one for `releases/latest`. Each release's `install.sh` names its images by digest, and the release also publishes `install.sh.sha256`.
+
+## Run the installer again
+
+Run the installer with no command to apply it again, or to [upgrade](/docs/self-host/upgrades):
+
+```bash
+curl -fsSL https://github.com/bigint/meridian/releases/download/v1.2.3/install.sh | sh -s -- --version v1.2.3
+```
+
+A server remembers its roles, URL, private address, labels and release. Without `--version`, it installs the release it was last given with `--version`, or, if it never was, the release of the `install.sh` you run. The installer restarts a unit only when its settings or image changed.
+
+For every flag, see [Installer](/docs/reference/installer).

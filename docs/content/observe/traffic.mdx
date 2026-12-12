@@ -1,0 +1,79 @@
+---
+title: Traffic
+description: The requests meridian-proxy serves, what each one records, the Traffic pages and their filters, and how long requests are kept.
+---
+
+Every node runs meridian-proxy, which serves your services' domains. It writes a line for each request it serves, and the node's agent stores that line in ClickHouse as a row. **Traffic** in the sidebar shows these requests for every service at once.
+
+## Which requests are recorded
+
+- A request is recorded when its response ends. A WebSocket is recorded with status 101 once both sides close. A client that leaves before the response is recorded with status 499.
+- A request for a host that no service serves gets a 404 and is not recorded.
+- A request one node's proxy sends on to another node is recorded once, by the node whose container served it.
+- Calls between services on their private names, such as `api.meridian.internal`, go straight to the container, so they are not recorded. See [Private networking](/docs/deploy/private-networking).
+
+## What each request records
+
+| Field | What it holds |
+| --- | --- |
+| `ts` | When the response ended, to the millisecond, in UTC |
+| `server`, `service`, `deployment`, `replica` | Who served it; `replica` is the first 12 characters of the container's id |
+| `method` | The HTTP method |
+| `host` | The host, without a port |
+| `path` | The path, up to 2 KiB |
+| `query` | The query string, up to 2 KiB |
+| `status` | The status code sent |
+| `duration_us` | Microseconds from the request reaching the proxy to the end of the response |
+| `rx_bytes` | The request's `Content-Length` header, or 0 without one |
+| `tx_bytes` | The bytes of response body sent |
+| `client_ip` | `CF-Connecting-IP`, else the first `X-Forwarded-For` address, else the address that connected |
+| `country` | Cloudflare's `CF-IPCountry`; empty without it, or when it is `XX` |
+| `user_agent` | The `User-Agent` header, up to 512 bytes |
+| `proto` | The HTTP version |
+| `cf_ray` | Cloudflare's ray ID |
+| `trace` | The way the request came: its Cloudflare location, then each region and server it passed. The proxy also sends it to your service, and back to the client, as the `x-meridian-trace` header |
+
+Client addresses and user agents are kept as long as other requests: see [How long requests are kept](#how-long-requests-are-kept).
+
+## Traffic → Overview
+
+**Overview** charts requests over the range you pick, from **1h** to **30d** (see [Time ranges](/docs/observe/metrics#time-ranges)):
+
+- tiles for **Requests**, **Error rate** (the share answered with a 5xx), **p95 latency** and **Egress**
+- **Requests**: requests per minute, stacked by 2xx, 3xx, 4xx and 5xx
+- **Response time**: p50, p95 and p99
+- **Requests by service**: requests per minute for each service
+- **Bandwidth**: bytes per second sent in responses
+- **Top services**, **Top countries** and **Top statuses**: the 8 with the most requests in the range, each with its share. **Top statuses** shows each status code's p95 too.
+
+## Traffic → Live
+
+**Live** shows requests newest first: new ones as each proxy sends them, then stored ones below. It streams from the proxies of up to 20 servers; the header says when there are more.
+
+| Column | What it shows |
+| --- | --- |
+| **Time (UTC)** | When the response ended |
+| **Code** | The status code |
+| **Method** | The HTTP method |
+| **Host and path** | Where the request went |
+| **Took** | Its duration |
+| **Service** | The service that served it |
+| **Served by** | The server that served it |
+| **Cloudflare** | The ray ID |
+
+**All**, **2xx**, **3xx**, **4xx** and **5xx** show one status class, with a count of each. **Host or path** shows only rows whose host and path hold the text, in any case. **Pause** stops new rows; **Resume** starts them again. **Load older**, at the end of the table, adds older stored rows, 100 at a time. The page holds the newest 5,000 requests; read older ones in the explorer.
+
+Live rows don't need ClickHouse: while it isn't answering, live requests still show and the page says stored ones aren't available.
+
+## Search stored requests
+
+A project's **Observability** tab searches its stored requests: pick **HTTP** as the source. Its filters are the service, the status classes **2xx**, **3xx**, **4xx** and **5xx**, **Path contains…** (text the path holds, in any case) and the time range. Press a row to see every field above. The rest works as it does for logs: see [Search stored logs](/docs/observe/logs#search-stored-logs).
+
+## How long requests are kept
+
+| What | Kept for | Read by |
+| --- | --- | --- |
+| Each request's row | **Events**: 14 days by default | **Live**, the explorer, and the **1h** range |
+| Per-minute counts by service and server, and by status and country | **Metrics**: 90 days by default | **Overview** for longer ranges, and the top lists |
+
+So with the defaults, **Overview** goes back 30 days, and single requests go back 14. Change both under **Settings → Database → Retention**, from 1 to 365 days. See [Database](/docs/self-host/database).

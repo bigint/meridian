@@ -1,24 +1,55 @@
 ---
 title: Introduction
-description: A self-hosted platform that builds your GitHub repos and runs them on your own servers.
+description: Meridian builds your GitHub repos and runs them on servers you own.
 ---
 
 Meridian is an open-source platform you run on your own servers, like a self-hosted Railway. Connect a GitHub repo, and Meridian builds it and runs it on a domain of its own, with variables, live logs, staged changes and rollback.
 
+It runs on one server or a fleet across regions. You keep the servers, the data and the network; Meridian keeps the record of what should run on them, and makes it so.
+
 A meridian is the line navigators measure every position against. Here that line is Meridian's own record of what should run.
 
-## How it fits together
+## Start here
 
-- **Projects and services:** a project groups services. A service is a GitHub repo and branch, or an image.
-- **Builds:** each push is built on a server with the `builder` role: the repo's `Dockerfile` if it has one, otherwise a Railpack plan. Logs stream live.
-- **Deploys:** each node a service runs on pulls the new image and starts it beside the old one. Traffic switches once it's healthy.
-- **Domains:** Cloudflare serves each service's domains over HTTPS, through a tunnel to your nodes. Nodes need no open ports.
-- **Changes:** saving a setting stages it. **Deploy** applies the staged changes, and rollback restores an earlier deployment exactly.
+<Cards>
+  <Card title="Quickstart" href="/docs/quickstart">
+    Install Meridian on one server and deploy your first service.
+  </Card>
+  <Card title="Concepts" href="/docs/concepts">
+    Projects, services, deployments, servers and regions.
+  </Card>
+</Cards>
 
-## Principles
+## Use it
 
-1. **The database is the record.** Every project, service, setting and variable lives in Meridian's database, set in the UI. There is no file to write and no repository to keep in step.
-2. **Builds happen on the builder.** A failed build leaves the previous deployment serving.
-3. **Nodes pull, Meridian never connects in.** Every server connects out to Meridian over HTTPS. Meridian holds no SSH key.
-4. **Variables are encrypted at rest.** They never appear in logs, events or build output.
-5. **One line to install.** See [Install](/install).
+<Cards>
+  <Card title="Deploy from GitHub" href="/docs/deploy/github">
+    Build a repo on every push, with a Dockerfile or Railpack.
+  </Card>
+  <Card title="Domains" href="/docs/deploy/domains">
+    Serve a service on your domains over HTTPS through Cloudflare.
+  </Card>
+  <Card title="Private networking" href="/docs/deploy/private-networking">
+    Services in a project reach each other by name.
+  </Card>
+  <Card title="Logs" href="/docs/observe/logs">
+    Live logs, metrics and every request, kept in ClickHouse.
+  </Card>
+</Cards>
+
+## Run it
+
+<Cards>
+  <Card title="Install" href="/docs/self-host/install">
+    One line on a fresh Ubuntu or Debian server.
+  </Card>
+  <Card title="Add servers" href="/docs/self-host/servers">
+    Grow from one server to a fleet across regions.
+  </Card>
+  <Card title="How Meridian works" href="/docs/architecture/overview">
+    The parts, where they run and how they talk.
+  </Card>
+  <Card title="Security model" href="/docs/security/overview">
+    Trust boundaries, isolation and encryption.
+  </Card>
+</Cards>

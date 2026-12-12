@@ -1,0 +1,85 @@
+---
+title: Connect GitHub
+description: Make a GitHub App, give Meridian its ID and key, and install it on the accounts whose repositories you build.
+---
+
+Meridian reads your repositories and hears your pushes through a GitHub App that you make on GitHub. Meridian holds one App at a time. You connect it under **Settings → GitHub**.
+
+## Before you start
+
+GitHub sends every push to Meridian's webhook URL: your `--url` followed by `/hooks/github`, such as `https://meridian.example.com/hooks/github`. **Settings → GitHub** shows it.
+
+- GitHub must reach that address from the internet, through the proxy or tunnel you put in front of Meridian.
+- That proxy must keep the request's `Host` header. Meridian answers `Forbidden` to a request for any host other than the one in `--url`.
+- The control server must reach GitHub's API at `api.github.com`.
+
+## Make the App
+
+<Steps>
+<Step>
+### Create it on GitHub
+
+On **Settings → GitHub**, follow **Make one on GitHub**, and give the App:
+
+- **Webhook URL:** the one Meridian shows.
+- **Webhook secret:** none. Meridian sets one when you save.
+- **Repository permissions:** Contents and Metadata, both read-only.
+- **Events:** Push.
+
+Meridian needs no other permission. If the repositories belong to an organisation, make the App under that organisation, or let it be installed on any account.
+</Step>
+<Step>
+### Make a private key
+
+On the App's page on GitHub, make a private key. GitHub downloads it as a `.pem` file.
+</Step>
+<Step>
+### Paste the ID and key
+
+Back on **Settings → GitHub**, fill in **App ID**, the number on the App's page, and **Private key**, the whole `.pem` file. Press **Save**.
+</Step>
+</Steps>
+
+When you save, Meridian:
+
+1. Checks the ID and key with GitHub. It takes a key in PKCS#1, as GitHub makes them, or PKCS#8.
+2. Makes a random webhook secret and sets the App's webhook URL and secret on GitHub itself, with SSL verification on.
+3. Seals the key and the secret with `MERIDIAN_SECRETS_KEY` and keeps them in Postgres. Neither is shown again.
+
+| Message | What it means |
+| --- | --- |
+| isn't an App ID, the number on the App's page | The App ID isn't a positive number. |
+| The GitHub App's private key isn't PEM. | The key isn't the `.pem` file's text. |
+| GitHub refused this App ID and key: … | The key doesn't belong to that App, or GitHub can't be reached. |
+| GitHub didn't take the App's webhook: … | GitHub refused the webhook settings. |
+
+## Install the App
+
+Press **Install on an account**. On GitHub, pick an account or organisation, then every repository or only some. Do this for each account whose repositories you build.
+
+**Installed on** lists each installation, with **every repository** or **picked repositories**. When you change an installation on GitHub, GitHub tells Meridian and the list follows.
+
+When a repository's owner has no installation, Meridian says `The GitHub App isn't installed on <owner>: install it from Settings → GitHub.`
+
+## Webhooks only
+
+Meridian never polls GitHub for new commits. A push reaches it only as a webhook:
+
+- Meridian refuses a delivery with no signature before it reads the body. It reads at most 5 MiB, then checks the signature against the webhook secret, and refuses a wrong one (401).
+- It acts on `push` events and on installation changes, and ignores other events.
+- A push to a branch queues a deployment for each service that builds that repository and branch and deploys on every push. See [Builds](/docs/deploy/builds).
+- If a push doesn't follow the last commit Meridian saw, Meridian asks GitHub for the branch's head instead, so pushes that arrive out of order deploy the newest commit.
+
+To build, Meridian fetches the commit from GitHub and streams it to the builder, so the builder never holds a GitHub token.
+
+### Missed deliveries
+
+GitHub keeps a record of each delivery for three days. A minute after Meridian starts, and every hour after that, Meridian reads that record and asks GitHub to send again every push or installation event that never reached it, oldest first. It stops asking after three attempts at one event. A push made while Meridian was down or out of reach deploys at the next check.
+
+## Change or forget the App
+
+Meridian sets the App's webhook URL only when you save it. If you change `--url`, press **Forget**, then save the App ID and a key again, so GitHub sends to the new address.
+
+**Forget** deletes the App's record, key and webhook secret from Meridian. Builds from repositories stop, and running services stay up. The App stays on GitHub until you delete it there.
+
+If the badge says **Its key doesn't open**, Meridian holds the App but can't load its key. Forget the App and save it again with a new key.

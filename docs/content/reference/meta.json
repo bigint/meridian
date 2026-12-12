@@ -1,0 +1,3 @@
+{
+  "pages": ["installer", "service-settings", "environment", "ports", "limits"]
+}

@@ -1,3 +1,20 @@
 {
-  "pages": ["index", "install"]
+  "pages": [
+    "---Get started---",
+    "index",
+    "quickstart",
+    "concepts",
+    "---Deploy---",
+    "...deploy",
+    "---Observe---",
+    "...observe",
+    "---Self-host---",
+    "...self-host",
+    "---Architecture---",
+    "...architecture",
+    "---Security---",
+    "...security",
+    "---Reference---",
+    "...reference"
+  ]
 }

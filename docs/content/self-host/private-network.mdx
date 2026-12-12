@@ -1,0 +1,69 @@
+---
+title: Private network
+description: Put a fleet's servers on a WireGuard network you run, Tailscale or NetBird, and route each node's containers over it.
+---
+
+A fleet of more than one server needs a WireGuard network of yours: [Tailscale](https://tailscale.com), or [NetBird](https://netbird.io) to self-host it. Meridian doesn't manage it. A server on its own needs none.
+
+## Why a fleet needs one
+
+Containers on different servers reach each other at private addresses, which the public internet doesn't route. The WireGuard network routes them, encrypts the traffic between servers, and ties each address to one machine. Meridian's isolation between projects relies on that: a node lets in another node's containers by their own addresses.
+
+## What uses it
+
+- **Images.** Nodes pull built images from a builder's registry at the builder's private address, port 5000, over plain HTTP. Only servers reach a server's registry.
+- **Requests.** A node's proxy sends a request over the network to another node's copy of a service, when its own copy can't be reached or the service doesn't run on it.
+- **Services.** Containers of one project on different nodes reach each other at their own addresses. See [Private networking](/docs/deploy/private-networking).
+
+Servers don't reach Meridian over this network: they connect to its URL over HTTPS. Other machines on the network, such as your laptop, reach the servers but not the containers.
+
+## Set it up
+
+<Steps>
+<Step>
+
+### Put every server on it
+
+Install Tailscale or NetBird on each server and join it to your network.
+
+</Step>
+<Step>
+
+### Give each server its address
+
+Install each server with `--private-address` and its address on the network, such as `--private-address 100.64.0.2`. The installer remembers it.
+
+The first server needs one too. Run its installer again with `--private-address` before you add a second:
+
+```bash
+curl -fsSL https://github.com/bigint/meridian/releases/download/v1.2.3/install.sh | sh -s -- --private-address 100.64.0.1 --version v1.2.3
+```
+
+Use the release the server already runs. Meridian refuses a new builder or node until every other builder and node has an address.
+
+</Step>
+<Step>
+
+### Route each node's subnet
+
+Each node gets a `/22` of `10.0.0.0/8` for its containers, such as `10.0.8.0/22`. The installer prints it, and the server's **Settings → Info** shows it. Route it to that node without SNAT, and accept the routes on every server:
+
+- **Tailscale:** on the node, run `tailscale up --advertise-routes=<subnet> --snat-subnet-routes=false --accept-routes`, then approve the route in the admin console.
+- **NetBird:** add a network route for the subnet with the node as its routing peer, and masquerade off.
+
+</Step>
+</Steps>
+
+<Callout type="warn" title="Keep SNAT off">
+Meridian lets traffic between containers on different nodes through by the sending container's own address. SNAT replaces that address with a server's, so keep it off on every route.
+</Callout>
+
+## Which addresses work
+
+A private address is an IPv4 address that an interface on the server holds: the installer stops if none does. Meridian refuses:
+
+- Addresses in `10.0.0.0/8`: containers use that range.
+- Loopback, link-local, multicast, broadcast and documentation addresses, and `0.0.0.0/8`.
+- An address another server already has.
+
+The installer lets Docker pull over plain HTTP from registries in `100.64.0.0/10`, `172.16.0.0/12` and `192.168.0.0/16`, so give builders an address in one of those ranges.

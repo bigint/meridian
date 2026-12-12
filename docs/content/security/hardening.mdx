@@ -1,0 +1,54 @@
+---
+title: Hardening checklist
+description: What to set up around Meridian, and what to keep, so it runs as safely as it can.
+---
+
+Work through this list when you set up Meridian, and again when you add servers. Each item links to the page that explains it.
+
+## In front of Meridian
+
+- **Serve it over HTTPS.** Install with `--url https://…` and put a Cloudflare Tunnel or another HTTPS proxy in front of `127.0.0.1:80`. Only then is the session cookie `Secure` and HSTS on. See [Encryption in transit](/docs/security/overview#encryption-in-transit).
+- **Pass the `Host` header through unchanged.** Meridian answers `403` to a request for another host, and to an API write from another origin than `MERIDIAN_URL`. See [Request checks](/docs/security/overview#request-checks).
+- **Add a sign-in limit if you want one.** Meridian has no lockout or limit per address. If your proxy adds one, or an access rule, leave `/agent/` and `/hooks/github` open: your servers and GitHub use them with credentials of their own. See [Sign-in](/docs/security/overview#sign-in).
+- **Use a long, unique password.** It can be up to 72 characters. See [Sign-in](/docs/security/overview#sign-in).
+
+## Servers
+
+- **Give builds a server of their own.** Install the control server with `--no-builder` the first time, and join another server with only the `builder` role. Builds run your repos' code in a privileged BuildKit container. See [Builds](/docs/security/isolation#builds).
+- **Keep apps off the control server.** Install it with `--no-node` the first time: it holds the keys that open every secret. See [The two keys](/docs/security/secrets#the-two-keys).
+- **Keep root and Docker to yourself.** Whoever is root on a server, or can use its Docker, can read what runs there, and on the control server every secret. Add nobody to the `docker` group. See [Trust boundaries](/docs/security/overview#trust-boundaries).
+- **Check that projects are kept apart on each server.** If the installer printed `projects on this server can reach each other's containers`, load `br_netfilter`, set `net.bridge.bridge-nf-call-iptables` to `1` (on the host, for an LXC container), and run it again. See [On one server](/docs/security/isolation#on-one-server).
+- **Leave IPv6 off for Docker's networks.** Meridian's rules are IPv4 iptables rules, so don't turn IPv6 on in Docker's own settings. See [Isolation](/docs/security/isolation).
+- **Remove servers you retire.** **Remove server** revokes the server's tokens, and for a node gives the Cloudflare tunnel a new token. See [How servers authenticate](/docs/security/overview#how-servers-authenticate).
+- **Treat a join line as a secret.** Whoever runs it first, within the hour, joins your fleet with its roles. Make one right before you use it. See [How servers authenticate](/docs/security/overview#how-servers-authenticate).
+
+## Private network
+
+- **Limit who reaches your servers.** Meridian keeps other machines on the network off your containers and registries, not off the servers themselves. Use Tailscale's or NetBird's access rules so only your servers, and the machines you manage them from, reach the servers' private addresses. See [Between servers](/docs/security/isolation#between-servers).
+- **Route container subnets without SNAT.** The rules tell containers apart by their own addresses. See [Private network](/docs/self-host/private-network).
+
+## Integrations
+
+- **Give Cloudflare a narrow token.** Limit it to one account and the zones you serve domains from. Meridian only reads zones, edits their DNS records and manages Cloudflare Tunnels: in Cloudflare's terms, Zone · Zone · Read, Zone · DNS · Edit and Account · Cloudflare Tunnel · Edit. See [Cloudflare token](/docs/security/secrets#cloudflare-token).
+- **Give the GitHub App no more than it needs.** Contents and Metadata read-only, and the Push event. Install it only on the repos you deploy. See [GitHub App](/docs/security/secrets#github-app).
+- **Use pull-only registry tokens.** Meridian only reads an image's digest and pulls it with a service's registry credentials. See [Registry credentials](/docs/security/secrets#registry-credentials).
+
+## Keys and data
+
+- **Back up the encryption key, apart from the records.** Keep a copy of `/etc/meridian/meridian.env` from the control server somewhere safe. Without it no secret can be opened; with a copy of the records, it opens them all. See [The two keys](/docs/security/secrets#the-two-keys).
+- **Keep secrets out of your images.** In a Dockerfile, read a secret with `RUN --mount=type=secret`, not `ARG`. See [Variables in builds](/docs/security/secrets#variables-in-builds).
+- **Keep secrets out of logs and URLs.** App logs and request logs, query strings included, are kept as written. Set how long under **Settings → Database**. See [What is kept in plain text](/docs/security/secrets#what-is-kept-in-plain-text).
+
+## Upgrades
+
+- **Stay on the latest release.** Only it is supported. Upgrade the control server first, then run the same line on each server marked **Behind** under **Servers**. See [Upgrade](/docs/self-host/upgrades).
+- **Run the installer of the release you install.** A release's `install.sh` pins its images by digest when it installs that release. The release page has `install.sh.sha256` beside it. See [Installer](/docs/reference/installer).
+- **Check the images' signatures.** The release workflow signs all four images with cosign. For each of `meridian`, `meridian-proxy`, `meridian-node` and `meridian-builder`:
+
+  ```bash
+  cosign verify ghcr.io/bigint/meridian:v1.2.3 \
+    --certificate-identity https://github.com/bigint/meridian/.github/workflows/release.yml@refs/tags/v1.2.3 \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  ```
+
+- **Report vulnerabilities privately.** See [Reporting a vulnerability](/docs/security/overview#reporting-a-vulnerability).

@@ -80,7 +80,7 @@ const RetentionForm = ({
       )}
       <Field
         label="Events"
-        hint="Runtime logs, build logs and HTTP requests. 1–365, default 14."
+        hint="Runtime logs and HTTP requests. 1–365, default 14."
         name="event_days"
         errors={state.errors}
       >

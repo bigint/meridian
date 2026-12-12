@@ -1,0 +1,64 @@
+---
+title: Requirements
+description: The systems Meridian installs on, what the installer adds and checks, and the network access each server needs.
+---
+
+Meridian runs on servers you own. Every server, the control server and each one you add, needs the same base.
+
+## System
+
+- **Ubuntu 22.04 or 24.04, or Debian 12 or 13.** The installer reads `/etc/os-release` and stops on anything else.
+- **systemd.** Each of Meridian's containers runs as a systemd unit.
+- **Root.** Run the installer as root.
+- **A server, VM or LXC container.** Any provider works. Meridian's images are built for `amd64` and `arm64`.
+- **Its own `/etc/machine-id`.** Meridian tells servers apart by it, so two servers with the same id can't both join. A VM or container cloned from a template may share the template's id.
+
+### LXC containers
+
+Docker has to run inside the container. On the host, let the container nest containers and use keyctl, then restart it. The installer checks that Docker can start a container and stops if it can't.
+
+Meridian keeps projects apart with iptables rules, which need the `br_netfilter` module and `net.bridge.bridge-nf-call-iptables = 1`. In an LXC container, set both on the host. If they're missing, the installer still finishes but warns that projects on the server can reach each other's containers.
+
+## What the installer installs
+
+- **Packages it needs**, if missing: `curl`, `openssl`, `jq`, `iproute2` and `ca-certificates`, with `apt-get`.
+- **Docker**, if `docker` isn't installed: `docker-ce`, `docker-ce-cli` and `containerd.io` from Docker's own apt repository. An existing Docker is kept.
+- **Docker settings:** it adds the address ranges `100.64.0.0/10`, `172.16.0.0/12` and `192.168.0.0/16` to `insecure-registries` in `/etc/docker/daemon.json`, so nodes can pull from builders' registries over the private network, then reloads Docker.
+- **Kernel settings:** it loads `br_netfilter` and writes `/etc/modules-load.d/meridian.conf` and `/etc/sysctl.d/90-meridian.conf`.
+
+A builder also needs `flock`, from `util-linux`.
+
+## What it checks
+
+- The OS, systemd and root, as above.
+- That Docker starts within 30 seconds.
+- On a new control server, that nothing listens on port 80. Meridian publishes its web app on `127.0.0.1:80`.
+- With `--private-address`, that an interface on the server holds that address.
+
+## CPU, memory and disk
+
+The installer checks no minimum for CPU, memory or disk. Some parts limit themselves:
+
+| What | Limit |
+| --- | --- |
+| ClickHouse, on the control server | Half the machine's memory |
+| BuildKit's build cache, on a builder | Kept under 10 GB |
+| The builder's registry | Untagged images removed daily |
+| Docker logs of the containers the installer runs | 3 files of 10 MB each |
+| Database dumps before an upgrade | The newest five |
+
+## Network
+
+A server needs no inbound HTTP or HTTPS. Cloudflare reaches your services through a tunnel that nodes connect out to, and every server connects out to Meridian.
+
+Outbound, servers need:
+
+- **github.com**, to download `install.sh`.
+- **ghcr.io**, for Meridian's images.
+- **Docker Hub**, for Postgres and ClickHouse on the control server, BuildKit and the registry on a builder, and Cloudflare's tunnel connector on nodes.
+- **download.docker.com** and your apt mirror, when the installer installs Docker or packages.
+- **Meridian's URL**, the `--url` of the control server, over HTTPS.
+
+The control server also reaches `api.github.com` and `api.cloudflare.com`. A builder's builds reach whatever they download, with BuildKit asking the public resolvers `1.1.1.1` and `9.9.9.9`.
+
+A fleet of more than one server also needs a [private network](/docs/self-host/private-network) between its servers.

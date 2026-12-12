@@ -1,0 +1,96 @@
+---
+title: Run a database
+description: Run Postgres and Redis as image services with a volume, and reach them by name from your other services.
+---
+
+Meridian runs a database like any other service: an image, a [volume](/docs/deploy/volumes) for its data, and [variables](/docs/deploy/variables) for its passwords. Your other services reach it by its private name. Meridian runs the container; backups, upgrades and replication are up to you.
+
+## Postgres
+
+<Steps>
+<Step>
+### Add the service
+
+In the project, press **Add → Service** and pick **Docker image**. Fill in:
+
+- **Image:** `postgres:17-alpine`
+- **Port:** `5432`
+- **Service name:** `postgres`
+
+Press **Create service**. Its first deployment starts at once, and Postgres can't start without a password. You add one next.
+</Step>
+<Step>
+### Add its variables
+
+On the service's **Variables** tab, add these and press **Save variables**:
+
+```text
+POSTGRES_USER=app
+POSTGRES_PASSWORD=<a long random password>
+POSTGRES_DB=app
+```
+
+`openssl rand -hex 24` makes a good password.
+</Step>
+<Step>
+### Attach a volume
+
+Press **Attach volume**, set **Mount path** to `/var/lib/postgresql/data`, and press **Attach volume**.
+</Step>
+<Step>
+### Deploy
+
+Press **Deploy changes** in the banner at the top of the service.
+</Step>
+</Steps>
+
+Keep the major version in the tag, as in `postgres:17-alpine`. A newer major version of Postgres can't open the old one's data.
+
+The default memory limit is 1 GB. Raise **Memory** under **Settings → Deploy** if the database needs more.
+
+## Connect from another service
+
+Variables belong to one service, so give each service that uses the database its own copy of the connection string. On its **Variables** tab:
+
+```text
+DATABASE_URL=postgres://app:<password>@postgres.meridian.internal:5432/app
+```
+
+Then deploy that service. The name works only inside the project, and the port is the one Postgres listens on, not the service's **Port**. See [Private networking](/docs/deploy/private-networking).
+
+## Redis
+
+1. Add an image service: **Image** `redis:8-alpine`, **Port** `6379`, **Service name** `redis`.
+2. On **Variables**, add `REDIS_PASSWORD` and save.
+3. Under **Settings → Build**, set **Start command** and press **Save**:
+
+   ```bash
+   docker-entrypoint.sh redis-server --requirepass "$REDIS_PASSWORD"
+   ```
+
+   A start command replaces the image's entrypoint as well as its command, so this calls the entrypoint first. Meridian runs it with `sh -c`, which fills in the variable.
+4. Press **Attach volume**, with **Mount path** `/data`.
+5. Press **Deploy changes**.
+
+Other services connect with:
+
+```text
+REDIS_URL=redis://:<password>@redis.meridian.internal:6379
+```
+
+## Deploys and restarts
+
+A service with a volume runs on one server, and a deploy stops the old container before it starts the new one. Each deploy or restart drops the database's connections for a moment, so make your apps reconnect and retry.
+
+With no domain, the health check path isn't used: a new container passes once it is still running after 5 seconds. See [Health checks and restarts](/docs/deploy/health-checks).
+
+## More than one server
+
+The database itself runs on one server. Two patterns spread the load with plain services:
+
+- **A connection pooler**, such as PgBouncer, keeps no data, so it can run without a volume on several servers. Point it at `postgres.meridian.internal`, and your apps at the pooler. Its private name lists the copy on the caller's own server first.
+- **A read replica** is another service with its own volume, on a server in another region, that copies from `postgres.meridian.internal` over the private network. Meridian runs it like any service; the replication itself is set up in the image you run.
+
+## Backups
+
+Meridian keeps no copy of a volume beyond the server it's on. Back the data up yourself, such as from a service in the same project that runs `pg_dump` against `postgres.meridian.internal`. Only containers in the project reach that name.

@@ -5,7 +5,14 @@
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
 
+/* Fumadocs marks dark mode with a .dark class on <html>. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
+  --color-chart-1: var(--color-green-600);
+  --color-chart-2: var(--color-blue-600);
+  --color-chart-3: var(--color-teal-600);
+  --color-chart-4: var(--color-violet-600);
   --color-fd-background: var(--color-white);
   --color-fd-foreground: var(--color-zinc-900);
   --color-fd-muted: var(--color-zinc-50);
@@ -30,6 +37,10 @@
 
 .dark,
 .dark #nd-sidebar {
+  --color-chart-1: var(--color-green-500);
+  --color-chart-2: var(--color-blue-500);
+  --color-chart-3: var(--color-teal-500);
+  --color-chart-4: var(--color-violet-500);
   --color-fd-background: var(--color-zinc-950);
   --color-fd-foreground: var(--color-zinc-100);
   --color-fd-muted: var(--color-zinc-900);
@@ -58,4 +69,23 @@
 
 html {
   scrollbar-gutter: stable;
+}
+
+/* Diagrams (components/mermaid.tsx): text in the docs' own font. */
+.diagram {
+  margin-block: 1.5rem;
+  padding: 1rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.75rem;
+  overflow-x: auto;
+}
+
+.diagram text {
+  font-family: var(--font-sans);
+}
+
+.diagram svg {
+  margin-inline: auto;
+  max-width: 100%;
+  height: auto;
 }

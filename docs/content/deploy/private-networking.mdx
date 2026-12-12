@@ -1,0 +1,41 @@
+---
+title: Private networking
+description: Reach the other services in a project by name, over the private network.
+---
+
+Services in one project reach each other by name: `<service>.meridian.internal`, such as `api.meridian.internal` for a service named `api`. The name works on every server the project runs on, and needs no domain and no Cloudflare. Each container gets its own name as `MERIDIAN_PRIVATE_DOMAIN`.
+
+Between servers, the traffic crosses your private network, which encrypts it. A fleet of more than one server needs one: see [Private network](/docs/self-host/private-network).
+
+## One project only
+
+A name resolves only for containers in the same project. Two projects can each have a `postgres` service, and each project's `postgres.meridian.internal` is its own. From another project the name doesn't exist, and there is no name that reaches across projects. To use a service from another project, go through its public domain.
+
+## Which port to use
+
+The name resolves to the container's own address, not to a proxy, so connect to the port the app listens on inside its container:
+
+- 5432 for Postgres, 6379 for Redis, and so on.
+- For an app that listens on `PORT`, the service's **Port** under **Settings → Networking**: 8080 unless set.
+
+Every port the app listens on is open to its project. **Port** only decides where the proxy sends the service's domain requests, and what `PORT` is.
+
+```text
+postgres://app:<password>@postgres.meridian.internal:5432/app
+http://api.meridian.internal:8080/health
+```
+
+## A service on several servers
+
+Each node runs a resolver for its containers. It answers names under `meridian.internal` itself and passes other names on.
+
+The answer for a service lists the address of every running copy, with the copy on the same server first. A client that takes the first address reaches that copy when there is one. The answer lasts 5 seconds, so it follows deploys and moves.
+
+- A service with a volume runs on one server, so its name has one address.
+- A name with no running copy answers that it doesn't exist.
+- Names resolve to IPv4 addresses only.
+- During a deploy, a new container can already resolve its project's names while its health check runs.
+
+## What containers can't reach
+
+Besides its own project's containers and the node's proxy, an app container can't open a connection to any private address: not another project's containers, not the servers on your private network, not your LAN, and not a cloud metadata address. It reaches its own server only for DNS. See [Isolation](/docs/security/isolation).

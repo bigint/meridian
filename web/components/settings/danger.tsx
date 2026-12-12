@@ -139,8 +139,8 @@ export const DangerCard = ({ ch }: { ch: ClickHouse }) => {
             <span className="font-medium">Delete stored data</span>
             <span className="text-xs text-ink-muted">
               Empties Meridian&apos;s tables in ClickHouse: metrics, runtime
-              logs, build logs and HTTP requests. Collection goes on. Build logs
-              on deployment pages stay, from Meridian&apos;s own database.
+              logs and HTTP requests. Collection goes on. Build logs stay: they
+              are in Meridian&apos;s own database.
             </span>
           </div>
           {!asking && (

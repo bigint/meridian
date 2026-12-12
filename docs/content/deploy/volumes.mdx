@@ -1,0 +1,54 @@
+---
+title: Volumes
+description: Keep a service's data across deploys and restarts, on the server it runs on.
+---
+
+A volume keeps a service's files across deploys and restarts. A service has at most one, mounted at a path you choose. It is a Docker volume, named `meridian-svc-` and the volume's id, on the server the service runs on.
+
+## Attach a volume
+
+1. Open the service and press **Attach volume**. Or, in the project, press **Add → Volume** and pick the service.
+2. Type the **Mount path**, such as `/data`: where the data is inside the container.
+3. If the service runs on more than one server, pick the **Node that keeps it**. The others stop running it.
+4. Press **Attach volume**.
+
+Attaching deploys at once, with the build, variables and servers the service runs now; other staged changes stay staged. If a build is on its way, it takes the volume instead. A service with nothing built yet keeps the volume for its first deploy.
+
+A mount path starts with `/`, uses only letters, digits and `/ . _ -`, has no `..`, isn't `/` on its own, and is at most 255 characters.
+
+## The Volume tab
+
+A service with a volume has a **Volume** tab. It shows the node that keeps the volume, how much it has **Used**, and when that was **Measured**. The node measures its volumes every 5 minutes, and again soon after a deploy.
+
+To mount the data at another path, change **Mount path** there and press **Save**. It deploys at once, as attaching does, and the data stays.
+
+## One server, and a short gap on deploy
+
+A service with a volume runs on one server: two copies must never write one data directory. Under **Settings → Deploy**, its **Servers** card lets you pick one server, not several.
+
+A deploy can't start the new container beside the old one. The node stops the old container first, giving it 30 seconds to exit, then starts the new one. The service is down until the new one has started and passed its [health check](/docs/deploy/health-checks). If the new one fails, the node starts the old one again.
+
+## Move it to another server
+
+1. Under **Settings → Deploy → Servers**, pick the other server and press **Save**.
+2. Press **Deploy changes**, then **Move and deploy**.
+
+The service stops on the old server, and its data is copied to the new one through the control server, which needs the disk room for it. The service is down until it starts on the new server. If the move fails, it starts again on the old server, with its data as it was.
+
+## When its server goes silent
+
+A service without a volume moves to another node once every server it runs on has been silent for 5 minutes. A service with a volume stays, since its data is on that server: it runs again when the server comes back.
+
+<Callout type="warn" title="Deleting the server leaves the data behind">
+If you delete the server a volume is on, Meridian starts the service on another node with an empty volume. Move the service before you delete its server.
+</Callout>
+
+## Remove a volume
+
+On the **Volume** tab, under **Remove volume**, type the service's name and confirm. The service deploys without the volume, and the node deletes its data for good once nothing uses it.
+
+Deleting the service, or its project, deletes its volume's data too. A node that is offline at the time deletes it when it's back, if that's within 30 days.
+
+A rollback never adds or removes a volume: the service keeps the one it has.
+
+Meridian keeps no other copy of a volume's data. Back it up yourself: see [Run a database](/docs/deploy/databases#backups).

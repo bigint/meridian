@@ -1,0 +1,134 @@
+---
+title: Service settings
+description: Every setting of a service, by the page it is on, with its default, the values it takes and whether a change rebuilds.
+---
+
+A service's settings are on its **Settings** tab, in six sections: **Source**, **Build**, **Networking**, **Domains**, **Deploy** and **Danger zone**. Its variables are on the **Variables** tab, and its volume, once it has one, on the **Volume** tab.
+
+## How changes apply
+
+Saving a section of **Source**, **Build**, **Networking** or **Deploy** stages the change: nothing runs differently yet. The service shows how many changes are staged. **Deploy changes** applies them all in one deployment; **Discard** drops the staged settings. Saved variables and picked servers are staged the same way.
+
+Domains, registry credentials and the volume don't wait: they apply as you save them.
+
+When you deploy, Meridian builds again only when it must. For a service built from a repository, a change to the source, the build command or the start command builds the branch's newest commit. A change to the variables alone builds the running commit again, since the build sees them. See [Deployments and rollback](/docs/deploy/deployments#deploy-changes). Every other change redeploys the image already built. A service that runs an image is never built: changing its image pulls the new one.
+
+## Set when you add a service
+
+These can't be changed later. To use another repository, add a new service.
+
+| Setting | Label | Default | Allowed values |
+| --- | --- | --- | --- |
+| Name | **Service name** | The repository's name; blank for an image | 1 to 31 characters: lower-case letters, digits and dashes, starting with a letter. Unique in its project. |
+| Source | **Repository** or **Image** | | A GitHub repository the GitHub App can read, as `owner/name`, or an image. |
+
+The name is also the service's private address, `<name>.meridian.internal`. See [Private networking](/docs/deploy/private-networking).
+
+## Source
+
+For a service built from a repository:
+
+| Setting | Label | Default | Allowed values | Rebuilds |
+| --- | --- | --- | --- | --- |
+| `branch` | **Branch** | Picked when you add the service | A branch of the repository, at most 255 characters | Yes |
+| `root_dir` | **Root directory** | Blank: the repository's root | A path inside the repository, with no leading or trailing `/`. It can't leave the repository with `..`. The build sees only this directory. | Yes |
+| `watch_paths` | **Watch paths** | Blank: every file under the root directory | Up to 100 patterns, one a line, each at most 255 characters. See [Watch paths](#watch-paths). | No |
+| `auto_deploy` | **Deploy on every push** | On | On or off | No |
+
+A rollback pauses auto-deploy while the box stays ticked. **Turn back on** resumes it.
+
+For a service that runs an image:
+
+| Setting | Label | Default | Allowed values | Rebuilds |
+| --- | --- | --- | --- | --- |
+| `image` | **Image** | Set when you add the service | A full image reference with a tag or a digest, such as `ghcr.io/acme/api:1.4`. A reference with neither is refused. | No. Each deploy pins the tag to its digest. |
+
+### Private registry
+
+A service that runs an image has a **Private registry** card under **Source**.
+
+| Setting | Label | Allowed values |
+| --- | --- | --- |
+| `username` | **Username** | Required |
+| `password` | **Password or token** | Required. For GHCR, a token that can read packages. |
+
+The credentials apply at once, not with the next deploy. Meridian uses them only for the registry the image is on; an image on another registry is pulled without them. The password is sealed and never shown again. **Remove** deletes them.
+
+### Watch paths
+
+A push deploys only when it changes a file that matches one of these patterns, one a line, at most 100, each at most 255 characters. Blank watches the root directory, or every file without one. A commit message with `[skip ci]`, `[ci skip]` or `[skip deploy]` never deploys. See [Watch paths](/docs/deploy/github#watch-paths) for the pattern rules.
+
+## Build
+
+| Setting | Label | Default | Allowed values | Rebuilds |
+| --- | --- | --- | --- | --- |
+| `dockerfile_path` | **Dockerfile path** | Blank: the `Dockerfile` in the root directory, or Railpack when there is none | A file's path from the root directory, at most 255 characters, with no leading or trailing `/`. It can't leave the root directory. | Yes |
+| `build_command` | **Build command** | Blank: Railpack picks one | Any command. A Dockerfile build ignores it. | Yes |
+| `start_command` | **Start command** | Blank: the image's own command | Any command. It runs as `sh -c "<command>"`, which replaces the image's entrypoint as well as its command. | Yes, for a repository |
+
+**Dockerfile path** and **Build command** show only for a service built from a repository. See [Builds](/docs/deploy/builds).
+
+## Networking
+
+| Setting | Label | Default | Allowed values | Rebuilds |
+| --- | --- | --- | --- | --- |
+| `port` | **Port** | `8080` | 1 to 65535 | No |
+
+Meridian sets `PORT` to it in the container, and the proxy sends the domains' requests to it.
+
+## Domains
+
+| Setting | Label | Allowed values |
+| --- | --- | --- |
+| Domain | **Add a domain** | A host name with at least one dot, at most 253 characters. Each label is 1 to 63 lower-case letters, digits or dashes, not starting or ending with a dash. |
+
+A domain is added or removed at once, with no deploy. Meridian lower-cases the name and drops `https://` or `http://` in front, and a trailing `/` or `.`. It refuses Meridian's own host name, and a domain another service already has. The first domain added is the service's public one, marked **Public**. Removing a domain deletes its DNS record. See [Domains](/docs/deploy/domains).
+
+## Deploy
+
+The **Servers** card picks where the service runs:
+
+| Setting | Label | Default | Allowed values | Rebuilds |
+| --- | --- | --- | --- | --- |
+| `node_ids` | **Servers** | None: Meridian picks one on the first deploy | At least one live node. Only one for a service with a volume. You can't tick a silent server the service doesn't already run on. | No |
+
+The **Deploy** card:
+
+| Setting | Label | Default | Allowed values | Rebuilds |
+| --- | --- | --- | --- | --- |
+| `health_path` | **Health check path** | Blank: wait until the port takes a connection | A path starting with `/`. A new container must answer it with 2xx or 3xx. Used only when the service has a domain. | No |
+| `health_timeout` | **Health check timeout** | 60 seconds | 1 to 600 seconds: how long a new container has to pass | No |
+| `restart.policy` | **Restart policy** | **On failure** | **On failure**, **Always** or **Never** | No |
+| `restart.max_retries` | **Max retries** | 10 | 0 or more. Only **On failure** uses it; 0 means no limit. | No |
+| `memory_mib` | **Memory** | 1 GB | 0.25 to 8 GB, in steps of 0.25 GB (256 to 8192 MiB) | No |
+| `cpu_millicores` | **CPU** | 1 vCPU | 0.25 to 8 vCPU, in steps of 0.25 (250 to 8000 thousandths of a core) | No |
+
+A service with a domain passes its health check when the proxy gets an answer on the health check path, or a connection on the port. Each try waits at most 5 seconds. A service with no domain passes when its container is still running 5 seconds after it starts; if its image has a Docker `HEALTHCHECK`, it must also say healthy within the timeout. The health check path is not used.
+
+The limits are per container. A container that uses more memory than its limit is killed, and it gets no swap. A CPU limit equal to or above the server's own CPUs is not applied, since Docker refuses one above them. Each container may also run at most 4096 processes, and has no `NET_RAW` capability, so it can't open raw sockets. See [Health checks](/docs/deploy/health-checks) and [Servers and regions](/docs/deploy/servers-and-regions).
+
+## Danger zone
+
+**Delete service** stops its containers on every node, stops serving its domains, and deletes its deployments, its variables and its volume's data. You type the service's name to confirm. It can't be undone.
+
+## Variables
+
+The **Variables** tab. **Add variable** adds a row, and **Save variables** stages them all.
+
+| Part | Allowed values |
+| --- | --- |
+| Name | Letters, digits and `_`, not starting with a digit |
+| Value | Any text without a NUL character |
+
+The whole set is sent in one request of at most 1 MiB. Values are sealed with `MERIDIAN_SECRETS_KEY` in Meridian's database. A save stages them: the running container keeps its old values until the next deploy, which also rebuilds a service built from a repository, since a build sees the variables. Meridian's own variables, listed under **Set by Meridian**, win over one of yours with the same name. See [Variables](/docs/deploy/variables) and [Environment variables](/docs/reference/environment).
+
+## Volume
+
+Add a volume with **Attach volume** on the service's page. Once it has one, the **Volume** tab shows it.
+
+| Setting | Label | Allowed values |
+| --- | --- | --- |
+| `path` | **Mount path** | An absolute path, at most 255 characters, of letters, digits and `/ . _ -`. It can't be `/` or contain `..`. |
+| Node | Picked when attaching | Asked only for a service on more than one node: the node that keeps the volume. The others stop running it. |
+
+A volume change deploys at once, with no build: Meridian deploys the running image again with the new volume, and other staged changes stay staged. If a build is on its way, the change goes out with it instead, and before the first deploy it waits for it. Changing the mount path keeps the data. **Remove volume** deploys without it and deletes its data for good. A service with a volume runs on one node, and a deploy stops its old container before it starts the new one. See [Volumes](/docs/deploy/volumes).

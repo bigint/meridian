@@ -1,0 +1,53 @@
+---
+title: Domains
+description: Serve a service on your own domains over HTTPS, through Cloudflare.
+---
+
+A domain puts a service on the web. Cloudflare answers for it over HTTPS and sends each request through a Cloudflare Tunnel to your nodes, so the nodes need no open ports.
+
+Domains need Cloudflare connected under **Settings → Cloudflare**: see [Cloudflare](/docs/self-host/cloudflare). You can add a domain before that, but it doesn't resolve until Cloudflare is connected.
+
+## Add a domain
+
+1. Open the service, then **Settings → Domains**.
+2. Under **Add a domain**, type a name such as `shop.example.com`, and press **Add domain**.
+
+A domain needs no deploy. Meridian makes its DNS record within about 30 seconds, and the service answers there.
+
+- It can be in any zone the Cloudflare token sees.
+- It is a full name with at least one dot, made of letters, digits and dashes. There are no wildcards. Meridian lowers its case and drops a leading `https://` and a trailing slash or dot.
+- It belongs to one service only, and can't be Meridian's own address.
+
+The first domain you add is the service's public one. It shows as **Public**, the service's page links to it, and its containers get it as `MERIDIAN_PUBLIC_DOMAIN`. Remove it and the next one becomes public. A change of public domain changes that variable, so Meridian replaces each copy of the service, with a health check, as a deploy does.
+
+## What Meridian makes in Cloudflare
+
+- One tunnel for the whole fleet, named `meridian-` and six hex characters, in the token's account.
+- For each domain, a proxied `CNAME` record to `<tunnel-id>.cfargotunnel.com`, with the comment `Made by Meridian`.
+
+Meridian checks its records every 30 seconds and puts back any that were changed or deleted by hand. **Settings → Cloudflare** lists them under **DNS records**, each **Live**, **Pending**, **Problem** or **No record**.
+
+Cloudflare serves HTTPS with its own certificate. The tunnel carries plain HTTP to `meridian-proxy` on the node, so your servers hold no certificate.
+
+## How a request reaches a copy
+
+1. Cloudflare sends the request down the tunnel to one of its connectors. Every node is an edge, which takes public traffic, until you turn off **Takes public traffic** in its **Settings → Edge**. Up to 25 edges, spread over regions, run the tunnel's connector.
+2. That edge's `meridian-proxy` finds the service by the request's host.
+3. If the edge runs a copy of the service, that copy serves it. If it doesn't, or its copy can't be reached, the proxy sends the request over the private network to a node that runs one: in the edge's own region, or else the nearest region. It takes those nodes in turn, and tries the next if one fails.
+
+The request goes to the service's **Port**, under **Settings → Networking**. To serve visitors from nearby, see [Servers and regions](/docs/deploy/servers-and-regions).
+
+## Remove a domain
+
+Press **Remove** next to it and confirm. Meridian stops serving it and deletes its DNS record.
+
+Removing the Cloudflare token deletes the tunnel and every record Meridian made, so every service's domains go offline.
+
+## What you do in Cloudflare
+
+Meridian makes and keeps its own records. You only:
+
+- Add the domain's zone to Cloudflare, in the account the token's zones are in.
+- Delete a record of that name that Meridian didn't make. Meridian leaves such a record alone and shows a problem until it's gone.
+- Send a domain in no zone the token sees to the tunnel yourself, such as with a Cloudflare for SaaS hostname. Meridian serves it but makes no record, and shows **No record**.
+- Delete a domain's record by hand if the token can no longer see its zone. Meridian says so on **Settings → Cloudflare**.

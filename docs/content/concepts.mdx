@@ -1,0 +1,54 @@
+---
+title: Concepts
+description: The few things Meridian is made of, and how they fit together.
+---
+
+## Projects and services
+
+A **project** groups services that belong together, such as an API, its web app and its database. Services in a project reach each other by name over the [private network](/docs/deploy/private-networking); services in other projects can't.
+
+A **service** is one thing that runs: a GitHub repo and branch that Meridian builds, or an image from a registry. Each service has its own settings, [variables](/docs/deploy/variables), [domains](/docs/deploy/domains) and, if it needs one, a [volume](/docs/deploy/volumes).
+
+A project's **Settings** tab renames it under **General**. Under **Danger zone**, **Delete project** stops its services and removes their containers, and deletes their deploy history, variables and volumes' data. You type the project's name to confirm. It can't be undone.
+
+## Staged changes and deployments
+
+Saving a setting or a variable doesn't change what runs: it **stages** the change. **Deploy changes** applies every staged change at once, and builds again only when it has to, such as when the source or the build changed. See [Deployments and rollback](/docs/deploy/deployments).
+
+```mermaid
+flowchart LR
+  save[Save a setting] --> staged[(Staged)]
+  staged -- Deploy changes --> d[Deployment]
+  push([Auto-deploy push]) --> d
+  d --> nodes[Nodes]
+```
+
+A **deployment** is a snapshot of one image, one set of settings and one set of variables. It never changes, so a rollback to an earlier deployment runs exactly what ran then.
+
+## Servers and roles
+
+A **server** is a machine you own that runs Meridian's programs. Each server has one or more **roles**:
+
+| Role | What it does |
+| --- | --- |
+| `control` | Runs Meridian itself: the web app, the API, and Postgres and ClickHouse for its records and history. |
+| `builder` | Builds repos into images in BuildKit, and keeps them in a registry the nodes pull from. |
+| `node` | Runs services, with `meridian-node` starting containers and `meridian-proxy` sending requests to them. |
+
+One server can have all three roles. A fleet usually keeps the control plane and builds on their own servers. See [Add servers](/docs/self-host/servers).
+
+Every server connects out to the control plane. Meridian never connects in and holds no SSH key.
+
+## Regions and edge nodes
+
+Every server is in one of Meridian's built-in **regions**: the one nearest its `lat` and `lng` labels, or the one you pick in its **Location** settings. The UI groups servers by region. A service picks servers, not regions. See [Servers and regions](/docs/deploy/servers-and-regions).
+
+The fleet has one Cloudflare Tunnel, and every domain's DNS record points at it. An **edge node** is a node that can take requests from the tunnel; nodes are edge nodes until you turn that off. Up to 25 edge nodes run the tunnel's connector, spread across regions. An edge node's proxy serves its own copy of a service, or sends the request over the private network to a copy on another node.
+
+## The private network
+
+Servers in a fleet talk over a WireGuard network you run, such as Tailscale or NetBird. Meridian doesn't manage it. See [Private network](/docs/self-host/private-network).
+
+## The record
+
+Everything Meridian runs comes from its database: every project, service, setting, variable and deployment. There is no config file to write and no repository to keep in step. Each node compares what it runs with the record and fixes any difference. The [Overview](/docs/observe/board-and-map) lists anything that needs attention, such as a copy that isn't running as it should.

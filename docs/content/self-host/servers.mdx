@@ -1,0 +1,127 @@
+---
+title: Add servers
+description: Add builders and nodes, label them, set where they are and whether they take public traffic, and remove them.
+---
+
+A fleet is the control server plus the servers you add to it. Each server you add runs the installer once, with a one-time join line from Meridian.
+
+## Roles
+
+| Role | What it does |
+| --- | --- |
+| `control` | Runs Meridian, Postgres and ClickHouse. Only the server you installed with `control` has it. |
+| `builder` | Builds your repos into images with BuildKit and Railpack, and keeps them in a registry the nodes pull from. |
+| `node` | Runs your services' containers, with `meridian-proxy` in front of them. |
+
+A server you add is a node, a builder, or both. The control server has all three roles unless you installed it with `--no-builder` or `--no-node`. See [Install](/docs/self-host/install#roles).
+
+## Before you add a server
+
+Servers reach each other over a WireGuard network you run, Tailscale or NetBird. Once a fleet has more than one builder or node, each of them needs an address on it, passed with `--private-address`. Meridian refuses a new builder or node until every other one has an address, the first server included. Set this up first: see [Private network](/docs/self-host/private-network).
+
+## Add a server
+
+<Steps>
+<Step>
+
+### Make the join line
+
+Go to **Servers → Add server**. Under **Choose roles**, tick **Node**, **Builder** or both. Then press **Make join command**.
+
+</Step>
+<Step>
+
+### Run it on the server
+
+Run the line on the new server as root, and add `--private-address` with its address on your private network:
+
+```bash
+curl -fsSL https://github.com/bigint/meridian/releases/download/v1.2.3/install.sh | MERIDIAN_JOIN_TOKEN=meridian_join_... sh -s -- join https://meridian.example.com --version v1.2.3 --private-address 100.64.0.2
+```
+
+The token goes in the environment, not in the command's arguments, where other users could see it. The line names Meridian's release, so the server installs the same one.
+
+</Step>
+<Step>
+
+### Route its subnet
+
+A node gets a container subnet, which the installer prints, such as `10.0.8.0/22`. Route it to the node: see [Route each node's subnet](/docs/self-host/private-network#route-each-nodes-subnet).
+
+</Step>
+</Steps>
+
+The **Add server** page opens the new server once its agent reports.
+
+<Callout type="warn" title="Treat the join line as a secret">
+The token works once, for an hour. Anyone who has it can join a server to your Meridian. Meridian can't show it again: after an hour, make a new one.
+</Callout>
+
+## Labels
+
+Add `--labels` to the installer line to label a server, as comma-separated `key=value` pairs:
+
+```text
+--labels lat=52.37,lng=4.9,city=Amsterdam,provider=acme
+```
+
+The installer remembers them. To change them, run the installer again with new `--labels`; `--labels ''` clears them. A server keeps up to 32 labels.
+
+| Label | What Meridian does with it |
+| --- | --- |
+| `lat`, `lng` | Put the server on the map. They override **Location** in its settings. |
+| `city` | Names its place on the map and in the server list. |
+| `country` | Its flag. Without it, the flag comes from the nearest Cloudflare location within 150 km of `lat` and `lng`. |
+| `provider` | Shown under its place, and a filter on **Servers**. |
+| Any other | Shown as a `key=value` badge. |
+
+A server's region isn't a label. Meridian sets it from `lat` and `lng` when the server has none, or you pick it under **Settings → Location**.
+
+## Server settings
+
+Open a server under **Servers**, then **Settings**:
+
+- **Info**: its hostname, private address, subnet, agent version, log shipping, roles, when it was last seen and its location.
+- **Location**: **Latitude**, **Longitude** and **Region**. Leave both coordinates blank to take it off the map. A server with no region gets the built-in region nearest its location. See [Servers and regions](/docs/deploy/servers-and-regions).
+- **Builds**, on a builder: **Builds at once**, how many builds it runs side by side. The default is 1. They share its CPU, memory and disk.
+- **Edge**, on a node: whether it takes public traffic. See below.
+- **Danger zone**: **Remove server**.
+
+## Edge nodes
+
+Every node is an edge node until you turn that off. An edge node serves your services' public domains: up to 25 edge nodes run Cloudflare's tunnel connector, picked across regions in turn, so each region gets one before any gets a second.
+
+To turn it off, clear **Takes public traffic** under **Settings → Edge**. The node still runs services and serves them to the edge nodes. Meridian won't turn off the last edge node, since the public domains would stop answering.
+
+## States
+
+**Servers** marks each server:
+
+| Mark | Meaning |
+| --- | --- |
+| **Reporting** | Its agent, the part of `meridian-node` that reports, sends a snapshot every 15 seconds. |
+| **No agent yet** | It joined, but its agent hasn't reported. |
+| **Silent** | No report for 45 seconds. Check it with `systemctl status meridian-node`. |
+| **Behind** | Its agent runs an older release than Meridian. See [Upgrade](/docs/self-host/upgrades). |
+| **Stray** | It runs containers of services Meridian didn't place on it. |
+| **Needs a region** | A node with no region. Set one under **Settings → Location**. |
+
+When a node's `meridian-node` has been silent for 5 minutes, Meridian counts the node as gone. A service whose every node is gone moves to a live node, unless it has a volume: its data is on that node, so it stays.
+
+## Change a server's roles
+
+A server's roles come with its join line, so you can't change them in place. Remove the server, then run a new join line with the roles you want on it. It joins as a new server, with its old subnet if no other node took it. If its subnet changes, the installer replaces its containers' network and Meridian starts the containers again. Volumes stay.
+
+## Remove a server
+
+Under **Settings → Danger zone**, press **Remove server** and type its name to confirm. Then:
+
+- Its tokens stop working and it gives up its subnet. Its history stays.
+- Meridian takes it out of every service's servers. A deployed service left with none moves to the live node with the most free memory.
+- Builds running on it fail with "The builder was removed."
+
+Meridian doesn't uninstall anything on the machine itself.
+
+<Callout type="warn" title="Volumes don't move">
+A service with a volume that moves to another node starts there with an empty volume. Its data stays on the removed server.
+</Callout>

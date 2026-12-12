@@ -1,0 +1,103 @@
+---
+title: Environment variables
+description: The variables Meridian sets in your containers and builds, and the ones its own programs read.
+---
+
+This page has two parts: the variables your services see, and the variables Meridian's own programs read.
+
+## In your containers
+
+A container's environment is the service's variables, from its **Variables** tab, plus these. Meridian's own names win over one of yours with the same name. All of them are fixed when a deployment is made: a change reaches the container with the next deploy.
+
+| Variable | Value | Set when |
+| --- | --- | --- |
+| `PORT` | The service's **Port**, `8080` unless you set another | Always |
+| `MERIDIAN_SERVICE_NAME` | The service's name, such as `api` | Always |
+| `MERIDIAN_PRIVATE_DOMAIN` | The service's private name, such as `api.meridian.internal` | Always |
+| `MERIDIAN_NODE_NAME` | The name of the server this copy runs on | Always |
+| `MERIDIAN_REGION` | The region code of that server, such as `us-east` | The server has a region |
+| `MERIDIAN_GIT_COMMIT_SHA` | The commit the image was built from | The service is built from a repository |
+| `MERIDIAN_PUBLIC_DOMAIN` | The first domain added to the service, such as `shop.example.com` | The service has a domain |
+
+Copies of a service on different servers differ only in `MERIDIAN_NODE_NAME` and `MERIDIAN_REGION`. The **Variables** tab lists these under **Set by Meridian**.
+
+Listen on `PORT`, on every address (`0.0.0.0`), not only on `127.0.0.1`: the proxy and the health check reach the container at its own address. See [Variables](/docs/deploy/variables).
+
+### In a build
+
+A build from a repository gets the service's variables and these:
+
+| Variable | Value |
+| --- | --- |
+| `MERIDIAN_GIT_COMMIT_SHA` | The commit being built |
+| `MERIDIAN_GIT_BRANCH` | The branch |
+| `MERIDIAN_GIT_REPO` | The repository, as `owner/name` |
+| `MERIDIAN_DEPLOYMENT_ID` | The deployment's id |
+| `MERIDIAN_SERVICE_NAME` | The service's name |
+
+Railpack gets every one in every step. A Dockerfile gets each as a build argument if it declares it with `ARG`, and every one as a build secret whose id is its name. A build doesn't get `PORT` or the other container variables. See [Builds](/docs/deploy/builds).
+
+## Meridian's own settings
+
+Each program reads its settings from the environment when it starts. The installer writes them; you don't set them by hand on an installed server. A setting that is missing or wrong stops the program with exit code 78, and its systemd unit doesn't restart it.
+
+All four programs also read `RUST_LOG`, the log filter, which is `info` when unset. They write JSON logs when their output isn't a terminal, which is how the installer runs them, and plain text when it is. Their images set `MERIDIAN_VERSION` to the release tag, `dev` when unset.
+
+### meridian
+
+The control plane. The installer passes it `/etc/meridian/meridian.env`.
+
+| Variable | Default | What it does | Installer sets |
+| --- | --- | --- | --- |
+| `MERIDIAN_URL` | Required | The address Meridian is reached at, `http://` or `https://` with a host. `https://` means a proxy in front of it does HTTPS. | From `--url` |
+| `MERIDIAN_SECRET_KEY` | Required | At least 32 bytes. Makes the setup code and signs short-lived grants. | 64 random bytes, in hex |
+| `MERIDIAN_SECRETS_KEY` | Required | Standard base64 of exactly 32 bytes. Seals the secrets in the database: variables, registry credentials, tokens and keys. | 32 random bytes, in base64 |
+| `MERIDIAN_DATABASE_URL` | Required | The Postgres that holds the records. | `postgres://meridian:…@meridian-postgres:5432/meridian` |
+| `MERIDIAN_CLICKHOUSE_URL` | Required | The ClickHouse that holds logs, requests and metrics, over HTTP. | `http://meridian-clickhouse:8123` |
+| `MERIDIAN_CLICKHOUSE_USER` | Empty: ClickHouse's `default` user | ClickHouse's user. | `meridian` |
+| `MERIDIAN_CLICKHOUSE_PASSWORD` | Empty | ClickHouse's password. | A random password |
+| `MERIDIAN_CLICKHOUSE_DB` | `meridian` | ClickHouse's database. | `meridian` |
+| `MERIDIAN_VERSION` | Set by the image | The release, shown in the app. Join lines name it, with `--version`, so new servers install the same release. | The image's release tag |
+
+<Callout type="error" title="Keep MERIDIAN_SECRETS_KEY">
+A database restored without the key it was sealed with can't be opened. See [Secrets](/docs/security/secrets).
+</Callout>
+
+Volumes moving between nodes pass through Meridian's temporary directory, `$TMPDIR/meridian-volumes`, which is `/tmp/meridian-volumes` when `TMPDIR` is unset.
+
+### meridian-node
+
+Runs on every server, as `meridian-node run`. The installer passes it `/etc/meridian/client.env` and the rest with `-e`.
+
+| Variable | Default | What it does | Installer sets |
+| --- | --- | --- | --- |
+| `MERIDIAN_URL` | Required | Meridian's address, `http://` or `https://`. | From `meridian.env` |
+| `MERIDIAN_TOKEN` | Required | The server's own token, from joining. | From `meridian.env` |
+| `MERIDIAN_PROXY_IMAGE` | Required | The image `meridian-node` runs `meridian-proxy` from. | `ghcr.io/bigint/meridian-proxy` at the release |
+| `MERIDIAN_NODE_IMAGE` | Required | Its own image, which it runs again for the private DNS. | `ghcr.io/bigint/meridian-node` at the release |
+| `MERIDIAN_PRIVATE_INTERFACE` | Unset: the server runs alone | The network interface that holds the server's private address: 1 to 15 letters, digits, `-`, `_` or `.`. It goes into firewall rules. | The interface that holds `--private-address` |
+| `MERIDIAN_LABELS` | None | The server's labels, comma-separated `key=value` pairs. | From `--labels` |
+
+It also reads the host's `/etc/machine-id` and `/etc/hostname`, mounted at `/host/etc/`, and stops if it finds no machine id.
+
+### meridian-builder
+
+Runs on a builder, as `meridian-builder run`. The installer passes it `/etc/meridian/client.env` and the rest with `-e`.
+
+| Variable | Default | What it does | Installer sets |
+| --- | --- | --- | --- |
+| `MERIDIAN_URL` | Required | Meridian's address, `http://` or `https://`. | From `meridian.env` |
+| `MERIDIAN_TOKEN` | Required | The server's own token, from joining. | From `meridian.env` |
+| `BUILDKIT_HOST` | Required | Where BuildKit listens. | `unix:///run/buildkit/buildkitd.sock` |
+| `MERIDIAN_REGISTRY` | Required | The registry it pushes images to. | `127.0.0.1:5000` |
+| `MERIDIAN_REGISTRY_LOCK` | Required | A lock file a push holds, so the registry's garbage collector never runs during one. | `/run/meridian/registry.lock` |
+
+A build step sees none of its environment but these, when set: `PATH`, `HOME`, `TMPDIR`, `DOCKER_CONFIG`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, their lower-case forms, and any `RAILPACK_*` variable.
+
+### meridian-proxy
+
+`meridian-node` starts the proxy and sets its one variable, `MERIDIAN_PROXY_INSTANCE`, a fresh id for each proxy it starts. The private DNS gets `MERIDIAN_DNS_INSTANCE` the same way. You never set either.
+
+### Postgres and ClickHouse
+
+The installer gives their containers `POSTGRES_USER`, `POSTGRES_DB` and `POSTGRES_PASSWORD` from `/etc/meridian/postgres.env`, and `CLICKHOUSE_USER`, `CLICKHOUSE_DB` and `CLICKHOUSE_PASSWORD` from `/etc/meridian/clickhouse.env`. See [Installer](/docs/reference/installer#what-the-installer-keeps).

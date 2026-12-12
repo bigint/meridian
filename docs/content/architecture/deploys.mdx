@@ -1,0 +1,105 @@
+---
+title: How a deploy runs
+description: From a deployment in Postgres to a running container on each node, and what happens when a node goes away and comes back.
+---
+
+A deploy turns a change in Meridian's record into running containers. Meridian decides what each node should run. Each node makes it so and reports how it went.
+
+## Desired state
+
+Saving a setting stages it. **Deploy changes**, **Redeploy** or a push to the service's branch makes a deployment: a fixed snapshot of the service's image, settings, variables and servers, kept in Postgres. When it needs a new image built, it is **Queued** until a builder takes it and **Building** while it builds. Then it is **Deploying** until its nodes finish, and **Active** or **Failed**. See [Deployments](/docs/deploy/deployments).
+
+From the record, Meridian builds each server's desired state: a unit for each service placed on it, with its image, start command, variables, port, domains, health check, restart policy, limits and volume. It adds what the node needs to route and resolve: the routes to other nodes, the private names, the tunnel token if it runs a connector, and the units to remove. It sends this down the server's socket: the whole state first, then only what changed.
+
+## Where a service runs
+
+A service runs a copy on each server ticked under its **Settings → Deploy → Servers**, at most one per server. With none ticked, Meridian picks one on its first deploy, the live node with the most free memory, and keeps it. A service with a volume runs on one server.
+
+While a deployment moves a service to other servers, the old servers keep running the active deployment until the new one goes live. Then its servers become the service's.
+
+## The leader
+
+Some work must run exactly once: settling deployments every 15 seconds, which includes moving services off dead nodes; failing builds whose builder went quiet; trimming old deployments; deleting expired sessions; asking GitHub to resend missed pushes; and the Cloudflare pass every 30 seconds. The `meridian` process that holds a Postgres advisory lock runs it. It checks the lock every 5 seconds, and lets it go if Postgres doesn't answer within 5. Serving requests and building desired state run in every process.
+
+The installer sets up one control server with its own Postgres, and **Add server** can't add the control role, so a fleet has one control server.
+
+## How a node applies a unit
+
+`meridian-node` runs a pass every 5 seconds, and at once when its desired state changes. It applies units one at a time.
+
+```mermaid
+sequenceDiagram
+  participant M as meridian
+  participant N as node
+  participant P as proxy
+  participant New as new
+  participant Old as old
+  M->>N: desired state
+  N->>New: pull image, start
+  P->>New: health check
+  New-->>P: healthy
+  P->>New: switch traffic
+  N->>Old: stop
+  N->>M: report
+```
+
+<Steps>
+<Step>
+### Pull the image
+
+From the registry of the builder that built it, at the builder's private address, or from the image's own registry with the service's credentials. A pull has 10 minutes. An image already on the node, by its digest, isn't pulled again.
+</Step>
+<Step>
+### Start the new container beside the old one
+
+On the node's `meridian` network, with the deployment's variables, its memory and CPU limits, at most 4,096 processes, no raw sockets, and the node's private DNS. The firewall lets it into its project at once.
+</Step>
+<Step>
+### Check its health
+
+For a service with a domain, `meridian-proxy` checks it every second: a `GET` on the health path, sent with the service's own host, must answer 2xx or 3xx, or without a health path, the port must take a connection. It has the health timeout, 60 seconds unless set, up to 600. If the container exits, restarts or turns unhealthy meanwhile, the deploy fails at once. For a service without a domain, the node waits 5 seconds; the container must be running, and healthy if its image has a health check of its own.
+</Step>
+<Step>
+### Switch meridian-proxy
+
+The proxy points the service's domains at the new container and gives requests already on the old one up to 30 seconds to finish.
+</Step>
+<Step>
+### Stop the old container
+
+The node stops the old containers, giving each 30 seconds. It keeps the five newest old containers, stopped, and removes older ones with their images.
+</Step>
+</Steps>
+
+If any step fails, the node removes the new container, the old one keeps serving, and the node reports the error. See [Health checks](/docs/deploy/health-checks).
+
+## A service with a volume
+
+Two containers must never write one volume, so a service with a volume never runs twice. A deploy stops the running container first, then starts the new one. If the new one fails, the node starts the old one again. The service is down from the stop until the new container is healthy.
+
+The volume is a Docker volume on its node. A service with a volume moves only when you tick another server and deploy: the old node stops it and sends the volume's data, through Meridian, to the new node, which starts it there. If the data can't be sent, the deployment fails and the service starts again on the old node with its data as it was. Meridian never moves a volume on its own. See [Volumes](/docs/deploy/volumes).
+
+## Reports and drift
+
+The node reports each unit as applying, succeeded, failed with its error, or removed, with the container's address. Meridian settles the deployment from these reports:
+
+- **Failed** as soon as one node fails it, with that node's error.
+- **Active** once every targeted node it hears from has succeeded. The service's previous active deployment is then **Removed**, and older ones still deploying are **Cancelled**.
+- **Failed** if a live node with nothing else to do hasn't started it within a minute, or if it isn't done in 30 minutes and no node is still working on it.
+
+When a deployment fails, the service's active deployment is again what its nodes should run, and a node that had already switched deploys it again.
+
+The agent's snapshot every 15 seconds lists the server's containers. The **Overview** compares them with where Meridian placed each service, in states **In sync**, **Missing**, **Stray**, **Stale** and **Unknown**. See [Board and map](/docs/observe/board-and-map). The node corrects some drift itself: it deploys again a container on another version than its deployment's, removes a service Meridian no longer places on it, and starts again the containers Docker left stopped after a reboot.
+
+## When a node goes offline
+
+A node is offline when Meridian stops hearing from it: it is down, or cut off from Meridian. If it is still up, nothing on it stops. Its containers, `meridian-proxy`, `meridian-dns` and `cloudflared` run in containers of their own. `meridian-node` keeps serving its last desired state from disk, and dials Meridian again with a growing wait, up to 30 seconds.
+
+In Meridian, liveness is judged every second:
+
+- **After 45 seconds** without word from the node's `meridian-node`, its copies leave the other edges' routes and the private names, and deploys stop waiting for it.
+- **After 5 minutes**, a service without a volume whose every server is silent moves to the live node with the most free memory. A service with copies on live nodes keeps those. A service with a volume stays, as its data is on that node. Only if all its servers are deleted does Meridian place it again, and its volume starts empty there.
+
+Silence counts only from when Meridian started, so Meridian's own downtime makes no server look dead.
+
+When the node comes back, it says which state it holds, and gets the current one if that changed. It deploys what changed and removes the services that moved away. Nothing moves back on its own.

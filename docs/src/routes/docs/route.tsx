@@ -20,7 +20,7 @@ const Layout = () => {
   );
 };
 
-export const Route = createFileRoute("/_docs")({
+export const Route = createFileRoute("/docs")({
   component: Layout,
   loader: () => loadTree(),
   staleTime: Number.POSITIVE_INFINITY

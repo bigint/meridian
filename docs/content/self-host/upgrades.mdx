@@ -1,0 +1,46 @@
+---
+title: Upgrade
+description: Move Meridian and every server to a new release, and what to do if an upgrade stops.
+---
+
+Servers don't update themselves. To upgrade, you run the new release's installer on each server: the control server first, then the others.
+
+## Upgrade the control server
+
+On the control server, as root, run the new release's installer with no command, only `--version` and the new release's tag:
+
+```bash
+curl -fsSL https://github.com/bigint/meridian/releases/download/v1.2.3/install.sh | sh -s -- --version v1.2.3
+```
+
+The server remembers its roles and settings, so the line needs nothing else. It upgrades everything on the server: Meridian, and the builder and `meridian-node` if it has those roles.
+
+When the line starts a new Meridian, it first:
+
+1. Backs up the records with `pg_dump` to `/var/lib/meridian/backups/meridian-<time>.dump`, keeping the newest five.
+2. Starts the new Meridian, which brings its database up to date as it starts. ClickHouse's tables are made on every start if they're missing.
+3. Waits up to 2 minutes for Meridian to answer.
+
+While Meridian restarts, nodes keep running and serving what Meridian last gave them.
+
+## Upgrade the other servers
+
+Once Meridian runs the new release, **Servers** shows every other server as **Behind**: "Runs v1.2.2; Meridian runs v1.2.3". Press the warning on a server to see the line to run, the same one as above.
+
+Run it on each server as root. A server keeps its identity, roles and settings. New servers you add join on Meridian's release, since the join line names it.
+
+## Stay on a release
+
+A server stays on the release it last installed until you run the installer again. Without `--version`, the installer uses the release last given with `--version`, or, if none ever was, the release of the `install.sh` you run. Use the installer of the release you install: each release's `install.sh` names its images by digest.
+
+## If an upgrade stops
+
+The installer stops at the first thing that fails, and says what to look at. You can run it again once you've fixed the cause.
+
+| Message | What happened |
+| --- | --- |
+| `can't back up the records before the upgrade` | The dump failed, so the new Meridian didn't start. Check `journalctl -u meridian-postgres`. |
+| `Meridian didn't start` | The new Meridian didn't answer within 2 minutes. Check `journalctl -u meridian-server`. The message names the dump from before the upgrade. |
+| `can't pull` an image | The server couldn't download the release's image. Check its outbound access: see [Requirements](/docs/self-host/requirements#network). |
+
+The dump holds the records as they were before the new Meridian changed them. To restore it, see [Back up and restore](/docs/self-host/backups).

@@ -1,0 +1,62 @@
+---
+title: Servers and regions
+description: Pick the servers a service runs on, and see how requests reach its copies in each region.
+---
+
+A service runs one copy on each server you pick for it. You pick servers, not a number of replicas or a region.
+
+## Pick servers
+
+Open the service, then **Settings → Deploy**. The **Servers** card lists every node, grouped by region, with how many in each region are picked.
+
+1. Tick the servers the service should run on.
+2. Press **Save**. The change is staged.
+3. Press **Deploy changes** in the banner at the top of the service.
+
+New copies start beside the old ones, which serve until the new ones are healthy. Copies on servers you unticked serve until the deploy goes live, then stop. A deployment is active once every server it targets runs it: see [Deployments](/docs/deploy/deployments).
+
+A silent server, one that has stopped reporting, can't take a new copy, though a copy already on it can stay.
+
+A new service has no server picked. On its first deploy, Meridian picks one: a live node, preferring one that is reporting and has the most free memory.
+
+## Regions
+
+A server can be in one region, from Meridian's built-in list:
+
+| Region | City |
+| --- | --- |
+| `us-east` | Virginia |
+| `us-west` | California |
+| `ca-central` | Montreal |
+| `sa-east` | São Paulo |
+| `eu-west` | London |
+| `eu-central` | Frankfurt |
+| `eu-north` | Stockholm |
+| `me-central` | Dubai |
+| `af-south` | Johannesburg |
+| `asia-south` | Bengaluru |
+| `asia-southeast` | Singapore |
+| `asia-east` | Tokyo |
+| `au-southeast` | Sydney |
+
+A server gets the region nearest its place on the map once it has one: from its `lat` and `lng` labels, set with the installer's `--labels`, or from its **Settings → Location**. You can change it there to another region your live servers are in. A server with neither is listed under **No region**.
+
+Containers see their server's region as `MERIDIAN_REGION`.
+
+## How requests reach the copies
+
+**From the web.** Cloudflare sends each request to an edge node, which runs a connector of the tunnel. Up to 25 edges run one: the first edge of each region, then the second of each, and so on, with edges that have no region last. The edge serves the request from its own copy of the service if it has one. If not, it sends it over the private network to a node with a copy in its own region, or else in the nearest region, taking those nodes in turn. See [Domains](/docs/deploy/domains#how-a-request-reaches-a-copy).
+
+So to serve visitors in a region from nearby, pick a server there that is an edge. Every node is one until you turn off **Takes public traffic** in its **Settings → Edge**.
+
+**From other services.** A service's private name lists every copy, the one on the caller's own server first. See [Private networking](/docs/deploy/private-networking).
+
+## A volume means one server
+
+A service with a volume runs on one server, so its **Servers** card lets you pick only one. Picking another moves the service and its data there. See [Volumes](/docs/deploy/volumes).
+
+## When a server goes silent
+
+If every server a service runs on has been silent for 5 minutes, Meridian moves the service to a live node, picked as on the first deploy. That node replaces the servers you picked. The same happens if the servers it ran on are deleted.
+
+A service with a volume doesn't move when its server goes silent: its data is there. If its server is deleted, it starts on another node with an empty volume.

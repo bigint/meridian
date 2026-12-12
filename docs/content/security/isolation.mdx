@@ -1,0 +1,87 @@
+---
+title: Isolation
+description: How Meridian keeps projects, builds and servers apart on the network.
+---
+
+On each node, every app container joins one Docker bridge network, `meridian`, on that node's own subnet: a `/22` of `10.0.0.0/8`. There is no Docker network per project. meridian-node keeps projects apart with iptables rules of its own, which it writes as containers start and stop, and checks every 60 seconds so rules lost to a Docker or ufw restart come back.
+
+The rules are IPv4 iptables rules, and Meridian doesn't ask Docker for IPv6 on its networks.
+
+## What an app can reach
+
+| Destination | Can an app open a connection? |
+| --- | --- |
+| Its own project's containers, on any node | Yes |
+| Its node's meridian-proxy | Yes, but the proxy serves only the tunnel connector and other nodes' proxies, and closes any other connection unanswered |
+| Another project's containers, on any node | No |
+| Its own server, at any address | Only DNS, port 53 on the `meridian` network's gateway |
+| Any server's private address | No |
+| A builder's registry | No |
+| Any other private, CGNAT or link-local address: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16` | No: not the LAN, your private network or a cloud's metadata service |
+| The public internet | Yes |
+
+Replies to connections made to an app still go back. The rules that keep apps off the server and off private addresses match traffic by the bridge it arrives on, not by its source address. Rules about servers' addresses run before Docker's port forwarding, so they catch published ports too.
+
+Meridian runs each image as built, as the user the image names. It drops one capability, `NET_RAW`, so an app can't forge packets on the shared bridge to pose as the proxy or the tunnel connector, and sets no other security options, so Docker's defaults apply. Each container also has:
+
+- a memory limit from the service's settings, with no swap beyond it;
+- a CPU limit from the service's settings, unless that is as many CPUs as the server has, or more;
+- at most 4,096 processes;
+- at most three log files of 10 MB each on the server.
+
+See [Service settings](/docs/reference/service-settings).
+
+## Projects
+
+Each node knows which project every container on it belongs to, and Meridian tells it which addresses each project has on other nodes. A packet from one container to another passes only if both are in the same project, and both ends check:
+
+- The sending node lets a container reach only the addresses it knows to be in its project.
+- The receiving node turns away any address it knows to be another project's.
+
+When an address leaves a project, because its container stopped or another project's took the address, meridian-node ends the connections the kernel tracks for it, so none let through for the old project carries over.
+
+From your private network, a node's containers take connections only from servers' private addresses, from other nodes' proxies, and from containers of the same project on other nodes. Other machines on the network, such as your laptop, reach the servers but not the containers. Every server can reach every container.
+
+### On one server
+
+Two containers on the same bridge pass through iptables only while the kernel module `br_netfilter` is loaded and `net.bridge.bridge-nf-call-iptables` is `1`. The installer sets both. Where it can't, it prints:
+
+```text
+WARNING: projects on this server can reach each other's containers.
+```
+
+meridian-node logs a warning too. Projects are then still kept apart between servers, but not on that server. In an LXC container, set both on the host, then run the installer again.
+
+## Builds
+
+A build runs only on a server with the `builder` role. meridian-builder drives BuildKit, which runs as a privileged container, `meridian-buildkitd`, on a Docker network of its own, `meridian-build`. On that network:
+
+- meridian-node drops every packet from the build network to the server itself, and to every private, CGNAT and link-local address. A build reaches the public internet only, so it can't reach your services' containers, your private network or the registry.
+- BuildKit asks the public resolvers `1.1.1.1` and `9.9.9.9`, since the server's own are out of reach. Private names don't resolve in a build.
+- BuildKit listens only on a Unix socket, in a volume it shares with meridian-builder.
+
+The builder never holds a GitHub token: Meridian fetches each commit's source and streams it to the builder. The builder does receive the service's variables for each build: see [Variables in builds](/docs/security/secrets#variables-in-builds).
+
+Build steps are code from your repos, run in a privileged container, so give the `builder` role to a server of its own: see [Hardening](/docs/security/hardening#servers).
+
+## The registry
+
+Each builder runs a registry, `meridian-registry`, on port 5000, at `127.0.0.1` and at its private address. meridian-builder pushes each image there, and nodes pull it from there. The registry has no password and speaks plain HTTP: the installer sets Docker on every server to pull plain HTTP from registries in `172.16.0.0/12`, `192.168.0.0/16` and `100.64.0.0/10`. Your WireGuard network encrypts the pulls.
+
+Only servers reach a registry. On every server, meridian-node drops connections to port 5000 at any server's private address, unless they come from another server's private address over the private network. Containers and other machines on the network can't pull your images.
+
+## Private names
+
+A container finds its project's services at `<service>.meridian.internal`. meridian-node runs the resolver, in a container of its own, at the `meridian` network's gateway. It answers by the address of the container that asks:
+
+- A name of the asker's own project resolves to that service's containers. The same name in two projects resolves to each project's own service.
+- Any other name under `meridian.internal` gets no address.
+- Names under `meridian.internal` never leave the node. Every other name goes to the server's own resolvers.
+
+See [Private networking](/docs/deploy/private-networking).
+
+## Between servers
+
+A fleet of more than one server needs a WireGuard network of yours, Tailscale or NetBird; Meridian doesn't manage it. It encrypts the traffic between servers and ties each address to one machine. Meridian's rules rely on that: they trust a server by its private address, and tell containers apart by their own addresses.
+
+So route each node's container subnet to that node without SNAT, as [Private network](/docs/self-host/private-network) shows. Addresses in `10.0.0.0/8` can't be a server's private address: containers use that range.

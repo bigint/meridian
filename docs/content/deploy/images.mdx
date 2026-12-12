@@ -1,0 +1,80 @@
+---
+title: Deploy an image
+description: Run a prebuilt image from Docker Hub, GHCR or another registry, sign in to a private one, and deploy new versions of it.
+---
+
+An image service runs an image built somewhere else. Meridian doesn't build it, and GitHub isn't needed: each node the service runs on pulls the image from its registry.
+
+## Make a service from an image
+
+<Steps>
+<Step>
+
+### Pick Docker image
+
+For a new project, go to **Projects → New project** and pick **Docker image**. To add a service to a project you have, open the project and press **Add → Service**, then **Docker image**.
+
+</Step>
+<Step>
+
+### Fill in the form
+
+- **Image**: the full reference, with a tag or a digest, such as `nginx:1.27` or `ghcr.io/example/api:1.4`. A name with no registry host is on Docker Hub.
+- **Port**: the port the image listens on, 8080 unless you change it. Meridian sets `PORT` to it.
+- **Registry username** and **Registry password or token**: only for a private image. Leave them blank to pull without signing in.
+- **Name**: lower case letters, digits and dashes, starting with a letter, at most 31. In a new project it names the project too.
+
+</Step>
+<Step>
+
+### Deploy
+
+Press **Deploy**, or **Create service** in a project you have. Meridian first reads the image's digest from the registry, signed in if you gave credentials. If the image isn't there or the registry refuses, Meridian makes nothing and shows the registry's answer. The registry has 15 seconds to answer.
+
+</Step>
+</Steps>
+
+## Tags and digests
+
+An image needs a tag or a digest: Meridian refuses a bare `nginx`, which "needs a tag, such as :latest, or a digest".
+
+Each deploy pins the tag to the digest it points to at that moment, and the deployment keeps the image as `name:tag@sha256:...`. So every node runs the same image, and a rollback runs exactly what ran before, even after the tag moves. Meridian asks for the multi-platform index first, as `docker pull` does, so the digest is the same on every platform.
+
+An image given by digest never changes.
+
+Nodes pull by digest. A node that already has the image doesn't pull it again, so a rollback works even while the registry is down. A pull has 10 minutes. Every node the service runs on must be able to reach the registry.
+
+## Private registries
+
+A service has one username and password or token, for one registry: the registry of its image when you save them. For Docker Hub that is `docker.io`. Meridian sends them only for an image on that registry. If you change the image to another registry, it is pulled without them: save them again for the new one.
+
+Set them when you make the service, or later under **Settings → Source → Private registry**. The card shows the registry and username it signs in with. **Save** and **Remove** apply at once, not with the next deploy. After **Remove**, the image is pulled without signing in from the next deploy on.
+
+### GHCR
+
+For a private image on GitHub's registry:
+
+- **Image**: `ghcr.io/owner/name:tag`.
+- **Username**: your GitHub user name.
+- **Password or token**: a GitHub token that can read packages.
+
+### How credentials are kept
+
+- Meridian seals the password with AES-256-GCM under its secrets key, bound to the service, and keeps it in its database. See [Secrets](/docs/security/secrets).
+- No page or API answer shows the password again. To change it, enter it again.
+- Meridian uses the credentials to read the image's digest on each deploy.
+- Each node the service runs on gets them only when the image is on their registry, and hands them to Docker for the pull.
+
+## Deploy a new version
+
+An image service has no auto-deploy. When a tag moves, nothing happens until you deploy. There are three ways:
+
+- **Pull latest image**, on the service's page, reads the tag's digest again and deploys it if it differs from what runs. If it doesn't, Meridian says it is already running the newest image. The button isn't shown for an image given by digest, or while changes are staged.
+- **Redeploy** deploys the service again as it is set, and also reads the tag's digest again.
+- To move to another tag, change **Image** under **Settings → Source**, save, and press **Deploy changes**.
+
+An image deployment skips the build queue: it starts at **Deploying**. See [Deployments and rollback](/docs/deploy/deployments).
+
+## Start command
+
+**Settings → Build → Start command** runs in place of the image's entrypoint and command, as `sh -c "your command"`, so the image needs `sh`. Blank runs the image's own command.

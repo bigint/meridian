@@ -1,0 +1,88 @@
+---
+title: Metrics
+description: What Meridian measures for services, projects and servers, over which time ranges, and how long it keeps the figures.
+---
+
+Meridian charts two kinds of figures. Each server's agent measures the server and its containers. meridian-proxy measures each request it serves. Both are stored in ClickHouse, and every chart reads them from there.
+
+## What is measured
+
+Every 10 seconds, the agent in meridian-node records, for its server:
+
+- CPU in use, and the number of cores
+- memory used and total
+- the 1-minute load average
+- disk used on the root filesystem
+- network in and out, over the server's own interfaces: loopback, Docker, `veth`, `br-` and `wg` links are left out
+
+And for each running service container:
+
+- CPU, in cores
+- memory used
+- network in and out
+- disk read and write
+
+From meridian-proxy's record of each request, Meridian counts requests, 4xx and 5xx answers, response times (p50, p95 and p99) and egress, the bytes sent in responses. Only requests that pass through meridian-proxy count: those on a service's domains. Calls between services on their private names go straight to the container. See [Traffic](/docs/observe/traffic) for what each request records.
+
+## Time ranges
+
+Every metrics page has the same range picker.
+
+| Range | One point every |
+| --- | --- |
+| **1h** | 30 s |
+| **6h** | 3 min |
+| **24h** (the default) | 12 min |
+| **7d** | 1 hour |
+| **30d** | 6 hours |
+
+Your browser remembers the last range you picked, and a `?range=` in a link wins over it. A summary tile also shows the change from the range before, when that earlier range is still fully kept. When a figure is kept for less time than the range, the page says so and the chart covers only what is kept.
+
+## A service
+
+A service's **Metrics** tab has six tiles: **Requests** (the average per minute), **Error rate**, **p95 latency**, **CPU**, **Memory** and **Egress**. Its charts are:
+
+| Chart | What it shows |
+| --- | --- |
+| **CPU** | Cores in use, summed over the service's containers |
+| **Memory** | Memory used, summed |
+| **Network** | Bytes per second out and in |
+| **Requests** | Requests per minute: 2xx/3xx, 4xx and 5xx |
+| **Error rate** | The share of requests answered with a 5xx |
+| **Response time** | p50, p95 and p99, in milliseconds, from the proxy |
+
+Each deploy is marked on the charts. **Sum** shows the service as a whole. **Replicas** splits **CPU**, **Memory** and **Network out** into a line per container, for up to 10 containers; press a container's chip to pick it out.
+
+## A project
+
+A project's **Metrics** tab has the same six tiles for all its services, then **Requests by service**, **CPU by service** and **Memory by service**.
+
+## A server
+
+A server's **Overview** tab charts the server itself: see [A server's pages](/docs/observe/board-and-map#overview) for the layout. Its figures mean:
+
+- **CPU**: the share of all its cores in use.
+- **Load**: the 1-minute load average.
+- **Disk usage**: space used on the root filesystem.
+- **Disk I/O**: what its service containers read and write, added up.
+- **Network**: traffic on the server's own interfaces, as above.
+- **Traffic through this server**: requests its containers served, with their p95 and 5xx rate.
+- **Heaviest containers**: CPU and memory averaged over the range.
+
+## The whole fleet
+
+The **Overview** page has tiles for **Requests**, **Error rate**, **p95 latency**, **Deploys, 7 days** and **Fleet CPU**, and charts of **Requests**, **Response time**, **CPU by server** and **Memory**. The **Traffic** page breaks requests down further: see [Traffic](/docs/observe/traffic).
+
+A container's logs page also shows its CPU, memory, and network in and out, measured every second while the page is open. These live figures are not stored.
+
+## How long metrics are kept
+
+| What | Kept for | Read by |
+| --- | --- | --- |
+| 10-second samples of servers and containers | 7 days, or the **Metrics** setting if it is shorter | The **1h** range |
+| Each request's row | **Events**: 14 days by default | The **1h** range's request charts |
+| Per-minute metrics and request counts | **Metrics**: 90 days by default | The other ranges and the summary tiles |
+
+Change it under **Settings → Database → Retention**, from 1 to 365 days. Whole days past the limit are dropped. See [Database](/docs/self-host/database).
+
+While ClickHouse isn't answering, the charts say **History is unavailable: ClickHouse isn't answering.** Meridian tries it again every 10 seconds.

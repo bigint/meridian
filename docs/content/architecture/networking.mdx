@@ -1,0 +1,75 @@
+---
+title: Networking
+description: The private network, container subnets, meridian-proxy, the Cloudflare Tunnel, private DNS and the registry, and the path a request takes.
+---
+
+Meridian uses two networks: a private network of yours between the servers, and a Cloudflare Tunnel for public traffic. Nodes need no port open to the internet.
+
+## Reaching Meridian
+
+Meridian listens on the control server's `127.0.0.1:80`. You put HTTPS in front of it, with a Cloudflare Tunnel or another proxy on that server, and give that address to the installer as `--url`. You, GitHub and every server reach Meridian there. See [Install](/docs/self-host/install).
+
+## The private network
+
+A fleet of more than one server needs a WireGuard network you run, such as Tailscale or NetBird. Meridian doesn't set it up or manage it. It encrypts the traffic between servers and ties each address to a machine.
+
+You install each server with `--private-address`, its address on that network. Addresses in `10.0.0.0/8` are refused, because containers use that range. Servers reach each other at these addresses. A server on its own needs none. See [Private network](/docs/self-host/private-network).
+
+## Container subnets
+
+Each node gets a `/22` of `10.0.0.0/8` when it joins: the first node `10.0.4.0/22`, and so on, room for 16,383 nodes. `meridian-node` makes a Docker network named `meridian` on that subnet, with an MTU of 1280, small enough for any tunnel's overhead. Every container of the node gets an address there.
+
+You route each node's subnet to that node over the private network, without SNAT, and accept the routes on every server. A container's address is then the same from every server, and a packet keeps its source address, which the firewall uses to tell projects apart. A container reaches its own project's containers on any node, `meridian-proxy` and its node's resolver, and no other private address: not another project, not a server. See [Isolation](/docs/security/isolation).
+
+## meridian-proxy
+
+`meridian-proxy` runs on each node that runs a service or a tunnel connector, at the last address of the node's subnet. It publishes no port on the host. It has two listeners, and each serves only the peers it trusts:
+
+| Port | Who it serves | What it routes to |
+| --- | --- | --- |
+| 8080 | The node's `cloudflared` | This node's copy of the service, or another node's proxy |
+| 8081 | Other nodes' proxies and the control server, over the private network | This node's copy only, so a request never goes round |
+
+The proxy routes by the request's host: a service's domains point at its container. It saves its routes to disk, so after a restart it serves at once. An upgraded proxy normally starts beside the old one, at the same address, and takes over from it.
+
+## The Cloudflare Tunnel
+
+With a Cloudflare API token under **Settings → Cloudflare**, Meridian makes one tunnel for the whole fleet, in the account that holds your token's zones. Each domain you add gets a DNS record that points at the tunnel. Cloudflare serves HTTPS.
+
+Every node is an edge until you turn off **Takes public traffic** under the server's **Settings → Edge**. Meridian picks up to 25 edges, Cloudflare's limit for one tunnel, to run a connector: the first edge of each region, then the second, and so on, with edges that have no region last. A server's region is one of Meridian's built-in regions. A server with `lat` and `lng` labels starts in the nearest one, and you can pick another under its **Settings → Location**. A connector is a `cloudflared` container that `meridian-node` runs on the node, and it connects out to Cloudflare over HTTP/2.
+
+A node keeps its connector out of the tunnel while it should run services but runs none, so Cloudflare sends visitors to other edges. A replaced connector keeps serving for 5 minutes beside the new one. You can't turn off the last edge. See [Cloudflare](/docs/self-host/cloudflare).
+
+## A request, end to end
+
+```mermaid
+flowchart TB
+  b([Browser]) -- HTTPS --> cf[Cloudflare]
+  cf -- tunnel --> edge["**Edge node**<br/>cloudflared, then<br/>meridian-proxy :8080"]
+  edge -- copy here --> c1[Its container]
+  edge -- no copy here --> other["**Another node**<br/>meridian-proxy :8081"]
+  other --> c2[Its container]
+```
+
+1. Cloudflare takes the request over HTTPS and sends it down the tunnel to one of its connectors.
+2. `cloudflared` passes it to `meridian-proxy` on port 8080 of the same node.
+3. The proxy looks up the host. An unknown host gets 404.
+4. If this node runs a copy of the service, the proxy sends the request to it. If that copy refused a connection in the last 10 seconds, the proxy tries another node's copy first, if there is one.
+5. Otherwise it sends the request to another node's proxy on port 8081, over the private network. It takes the nodes that run a copy in the edge's own region, or else in the nearest region, in turn.
+6. That proxy sends it to its own copy.
+
+When a connection can't be made, so nothing was sent yet, the proxy tries once more at the next address: another node, or its own copy. Any other error answers 502. Traffic behind Cloudflare is plain HTTP/1.1, and WebSockets pass through.
+
+Meridian lists a node in the edges' routes only while it hears from it. See [Scale and availability](/docs/architecture/scale#a-node).
+
+## Private DNS
+
+A service is reachable from its project's other services at `<service>.meridian.internal`. Each node runs `meridian-dns` in a container of its own, at the `meridian` network's gateway, and its containers use it as their resolver.
+
+It answers a container only names in that container's own project. The answer lists every running copy: this node's first, then copies on other nodes. Records live 5 seconds, as copies come and go with deploys. A private name is never sent elsewhere. Any other name goes to the server's own resolvers. The resolver keeps answering while `meridian-node` restarts. See [Private networking](/docs/deploy/private-networking).
+
+## The builder's registry
+
+Each builder runs a registry on port 5000, on `127.0.0.1` and its private address. It speaks plain HTTP and asks for no password. `meridian-builder` pushes to it on loopback, and nodes pull from it at the builder's private address.
+
+The firewall `meridian-node` writes on every server keeps everyone else out. A connection to port 5000 on any server's private address passes only when it comes from another server's private address, over the private network. Containers can't open a connection to any server's address. So only servers reach a registry. Other machines on your private network, such as your laptop, don't.

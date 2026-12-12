@@ -1,0 +1,192 @@
+---
+title: Installer
+description: Every command and flag of install.sh, what each run does, and what the installer keeps between runs.
+---
+
+`install.sh` sets up a server for Meridian. It is one POSIX shell script, and each release attaches its own copy with a `install.sh.sha256` beside it. Run it as root on Ubuntu 22.04 or 24.04, or Debian 12 or 13, with systemd. Any other system stops it before it changes anything.
+
+```bash
+curl -fsSL https://github.com/bigint/meridian/releases/latest/download/install.sh | sh -s -- control --url https://meridian.example.com
+```
+
+## Commands
+
+| Command | Where | What it does |
+| --- | --- | --- |
+| `control` | The first server | Installs Meridian, Postgres and ClickHouse, then joins the server to its own Meridian. It is also a builder and a node unless you add `--no-builder` or `--no-node`. |
+| `join URL` | Every other server | Joins the server to the Meridian at `URL`, with the one-time token in `MERIDIAN_JOIN_TOKEN`. The token holds the server's roles. |
+| none | A server already installed | Runs the install again as it was set up: the same roles and saved settings. Use it to upgrade, with `--version`. |
+
+With no command, the server must have been installed before; otherwise the installer prints its usage and stops. `-h` or `--help` prints the usage too.
+
+### control
+
+`install.sh control --url URL [--no-builder] [--no-node]`
+
+You can run `control` again on the control server, for example to change `--url`. A server that joined another Meridian can't run `control`: the installer stops with "it can't run Meridian too".
+
+### join
+
+`MERIDIAN_JOIN_TOKEN=… install.sh join URL`
+
+You don't write this line yourself. **Servers → Add server** makes it: pick the roles (**Node**, **Builder** or both), press **Make join command**, and run the line it shows as root. The line puts the token in the environment, not in the arguments, and adds `--version` with Meridian's own release. The token works once, for one hour.
+
+A server that runs Meridian itself can't join another. A server that has joined keeps its identity: running a new join line on it only says it has already joined, unless Meridian deleted it. Then Meridian answers 401 to its old token, and the server joins again with the new line's roles. To change a server's roles, delete it in Meridian, then run a new join line on it.
+
+## Flags
+
+| Flag | Commands | Default | What it does |
+| --- | --- | --- | --- |
+| `--url URL` | `control` | The saved URL. Required the first time. | The address people, other servers and GitHub reach Meridian at: the HTTPS proxy or Cloudflare Tunnel in front of `127.0.0.1:80` on this server. Must start with `http://` or `https://`. A trailing `/` is dropped. With `http://`, the installer reminds you to put HTTPS in front and run it again. |
+| `--no-builder` | `control`, first install | Builder on | The control server runs no builder. |
+| `--no-node` | `control`, first install | Node on | The control server runs no services. |
+| `--private-address IP` | All | The saved address, or none | This server's IPv4 address on your private network. An interface on the server must already hold it. Meridian refuses addresses in `10.0.0.0/8`, which containers use, and loopback, link-local, multicast, broadcast and documentation addresses. A builder also serves its registry on this address. Without it, the server runs alone. |
+| `--labels K=V,…` | All | The saved labels, or none | Labels for the server, comma-separated `key=value` pairs. `--labels ''` removes them. |
+| `--version V` | All | The saved release, or the release this copy of `install.sh` came from | The release tag to install, such as `v1.2.3`. Once given, it is saved and used by every later run until you give another. |
+
+`--url`, `--no-builder` and `--no-node` are only for `control`. A joining server takes its address and roles from its join line, and the installer stops if you pass them. Roles are fixed when the server is installed: passing `--no-builder` or `--no-node` later with different roles stops the installer with "this server runs as …, set when it was installed".
+
+Any other flag stops the installer with "unknown flag".
+
+### Labels
+
+Meridian keeps the first 32 labels of a server, by key. These keys mean something to it:
+
+| Key | Use |
+| --- | --- |
+| `lat`, `lng` | The server's place on the map, in degrees: -90 to 90 and -180 to 180. They win over the place set in the server's **Settings → Location**. A server with no region yet is put in the region nearest this place. |
+| `city` | The place name the map shows. Without it, the map uses the region's city. |
+| `provider`, `role` | Filters on the map and on **Servers**, beside the server's region. |
+
+Other keys are kept with the server. A server's region is not a label: set it in the server's **Settings → Location**.
+
+### Environment
+
+| Variable | What it does |
+| --- | --- |
+| `MERIDIAN_JOIN_TOKEN` | The one-time join token, for `join`. Required there. The installer unsets it at once, and passes it to `jq` in the environment and to `curl` on stdin, never in a process's arguments. |
+
+## What a run does
+
+Each run does these steps in order. A step whose result is already in place does nothing, so a run is safe to repeat.
+
+1. Checks the OS, systemd and that it runs as root. In an LXC container, it checks later that Docker can run a container, and stops with what to change on the host if not.
+2. Installs `curl`, `openssl`, `jq`, `iproute2` and `ca-certificates` if missing.
+3. Checks the private address is on an interface, and saves it, the labels and the release.
+4. Makes the server's key, `/etc/meridian/server.key`, 32 random bytes, once. Its SHA-256 is the server's identity in Meridian.
+5. Installs Docker from `download.docker.com` if missing, and starts it.
+6. On the control server: see [Control server](#control-server).
+7. Joins Meridian, or, if already joined, sends Meridian its identity and private address again and saves the container subnet Meridian answers with.
+8. Starts `meridian-node`. See [Every server](#every-server).
+9. On a builder: starts BuildKit, the registry and `meridian-builder`. A server that joined again without the builder role has them removed; its images and BuildKit's cache stay on disk.
+10. Prints Meridian's URL and the setup code (on the control server), the server's private address and interface, and the container subnet to route to it.
+
+### Control server
+
+- The first time, stops if port 80 is in use.
+- Makes `MERIDIAN_SECRET_KEY` (64 random bytes, in hex) and `MERIDIAN_SECRETS_KEY` (32 random bytes, in base64) once. If `MERIDIAN_SECRETS_KEY` is gone but the `meridian_postgres` volume still holds records, the installer stops: a new key can't open the secrets already sealed. Restore the file from a backup.
+- Starts Postgres 18 as `meridian-postgres`, with its data in the Docker volume `meridian_postgres`, and waits up to 60 seconds for it.
+- Starts ClickHouse 25.8 as `meridian-clickhouse`, with its data in the volume `meridian_clickhouse`, a memory limit of half the server's memory, and its own system log tables turned off. It waits up to 90 seconds.
+- Before a new Meridian image replaces a running one, dumps the records with `pg_dump` to `/var/lib/meridian/backups/meridian-<UTC time>.dump`, keeping the newest five. If the dump fails, the upgrade stops.
+- Starts Meridian as `meridian`, published on `127.0.0.1:80` only, and waits up to 120 seconds for it to answer.
+- Makes a join token for its own roles, so the control server joins its own Meridian like any other server.
+
+### Every server
+
+- Loads `br_netfilter` and sets `net.bridge.bridge-nf-call-iptables = 1`, kept across reboots in `/etc/modules-load.d/meridian.conf` and `/etc/sysctl.d/90-meridian.conf`. Without it, `meridian-node` can't keep projects on one server apart, and the installer prints a warning. In an LXC container, set it on the host.
+- Adds `172.16.0.0/12`, `192.168.0.0/16` and `100.64.0.0/10` to Docker's `insecure-registries` in `/etc/docker/daemon.json` and reloads Docker, so nodes pull from builders' registries over plain HTTP on the private network. It keeps any registries already listed, and stops if the file isn't JSON.
+- On a server that joined again with another subnet, or none, removes the `meridian` Docker network and the containers on it. Meridian starts them again. Volumes stay.
+
+### Builder
+
+- Makes the Docker network `meridian-build`, on its own bridge, for builds.
+- Starts BuildKit as `meridian-buildkitd`, privileged, on `meridian-build`, with DNS `1.1.1.1` and `9.9.9.9`. It listens only on a Unix socket. Its cache is kept under 10 GB.
+- Starts the registry as `meridian-registry`, on `127.0.0.1:5000` and, with a private address, on that address's port 5000. Images are kept in `/var/lib/meridian/registry`.
+- Starts `meridian-builder`.
+- Adds `meridian-registry-gc.timer`, which runs the registry's garbage collector once a day, at a random time in the hour after midnight, to free the disk of untagged images. It never runs during a push.
+
+## systemd units
+
+Each program runs in a Docker container under a unit of its own. A unit starts its container again 5 seconds after it stops, except after exit code 78, which means a wrong setting: fix it, then run the installer again. Each container's Docker log is capped at three files of 10 MB.
+
+| Unit | Container | Where |
+| --- | --- | --- |
+| `meridian-postgres.service` | `meridian-postgres` | Control |
+| `meridian-clickhouse.service` | `meridian-clickhouse` | Control |
+| `meridian-server.service` | `meridian` | Control |
+| `meridian-node.service` | `meridian-node` | Every server |
+| `meridian-buildkitd.service` | `meridian-buildkitd` | Builder |
+| `meridian-registry.service` | `meridian-registry` | Builder |
+| `meridian-builder.service` | `meridian-builder` | Builder |
+| `meridian-registry-gc.timer` | none | Builder |
+
+A unit restarts its container only when the unit, its image, or a file it reads from `/etc/meridian` changed. `meridian-node` and `meridian-builder` wait up to a minute at start for Meridian's host name to resolve.
+
+## Images
+
+Meridian's own images come from `ghcr.io/bigint`: `meridian`, `meridian-node`, `meridian-proxy` and `meridian-builder`, tagged with the release. When you install the release the script came from, they are pinned by digest as well. The other images are pinned by digest in the script: `postgres:18`, `clickhouse/clickhouse-server:25.8`, `moby/buildkit:v0.35.2` and `registry:3`. `meridian-node` pulls `cloudflare/cloudflared:2026.12.0`, pinned by digest, on edge nodes.
+
+## What the installer keeps
+
+The installer remembers its settings between runs. `/etc/meridian` is readable by root only, and every file in it but `clickhouse.xml` has mode `0600`.
+
+| Path | What it holds | Where |
+| --- | --- | --- |
+| `/etc/meridian/meridian.env` | The settings below. On the control server it is also Meridian's environment. | Every server |
+| `/etc/meridian/client.env` | `MERIDIAN_URL` and `MERIDIAN_TOKEN` only: all `meridian-node` and `meridian-builder` get. | Every server |
+| `/etc/meridian/server.key` | The server's secret. Its SHA-256 is its identity. | Every server |
+| `/etc/meridian/postgres.env` | Postgres's user, database and password. | Control |
+| `/etc/meridian/clickhouse.env` | ClickHouse's user, database and password. | Control |
+| `/etc/meridian/clickhouse.xml` | ClickHouse's settings: quiet logs, 256 MiB caches, small thread pools. | Control |
+| `/var/lib/meridian-node` | `meridian-node`'s state and its private DNS table. | Every server |
+| `/var/lib/meridian/backups` | The newest five dumps of the records. | Control |
+| `/var/lib/meridian/registry` | The builder's images. | Builder |
+
+`meridian.env` holds:
+
+| Name | Set from | Where |
+| --- | --- | --- |
+| `MERIDIAN_URL` | `--url`, or the join line's URL | Every server |
+| `MERIDIAN_ROLES` | Meridian's answer to the join | Every server |
+| `MERIDIAN_TOKEN` | Meridian's answer to the join: the server's own token | Every server |
+| `MERIDIAN_SERVER_ID` | Meridian's answer to the join | Every server |
+| `MERIDIAN_SUBNET` | Meridian's answer: the node's container subnet | Nodes |
+| `MERIDIAN_PRIVATE_ADDRESS` | `--private-address` | When given |
+| `MERIDIAN_LABELS` | `--labels` | When given |
+| `MERIDIAN_RELEASE` | `--version` | When given |
+| `MERIDIAN_SECRET_KEY`, `MERIDIAN_SECRETS_KEY` | Made once | Control |
+| `MERIDIAN_DATABASE_URL` | Made from `postgres.env` | Control |
+| `MERIDIAN_CLICKHOUSE_URL`, `MERIDIAN_CLICKHOUSE_USER`, `MERIDIAN_CLICKHOUSE_PASSWORD`, `MERIDIAN_CLICKHOUSE_DB` | Made from `clickhouse.env` | Control |
+
+<Callout type="error" title="Back up /etc/meridian on the control server">
+`MERIDIAN_SECRETS_KEY` seals every variable and token in the records. Without it, a restored database can't be read. See [Back up and restore](/docs/self-host/backups).
+</Callout>
+
+The Docker volumes are `meridian_postgres` and `meridian_clickhouse` on the control server, `meridian_buildkit` and `meridian_buildkit_run` on a builder, and `meridian_proxy_run` and `meridian_proxy_state`, which `meridian-node` shares with the proxy. Each service volume is a Docker volume named `meridian-svc-<id>` on its node.
+
+## The meridian command
+
+The `meridian` program in the `meridian` container has a few commands of its own. Run them on the control server with `docker exec`:
+
+```bash
+docker exec meridian meridian setup-code
+```
+
+| Command | What it does |
+| --- | --- |
+| `serve` | Runs Meridian. It is the default when no command is given. |
+| `setup-code` | Prints the code that opens first run, where you make the account. The installer prints it at the end of each run on the control server. |
+| `reset-password` | Sets the account's password and signs out every session. It reads the password from stdin, never from its arguments. In a terminal, with `docker exec -it`, it asks twice and hides what you type. The password is 12 to 72 characters. |
+| `join-token --roles R[,R…]` | Makes a one-time join token for a server with these roles and prints it. Roles are `control`, `builder` and `node`, each at most once. The token works once, for one hour. The installer uses it to join the control server to its own Meridian; for other servers, use **Servers → Add server**. |
+| `healthcheck` | Exits 0 when Meridian answers 200 on `/up` at `127.0.0.1` and `PORT`, within 5 seconds, and 1 otherwise. The image's Docker health check runs it. |
+| `--version` | Prints the release. |
+
+To reset the password without a terminal, pipe it in:
+
+```bash
+printf '%s\n' 'a new long password' | docker exec -i meridian meridian reset-password
+```
+
+A wrong role or a password Meridian refuses exits with code 2. `setup-code` exits with code 78 if `MERIDIAN_SECRET_KEY` is missing or too short.
+
+See [Install](/docs/self-host/install), [Add servers](/docs/self-host/servers) and [Upgrade](/docs/self-host/upgrades) for how to use the installer.

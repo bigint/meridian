@@ -1,0 +1,122 @@
+---
+title: Back up and restore
+description: Where Meridian keeps its state, what you must back up to rebuild it, and how to restore the control server.
+---
+
+Meridian doesn't back itself up, apart from a dump of the records before each upgrade. This page lists where its state lives, what you need to rebuild it, and how to restore it.
+
+## Where state lives
+
+| What | Where | Back it up |
+| --- | --- | --- |
+| Records | Postgres, in the Docker volume `meridian_postgres` on the control server | Yes |
+| Keys and settings | `/etc/meridian` on the control server | Yes, kept secret |
+| Your services' data | A Docker volume for each service with a volume, on the node that runs it | Yes |
+| History | ClickHouse, in the Docker volume `meridian_clickhouse` on the control server | If you want old logs and metrics |
+| Built images | `/var/lib/meridian/registry` on each builder | Not to rebuild Meridian; a rollback to an older image needs it |
+| BuildKit's cache | The Docker volume `meridian_buildkit` on each builder | No |
+| Node state | `/var/lib/meridian-node` and the Docker volume `meridian_proxy_run` on each node | No |
+| Pre-upgrade dumps | `/var/lib/meridian/backups` on the control server | Copy them off the server |
+
+To rebuild Meridian you need the records and `/etc/meridian` from the control server, taken at the same time. Your services' volumes hold your own data, which Meridian can't make again.
+
+### The secrets key
+
+`MERIDIAN_SECRETS_KEY`, in `/etc/meridian/meridian.env`, seals every secret Meridian keeps in Postgres: variables, each deployment's copy of them, registry credentials, the GitHub App's key and webhook secret, the Cloudflare token and the tunnel's token.
+
+<Callout type="warn" title="A Postgres backup needs its key">
+Without the `MERIDIAN_SECRETS_KEY` the records were sealed with, none of those secrets can be opened. Meridian checks the key at start and refuses another: `MERIDIAN_SECRETS_KEY is not the key these records were sealed with`. Keep a copy of `/etc/meridian` with every Postgres backup.
+</Callout>
+
+### The files in /etc/meridian
+
+| File | Holds |
+| --- | --- |
+| `meridian.env` | `MERIDIAN_SECRETS_KEY`; `MERIDIAN_SECRET_KEY`, which signs the setup code and short-lived grants; `MERIDIAN_URL`; the database addresses and ClickHouse password; this server's token, id, roles, release, private address, labels and subnet |
+| `postgres.env` | Postgres's user, database and password |
+| `clickhouse.env` | ClickHouse's user, database and password |
+| `clickhouse.xml` | ClickHouse's settings |
+| `client.env` | Meridian's URL and this server's token, for `meridian-node` and `meridian-builder` |
+| `server.key` | This server's own secret, which proves it is the same machine when it joins again |
+
+Every server has `/etc/meridian`, but only the control server's is needed to rebuild Meridian.
+
+## Back up the records
+
+As root on the control server:
+
+```bash
+docker exec meridian-postgres pg_dump -U meridian -Fc meridian > meridian.dump
+tar -czf meridian-etc.tar.gz -C / etc/meridian
+```
+
+Postgres keeps running while it dumps. Keep the two files together, off the server, as secret as the keys they hold.
+
+Before a new release migrates the records, the installer makes the same dump itself, as `/var/lib/meridian/backups/meridian-<time>.dump`, readable by root only, and keeps the newest five. Those stay on the control server, so they don't replace your own.
+
+## Back up your services' volumes
+
+Meridian doesn't back up services' volumes. Each is a Docker volume named `meridian-svc-` and the volume's id, on the node that runs the service, labelled with the service's id. The service's id is in its page's address. On that node, list its volume with:
+
+```bash
+docker volume ls --filter label=meridian.service=<service id>
+```
+
+The surest backup is the app's own: `pg_dump` for a Postgres service, for example.
+
+## History and images
+
+ClickHouse holds history only. Without a backup you lose old logs, metrics and requests, and Meridian makes empty tables again. To keep it, stop `meridian-clickhouse` with `systemctl stop meridian-clickhouse`, copy the `meridian_clickhouse` volume, and start it again. Meridian keeps working meanwhile, without history.
+
+The builder's registry holds every image Meridian built. A new build doesn't need it, but a rollback does, and so does a node pulling an image it doesn't have. If the registry is lost, deploy again to build a fresh image.
+
+## Restore the control server
+
+This restores the records and keys onto a new control server, with the installer's own steps.
+
+<Steps>
+<Step>
+### Prepare the server
+
+Use a fresh server on a supported OS. If the old one had a private address, put the new one on your private network at the same address: the installer reads it from `meridian.env` and stops if no interface holds it. Point the proxy or tunnel in front of `--url` at the new server's `127.0.0.1:80`, and turn the old control server off for good.
+</Step>
+<Step>
+### Put back /etc/meridian
+
+As root, before you run the installer:
+
+```bash
+tar -xzf meridian-etc.tar.gz -C /
+```
+</Step>
+<Step>
+### Install the same release
+
+Run the installer with no command and the release the backup came from:
+
+```bash
+curl -fsSL https://github.com/bigint/meridian/releases/download/v1.2.3/install.sh | sh -s -- --version v1.2.3
+```
+
+It takes the roles, URL and keys from `/etc/meridian`, and starts Postgres with the old password and an empty database. Ignore the setup code it prints: the records come next.
+</Step>
+<Step>
+### Load the records
+
+```bash
+systemctl stop meridian-server
+docker exec meridian-postgres dropdb -U meridian meridian
+docker exec meridian-postgres createdb -U meridian meridian
+docker exec -i meridian-postgres pg_restore -U meridian -d meridian < meridian.dump
+systemctl start meridian-server
+```
+
+Then check that it started: `journalctl -u meridian-server`.
+</Step>
+</Steps>
+
+Servers that joined before the backup connect again on their own, as they hold their own tokens. A server that joined after it needs a new join line from **Servers → Add server**.
+
+<Callout type="warn" title="Volumes on the control server">
+If the old control server was also a node, its services' volumes were on its disk. `meridian-node` makes a missing volume empty. Put each one back, under the same name, before you start `meridian-server` again.
+</Callout>

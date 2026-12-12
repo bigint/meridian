@@ -25,39 +25,21 @@ const SOUTH = -58;
 const x = (lng: number) => ((lng + 180) / 360) * W;
 const y = (lat: number) => ((NORTH - lat) / (NORTH - SOUTH)) * H;
 
-// The world, its regions as dots, and the prime meridian: the line
-// navigators measure every position against, as Meridian's record is the
-// line it measures every server against. The line runs past the map's top
-// and bottom.
+// The world and its regions as dots.
 export const World = () => (
-  <div className="relative">
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      role="img"
-      aria-label={`A world map with Meridian's ${regions.length} built-in regions`}
-      className="relative h-auto w-full"
-    >
-      <use
-        href="/world.svg#land"
-        className="text-zinc-300 dark:text-zinc-700"
-      />
-      {regions.map((r) => (
-        <g key={r.city} className="fill-(--color-chart-1)">
-          <title>{r.city}</title>
-          <circle cx={x(r.lng)} cy={y(r.lat)} r={8.5} opacity={0.18} />
-          <circle cx={x(r.lng)} cy={y(r.lat)} r={4} />
-        </g>
-      ))}
-    </svg>
-    <div
-      aria-hidden="true"
-      className="absolute -top-6 -bottom-6 left-1/2 border-l-[1.5px] border-dashed border-zinc-400 dark:border-zinc-500"
-    />
-    <span
-      aria-hidden="true"
-      className="absolute -top-6 left-1/2 ml-2.5 font-mono text-xs text-fd-muted-foreground"
-    >
-      0°
-    </span>
-  </div>
+  <svg
+    viewBox={`0 0 ${W} ${H}`}
+    role="img"
+    aria-label={`A world map with Meridian's ${regions.length} built-in regions`}
+    className="h-auto w-full"
+  >
+    <use href="/world.svg#land" className="text-zinc-300 dark:text-zinc-700" />
+    {regions.map((r) => (
+      <g key={r.city} className="fill-(--color-chart-1)">
+        <title>{r.city}</title>
+        <circle cx={x(r.lng)} cy={y(r.lat)} r={8.5} opacity={0.18} />
+        <circle cx={x(r.lng)} cy={y(r.lat)} r={4} />
+      </g>
+    ))}
+  </svg>
 );

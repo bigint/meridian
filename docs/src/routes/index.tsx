@@ -67,7 +67,7 @@ const Home = () => (
     <main className="w-full">
       <section className="mx-auto flex max-w-6xl flex-col items-center gap-5 px-6 pt-18 text-center">
         <p className="font-mono text-xs text-fd-muted-foreground">
-          0° 00′ 00″ · Open source · MIT licence
+          Open source · MIT licence
         </p>
         <h1 className="text-5xl font-semibold tracking-[-0.04em] text-balance md:text-7xl md:leading-none">
           Your own Railway.

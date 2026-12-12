@@ -5,7 +5,7 @@ description: The few things Meridian is made of, and how they fit together.
 
 ## Projects and services
 
-A **project** groups services that belong together, such as an API, its web app and its database. Services in a project reach each other by name over the [private network](/docs/deploy/private-networking); services in other projects can't.
+A **project** groups services that belong together, such as an API, its web app and its database. Services in a project reach each other by name over the [private network](/docs/deploy/private-networking); services in other projects can't. A service can [move](/docs/deploy/private-networking#moving-a-service) to another project.
 
 A **service** is one thing that runs: a GitHub repo and branch that Meridian builds, or an image from a registry. Each service has its own settings, [variables](/docs/deploy/variables), [domains](/docs/deploy/domains) and, if it needs one, a [volume](/docs/deploy/volumes).
 

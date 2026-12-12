@@ -9,7 +9,26 @@ Between servers, the traffic crosses your private network, which encrypts it. A 
 
 ## One project only
 
-A name resolves only for containers in the same project. Two projects can each have a `postgres` service, and each project's `postgres.meridian.internal` is its own. From another project the name doesn't exist, and there is no name that reaches across projects. To use a service from another project, go through its public domain.
+A name resolves only for containers in the same project. Two projects can each have a `postgres` service, and each project's `postgres.meridian.internal` is its own. From another project the name doesn't exist, and there is no name that reaches across projects. To use a service from another project, go through its public domain, or move it.
+
+## Moving a service
+
+**Settings → Danger zone → Move service** moves a service to another project. Each node restarts its containers on the new project's network, with no build and no deploy, so its name follows it:
+
+```mermaid
+flowchart LR
+  subgraph before[Before]
+    a1[web] -- redis.meridian.internal --> r1[redis]
+    b1[worker] -. no such name .-> r1
+  end
+  subgraph after[After the move]
+    a2[web] -. no such name .-> r2[redis]
+    b2[worker] -- redis.meridian.internal --> r2
+  end
+  before --> after
+```
+
+Point the old project's services at its public domain before you move it, or move them too. Its logs and metrics from before the move stay with the old project in the project's views, and the service's own pages show all of them.
 
 ## Which port to use
 

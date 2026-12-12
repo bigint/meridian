@@ -109,6 +109,8 @@ The limits are per container. A container that uses more memory than its limit i
 
 ## Danger zone
 
+**Move service** moves it to another project you pick. The move happens at once, with no build and no deploy: each node restarts its containers on the new project's network. From then on, only services in the new project reach it at `<service>.meridian.internal`, and those in the old one can't. Its settings, variables, domains, volume and deployments go with it. Meridian refuses the move while a build of the service runs, and when the other project already has a service with its name. See [Private networking](/docs/deploy/private-networking#moving-a-service).
+
 **Delete service** stops its containers on every node, stops serving its domains, and deletes its deployments, its variables and its volume's data. You type the service's name to confirm. It can't be undone.
 
 ## Variables

@@ -75,8 +75,8 @@ async fn hand_out(
     now: OffsetDateTime,
 ) -> Result<Vec<PruneImage>, sqlx::Error> {
     let batch = i64::try_from(MAX_PRUNE_BATCH).unwrap_or(i64::MAX);
-    let mut rows = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
-        "SELECT d.id, s.project_id, s.id FROM deployments d
+    let mut rows = sqlx::query_as::<_, Row>(
+        "SELECT d.id, d.image, s.project_id, s.id FROM deployments d
            JOIN services s ON s.id = d.service_id
          WHERE d.builder_id = $1 AND d.image_removed_at IS NOT NULL
            AND d.image_pruned_at IS NULL
@@ -89,7 +89,7 @@ async fn hand_out(
     let room = batch - i64::try_from(rows.len()).unwrap_or(batch);
     if room > 0 {
         let new = unkept(conn, builder_id, room).await?;
-        let ids: Vec<Uuid> = new.iter().map(|(id, _, _)| *id).collect();
+        let ids: Vec<Uuid> = new.iter().map(|(id, ..)| *id).collect();
         if !ids.is_empty() {
             sqlx::query(
                 "UPDATE deployments SET image_removed_at = $1
@@ -106,12 +106,26 @@ async fn hand_out(
     }
     Ok(rows
         .into_iter()
-        .map(|(id, project, service)| PruneImage {
+        .map(|(id, image, project, service)| PruneImage {
             deployment: id,
-            repository: repository(project, service),
+            // Where it was pushed: the service may have moved to another project since.
+            repository: image
+                .as_deref()
+                .and_then(pushed_to)
+                .unwrap_or_else(|| repository(project, service)),
             tag: tag(id),
         })
         .collect())
+}
+
+/// A deployment, its image, and its service's project and id.
+type Row = (Uuid, Option<String>, Uuid, Uuid);
+
+/// The repository in a built image's reference, as `buildjobs::image_ref` made it.
+fn pushed_to(image: &str) -> Option<String> {
+    let (_, rest) = image.split_once('/')?;
+    let (name, _) = rest.split_once(':')?;
+    parse_repository(name).map(|(project, service)| repository(project, service))
 }
 
 /// Images are named by their `d<deployment>` tag, whichever deployment runs them.
@@ -119,8 +133,8 @@ async fn unkept(
     conn: &mut PgConnection,
     builder_id: Uuid,
     limit: i64,
-) -> Result<Vec<(Uuid, Uuid, Uuid)>, sqlx::Error> {
-    sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
+) -> Result<Vec<Row>, sqlx::Error> {
+    sqlx::query_as::<_, Row>(
         "WITH kept AS (
            SELECT image FROM deployments
             WHERE status IN ('deploying', 'active') AND image IS NOT NULL
@@ -136,7 +150,7 @@ async fn unkept(
          ), kept_ids AS (
            SELECT substring(image FROM ':d([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(@|$)')::UUID AS id FROM kept
          )
-         SELECT d.id, s.project_id, s.id FROM deployments d
+         SELECT d.id, d.image, s.project_id, s.id FROM deployments d
            JOIN services s ON s.id = d.service_id
          WHERE d.builder_id = $1 AND d.image_removed_at IS NULL
            AND d.status NOT IN ('queued', 'building')
@@ -164,10 +178,10 @@ async fn dead_repositories(
         return Ok(Vec::new());
     }
     let (projects, services): (Vec<Uuid>, Vec<Uuid>) = parsed.into_iter().unzip();
+    // By the service alone: one moved to another project keeps the images it was built with.
     let gone = sqlx::query_as::<_, (Uuid, Uuid)>(
         "SELECT r.project, r.service FROM UNNEST($1::UUID[], $2::UUID[]) AS r(project, service)
-         WHERE NOT EXISTS (
-           SELECT 1 FROM services s WHERE s.id = r.service AND s.project_id = r.project)
+         WHERE NOT EXISTS (SELECT 1 FROM services s WHERE s.id = r.service)
          ORDER BY r.project, r.service",
     )
     .bind(&projects)

@@ -3,6 +3,7 @@ mod deploy;
 mod draft;
 mod history;
 mod nodes;
+mod project;
 mod registry;
 mod service;
 mod variables;
@@ -59,6 +60,10 @@ pub fn routes() -> Router<AppState> {
             post(deploy::set_service_auto_deploy),
         )
         .route("/api/services/{id}/nodes", put(nodes::put_service_nodes))
+        .route(
+            "/api/services/{id}/project",
+            put(project::put_service_project),
+        )
         .route(
             "/api/services/{id}/volume",
             put(volume::put_service_volume).delete(volume::delete_service_volume),

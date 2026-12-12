@@ -756,6 +756,12 @@ export type ServiceNodesInput = {
  */
 node_ids: Array<string>, };
 
+export type ServiceProjectInput = { 
+/**
+ * The project to move it to.
+ */
+project_id: string, };
+
 export type ServiceRestart = { policy: RestartPolicy, max_retries: number, };
 
 export type ServiceSettings = { source: ServiceSource, build_command?: string, start_command?: string, port: number, 

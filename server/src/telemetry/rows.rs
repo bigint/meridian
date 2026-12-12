@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::levels::{Attributes, clip, level};
 use super::resolve::Resolver;
 use crate::store::Store;
+use crate::world::World;
 
 pub const MAX_MESSAGE: usize = 8 << 10;
 const MAX_PATH: usize = 2 << 10;
@@ -31,6 +32,8 @@ pub struct Convert<'a> {
     pub server: Uuid,
     pub store: &'a Store,
     pub resolver: &'a Resolver,
+    /// Each service's project is read here, so rows follow a service moved to another project.
+    pub world: &'a World,
 }
 
 #[derive(Debug, Default)]
@@ -75,7 +78,10 @@ impl Convert<'_> {
         if service.is_nil() {
             return Ok(Uuid::nil());
         }
-        let project = self.resolver.project(self.store, service).await?;
+        let project = self
+            .world
+            .service(service)
+            .map_or_else(Uuid::nil, |svc| svc.named.project_id);
         if project.is_nil()
             || !self
                 .resolver

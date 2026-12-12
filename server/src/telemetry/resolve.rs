@@ -19,27 +19,11 @@ struct Entry<V> {
 
 #[derive(Debug, Default)]
 pub struct Resolver {
-    services: Mutex<HashMap<Uuid, Entry<Uuid>>>,
     deployments: Mutex<HashMap<Uuid, Entry<Uuid>>>,
     runs: Mutex<HashMap<(Uuid, Uuid), Entry<bool>>>,
 }
 
 impl Resolver {
-    /// Nil when there's no such service.
-    pub async fn project(&self, store: &Store, service: Uuid) -> Result<Uuid, sqlx::Error> {
-        if let Some(project) = get(&self.services, &service) {
-            return Ok(project);
-        }
-        let project =
-            sqlx::query_scalar::<_, Uuid>("SELECT project_id FROM services WHERE id = $1")
-                .bind(service)
-                .fetch_optional(store.read())
-                .await?
-                .unwrap_or_default();
-        put(&self.services, service, project);
-        Ok(project)
-    }
-
     /// The deployment's service; nil when there's no such deployment.
     pub async fn deployment(&self, store: &Store, id: Uuid) -> Result<Uuid, sqlx::Error> {
         if let Some(service) = get(&self.deployments, &id) {

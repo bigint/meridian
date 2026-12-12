@@ -172,7 +172,8 @@ fn condition(
         format!("ts < fromUnixTimestamp64Nano({})", b.int64(nanos(to))),
     ];
     let id = |id: Option<Uuid>| id.filter(|id| !id.is_nil());
-    if let Some(project) = id(project) {
+    // A service's rows by its id alone: those from before it moved project keep the old one.
+    if let Some(project) = id(project).filter(|_| id(f.service).is_none()) {
         parts.push(format!("project_id = {}", b.uuid(project)));
     }
     if let Some(service) = id(f.service) {

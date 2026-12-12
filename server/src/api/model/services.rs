@@ -116,6 +116,12 @@ pub struct ServiceNodesInput {
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
+pub struct ServiceProjectInput {
+    /// The project to move it to.
+    pub project_id: Uuid,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
 pub struct VolumeInput {
     pub path: String,
     /// The node that keeps it, for a service that runs on more than one.

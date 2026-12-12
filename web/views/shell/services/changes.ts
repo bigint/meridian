@@ -7,6 +7,7 @@ import type {
   RegistryCredentials,
   ServiceDetail,
   ServiceNodesInput,
+  ServiceProjectInput,
   ServiceRestart,
   ServiceSettings,
   Variables,
@@ -162,6 +163,12 @@ export const attachVolume = (
 
 export const removeVolume = (id: string): Promise<Created | undefined> => {
   return del<Created | undefined>(`/api/services/${id}/volume`);
+};
+
+export const moveService = (id: string, projectId: string): Promise<void> => {
+  return put(`/api/services/${id}/project`, {
+    project_id: projectId
+  } satisfies ServiceProjectInput);
 };
 
 export const deleteService = (id: string): Promise<void> => {

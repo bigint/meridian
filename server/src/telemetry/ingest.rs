@@ -111,10 +111,12 @@ async fn take(
 
     let body = read_body(body).await?;
 
+    let world = state.world.now();
     let convert = Convert {
         server,
         store: &state.store,
         resolver: &ingest.resolver,
+        world: &world,
     };
     let converted = match table {
         Table::HostMetrics => convert.hosts(&body),

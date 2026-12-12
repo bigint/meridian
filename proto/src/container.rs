@@ -12,7 +12,7 @@ pub const PROXY_LABEL: &str = "meridian.proxy";
 /// The proxy trusts its tunnel listener only from the IPs Docker's DNS gives for this name.
 pub const CONNECTOR_NAME: &str = "cloudflared";
 
-pub const APP_PREFIX: &str = "svc-";
+const APP_PREFIX: &str = "svc-";
 
 pub fn app_name(id: Uuid) -> String {
     format!("{APP_PREFIX}{id}")

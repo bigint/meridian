@@ -1,0 +1,10 @@
+/node_modules
+
+# The build, and what Fumadocs and TanStack generate.
+/.output/
+/.nitro/
+/.source/
+/.tanstack/
+
+.DS_Store
+.env*

@@ -1,0 +1,24 @@
+---
+title: Introduction
+description: A self-hosted platform that builds your GitHub repos and runs them on your own servers.
+---
+
+Meridian is an open-source platform you run on your own servers, like a self-hosted Railway. Connect a GitHub repo, and Meridian builds it and runs it on a domain of its own, with variables, live logs, staged changes and rollback.
+
+A meridian is the line navigators measure every position against. Here that line is Meridian's own record of what should run.
+
+## How it fits together
+
+- **Projects and services:** a project groups services. A service is a GitHub repo and branch, or an image.
+- **Builds:** each push is built on a server with the `builder` role: the repo's `Dockerfile` if it has one, otherwise a Railpack plan. Logs stream live.
+- **Deploys:** each node a service runs on pulls the new image and starts it beside the old one. Traffic switches once it's healthy.
+- **Domains:** Cloudflare serves each service's domains over HTTPS, through a tunnel to your nodes. Nodes need no open ports.
+- **Changes:** saving a setting stages it. **Deploy** applies the staged changes, and rollback restores an earlier deployment exactly.
+
+## Principles
+
+1. **The database is the record.** Every project, service, setting and variable lives in Meridian's database, set in the UI. There is no file to write and no repository to keep in step.
+2. **Builds happen on the builder.** A failed build leaves the previous deployment serving.
+3. **Nodes pull, Meridian never connects in.** Every server connects out to Meridian over HTTPS. Meridian holds no SSH key.
+4. **Variables are encrypted at rest.** They never appear in logs, events or build output.
+5. **One line to install.** See [Install](/install).

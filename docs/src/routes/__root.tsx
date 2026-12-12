@@ -5,6 +5,7 @@ import {
   Scripts
 } from "@tanstack/react-router";
 import { RootProvider } from "fumadocs-ui/provider/tanstack";
+import { siteUrl } from "@/lib/layout.shared";
 import appCss from "@/styles/app.css?url";
 
 const Root = () => (
@@ -26,11 +27,20 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Meridian Docs" }
+      { title: "Meridian Docs" },
+      { property: "og:site_name", content: "Meridian" },
+      { property: "og:type", content: "website" },
+      { property: "og:image", content: `${siteUrl}/og.png` },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:image", content: `${siteUrl}/og.png` }
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "icon", href: "/icon.svg", type: "image/svg+xml" }
+      { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
+      { rel: "icon", href: "/icon.svg", type: "image/svg+xml" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" }
     ]
   }),
   component: Root

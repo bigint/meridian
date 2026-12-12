@@ -68,7 +68,12 @@ export const Route = createFileRoute("/docs/$")({
     meta: loaderData
       ? [
           { title: `${loaderData.title} · Meridian Docs` },
-          { name: "description", content: loaderData.description ?? "" }
+          { name: "description", content: loaderData.description ?? "" },
+          { property: "og:title", content: loaderData.title },
+          {
+            property: "og:description",
+            content: loaderData.description ?? ""
+          }
         ]
       : []
   })

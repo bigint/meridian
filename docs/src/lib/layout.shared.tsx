@@ -2,6 +2,9 @@ import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
 
 export const repoUrl = "https://github.com/bigint/meridian";
 
+// Where the docs are served. Link previews need the image's full address.
+export const siteUrl = "https://meridian.yoginth.com";
+
 // The globe from the app's icon, drawn in the text colour.
 const Logo = () => (
   <svg aria-hidden="true" className="size-5" viewBox="0 0 32 32">

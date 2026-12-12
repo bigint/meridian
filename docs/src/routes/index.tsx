@@ -155,6 +155,12 @@ export const Route = createFileRoute("/")({
         name: "description",
         content:
           "Meridian is an open-source, self-hosted platform like Railway. It builds every push and runs it on your own servers."
+      },
+      { property: "og:title", content: "Meridian · Your own Railway" },
+      {
+        property: "og:description",
+        content:
+          "Build every push from GitHub and run it on servers you own, on one machine or across regions."
       }
     ]
   })

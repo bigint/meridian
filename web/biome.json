@@ -52,7 +52,7 @@
         "useConsistentTypeDefinitions": {
           "level": "error",
           "options": {
-            "style": "interface"
+            "style": "type"
           }
         }
       }

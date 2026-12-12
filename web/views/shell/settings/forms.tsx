@@ -15,11 +15,11 @@ import {
 import { toSentence } from "@/lib/text";
 import { saveLocation, saveUser } from "./changes";
 
-interface HubLocation {
+type HubLocation = {
   location_name: string | null;
   latitude: number | null;
   longitude: number | null;
-}
+};
 
 const OtherProblems = ({
   state,

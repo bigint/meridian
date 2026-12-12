@@ -2,11 +2,11 @@ import { Icon } from "@/components/icon";
 import { Pending, Spinner } from "@/components/pending";
 import { isStatus } from "@/lib/api/client";
 
-interface Read<T> {
+type Read<T> = {
   error: unknown;
   data: T | undefined;
   refetch?: () => unknown;
-}
+};
 
 export const historyCode = (error: unknown): "unavailable" | null => {
   return isStatus(error, 503) ? "unavailable" : null;

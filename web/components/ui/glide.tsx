@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { cx } from "@/lib/cx";
 
-interface Box {
+type Box = {
   x: number;
   y: number;
   width: number;
   height: number;
-}
+};
 
 const CHOSEN =
   ':scope > [aria-pressed="true"], :scope > [aria-current="true"], :scope > [aria-current="page"]';

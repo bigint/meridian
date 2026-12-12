@@ -27,13 +27,13 @@ const utcDay = (time: string): string => {
 
 type StepState = "done" | "now" | "bad" | "off";
 
-interface Step {
+type Step = {
   name: string;
   took: number | null;
   when: string;
   state: StepState;
   bar: string;
-}
+};
 
 const stepIcon: Record<StepState, { name: IconName; className: string }> = {
   done: { name: "check", className: "text-ok" },

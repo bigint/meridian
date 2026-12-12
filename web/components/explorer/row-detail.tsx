@@ -19,13 +19,13 @@ import {
   text
 } from "./model";
 
-interface Field {
+type Field = {
   name: string;
   shown: string;
   filter?: Partial<Filters>;
   note?: string;
   tone?: string;
-}
+};
 
 const fieldsOf = (row: Row, source: Source): Field[] => {
   const ts = text(row, "ts");

@@ -112,12 +112,12 @@ const RequestsHead = () => (
   </thead>
 );
 
-interface Older {
+type Older = {
   more: boolean;
   cut: boolean;
   state: OlderState;
   load: () => void;
-}
+};
 
 const TailRows = ({
   loading,

@@ -1,10 +1,10 @@
 // tall: a value that has had a line break keeps its textarea while edited.
-export interface Row {
+export type Row = {
   key: number;
   name: string;
   value: string;
   tall?: boolean;
-}
+};
 
 export const formOf = (rows: Row[]): FormData => {
   const form = new FormData();

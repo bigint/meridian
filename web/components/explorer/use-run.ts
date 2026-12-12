@@ -4,10 +4,10 @@ import { rangeOf } from "./model";
 import type { Run } from "./use-results";
 import type { useView } from "./use-view";
 
-export interface Ran {
+export type Ran = {
   key: string;
   at: number;
-}
+};
 
 export const useRun = (view: ReturnType<typeof useView>) => {
   const { filters, range } = view;

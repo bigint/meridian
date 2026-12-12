@@ -76,11 +76,11 @@ export const stillFailed = (
 // Two minutes of 30 s steps: as long as the server waits for a late server.
 const LOOKBACK = 4;
 
-export interface FleetNow {
+export type FleetNow = {
   at: number | null;
   cpu: number | null;
   memory: { used: number; total: number } | null;
-}
+};
 
 // A step still waiting on some servers reads low, so take the one with the most total memory.
 export const fleetNow = (data: HistorySeries | undefined): FleetNow | null => {

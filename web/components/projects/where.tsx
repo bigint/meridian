@@ -4,11 +4,11 @@ import { pluralize } from "@/lib/text";
 
 type Cell = BoardCell;
 
-export interface Place {
+export type Place = {
   key: string;
   name: string;
   country: string;
-}
+};
 
 export const placesOf = (
   map: WorldMap | undefined,

@@ -3,10 +3,10 @@ import { formatValue, type Unit } from "./format";
 
 type Drawn = Plot["drawn"][number];
 
-export interface Idle {
+export type Idle = {
   value?: string;
   legend?: Record<string, string>;
-}
+};
 
 // Off the hover, the newest value it has.
 const latestOf = (s: Drawn, times: readonly number[]) => {

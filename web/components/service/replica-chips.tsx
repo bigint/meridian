@@ -1,12 +1,12 @@
 import type { HistorySeries } from "@/components/charts/history";
 import { cx } from "@/lib/cx";
 
-interface Chip {
+type Chip = {
   group: string;
   server: string;
   id: string;
   running: boolean;
-}
+};
 
 // The groups of the CPU lines, in the API's order: the busiest first.
 const chipsOf = (data: HistorySeries): Chip[] =>

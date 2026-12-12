@@ -7,10 +7,10 @@ const GAP = 6;
 const GUTTER = 8;
 
 type Trigger = HTMLElement | SVGElement;
-interface Point {
+type Point = {
   x: number;
   y: number;
-}
+};
 
 const triggerFor = (event: Event): Trigger | null => {
   const target = event.target;

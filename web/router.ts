@@ -34,9 +34,11 @@ export const router = createRouter({
 });
 
 declare module "@tanstack/react-router" {
+  // biome-ignore lint/style/useConsistentTypeDefinitions: only an interface merges with the library's
   interface Register {
     router: typeof router;
   }
+  // biome-ignore lint/style/useConsistentTypeDefinitions: only an interface merges with the library's
   interface StaticDataRouteOption {
     title?: string;
   }

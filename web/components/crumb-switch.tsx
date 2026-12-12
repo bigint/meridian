@@ -14,11 +14,11 @@ import type { CrumbSwitch as Switch } from "./crumbs";
 const GUTTER = 8;
 const GAP = 6;
 
-interface Choice {
+type Choice = {
   id: string;
   name: string;
   meta: React.ReactNode;
-}
+};
 
 const samePlace = (
   pathname: string,

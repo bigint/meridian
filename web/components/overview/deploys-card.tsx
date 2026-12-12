@@ -21,10 +21,10 @@ const Status = ({ status }: { status: DeploymentState }) => {
   );
 };
 
-interface Part {
+type Part = {
   grow: number;
   className: string;
-}
+};
 
 const Stretch = ({ grow, className }: Part) => {
   const ref = useVars<HTMLElement>({ "--grow": String(Math.max(grow, 0)) });

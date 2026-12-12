@@ -5,23 +5,23 @@ import type { OlderState } from "@/lib/logs/tail";
 import type { Filters } from "./filters";
 import type { Row } from "./model";
 
-export interface Run {
+export type Run = {
   filters: Filters;
   from: number;
   to: number;
   relative: number | null;
   at: number;
-}
+};
 
 const PAGE = 100;
 
-interface Older {
+type Older = {
   key: string;
   rows: Row[];
   cursor: string | null | undefined;
   oldest?: number;
   state: OlderState;
-}
+};
 
 export const useResults = (projectId: string, run: Run) => {
   const body = { ...run.filters, from: run.from, to: run.to, limit: PAGE };

@@ -41,10 +41,10 @@ const REQUEST_DRAWN = [
 
 export type JSONObject = Record<string, unknown>;
 
-interface Structured {
+type Structured = {
   segments: Segment[];
   hidden: string;
-}
+};
 
 export const jsonObjectOf = (message: string): JSONObject | null => {
   const text = message.trim();

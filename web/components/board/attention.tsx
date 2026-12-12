@@ -23,12 +23,12 @@ const silentFor = (from: Date, now: Date): string => {
   return pluralize(Math.floor(s / 86400), "day");
 };
 
-interface FailedDeploy {
+type FailedDeploy = {
   id: string;
   service: { id: string; name: string };
   error: string | null;
   serving?: string;
-}
+};
 
 const AttentionRow = ({
   tone,

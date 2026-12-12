@@ -1,11 +1,11 @@
 import { usePathname } from "@/lib/navigation";
 import { Tabs } from "./tabs";
 
-export interface PathTab {
+export type PathTab = {
   path: string;
   label: string;
   count?: number;
-}
+};
 
 export const PathTabs = ({
   label,

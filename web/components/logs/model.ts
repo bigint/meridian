@@ -11,7 +11,7 @@ import { lineIdentity, stamp } from "@/lib/logs/time";
 import { pluralize } from "@/lib/text";
 import { type Level, levelOf } from "./levels";
 
-export interface Origin {
+export type Origin = {
   key: string;
   label: string;
   title: string;
@@ -19,9 +19,9 @@ export interface Origin {
   name?: string;
   server: string;
   tone: number;
-}
+};
 
-export interface Row {
+export type Row = {
   // A live line and its stored copy share it.
   id: string;
   key: number; // ms since the epoch, sub-ms digits as a fraction
@@ -35,7 +35,7 @@ export interface Row {
   hidden?: string;
   notice?: Notice;
   lower: string;
-}
+};
 
 const fieldsOf = (object: JSONObject): [string, string][] => {
   const out: [string, string][] = [];
@@ -83,7 +83,7 @@ const record = (fields: Omit<Row, "lower">): Row => {
   return { ...fields, lower };
 };
 
-interface LineFields {
+type LineFields = {
   id: string;
   origin: Origin;
   ts: string;
@@ -92,7 +92,7 @@ interface LineFields {
   level?: Level;
   stored: boolean;
   message: string;
-}
+};
 
 // One stored log row as the history API returns it; null without a timestamp.
 export const storedLine = (raw: Record<string, unknown>) => {
@@ -224,12 +224,12 @@ export const rowsOf = (
   return { origins, stored, live };
 };
 
-export interface Filter {
+export type Filter = {
   query: string;
   level: "all" | "error" | "warn";
   stream: "both" | "out" | "err";
   hidden: ReadonlySet<string>;
-}
+};
 
 export const matches = (row: Row, filter: Filter): boolean => {
   if (filter.hidden.has(row.origin.key)) return false;

@@ -3,12 +3,12 @@ import { Badge } from "@/components/page";
 import { NoValue } from "@/components/ui/text";
 import { nearestCloudflareLocation } from "@/lib/cloudflare-locations";
 
-interface Labelled {
+type Labelled = {
   labels: Record<string, string>;
   latitude?: number | null;
   longitude?: number | null;
   region?: string | null;
-}
+};
 
 const PLACE_LABELS = ["city", "region", "country", "lat", "lng"];
 

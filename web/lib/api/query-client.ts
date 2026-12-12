@@ -3,6 +3,7 @@ import { safeReturnTo } from "@/lib/return-to";
 import { ApiError, isStatus } from "./client";
 
 declare module "@tanstack/react-query" {
+  // biome-ignore lint/style/useConsistentTypeDefinitions: only an interface merges with the library's
   interface Register {
     defaultError: Error;
     // stream: a log view with a /live grant; history: a ClickHouse read with its own pace.

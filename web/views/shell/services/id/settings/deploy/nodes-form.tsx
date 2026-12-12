@@ -16,11 +16,11 @@ import type { RegionInfo, ServerSummary } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { setServiceNodes } from "../../../changes";
 
-interface Group {
+type Group = {
   code: string;
   region?: RegionInfo;
   servers: ServerSummary[];
-}
+};
 
 // By region code, servers with no region last; servers by name within each.
 const groups = (servers: ServerSummary[], regions: RegionInfo[]): Group[] => {

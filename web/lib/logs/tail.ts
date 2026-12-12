@@ -10,17 +10,17 @@ export type OlderState = "idle" | "loading" | "failed";
 export const MAX_ROWS = 5000;
 const DRAW_EVERY = 200;
 
-interface Page<T> {
+type Page<T> = {
   rows: T[];
   before?: string | null;
-}
+};
 
-interface Held<T> {
+type Held<T> = {
   reset: string;
   rows: T[];
   before: string | null;
   cut: boolean;
-}
+};
 
 // A row whose key is held is skipped, so a live line and its stored copy show once.
 export const useTail = <T>({

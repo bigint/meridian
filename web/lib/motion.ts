@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-interface Pose {
+type Pose = {
   hidden: Keyframe;
   shown: Keyframe;
   in: number;
   out: number;
-}
+};
 
 const poses = {
   menu: {

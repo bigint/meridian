@@ -10,11 +10,11 @@ export type CrumbSwitch =
   | { kind: "project"; id: string }
   | { kind: "service"; id: string; project: string };
 
-export interface Crumb {
+export type Crumb = {
   label: string;
   href?: string;
   switch?: CrumbSwitch;
-}
+};
 
 const Current = createContext<Crumb[] | null>(null);
 const Setter = createContext<(crumbs: Crumb[] | null) => void>(() => undefined);

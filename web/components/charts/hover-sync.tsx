@@ -1,9 +1,9 @@
 import { createContext, useContext, useState } from "react";
 
-interface Sync {
+type Sync = {
   t: number | null;
   set: (t: number | null) => void;
-}
+};
 
 const HoverSync = createContext<Sync>({ t: null, set: () => {} });
 

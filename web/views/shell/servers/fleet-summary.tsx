@@ -12,10 +12,10 @@ import { useServersNow } from "./use-fleet";
 
 type Server = ServerSummary;
 
-interface Agents {
+type Agents = {
   release: string | null;
   behind: number;
-}
+};
 
 export const useFleetSummaryReads = (range: Range) => {
   const now = useServersNow();

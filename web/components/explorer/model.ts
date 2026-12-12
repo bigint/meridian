@@ -42,12 +42,12 @@ export const STACK: Record<Source, string[]> = {
   http: ["5xx", "4xx", "3xx", "2xx"]
 };
 
-interface Look {
+type Look = {
   bar: string;
   dot: string;
   word: string;
   text: string;
-}
+};
 const INFO: Look = {
   bar: "text-chart-1",
   dot: "bg-chart-1",

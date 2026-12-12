@@ -45,12 +45,12 @@ export const buttonClass = (
   );
 };
 
-interface Look {
+type Look = {
   variant?: ButtonVariant;
   size?: ButtonSize;
   block?: boolean;
   className?: string;
-}
+};
 
 export type ButtonProps = Look & {
   pressed?: boolean;

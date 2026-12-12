@@ -17,9 +17,9 @@
   </p>
 </div>
 
-<a href="https://meridian.yoginth.com">
-  <img src="docs/public/og.png" alt="Meridian: servers across the world map">
-</a>
+<p align="center">
+  <img src=".github/assets/map.svg" alt="A world map with Meridian's 13 built-in regions" width="100%">
+</p>
 
 ## What it does
 
@@ -58,4 +58,4 @@ Report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Icons are [Lucide](https://lucide.dev)'s, under the ISC licence.
+MIT. See [LICENSE](LICENSE).

@@ -50,7 +50,7 @@ done_message() {
     say "Meridian:   $(setting MERIDIAN_URL)"
     say "Setup code: $(docker exec meridian meridian setup-code 2>/dev/null || true)"
     case "$(setting MERIDIAN_URL)" in
-      http://*) say "Meridian speaks plain HTTP: put HTTPS in front of it, and run this again with --url https://…" ;;
+      http://*) say "Meridian speaks plain HTTP: put HTTPS in front of it, and run this again with control --url https://…" ;;
     esac
   else
     say "This server joined $(setting MERIDIAN_URL) as $roles."
@@ -88,16 +88,15 @@ main() {
   done
   check_flags
   [ "$(id -u)" = 0 ] || die "run it as root"
+  check_system
   mkdir -p "$ETC_DIR"
   chmod 0700 "$ETC_DIR"
   server_roles
 
-  check_system
   packages
   private_network
   server_labels
   server_identity
-  identity
   if [ -n "$version" ]; then
     save MERIDIAN_RELEASE "$version"
   else

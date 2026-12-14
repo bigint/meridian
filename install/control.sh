@@ -28,12 +28,8 @@ run_postgres() {
   save MERIDIAN_DATABASE_URL "postgres://meridian:$(password POSTGRES_PASSWORD "$POSTGRES_ENV")@meridian-postgres:5432/meridian"
   unit postgres meridian-postgres --stop 60 -- --network meridian-control --env-file "$POSTGRES_ENV" \
     --shm-size 256m -v meridian_postgres:/var/lib/postgresql "$POSTGRES_IMAGE"
-  i=0
-  until docker exec meridian-postgres pg_isready -q -U meridian -d meridian 2>/dev/null; do
-    i=$((i + 1))
-    [ $i -lt 60 ] || die "Postgres didn't start: journalctl -u meridian-postgres"
-    sleep 1
-  done
+  wait_for 60 docker exec meridian-postgres pg_isready -q -U meridian -d meridian ||
+    die "Postgres didn't start: journalctl -u meridian-postgres"
 }
 
 run_clickhouse() {
@@ -69,12 +65,8 @@ run_clickhouse() {
   unit clickhouse meridian-clickhouse --stop 60 -- --network meridian-control --env-file "$CLICKHOUSE_ENV" \
     --memory "$memory" --ulimit nofile=262144:262144 -v meridian_clickhouse:/var/lib/clickhouse \
     -v "$CLICKHOUSE_XML:/etc/clickhouse-server/config.d/meridian.xml:ro" "$CLICKHOUSE_IMAGE"
-  i=0
-  until docker exec meridian-clickhouse wget -qO- http://127.0.0.1:8123/ping >/dev/null 2>&1; do
-    i=$((i + 1))
-    [ $i -lt 90 ] || die "ClickHouse didn't start: journalctl -u meridian-clickhouse"
-    sleep 1
-  done
+  wait_for 90 docker exec meridian-clickhouse wget -qO- http://127.0.0.1:8123/ping ||
+    die "ClickHouse didn't start: journalctl -u meridian-clickhouse"
 }
 
 # dump_records: backs up the records before a new Meridian migrates them,
@@ -116,12 +108,8 @@ control() {
   fi
   unit server meridian --wants meridian-postgres.service --wants meridian-clickhouse.service --stop 30 -- --network meridian-control -p 127.0.0.1:80:80 \
     --env-file "$ENV_FILE" "$MERIDIAN_IMAGE"
-  i=0
-  until curl -s -o /dev/null --max-time 2 http://127.0.0.1/; do
-    i=$((i + 1))
-    [ $i -lt 120 ] || die "Meridian didn't start: journalctl -u meridian-server${backup:+. The records from before the upgrade are in $backup}"
-    sleep 1
-  done
+  wait_for 120 curl -s -o /dev/null --max-time 2 http://127.0.0.1/ ||
+    die "Meridian didn't start: journalctl -u meridian-server${backup:+. The records from before the upgrade are in $backup}"
   # The control server joins its own Meridian, like any other server.
   if [ -z "$(setting MERIDIAN_TOKEN)" ]; then
     token="$(docker exec meridian meridian join-token --roles "$roles")" || die "can't make this server's join token"

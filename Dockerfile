@@ -98,12 +98,12 @@ FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91
 LABEL org.opencontainers.image.licenses=MIT
 
 RUN apt-get update -qq && \
-    apt-get install --no-install-recommends -y tini ca-certificates && \
+    apt-get install --no-install-recommends -y ca-certificates && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
 
 # Meridian runs as meridian, uid 1000.
 RUN groupadd --system --gid 1000 meridian && \
-    useradd meridian --uid 1000 --gid 1000 --create-home --shell /bin/bash
+    useradd meridian --uid 1000 --gid 1000
 
 WORKDIR /meridian
 
@@ -113,9 +113,6 @@ COPY LICENSE /usr/share/doc/meridian/LICENSE
 COPY --from=build /THIRD_PARTY_LICENSES /usr/share/doc/meridian/THIRD_PARTY_LICENSES
 COPY --from=web /THIRD_PARTY_LICENSES /usr/share/doc/meridian/web/THIRD_PARTY_LICENSES
 COPY --from=web /src/web/dist /meridian/web
-
-# Only /tmp and /dev/shm stay writable by every user.
-RUN chmod 0755 /var/tmp /run/lock
 
 # The release tag, shown in the account menu. Releases pass it as a build
 # arg; the binary reads it at run time.
@@ -129,10 +126,6 @@ ENV PORT=80 \
     MERIDIAN_VERSION=$VERSION
 USER 1000:1000
 
-# tini is PID 1 and reaps any process orphaned in the container; its only
-# child is the Go server. tini passes docker stop's SIGTERM on to the
-# server and exits with its status.
-ENTRYPOINT ["/usr/bin/tini", "--"]
 EXPOSE 80
 CMD ["/meridian/bin/meridian"]
 

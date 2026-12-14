@@ -15,7 +15,7 @@ export MERIDIAN_URL=http://localhost:3000
 export PORT=3001
 export MERIDIAN_SECRET_KEY=development-secret-key-base-not-for-production
 # Seals variable values. Development only.
-export MERIDIAN_SECRETS_KEY="${MERIDIAN_SECRETS_KEY:-ZGV2ZWxvcG1lbnQtc2VjcmV0cy1rZXktMzItYnl0ZXM=}"
+export MERIDIAN_SECRETS_KEY=ZGV2ZWxvcG1lbnQtc2VjcmV0cy1rZXktMzItYnl0ZXM=
 
 # up NAME ARGS...: starts container NAME, running it from ARGS the first time.
 up() {

@@ -49,7 +49,7 @@ builder() {
 # registry_gc: a daily timer that frees the disk of untagged images, under
 # the registry's lock, while the registry runs.
 registry_gc() {
-  flock="$(command -v flock)" || die "Meridian needs flock, from util-linux"
+  flock="$(command -v flock)"
   gc_service="$(
     printf '[Unit]\nDescription=Meridian: the registry garbage collector\n'
     printf 'After=docker.service meridian-registry.service\nRequires=docker.service\n'

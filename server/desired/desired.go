@@ -51,7 +51,6 @@ type Handler struct {
 func (s *Handler) Routes() httpapi.Routes {
 	routes := httpapi.Routes{
 		{Pattern: "GET " + proto.ControlPath, Handler: s.handleControl},
-		{Pattern: "GET " + proto.NodePath, Handler: s.handleNode},
 		{Pattern: "PUT " + proto.NodePath, Handler: s.handleEnter},
 		{Pattern: "POST " + proto.ReportsPath, Handler: s.handleReports},
 	}
@@ -72,17 +71,8 @@ func (s *Handler) node(w http.ResponseWriter, r *http.Request, what string) *ser
 	return server
 }
 
-// handleNode tells the installer whether the token's server is still there: 401 once it is deleted.
-func (s *Handler) handleNode(w http.ResponseWriter, r *http.Request) error {
-	server := s.node(w, r, "node")
-	if server == nil {
-		return nil
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
-}
-
-// handleEnter: the installer sends the server's key and private address, and gets its subnet.
+// handleEnter: the installer sends the server's key and private address, and gets its subnet: 401
+// once the token's server is deleted.
 func (s *Handler) handleEnter(w http.ResponseWriter, r *http.Request) error {
 	server := s.node(w, r, "node")
 	if server == nil {

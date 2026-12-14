@@ -13,6 +13,7 @@ umask 077
 ETC_DIR=/etc/meridian
 ENV_FILE=$ETC_DIR/meridian.env
 CLIENT_ENV=$ETC_DIR/client.env
+NODE_ENV=$ETC_DIR/node.env
 SERVER_KEY=$ETC_DIR/server.key
 NODE_STATE=/var/lib/meridian-node
 # Meridian's images. A release's copy names its tag and its images' digests.
@@ -22,7 +23,8 @@ MERIDIAN_DIGEST=
 PROXY_DIGEST=
 NODE_DIGEST=
 BUILDER_DIGEST=
-# distroless's nonroot user, which meridian-proxy and meridian-builder run as.
+# The uid and gid meridian-builder runs as: the group of BuildKit's socket
+# and the registry's lock.
 UNPRIVILEGED=65532
 
 command="" roles="" join_url="" url="" version="" private_address="" private_name="" interface="" server_key=""
@@ -44,6 +46,18 @@ apt_get() {
   DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 -qq "$@"
 }
 
+# wait_for SECONDS CMD...: runs CMD each second until it works, or fails.
+wait_for() {
+  n=$1
+  shift
+  i=0
+  until "$@" >/dev/null 2>&1; do
+    i=$((i + 1))
+    [ "$i" -lt "$n" ] || return 1
+    sleep 1
+  done
+}
+
 # --- the system and Docker --------------------------------------------------
 
 check_system() {
@@ -55,7 +69,7 @@ check_system() {
     *) die "${PRETTY_NAME:-this OS} isn't supported: use Ubuntu 22.04 or 24.04, or Debian 12 or 13" ;;
   esac
   command -v systemctl >/dev/null || die "Meridian needs systemd"
-  if command -v systemd-detect-virt >/dev/null && [ "$(systemd-detect-virt -c 2>/dev/null || true)" = lxc ]; then
+  if [ "$(systemd-detect-virt -c 2>/dev/null)" = lxc ]; then
     in_lxc=yes
   fi
 }
@@ -92,12 +106,7 @@ install_docker() {
     apt_get install -y docker-ce docker-ce-cli containerd.io >/dev/null
   fi
   systemctl enable --now docker >/dev/null 2>&1 || docker_failed
-  i=0
-  until docker info >/dev/null 2>&1; do
-    i=$((i + 1))
-    [ $i -lt 30 ] || docker_failed
-    sleep 1
-  done
+  wait_for 30 docker info || docker_failed
   DOCKER="$(command -v docker)"
   # In an LXC container, Docker may install and still not run a container.
   if [ "$in_lxc" = yes ]; then
@@ -119,28 +128,23 @@ setting() {
 save() {
   file="${3:-$ENV_FILE}"
   [ "$(setting "$1" "$file")" != "$2" ] || return 0
-  mkdir -p "$(dirname "$file")"
   touch "$file"
-  chmod 0600 "$file"
-  rm -f "$file.tmp"
   grep -v "^$1=" "$file" >"$file.tmp" || true
   printf '%s=%s\n' "$1" "$2" >>"$file.tmp"
   mv "$file.tmp" "$file"
 }
 
-# forget NAME [FILE]: takes NAME out of the env file (or FILE).
+# forget NAME: takes NAME out of the env file.
 forget() {
-  file="${2:-$ENV_FILE}"
-  grep -q "^$1=" "$file" 2>/dev/null || return 0
-  rm -f "$file.tmp"
-  grep -v "^$1=" "$file" >"$file.tmp" || true
-  mv "$file.tmp" "$file"
+  grep -q "^$1=" "$ENV_FILE" 2>/dev/null || return 0
+  grep -v "^$1=" "$ENV_FILE" >"$ENV_FILE.tmp" || true
+  mv "$ENV_FILE.tmp" "$ENV_FILE"
 }
 
-# password NAME [FILE]: NAME's value, made the first time.
+# password NAME FILE: NAME's value in FILE, made the first time.
 password() {
-  [ -n "$(setting "$1" "${2:-}")" ] || save "$1" "$(openssl rand -hex 24)" "${2:-}"
-  setting "$1" "${2:-}"
+  [ -n "$(setting "$1" "$2")" ] || save "$1" "$(openssl rand -hex 24)" "$2"
+  setting "$1" "$2"
 }
 
 # private_network: sets private_address, private_name when it was given as a
@@ -215,11 +219,11 @@ current() {
 unit() {
   what="$1" name="$2"
   shift 2
-  after="" wants="" pre="" stop=15 watch=""
+  wants="" pre="" stop=15 watch=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --pre) pre="$2"; shift 2 ;;
-      --wants) wants="$wants $2"; after="$after $2"; shift 2 ;;
+      --wants) wants="$wants $2"; shift 2 ;;
       --stop) stop="$2"; shift 2 ;;
       --) shift; break ;;
       *) die "unit $what: unknown option $1" ;;
@@ -238,7 +242,7 @@ unit() {
   text="$(
     printf '[Unit]\nDescription=Meridian: %s\n' "$name"
     printf 'Wants=network-online.target%s\n' "$wants"
-    printf 'After=docker.service network-online.target%s\nRequires=docker.service\n' "$after"
+    printf 'After=docker.service network-online.target%s\nRequires=docker.service\n' "$wants"
     if [ -n "$watch" ]; then
       # shellcheck disable=SC2086 # a list of paths
       printf '# Files it reads at start, by digest: %s\n' "$(cat $watch | sha256sum | cut -d' ' -f1)"

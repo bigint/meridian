@@ -10,8 +10,8 @@ import (
 
 const ReportsPath = "/agent/reports"
 
-// NodePath: `GET` answers 401 once the token's server is deleted; `PUT` takes the server's
-// identity and answers its subnet.
+// NodePath: `PUT` takes the server's identity and answers its subnet, or 401 once the token's
+// server is deleted.
 const NodePath = "/agent/node"
 
 // VolumesPath: the old node `PUT`s the volume archive here (or `POST`s `/failed`); the new node

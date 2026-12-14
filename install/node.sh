@@ -26,8 +26,8 @@ write_client_env() {
 }
 
 # replace_network: a server that joined again may have another subnet, or
-# none. Docker can't move a network, so it goes, with its containers;
-# Meridian starts them again. Volumes stay.
+# none (join set $subnet). Docker can't move a network, so it goes, with its
+# containers; Meridian starts them again. Volumes stay.
 replace_network() {
   [ "$rejoin" = yes ] || return 0
   docker network inspect meridian >/dev/null 2>&1 || return 0
@@ -36,8 +36,6 @@ replace_network() {
   say "The containers' network is on ${have:-no subnet}, and this server's subnet is ${subnet:-none} now: replacing it."
   systemctl stop meridian-node.service 2>/dev/null || true
   {
-    docker ps -aq --no-trunc --filter label=meridian.deployment
-    docker ps -aq --no-trunc --filter label=meridian.tunnel.hash
     docker ps -aq --no-trunc --filter label=meridian.proxy
     docker ps -aq --no-trunc --filter network=meridian
   } | sort -u | xargs -r docker rm -f >/dev/null
@@ -74,13 +72,13 @@ run_node() {
   write_client_env
   bridge_filter
   trust_registries
-  subnet="$(setting MERIDIAN_SUBNET)"
   replace_network
+  # The labels go in a file: ExecStart would split a value at its spaces.
+  printf 'MERIDIAN_LABELS=%s\n' "$labels" >"$NODE_ENV"
   set --
   [ -z "$interface" ] || set -- -e MERIDIAN_PRIVATE_INTERFACE="$interface"
-  [ -z "$labels" ] || set -- "$@" -e MERIDIAN_LABELS="$labels"
   unit node meridian-node --pre "$(dns_ready)" --stop 30 -- --network host --pid host --cap-add NET_ADMIN \
-    --env-file "$CLIENT_ENV" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" -e MERIDIAN_NODE_IMAGE="$NODE_IMAGE" "$@" \
+    --env-file "$CLIENT_ENV" --env-file "$NODE_ENV" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" -e MERIDIAN_NODE_IMAGE="$NODE_IMAGE" "$@" \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$NODE_STATE:$NODE_STATE" \
     -v meridian_proxy_run:/run/meridian-proxy \
     -v /proc:/host/proc:ro \

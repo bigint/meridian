@@ -68,7 +68,7 @@ Each run does these steps in order. A step whose result is already in place does
 4. Makes the server's key, `/etc/meridian/server.key`, 32 random bytes, once. Its SHA-256 is the server's identity in Meridian.
 5. Installs Docker from `download.docker.com` if missing, and starts it.
 6. On the control server: see [Control server](#control-server).
-7. Joins Meridian, or, if already joined, sends Meridian its identity, private address and private name again and saves the container subnet Meridian answers with.
+7. Joins Meridian, or, if already joined, sends Meridian its identity, private address and private name again and saves the container subnet Meridian answers with. If Meridian deleted the server, a run with a new join line joins it again, and a run without one stops and says so.
 8. Starts `meridian-node`. See [Every server](#every-server).
 9. On a builder: starts BuildKit, the registry and `meridian-builder`. A server that joined again without the builder role has them removed; its images and BuildKit's cache stay on disk.
 10. Prints Meridian's URL and the setup code (on the control server), the server's private address and interface, and the container subnet to route to it.
@@ -125,7 +125,8 @@ The installer remembers its settings between runs. `/etc/meridian` is readable b
 | Path | What it holds | Where |
 | --- | --- | --- |
 | `/etc/meridian/meridian.env` | The settings below. On the control server it is also Meridian's environment. | Every server |
-| `/etc/meridian/client.env` | `MERIDIAN_URL` and `MERIDIAN_TOKEN` only: all `meridian-node` and `meridian-builder` get. | Every server |
+| `/etc/meridian/client.env` | `MERIDIAN_URL` and `MERIDIAN_TOKEN` only, for `meridian-node` and `meridian-builder`. | Every server |
+| `/etc/meridian/node.env` | `MERIDIAN_LABELS`, for `meridian-node`. | Every server |
 | `/etc/meridian/server.key` | The server's secret. Its SHA-256 is its identity. | Every server |
 | `/etc/meridian/postgres.env` | Postgres's user, database and password. | Control |
 | `/etc/meridian/clickhouse.env` | ClickHouse's user, database and password. | Control |

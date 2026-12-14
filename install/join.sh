@@ -5,42 +5,37 @@ joined() {
   [ -n "$(setting MERIDIAN_TOKEN)" ] && [ -n "$(setting MERIDIAN_SERVER_ID)" ]
 }
 
-# revoked: whether Meridian turns this server away (401), as it does once
-# the server is deleted there. The token reaches curl on stdin.
-revoked() {
-  status="$(printf 'header = "Authorization: Bearer %s"\n' "$(setting MERIDIAN_TOKEN)" |
-    curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -K - "${join_url:-$(setting MERIDIAN_URL)}/agent/node" 2>/dev/null || true)"
-  [ "$status" = 401 ]
-}
-
-# identity: a server keeps the identity it joined with, unless Meridian
-# deleted it and it runs a new join line: then it joins again (rejoin=yes),
-# with the new token's roles.
-identity() {
-  if joined && [ -n "$token" ] && revoked; then
-    rejoin=yes
-  fi
-}
-
 identity_body() {
   jq -nc --arg k "$server_key" --arg p "$private_address" --arg n "$private_name" \
     '{key: $k} + (if $p == "" then {} else {private_address: $p} end) + (if $n == "" then {} else {private_name: $n} end)'
 }
 
 # enter_network: sends Meridian this server's identity and saves the subnet
-# it gives back. The token reaches curl on stdin.
+# it gives back. The token reaches curl on stdin. Once Meridian deleted the
+# server (401), a new join line joins it again (rejoin=yes), with the new
+# token's roles.
 enter_network() {
+  en_url="${join_url:-$(setting MERIDIAN_URL)}"
   en_answer="$(mktemp)"
   en_status="$(printf 'header = "Authorization: Bearer %s"\n' "$(setting MERIDIAN_TOKEN)" |
     curl -sS -o "$en_answer" -w '%{http_code}' --max-time 15 -K - -X PUT -H 'Content-Type: application/json' \
-      --data-raw "$(identity_body)" "$(setting MERIDIAN_URL)/agent/node" 2>/dev/null)" || en_status=""
+      --data-raw "$(identity_body)" "$en_url/agent/node" 2>/dev/null)" || en_status=""
   answer="$(cat "$en_answer")"
   rm -f "$en_answer"
   case "$en_status" in
     2??) ;;
     400 | 409)
       reason="$(printf '%s' "$answer" | jq -r '(.errors // []) | join("; ")' 2>/dev/null || true)"
-      die "Meridian at $(setting MERIDIAN_URL) didn't take this server: ${reason:-HTTP $en_status}"
+      die "Meridian at $en_url didn't take this server: ${reason:-HTTP $en_status}"
+      ;;
+    401)
+      if [ -n "$token" ]; then
+        rejoin=yes
+        return 0
+      elif has_role control; then
+        die "Meridian no longer knows this server: take MERIDIAN_TOKEN and MERIDIAN_SERVER_ID out of $ENV_FILE, then run this again"
+      fi
+      die "Meridian at $en_url no longer knows this server: run a new join line from Servers → Add server"
       ;;
     *)
       say "Meridian didn't answer: keeping this server's subnet."
@@ -53,17 +48,17 @@ enter_network() {
 
 join() {
   step "Joining ${join_url:-$(setting MERIDIAN_URL)}"
-  if [ "$rejoin" = yes ]; then
-    say "Meridian no longer knows server $(setting MERIDIAN_SERVER_ID); joining again."
-  elif joined; then
-    say "Already joined as server $(setting MERIDIAN_SERVER_ID), as $roles."
-    [ -z "$token" ] || has_role control ||
-      say "To change its roles, delete it in Meridian, then run a new join line."
+  if joined; then
     enter_network
-    return
+    if [ "$rejoin" = no ]; then
+      say "Already joined as server $(setting MERIDIAN_SERVER_ID), as $roles."
+      [ -z "$token" ] || has_role control ||
+        say "To change its roles, delete it in Meridian, then run a new join line."
+      return
+    fi
+    say "Meridian no longer knows server $(setting MERIDIAN_SERVER_ID); joining again."
   fi
   [ -n "$join_url" ] && [ -n "$token" ] || die "this server hasn't joined Meridian: run the join line from Servers → Add server"
-  pull "$NODE_IMAGE"
   mkdir -p "$NODE_STATE"
   chmod 0700 "$NODE_STATE"
   # The token goes to jq in its environment and to curl on stdin: never in

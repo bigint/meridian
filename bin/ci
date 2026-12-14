@@ -43,8 +43,7 @@ step "Pins: one version of each" '
 # shellcheck disable=SC2016 # expanded where step runs it
 step "Go: format" 'unformatted="$(gofmt -l proto server node proxy builder)" && { [ -z "$unformatted" ] || { echo "not gofmt-ed: $unformatted" >&2; exit 1; }; }'
 step "Go: modules tidy" "go mod tidy -diff"
-step "Go: vet" "go vet ./..."
-step "Go: vet for Linux" "GOOS=linux go vet ./..."
+step "Go: vet" "GOOS=linux go vet ./... && GOOS=darwin go vet ./..."
 step "Go: vulnerabilities" "go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./..."
 
 # Into a scratch file first: a build that fails mustn't empty the types.

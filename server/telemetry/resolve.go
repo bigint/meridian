@@ -17,13 +17,11 @@ import (
 
 const ttl = time.Minute
 
-// cached is an answer and when it lapses.
 type cached[T any] struct {
 	value T
 	until time.Time
 }
 
-// runKey is a server and a service.
 type runKey struct {
 	server  uuid.UUID
 	service uuid.UUID
@@ -73,7 +71,6 @@ func (r *resolver) Deployment(ctx context.Context, st *store.Store, id uuid.UUID
 	return service, nil
 }
 
-// RunsOn says whether service has run on server.
 func (r *resolver) RunsOn(ctx context.Context, st *store.Store, server uuid.UUID, service uuid.UUID) (bool, error) {
 	key := runKey{server: server, service: service}
 	r.runsMu.Lock()

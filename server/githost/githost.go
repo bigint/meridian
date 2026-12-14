@@ -31,10 +31,8 @@ var (
 	ErrUnauthorized = errors.New("github: unauthorized")
 )
 
-// ErrNoBranch is for a service that builds no repository branch.
 var ErrNoBranch error = &Error{Message: "The service builds no repository branch.", reason: ErrNotFound}
 
-// ErrTooManyFiles is a comparison that lists so many files it may have left some out.
 var ErrTooManyFiles = errors.New("github: the comparison lists too many files")
 
 // Error is why GitHub couldn't answer. Its message never carries a credential: the project's page
@@ -89,7 +87,6 @@ func (g *GitHub) SetApp(app *AppKey) {
 	g.ForgetInstallations()
 }
 
-// App is the App's key, if there is one.
 func (g *GitHub) App() (AppKey, bool) {
 	g.appLock.RLock()
 	defer g.appLock.RUnlock()
@@ -183,7 +180,6 @@ func (g *GitHub) Repos(ctx context.Context) ([]Repo, error) {
 	return repos, nil
 }
 
-// Branches lists a repository's branches.
 func (g *GitHub) Branches(ctx context.Context, repo string) ([]string, error) {
 	type listed struct {
 		Name string `json:"name"`

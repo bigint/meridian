@@ -93,7 +93,6 @@ writeFileSync(
 );
 EOF
 
-# Final stage for the app image.
 FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 LABEL org.opencontainers.image.licenses=MIT
 
@@ -101,7 +100,6 @@ RUN apt-get update -qq && \
     apt-get install --no-install-recommends -y ca-certificates && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
 
-# Meridian runs as meridian, uid 1000.
 RUN groupadd --system --gid 1000 meridian && \
     useradd meridian --uid 1000 --gid 1000
 

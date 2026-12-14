@@ -1,7 +1,3 @@
-// Notification channels: one route to read them all, and for each kind one to set or remove it and
-// one to test it before it's saved. And each user's own switches for what they hear about a
-// project.
-
 package api
 
 import (

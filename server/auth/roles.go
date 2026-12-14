@@ -31,7 +31,6 @@ func (r Role) String() string {
 	return fmt.Sprintf("Role(%d)", int(r))
 }
 
-// parseRole reads a role's name; false for any other word.
 func parseRole(name string) (Role, bool) {
 	switch name {
 	case "viewer":
@@ -63,7 +62,6 @@ func (r *Role) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// Scan reads the role from its text column.
 func (r *Role) Scan(src any) error {
 	var name string
 	switch v := src.(type) {
@@ -77,7 +75,6 @@ func (r *Role) Scan(src any) error {
 	return r.UnmarshalText([]byte(name))
 }
 
-// Value writes the role as its text.
 func (r Role) Value() (driver.Value, error) {
 	text, err := r.MarshalText()
 	if err != nil {

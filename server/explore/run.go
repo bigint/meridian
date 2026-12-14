@@ -215,7 +215,6 @@ func readPage(ctx context.Context, ch *clickhouse.Client, plan *plan) ([]row, er
 	return rows, nil
 }
 
-// cursorAt is the cursor after the last row.
 func cursorAt(rows []row, cur *cursor) string {
 	row := rows[len(rows)-1]
 	n := 0

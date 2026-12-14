@@ -121,7 +121,6 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, files fs.FS) error {
 	return nil
 }
 
-// appliedMigrations returns each applied version's checksum.
 func appliedMigrations(ctx context.Context, conn *pgx.Conn) (map[int64][]byte, error) {
 	rows, err := conn.Query(ctx, "SELECT version, checksum FROM schema_migrations")
 	if err != nil {

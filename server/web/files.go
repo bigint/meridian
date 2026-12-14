@@ -24,7 +24,6 @@ const noCache = "no-cache"
 // Smaller bodies aren't worth compressing.
 const compressAbove = 32
 
-// Files serves the built web app's folder.
 type Files struct {
 	Dir string
 }

@@ -62,7 +62,6 @@ func PutSecret(ctx context.Context, db store.DB, v *Vault, secret Secret, value 
 	return nil
 }
 
-// DeleteSecret forgets a secret.
 func DeleteSecret(ctx context.Context, db store.DB, secret Secret) error {
 	if _, err := db.Exec(ctx, "DELETE FROM global_secrets WHERE name = $1", string(secret)); err != nil {
 		return secretWriteError(secret, err)
@@ -70,7 +69,6 @@ func DeleteSecret(ctx context.Context, db store.DB, secret Secret) error {
 	return nil
 }
 
-// HasSecret says whether a secret is set.
 func HasSecret(ctx context.Context, db store.DB, secret Secret) (bool, error) {
 	var exists bool
 	err := db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM global_secrets WHERE name = $1)", string(secret)).Scan(&exists)

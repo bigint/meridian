@@ -109,7 +109,6 @@ func (l *AgentLine) Hello(ctx context.Context, machineID string) {
 	}
 }
 
-// containers is the placements on the line's server.
 func (l *AgentLine) containers(ctx context.Context) ([]Placement, error) {
 	rows, err := l.db().Query(ctx, "SELECT id, container_id FROM placements WHERE server_id = $1", l.server)
 	if err != nil {

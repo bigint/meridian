@@ -30,7 +30,6 @@ const serviceIcon = (service: ServiceSummary): IconName => {
   return service.source.kind === "image" ? "image" : "repo";
 };
 
-// What it runs from, in a few words.
 export const shortSource = (service: ServiceSummary): string => {
   const src = service.source;
   if (src.kind === "image") {

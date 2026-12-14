@@ -30,7 +30,6 @@ const commands = `Commands:
   dns      Run the private DNS, which run starts in a container of its own
 `
 
-// run runs the command line and gives the exit code.
 func run(args []string) int {
 	flags := flag.NewFlagSet(binary, flag.ContinueOnError)
 	version := flags.Bool("version", false, "print the version and exit")

@@ -35,7 +35,6 @@ const (
 // build was cancelled, replaced or already ended; 404, it is no longer this builder's.
 var errStopped = errors.New("Meridian stopped the build")
 
-// API is Meridian's API for builders.
 type API struct {
 	Meridian *proto.Meridian
 }

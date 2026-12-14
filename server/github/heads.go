@@ -11,7 +11,6 @@ import (
 	"github.com/bigint/meridian/server/store"
 )
 
-// headError wraps a store or deploy error of recording a head.
 func headError(err error) error {
 	return fmt.Errorf("record a head: %w", err)
 }

@@ -81,7 +81,6 @@ type followTask struct {
 	State streamState
 }
 
-// followStream is idle with Idle, or running as Running.
 type followStream struct {
 	Idle    streamState
 	Running *followTask

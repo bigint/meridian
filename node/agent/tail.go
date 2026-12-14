@@ -54,10 +54,8 @@ func refuse(outbox *outbox, container, why string) {
 	outbox.Send(proto.FromNode{Type: proto.FromNodeLogs, Logs: &proto.LogsFrame{Reply: &reply}})
 }
 
-// errTailStopped is a tail stopped while it read.
 var errTailStopped = errors.New("the tail stopped")
 
-// unopenedError is a log stream that never opened.
 type unopenedError struct {
 	err error
 }

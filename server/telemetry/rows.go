@@ -274,7 +274,6 @@ func (c *convert) request(ctx context.Context, r proto.HTTPRow) (httpOut, error)
 	}, nil
 }
 
-// lines is the body's lines that aren't blank.
 func lines(body []byte) [][]byte {
 	var lines [][]byte
 	for line := range bytes.SplitSeq(body, []byte("\n")) {

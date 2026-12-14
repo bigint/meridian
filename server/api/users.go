@@ -165,7 +165,6 @@ func inviteEmail(cfg *config.Config, by auth.User, role auth.Role, url string) s
 		by.DisplayName(), cfg.Site(), named, url)
 }
 
-// handleInviteRevoke takes an invite back.
 func (s *AppState) handleInviteRevoke(w http.ResponseWriter, r *http.Request) error {
 	me, err := admin(r)
 	if err != nil {
@@ -182,7 +181,6 @@ func (s *AppState) handleInviteRevoke(w http.ResponseWriter, r *http.Request) er
 	return nil
 }
 
-// handleUserSetRole changes a user's role.
 func (s *AppState) handleUserSetRole(w http.ResponseWriter, r *http.Request) error {
 	me, err := admin(r)
 	if err != nil {

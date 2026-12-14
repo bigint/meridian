@@ -39,7 +39,6 @@ func (s *Handler) handleJoin(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// read reads the request, with a token.
 func read(r *http.Request) (proto.JoinRequest, bool) {
 	body, err := httpapi.ReadBody(r, maxBody)
 	if err != nil {

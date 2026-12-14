@@ -61,6 +61,5 @@ func (s *AppState) runQuery(ctx context.Context, w http.ResponseWriter, project 
 	if errors.As(err, &queryErr) {
 		return httpapi.WriteJSON(w, http.StatusUnprocessableEntity, queryErr)
 	}
-	// A failure answers as history's do.
 	return s.historyFailed(err)
 }

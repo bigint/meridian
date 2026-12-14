@@ -57,7 +57,6 @@ func (s Sealed) Open(v *vault.Vault, image string) (*proto.RegistryAuth, error) 
 	return &proto.RegistryAuth{Username: s.Username, Password: password}, nil
 }
 
-// SealedCredentials is these services' credentials, by service.
 func SealedCredentials(ctx context.Context, db store.DB, services []uuid.UUID) (map[uuid.UUID]Sealed, error) {
 	rows, err := db.Query(ctx,
 		`SELECT service_id, registry, username, password FROM registry_credentials

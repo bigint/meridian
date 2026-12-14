@@ -1,7 +1,5 @@
 package hub
 
-// The agent's frames, as pages read them.
-
 import (
 	"encoding/json/v2"
 	"log/slog"
@@ -61,7 +59,6 @@ func parseLogs(frame proto.LogsFrame) (Batch, bool) {
 	return batch, true
 }
 
-// pageFrame is a message to a page: what it is, and its data.
 type pageFrame struct {
 	Data any    `json:"data"`
 	Type string `json:"type"`

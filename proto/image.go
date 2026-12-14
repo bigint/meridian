@@ -9,7 +9,6 @@ type ImageRef struct {
 	Digest *string
 }
 
-// ParseImageRef splits reference into its parts.
 func ParseImageRef(reference string) ImageRef {
 	rest, digest, pinned := strings.Cut(reference, "@")
 	slash := strings.LastIndex(rest, "/") + 1

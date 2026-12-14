@@ -10,7 +10,6 @@ import (
 	"github.com/bigint/meridian/proto"
 )
 
-// errClientGone is a request whose client left before its response.
 var errClientGone = errors.New("the client went away")
 
 // send falls back only when the connect failed, so no body left yet. It is the response, or

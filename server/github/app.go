@@ -20,12 +20,10 @@ import (
 
 const webhookPath = "/hooks/github"
 
-// appError wraps a store or secret error of saving or forgetting the App.
 func appError(err error) error {
 	return fmt.Errorf("github app: %w", err)
 }
 
-// App is the GitHub App Meridian keeps.
 type App struct {
 	AppID   int64
 	Slug    string
@@ -34,7 +32,6 @@ type App struct {
 	Owner   string
 }
 
-// InstallURL is where the App is installed on an account.
 func (a App) InstallURL() string {
 	return fmt.Sprintf("https://github.com/apps/%s/installations/new", a.Slug)
 }
@@ -54,7 +51,6 @@ func Load(ctx context.Context, db store.DB) (*App, error) {
 	return &app, nil
 }
 
-// Save keeps the App, its key and its webhook secret.
 func Save(ctx context.Context, db store.DB, v *vault.Vault, appID int64, info githost.AppInfo, pem string, webhookSecret string) error {
 	now := store.Now()
 	_, err := db.Exec(ctx,
@@ -172,7 +168,7 @@ func webhookSecret(ctx context.Context, st *store.Store, v *vault.Vault) string 
 	return secret
 }
 
-// WebhookURL is where GitHub sends the App's webhooks: the webhook path under Meridian's URL.
+// WebhookURL is where GitHub sends the App's webhooks.
 func WebhookURL(cfg *config.Config) string {
 	return cfg.URL.ResolveReference(&url.URL{Path: strings.TrimPrefix(webhookPath, "/")}).String()
 }

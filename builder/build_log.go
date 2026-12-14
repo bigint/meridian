@@ -30,7 +30,7 @@ func (l *BuildLog) Line(line string) {
 	l.Write([]byte(line + "\n"))
 }
 
-// Write adds p to the log. It never fails.
+// Write never fails.
 func (l *BuildLog) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	l.text = keepEnd(l.text, p)
@@ -43,7 +43,6 @@ func (l *BuildLog) Close() {
 	close(l.done)
 }
 
-// take is what was written since the last take.
 func (l *BuildLog) take() []byte {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -65,7 +64,6 @@ func startLog(api *API, id uuid.UUID, cancel context.CancelFunc) (*BuildLog, cha
 	return log, shipped
 }
 
-// shipper posts a build's log to Meridian.
 type shipper struct {
 	api    *API
 	id     uuid.UUID

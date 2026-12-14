@@ -29,7 +29,6 @@ func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
-// run runs the command line and gives the exit code.
 func run(args []string) int {
 	flags := flag.NewFlagSet("meridian", flag.ContinueOnError)
 	version := flags.Bool("version", false, "print the version and exit")
@@ -104,7 +103,6 @@ func run(args []string) int {
 	return exitUsage
 }
 
-// command is one command's own flags and help.
 type command struct {
 	flags *flag.FlagSet
 }

@@ -27,7 +27,6 @@ type Config struct {
 	PrivateInterface *string
 }
 
-// ConfigFromEnv reads the node's settings from its environment.
 func ConfigFromEnv() (Config, error) {
 	var privateInterface *string
 	if name, ok := proto.EnvSet("MERIDIAN_PRIVATE_INTERFACE"); ok {

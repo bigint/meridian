@@ -16,7 +16,6 @@ import (
 
 const minSecretKey = 32
 
-// Config is the server's settings.
 type Config struct {
 	// Meridian speaks plain HTTP; an `https://` URL means a proxy in front does HTTPS.
 	URL         url.URL
@@ -37,7 +36,6 @@ func (c *Config) Site() string {
 	return strings.TrimRight(c.URL.String(), "/")
 }
 
-// ClickHouse is where Meridian keeps its history.
 type ClickHouse struct {
 	URL string
 	// Empty is ClickHouse's `default`.
@@ -168,7 +166,6 @@ func parseHTTPURL(raw string) (url.URL, bool) {
 	return *parsed, true
 }
 
-// A variable that is set, trimmed, and not empty.
 func trimmed(name string) (string, bool) {
 	value := strings.TrimSpace(os.Getenv(name))
 	if value == "" {
@@ -203,7 +200,6 @@ func PortFromEnv() (uint16, error) {
 	return uint16(port), nil
 }
 
-// DatabaseURLFromEnv reads `MERIDIAN_DATABASE_URL`.
 func DatabaseURLFromEnv() (string, error) {
 	databaseURL, ok := trimmed("MERIDIAN_DATABASE_URL")
 	if !ok {

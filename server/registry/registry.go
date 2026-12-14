@@ -1,6 +1,5 @@
-// Package registry pins an image's tag to its digest.
-//
-// Pinning a tag to its digest makes every node, and a rollback, run the same image.
+// Package registry pins an image's tag to its digest, so every node, and a rollback, run the
+// same image.
 package registry
 
 import (

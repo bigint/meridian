@@ -58,8 +58,6 @@ wait_for() {
   done
 }
 
-# --- the system and Docker --------------------------------------------------
-
 check_system() {
   [ -r /etc/os-release ] || die "can't tell which OS this is: no /etc/os-release"
   # shellcheck disable=SC1091
@@ -114,8 +112,6 @@ install_docker() {
     docker run --rm "$NODE_IMAGE" -version >/dev/null 2>&1 || docker_failed
   fi
 }
-
-# --- settings ---------------------------------------------------------------
 
 # setting NAME [FILE]: its value in the env file (or FILE), or nothing.
 setting() {
@@ -194,8 +190,6 @@ server_identity() {
   chmod 0600 "$SERVER_KEY"
   server_key="$(sha256sum <"$SERVER_KEY" | cut -d' ' -f1)"
 }
-
-# --- systemd units ----------------------------------------------------------
 
 # dns_ready: a command that waits up to a minute for Meridian's host to
 # resolve: at boot a container can start before the resolver is set.

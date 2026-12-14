@@ -16,7 +16,6 @@ const (
 	goneTargetTTL = time.Hour
 )
 
-// goneTarget is a gone container's target, and when it went.
 type goneTarget struct {
 	Target requestTarget
 	At     time.Time

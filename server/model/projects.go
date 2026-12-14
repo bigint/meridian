@@ -65,7 +65,6 @@ type ProjectLayoutInput struct {
 	Positions []servicePosition `json:"positions"`
 }
 
-// servicePosition is where one service's card sits.
 type servicePosition struct {
 	ServiceID uuid.UUID `json:"service_id"`
 	X         int32     `json:"x"`

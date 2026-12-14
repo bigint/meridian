@@ -50,7 +50,6 @@ func (s *Step) addSecrets(job proto.BuildJob) {
 	}
 }
 
-// Name is the program and its first argument, such as `buildctl build`.
 func (s *Step) Name() string {
 	return s.Program + " " + s.Args[0]
 }
@@ -77,7 +76,6 @@ func (s *Step) String() string {
 	return text.String()
 }
 
-// argNames is the job's build arg names in order.
 func argNames(job proto.BuildJob) []string {
 	return slices.Sorted(maps.Keys(job.BuildArgs))
 }

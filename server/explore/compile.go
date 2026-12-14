@@ -19,7 +19,6 @@ const (
 // How far back from the newest row a page's cutoff is looked for first, in seconds.
 var lookBack = [2]int64{3600, 86_400}
 
-// paging is how many rows a page has, and the cursor it starts after.
 type paging struct {
 	Limit  uint16
 	Cursor *cursor
@@ -58,7 +57,6 @@ type plan struct {
 	Paging paging
 }
 
-// newPlan checks a request and builds its conditions.
 func newPlan(f *model.QueryRequest, project *uuid.UUID, from time.Time, to time.Time) (plan, error) {
 	checked, err := checkPaging(f)
 	if err != nil {
@@ -133,7 +131,6 @@ func (p *plan) CutoffSQL(since *int64) (string, clickhouse.Params) {
 	return sql, b.params
 }
 
-// RowsSQL reads the page's rows, from cutoff on when there is one.
 func (p *plan) RowsSQL(cutoff *int64) (string, clickhouse.Params) {
 	b := p.Binds.Clone()
 	cond := p.Paged
@@ -147,7 +144,6 @@ func (p *plan) RowsSQL(cutoff *int64) (string, clickhouse.Params) {
 	return sql, b.params
 }
 
-// HistogramSQL counts the range's rows per step and group.
 func (p *plan) HistogramSQL(step int64) (string, clickhouse.Params) {
 	b := p.Binds.Clone()
 	from := b.Int64(p.From)

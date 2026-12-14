@@ -11,7 +11,6 @@ import (
 	"github.com/bigint/meridian/server/auth"
 )
 
-// roleName is the role as people read it.
 func roleName(role auth.Role) string {
 	switch role {
 	case auth.RoleOwner:

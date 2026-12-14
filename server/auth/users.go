@@ -341,7 +341,6 @@ func (a *Auth) UpdateUser(ctx context.Context, userID uuid.UUID, keepSession uui
 	return user, ended, nil
 }
 
-// scanIDs reads a query's one column of ids.
 func scanIDs(rows pgx.Rows, err error) ([]uuid.UUID, error) {
 	if err != nil {
 		return nil, err
@@ -349,7 +348,6 @@ func scanIDs(rows pgx.Rows, err error) ([]uuid.UUID, error) {
 	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
-// Actor is the user as the audit log names who did something.
 func (u User) Actor() audit.Actor {
 	id := u.ID
 	return audit.Actor{UserID: &id, Label: u.DisplayName()}

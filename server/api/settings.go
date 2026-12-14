@@ -1,5 +1,3 @@
-// The `account` table holds the hub's location.
-
 package api
 
 import (
@@ -40,7 +38,6 @@ func (s *AppState) handleSettingsGet(w http.ResponseWriter, r *http.Request) err
 	return httpapi.WriteJSON(w, http.StatusOK, model.Settings{Location: location})
 }
 
-// handleSettingsHubLocation saves the hub's location.
 func (s *AppState) handleSettingsHubLocation(w http.ResponseWriter, r *http.Request) error {
 	me, err := admin(r)
 	if err != nil {

@@ -107,7 +107,6 @@ const list = (value: unknown): Array<unknown> => {
 // Keys already in the sentence or of no use to a reader.
 const SKIP = new Set(["name", "deployment", "from", "to", "kind"]);
 
-// The details as one short line.
 const detail = (row: AuditRow): string => {
   const d = fields(row);
   const commit = [

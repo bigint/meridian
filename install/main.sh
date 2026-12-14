@@ -1,11 +1,8 @@
 
-# --- the run ----------------------------------------------------------------
-
 usage() {
   die "usage: install.sh [control [--url URL] [--no-builder] [--no-node] | join URL] [--private-address IP|NAME] [--labels K=V,…] [--version V], with MERIDIAN_JOIN_TOKEN to join"
 }
 
-# check_flags: the flags fit the command.
 check_flags() {
   case "$command" in
     control)

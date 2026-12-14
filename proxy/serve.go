@@ -298,7 +298,6 @@ func newListening(tunnel net.Listener, tunnelProxy *Proxy, peer net.Listener, pe
 	return listening
 }
 
-// serve starts accepting on both listeners.
 func (l *Listening) serve() {
 	for i, server := range l.Servers {
 		listener := l.listeners[i]
@@ -319,7 +318,7 @@ func newServer(proxy *Proxy) *http.Server {
 }
 
 // GatedListener hands its server only connections from peers its gate admits. A peer its
-// listener doesn't admit, such as another project's container, is closed on unanswered: it must
+// listener doesn't admit, such as another project's container, is closed unanswered: it must
 // not reach a service by its Host, past Cloudflare and with headers of its own making.
 type GatedListener struct {
 	inner net.Listener

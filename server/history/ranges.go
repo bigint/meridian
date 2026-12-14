@@ -80,7 +80,6 @@ func (s Scope) perHost() bool {
 	return s.Kind == model.ScopeFleet || s.Kind == model.ScopeServer
 }
 
-// filter is the SQL condition that keeps the scope's rows.
 func (s Scope) filter() string {
 	switch s.Kind {
 	case model.ScopeServer:

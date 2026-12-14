@@ -33,7 +33,6 @@ type Handler struct {
 	World *world.Worlds
 }
 
-// Routes is the builders' routes.
 func (s *Handler) Routes() httpapi.Routes {
 	return httpapi.Routes{
 		{Pattern: "POST " + proto.ClaimPath, Handler: s.asBuilder(s.handleClaim)},

@@ -19,7 +19,6 @@ const dots = regions
   )
   .join("");
 
-// The meridian, dashed, at longitude 0.
 const meridian = `<line x1="${x(0)}" y1="0" x2="${x(0)}" y2="${H}" stroke="#71717a" stroke-width="1.5" stroke-dasharray="6 5"/>`;
 
 const map = `data:image/svg+xml;utf8,${encodeURIComponent(

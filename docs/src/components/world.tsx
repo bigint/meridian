@@ -25,7 +25,6 @@ const SOUTH = -58;
 export const x = (lng: number) => ((lng + 180) / 360) * W;
 export const y = (lat: number) => ((NORTH - lat) / (NORTH - SOUTH)) * H;
 
-// The world and its regions as dots.
 export const World = () => (
   <svg
     viewBox={`0 0 ${W} ${H}`}

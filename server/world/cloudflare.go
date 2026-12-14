@@ -83,7 +83,6 @@ func sealedTunnelToken(ctx context.Context, db store.DB) ([]byte, error) {
 	return sealed, nil
 }
 
-// OpenTunnelToken opens the sealed tunnel token.
 func OpenTunnelToken(v *vault.Vault, sealed []byte) (string, error) {
 	token, err := v.OpenString(vault.BindingTunnelToken, sealed)
 	if err != nil {

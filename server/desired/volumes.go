@@ -159,7 +159,6 @@ func (s *Handler) handleUpload(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// keep writes the volume to part, and syncs it.
 func keep(body io.Reader, part string) error {
 	if err := os.MkdirAll(archiveDir(), 0o777); err != nil {
 		return err

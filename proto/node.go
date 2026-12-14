@@ -202,7 +202,6 @@ func (s UnitStatus) String() string {
 	return string(s)
 }
 
-// ParseUnitStatus is the status a word names.
 func ParseUnitStatus(word string) (UnitStatus, error) {
 	switch status := UnitStatus(word); status {
 	case UnitStatusApplying, UnitStatusSucceeded, UnitStatusFailed, UnitStatusRemoved:

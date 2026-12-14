@@ -42,7 +42,7 @@ func withoutPort(host string) string {
 	return host
 }
 
-// normalizeHosts normalizes each host and drops empty and repeated ones.
+// normalizeHosts drops empty and repeated hosts.
 func normalizeHosts(hosts []string) []string {
 	out := make([]string, 0, len(hosts))
 	for _, host := range hosts {

@@ -58,7 +58,6 @@ func typeOf(v any) declaration {
 	return declaration{name: exported(t.Name()), typ: t}
 }
 
-// typeAs declares v's type under name.
 func typeAs(name string, v any) declaration {
 	return declaration{name: name, typ: reflect.TypeOf(v)}
 }
@@ -69,56 +68,46 @@ func enumOf(values ...any) declaration {
 	return declaration{name: exported(t.Name()), typ: t, values: values}
 }
 
-// enumAs declares an enum under name, by its values.
 func enumAs(name string, values ...any) declaration {
 	return declaration{name: name, typ: reflect.TypeOf(values[0]), values: values}
 }
 
-// exported is name with its first letter upper case.
 func exported(name string) string {
 	r, size := utf8.DecodeRuneInString(name)
 	return string(unicode.ToUpper(r)) + name[size:]
 }
 
-// jsonValue is any JSON value.
 const jsonValue = "number | string | boolean | Array<JsonValue> | { [key in string]: JsonValue } | null"
 
 // declarations is every type the web app reads or sends. This package's types go by their Go
 // names; types from other packages are named for the web.
 func declarations() []declaration {
 	return []declaration{
-		// Audit
 		enumOf(AuditKindDeploys, AuditKindServices, AuditKindPeople, auditKindSettings),
 		typeOf(AuditPage{}), typeOf(AuditRow{}),
 
-		// Board
 		typeOf(AttentionItem{}), typeOf(Board{}), typeOf(BoardCell{}), typeOf(BoardPage{}),
 		typeOf(BoardServer{}), typeOf(getBoardParams{}),
 		typeOf(GettingStarted{}), typeOf(ServerBoard{}),
 		enumAs("DriftState", fleet.StateInSync, fleet.StateMissing, fleet.StateStray, fleet.StateStale, fleet.StateUnknown),
 
-		// Cloudflare
 		typeOf(Cloudflare{}), typeOf(CloudflareDomain{}), typeOf(CloudflareRemoved{}),
 		typeOf(CloudflareToken{}), typeOf(CloudflareTunnel{}),
 		enumOf(DnsStateOk, DnsStatePending, DnsStateProblem, DnsStateOutside),
 		enumOf(ToneOk, ToneWarn, ToneBad),
 
-		// Shared
 		typeOf(Created{}), typeOf(NamedRef{}), typeOf(StringMap{}),
 		{name: "JsonValue", typ: reflect.TypeFor[any](), literal: jsonValue},
 
-		// Database
 		typeOf(ClickHouseHealth{}), typeOf(ClickHouseTable{}), typeOf(Database{}),
 		typeOf(PostgresHealth{}), typeOf(RetentionInput{}),
 
-		// Deployments
 		typeOf(BuildLog{}), typeOf(Deployment{}), typeOf(DeploymentList{}),
 		typeOf(listRecentDeploymentsParams{}), typeOf(RecentDeployment{}), typeOf(RecentDeploymentList{}),
 		enumAs("DeploymentKind", deploy.KindPush, deploy.KindManual, deploy.KindRollback, deploy.KindRedeploy),
 		enumAs("DeploymentStatus", deploy.StatusQueued, deploy.StatusBuilding, deploy.StatusDeploying,
 			deploy.StatusActive, deploy.StatusFailed, deploy.StatusCancelled, deploy.StatusRemoved),
 
-		// Explorer
 		typeOf(QueryBucket{}), typeOf(QueryError{}), typeOf(QueryHistogram{}),
 		typeOf(QueryRequest{}), typeOf(QueryResult{}),
 		enumOf(QueryErrorCodeRange, QueryErrorCodePage, QueryErrorCodeLimit),
@@ -127,12 +116,10 @@ func declarations() []declaration {
 		enumOf(QueryStatus2xx, QueryStatus3xx, QueryStatus4xx, queryStatus5xx),
 		enumOf(queryStreamStdout, QueryStreamStderr),
 
-		// GitHub
 		typeOf(GitHubApp{}), typeOf(GitHubAppInput{}), typeOf(GitHubBranchList{}),
 		typeOf(GitHubInstallation{}), typeOf(GitHubInstallationList{}), typeOf(GitHubRepo{}),
 		typeOf(GitHubRepoList{}), typeOf(GitHubStatus{}),
 
-		// History
 		typeOf(DeployMarker{}), typeOf(HistoryLine{}),
 		{name: "HistoryPoint", typ: reflect.TypeFor[HistoryPoint](), literal: "[number, number | null]"},
 		enumOf(rangeHour, RangeSixHours, RangeDay, RangeWeek, RangeMonth),
@@ -147,38 +134,31 @@ func declarations() []declaration {
 		enumOf(TileKeyRequests, TileKeyErrorRate, TileKeyP95, TileKeyCPU, TileKeyMemory, TileKeyEgress),
 		enumOf(TopByService, TopByCountry, topByStatus),
 
-		// Jump
 		enumOf(JumpKindService, JumpKindServer, JumpKindProject),
 		typeOf(JumpResult{}), typeOf(JumpResults{}),
 
-		// Logs
 		typeOf(LogContainers{}), typeOf(LogPlacement{}), typeOf(LogSource{}),
 		enumOf(LogStreamLogs, LogStreamTraffic),
 		typeOf(LogView{}), typeOf(PlacementLogView{}), typeOf(TrafficView{}),
 
-		// World map
 		typeOf(GetMapParams{}), typeOf(MapHub{}), typeOf(MapPath{}), typeOf(MapSite{}), typeOf(WorldMap{}),
 
-		// Notifications
 		typeOf(EmailChannel{}), typeOf(EmailChannelInput{}), typeOf(EmailTestSent{}),
 		typeOf(Notifications{}), typeOf(ProjectNotifications{}),
 		enumAs("NotificationKind", notify.KindEmail),
 		typeAs("NotificationSwitches", notify.Switches{}),
 
-		// Projects
 		typeOf(LastDeploy{}), typeOf(Project{}), typeOf(ProjectDetail{}), typeOf(ProjectInput{}),
 		typeOf(ProjectLayoutInput{}), typeOf(ProjectLinks{}), typeOf(ProjectList{}),
 		typeOf(ProjectService{}),
 		typeOf(ServiceLink{}), typeOf(servicePosition{}),
 
-		// Servers
 		typeOf(BuildsRequest{}), typeOf(EdgeRequest{}),
 		enumOf(heaviestByCPU, HeaviestByMemory),
 		typeOf(HeavyContainer{}), typeOf(LocationRequest{}), typeOf(LogShipping{}), typeOf(RegionInfo{}),
 		typeOf(RegionRequest{}), typeOf(ServerDetail{}), typeOf(ServerHeaviest{}),
 		typeOf(ServerHeaviestParams{}), typeOf(ServerList{}), typeOf(ServerSummary{}),
 
-		// Services
 		typeOf(DomainInput{}), typeOf(DraftInput{}), typeOf(Position{}), typeOf(RegistryCredentials{}),
 		typeOf(RegistrySignIn{}),
 		typeOf(ServiceDetail{}), typeOf(ServiceInput{}), typeOf(ServiceNodesInput{}),
@@ -189,21 +169,17 @@ func declarations() []declaration {
 		typeAs("ServiceSource", service.Source{}), typeAs("ServiceVolume", service.Volume{}),
 		enumAs("SourceKind", service.SourceKindRepo, service.SourceKindImage),
 
-		// Session and users
 		typeOf(auth.FirstRunRequest{}), typeOf(FirstRunState{}), typeOf(SessionInfo{}),
 		typeOf(SignInRequest{}), typeOf(User{}),
 		typeOf(AcceptLinkRequest{}), typeOf(LinkSent{}), typeOf(InviteRequest{}), typeOf(InviteRow{}),
 		typeOf(LinkInfo{}), typeOf(RoleRequest{}), typeOf(UserList{}), typeOf(UserRow{}),
 		enumAs("Role", auth.RoleViewer, auth.RoleMember, auth.RoleAdmin, auth.RoleOwner),
 
-		// Settings
 		typeOf(HubLocation{}), typeOf(Settings{}), typeOf(auth.UserSettingsRequest{}),
 
-		// Join tokens
 		enumOf(JoinRoleBuilder, JoinRoleNode),
 		typeOf(JoinTokenCreated{}), typeOf(JoinTokenInput{}),
 
-		// Live pages
 		typeAs("LiveBatch", hub.Sourced{}), typeAs("LiveContainerStats", proto.ContainerStats{}),
 		typeAs("LiveHost", proto.HostStats{}), typeAs("LiveLine", proto.LogLine{}), typeAs("LiveStats", proto.StatsFrame{}),
 	}

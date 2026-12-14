@@ -129,7 +129,6 @@ func admit(ctx context.Context, st *store.Store, request proto.JoinRequest, now 
 	}, nil
 }
 
-// identity is a server's key, private address and private name, as checked.
 type identity struct {
 	Key            string
 	PrivateAddress *netip.Addr

@@ -59,7 +59,6 @@ type Settings struct {
 	WatchPaths []string `json:"watch_paths,omitempty"`
 }
 
-// Volume is a service's volume.
 type Volume struct {
 	Path string `json:"path"`
 	// New on every attach; the Docker volume is named after it.
@@ -96,7 +95,6 @@ type Restart struct {
 	MaxRetries int64               `json:"max_retries"`
 }
 
-// Equal is true when every part is the same.
 func (s Source) Equal(other Source) bool {
 	return s.Kind == other.Kind &&
 		proto.SamePtr(s.Repo, other.Repo) &&

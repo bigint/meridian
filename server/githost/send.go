@@ -142,7 +142,6 @@ func refused(method string, u *url.URL, answer reply) *Error {
 	return refusal
 }
 
-// Sends the request and reads the whole answer.
 func answer(client *http.Client, request *http.Request) (reply, error) {
 	response, err := client.Do(request)
 	if err != nil {

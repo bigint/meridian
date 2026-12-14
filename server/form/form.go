@@ -11,12 +11,10 @@ import (
 // httpapi.WriteJSON writes it sorted by field, so the body is stable.
 type FieldErrors map[string][]string
 
-// Invalid is one message for one field.
 func Invalid(field string, message string) FieldErrors {
 	return FieldErrors{field: {message}}
 }
 
-// Add adds one message to a field.
 func (e *FieldErrors) Add(field string, message string) {
 	if *e == nil {
 		*e = FieldErrors{}

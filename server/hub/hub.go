@@ -130,7 +130,6 @@ func (h *Hub) Store() *store.Store {
 	return h.store
 }
 
-// Replica is this replica's id.
 func (h *Hub) Replica() uuid.UUID {
 	return h.replica.ID
 }
@@ -480,7 +479,6 @@ func (h *Hub) Routes() httpapi.Routes {
 	}
 }
 
-// Spawn starts the hub's goroutines in the tasks' "live" group.
 func Spawn(hub *Hub, t *tasks.Tasks) {
 	group := t.Group("live")
 	ctx := group.Context()

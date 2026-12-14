@@ -18,14 +18,12 @@ const (
 	statsAtOnce  = 8
 )
 
-// netSample is the host's network counters at a moment.
 type netSample struct {
 	Rx uint64
 	Tx uint64
 	At time.Time
 }
 
-// containerSample is a container's counters, with what to file its rows under.
 type containerSample struct {
 	IDs      proto.IDs
 	Counters docker.Counters

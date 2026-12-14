@@ -10,7 +10,6 @@ import (
 	"github.com/bigint/meridian/server/store"
 )
 
-// withVolume is settings with a copy of volume, or none.
 func withVolume(settings service.Settings, volume *service.Volume) service.Settings {
 	settings.Volume = nil
 	if volume != nil {

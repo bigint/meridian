@@ -9,7 +9,6 @@ import (
 
 var errNeedsLinux = errors.New("Meridian's firewall needs Linux")
 
-// Apply has the same signature as Linux's, which writes iptables rules.
 func (f *Firewall) Apply(dns bool, isolation Isolation) (bool, error) {
 	return false, errNeedsLinux
 }

@@ -121,7 +121,6 @@ func (s *sets[K]) sendRelayed(key K, message string) {
 	}
 }
 
-// members is the key's lines.
 func (s *sets[K]) members(key K) []Outbox {
 	set := s.byKey[key]
 	out := make([]Outbox, 0, len(set))

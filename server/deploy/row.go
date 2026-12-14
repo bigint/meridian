@@ -12,7 +12,6 @@ import (
 	"github.com/bigint/meridian/server/store"
 )
 
-// Deployment is a deployment row.
 type Deployment struct {
 	ID             uuid.UUID
 	ServiceID      uuid.UUID
@@ -60,7 +59,6 @@ func Get(ctx context.Context, db store.DB, id uuid.UUID) (*Deployment, error) {
 		"SELECT "+columns+" FROM deployments WHERE id = $1", id))
 }
 
-// WithIDs is these deployments.
 func WithIDs(ctx context.Context, db store.DB, ids []uuid.UUID) ([]Deployment, error) {
 	rows, err := db.Query(ctx,
 		"SELECT "+columns+" FROM deployments WHERE id = ANY($1)", ids)
@@ -174,7 +172,6 @@ func cancelQueued(ctx context.Context, db store.DB, serviceID uuid.UUID, keep *u
 	return err
 }
 
-// CancelOlderDeploying cancels the service's deployments going out that are older than newer.
 func CancelOlderDeploying(ctx context.Context, db store.DB, serviceID uuid.UUID, newer uuid.UUID, now time.Time) error {
 	_, err := db.Exec(ctx,
 		`UPDATE deployments SET status = 'cancelled', finished_at = $1

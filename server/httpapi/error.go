@@ -84,7 +84,6 @@ func ErrInternal(err error) *Error {
 	return &Error{Status: http.StatusInternalServerError, Message: MsgSomethingWrong, Err: err}
 }
 
-// ErrorBody writes {"error": message}.
 func ErrorBody(w http.ResponseWriter, status int, message string) {
 	_ = WriteJSON(w, status, map[string]string{"error": message})
 }

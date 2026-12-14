@@ -62,7 +62,6 @@ func (f *Fleet) markDead(now time.Time, started presence.Started) {
 	f.dead = dead
 }
 
-// alive is the nodes not dead.
 func (f *Fleet) alive() []*servers.Server {
 	var alive []*servers.Server
 	for i := range f.Nodes {
@@ -79,7 +78,6 @@ func (f *Fleet) Judge(started presence.Started) {
 	f.markDead(store.Now(), started)
 }
 
-// AliveIn is how many nodes in the region are not dead.
 func (f *Fleet) AliveIn(region string) int {
 	count := 0
 	for _, n := range f.alive() {

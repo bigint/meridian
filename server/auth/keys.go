@@ -1,7 +1,5 @@
 package auth
 
-// Derived from `MERIDIAN_SECRET_KEY`, so nothing derived needs storing.
-
 import (
 	"crypto/hkdf"
 	"crypto/sha256"

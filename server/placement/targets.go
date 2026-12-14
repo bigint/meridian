@@ -71,17 +71,14 @@ func NewTargets(fleet Fleet, placed []Placed) *Targets {
 	return t
 }
 
-// Of is the nodes the service runs on.
 func (t *Targets) Of(service uuid.UUID) []uuid.UUID {
 	return t.byService[service]
 }
 
-// HasVolume says whether the service mounts a volume.
 func (t *Targets) HasVolume(service uuid.UUID) bool {
 	return t.withVolume[service]
 }
 
-// Moving is the move of the service's volume, if one moves.
 func (t *Targets) Moving(service uuid.UUID) (Move, bool) {
 	m, ok := t.moves[service]
 	return m, ok
@@ -97,7 +94,6 @@ func (t *Targets) MoveOf(deployment uuid.UUID) (uuid.UUID, Move, bool) {
 	return uuid.UUID{}, Move{}, false
 }
 
-// ServiceMove is a service and the move of its volume.
 type ServiceMove struct {
 	Service uuid.UUID
 	Move    Move
@@ -117,7 +113,6 @@ func (t *Targets) MovingFrom(node uuid.UUID) []ServiceMove {
 	return out
 }
 
-// Runs says whether the service runs on the node.
 func (t *Targets) Runs(service uuid.UUID, node uuid.UUID) bool {
 	return slices.Contains(t.Of(service), node)
 }

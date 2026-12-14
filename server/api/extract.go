@@ -19,7 +19,6 @@ type caller struct {
 
 type callerKey struct{}
 
-// withCaller is the request carrying who signed in.
 func withCaller(r *http.Request, c *caller) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), callerKey{}, c))
 }

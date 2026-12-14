@@ -8,7 +8,6 @@ const deltaTone: Record<DeltaTone, string> = {
   flat: "text-ink-muted"
 };
 
-// One figure in a StatGrid strip: label, value, and its change.
 export const StatTile = ({
   label,
   value,

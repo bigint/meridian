@@ -2,7 +2,6 @@ package main
 
 import "path/filepath"
 
-// realPath is path made absolute with every link followed.
 func realPath(path string) (string, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {

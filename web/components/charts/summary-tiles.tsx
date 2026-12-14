@@ -24,7 +24,6 @@ const LABELS: Record<Key, string> = {
   egress: "Egress"
 };
 
-// Each tile's figures.
 const summaryRows = (summary: HistorySummary, window: Window, keys: Key[]) => {
   return keys.flatMap((key) => {
     const tile = tileOf(summary, key);

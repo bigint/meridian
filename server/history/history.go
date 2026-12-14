@@ -55,7 +55,6 @@ func Shorten(tables []string, from int64, now int64, step int64, retention click
 	return from, warnings
 }
 
-// truncate rounds secs down to a whole step.
 func truncate(secs int64, step int64) int64 {
 	return secs - secs%step
 }

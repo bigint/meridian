@@ -98,7 +98,6 @@ func (w *World) Dropped(now time.Time) []uuid.UUID {
 	return out
 }
 
-// RunsConnector says whether the server runs the tunnel's connector.
 func (w *World) RunsConnector(server uuid.UUID) bool {
 	_, ok := w.connectors[server]
 	return ok

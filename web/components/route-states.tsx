@@ -37,7 +37,6 @@ export const ErrorPage = ({ reset }: ErrorComponentProps) => {
   );
 };
 
-// The error box a shell page shows in place of its content.
 export const LoadError = ({
   why,
   onRetry

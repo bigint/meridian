@@ -407,7 +407,6 @@
     padding: 0;
   }
 
-  /* Tables: compact, ruled, with a quiet header. */
   table {
     inline-size: 100%;
     border-collapse: separate;
@@ -596,8 +595,6 @@
     }
   }
 }
-
-/* ── Chart kit (components/charts/) ────────────────────────────────────── */
 
 /* The chart hues. Charts, sparklines, meters and stacked bars only. Axis
    ticks are 11px (text-2xs); Chip and the explorer's date inputs 13px

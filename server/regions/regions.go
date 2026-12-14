@@ -4,7 +4,6 @@ package regions
 
 import "math"
 
-// Region is one of the built-in regions.
 type Region struct {
 	Code string
 	City string
@@ -14,7 +13,6 @@ type Region struct {
 	Longitude float64
 }
 
-// All is every region.
 var All = []Region{
 	{"us-east", "Virginia", "US", 39.04, -77.49},
 	{"us-west", "California", "US", 37.34, -121.89},
@@ -31,7 +29,6 @@ var All = []Region{
 	{"au-southeast", "Sydney", "AU", -33.87, 151.21},
 }
 
-// Get finds a region by its code.
 func Get(code string) (Region, bool) {
 	for _, region := range All {
 		if region.Code == code {

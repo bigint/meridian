@@ -70,7 +70,6 @@ func WarningRangeShortened(table string, days int64) HistoryWarning {
 	}
 }
 
-// WarningMetricUnavailable says a metric couldn't be read, and why.
 func WarningMetricUnavailable(message string) HistoryWarning {
 	return HistoryWarning{
 		Code:    warningMetricUnavailable,

@@ -42,7 +42,6 @@ func (t Table) String() string {
 	return string(t)
 }
 
-// ParseTable is the table a word names.
 func ParseTable(word string) (Table, error) {
 	for _, table := range TableAll {
 		if string(table) == word {

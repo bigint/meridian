@@ -109,7 +109,6 @@ func (p *Pending) Respond(w http.ResponseWriter, r *http.Request, response *http
 	p.Write(status, bytes)
 }
 
-// RespondEmpty answers status with no body.
 func (p *Pending) RespondEmpty(w http.ResponseWriter, status int) {
 	p.Stamp(w.Header())
 	w.WriteHeader(status)

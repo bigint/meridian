@@ -105,7 +105,6 @@ func token(ctx context.Context, s *store.Store, v *vault.Vault) (string, error) 
 	return token, nil
 }
 
-// HasToken is whether an API token is saved.
 func HasToken(ctx context.Context, db store.DB) (bool, error) {
 	ok, err := vault.HasSecret(ctx, db, vault.SecretCloudflareAPIToken)
 	if err != nil {

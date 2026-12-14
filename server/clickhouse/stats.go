@@ -5,7 +5,6 @@ import (
 	"fmt"
 )
 
-// TableStats is a table's rows and bytes on disk.
 type TableStats struct {
 	Table string
 	Rows  int64

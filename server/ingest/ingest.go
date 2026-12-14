@@ -86,7 +86,6 @@ type Handler struct {
 	Queue *Queue
 }
 
-// Routes is where agents send their snapshots.
 func (s *Handler) Routes() httpapi.Routes {
 	return httpapi.Routes{
 		{Pattern: "POST " + proto.SnapshotsPath, Handler: s.handleSnapshot},

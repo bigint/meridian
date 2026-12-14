@@ -70,7 +70,6 @@ func connectors(reported []proto.Connector) []proto.Connector {
 	return out
 }
 
-// isSHA256 says whether hash is a SHA-256 in lower-case hex.
 func isSHA256(hash string) bool {
 	_, err := hex.DecodeString(hash)
 	return err == nil && len(hash) == 64 && strings.ToLower(hash) == hash

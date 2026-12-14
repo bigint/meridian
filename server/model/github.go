@@ -13,8 +13,7 @@ type GitHubApp struct {
 	Name string `json:"name"`
 	// Its page on GitHub.
 	HTMLURL string `json:"html_url"`
-	// The account that owns it.
-	Owner string `json:"owner"`
+	Owner   string `json:"owner"`
 	// Where an account installs it, picking repositories.
 	InstallURL string `json:"install_url"`
 }

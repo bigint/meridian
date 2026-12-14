@@ -79,7 +79,6 @@ func (b Board) Attention() []AttentionItem {
 	return items
 }
 
-// StrayCounts is how many stray cells each server has.
 func (b Board) StrayCounts() map[uuid.UUID]int {
 	out := map[uuid.UUID]int{}
 	for _, cell := range b.All {

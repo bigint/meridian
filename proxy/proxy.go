@@ -133,7 +133,6 @@ func (p *Proxy) trace(headers http.Header) string {
 	return soFar.Then(p.Hop.Get()).Header()
 }
 
-// peerAddr is the address of the connection's other end.
 func peerAddr(remoteAddr string) netip.Addr {
 	addrPort, err := netip.ParseAddrPort(remoteAddr)
 	if err != nil {

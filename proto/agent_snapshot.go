@@ -54,7 +54,6 @@ func (k ContainerKind) String() string {
 	return string(k)
 }
 
-// ParseContainerKind is the kind a word names.
 func ParseContainerKind(word string) (ContainerKind, error) {
 	switch kind := ContainerKind(word); kind {
 	case ContainerKindApp, ContainerKindProxy:

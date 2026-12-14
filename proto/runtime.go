@@ -14,7 +14,6 @@ import (
 // version is read at run time, not compiled in, so a release build reuses main's compile.
 var version = cmp.Or(strings.TrimSpace(os.Getenv("MERIDIAN_VERSION")), "dev")
 
-// Version is MERIDIAN_VERSION, or `dev` when it is not set.
 func Version() string {
 	return version
 }
@@ -86,7 +85,6 @@ func jsonLogKeys(groups []string, attr slog.Attr) slog.Attr {
 	return attr
 }
 
-// IsTerminal is whether a file is a terminal.
 func IsTerminal(file *os.File) bool {
 	info, err := file.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0

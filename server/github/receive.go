@@ -35,7 +35,6 @@ type Handler struct {
 	World *world.Worlds
 }
 
-// Routes is the webhook GitHub sends to.
 func (s *Handler) Routes() httpapi.Routes {
 	return httpapi.Routes{
 		{Pattern: "POST " + webhookPath, Handler: s.handleReceive},

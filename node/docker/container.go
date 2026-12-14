@@ -7,7 +7,6 @@ import (
 	"github.com/moby/moby/api/types/container"
 )
 
-// State is a container's state, as Docker names it.
 type State string
 
 const (
@@ -33,7 +32,6 @@ func (s State) String() string {
 	return string(s)
 }
 
-// Health is a container's health check, as Docker names it.
 type Health string
 
 const (

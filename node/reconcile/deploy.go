@@ -36,7 +36,6 @@ func (e *liveError) Error() string {
 	return e.message
 }
 
-// deployIsLive is an error after which the proxy routes, or may route, to the new container.
 func deployIsLive(err error) bool {
 	var live *liveError
 	return errors.As(err, &live)

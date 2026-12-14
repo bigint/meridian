@@ -22,7 +22,6 @@ func (r *Registry) Repositories(ctx context.Context, limit int) ([]string, error
 	return r.Paged(ctx, "_catalog", limit)
 }
 
-// Tags is every tag of repository.
 func (r *Registry) Tags(ctx context.Context, repository string) ([]string, error) {
 	return r.Paged(ctx, repository+"/tags/list", math.MaxInt)
 }

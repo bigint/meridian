@@ -84,7 +84,6 @@ func (h *Hub) Renew(page *Page, backlog uint32) {
 	}
 }
 
-// Leave closes the page's line.
 func (h *Hub) Leave(page *Page) {
 	stream := page.stream
 	h.mu.Lock()

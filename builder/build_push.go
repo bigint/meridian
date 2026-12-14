@@ -141,7 +141,6 @@ func (p *pusher) blobPath(descriptor Descriptor) string {
 	return filepath.Join(p.layout, "blobs", strings.Replace(descriptor.Digest, ":", "/", 1))
 }
 
-// readDocument reads and decodes the JSON file at path: its bytes and what they say.
 func readDocument(path string) ([]byte, Document, error) {
 	body, err := os.ReadFile(path)
 	if err != nil {
@@ -185,7 +184,6 @@ func holdLock(ctx context.Context, path string, log *BuildLog) (*os.File, error)
 	}
 }
 
-// shortDigest is a digest's first 12 hex digits.
 func shortDigest(digest string) string {
 	hex := strings.TrimPrefix(digest, "sha256:")
 	return hex[:min(len(hex), 12)]

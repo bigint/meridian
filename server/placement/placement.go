@@ -212,7 +212,7 @@ func SetNodes(ctx context.Context, db store.DB, service uuid.UUID, nodes []uuid.
 	return err
 }
 
-// Named is the nodes a service runs on, in id order.
+// Named is the nodes the service is pinned to, in id order.
 func Named(ctx context.Context, db store.DB, service uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := db.Query(ctx,
 		"SELECT server_id FROM service_nodes WHERE service_id = $1 ORDER BY server_id",

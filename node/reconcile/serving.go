@@ -232,7 +232,6 @@ func v4(text string) (netip.Addr, bool) {
 	return address, true
 }
 
-// sortedUUIDs is a map's keys in order.
 func sortedUUIDs[V any](m map[uuid.UUID]V) []uuid.UUID {
 	return slices.SortedFunc(maps.Keys(m), func(a, b uuid.UUID) int {
 		return bytes.Compare(a[:], b[:])

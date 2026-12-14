@@ -118,7 +118,6 @@ func SendEmail(ctx context.Context, s *store.Store, v *vault.Vault, to string, s
 	return true, nil
 }
 
-// Deliver sends a plain-text email to one person, through these settings.
 func Deliver(ctx context.Context, settings Settings, password *string, to string, subject string, body string) error {
 	from, ok := Mailbox(settings.FromAddress)
 	if !ok {

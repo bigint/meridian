@@ -213,7 +213,6 @@ func (a *Auth) CreateResetLink(ctx context.Context, by User, userID uuid.UUID) (
 	return token.value, email, nil
 }
 
-// Link is what an invite or reset link is for.
 type Link struct {
 	// Kind is "invite" or "reset".
 	Kind         string

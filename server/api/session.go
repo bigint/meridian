@@ -27,7 +27,6 @@ func (s *AppState) sessionRoutes() httpapi.Routes {
 	}
 }
 
-// userJSON is the user as the pages see them.
 func userJSON(user auth.User) model.User {
 	return model.User{
 		Name:         user.Name,
@@ -57,7 +56,6 @@ func (s *AppState) handleSessionGet(w http.ResponseWriter, r *http.Request) erro
 	})
 }
 
-// handleSessionSignIn signs in.
 func (s *AppState) handleSessionSignIn(w http.ResponseWriter, r *http.Request) error {
 	input, err := httpapi.ReadJSON[model.SignInRequest](r)
 	if err != nil {
@@ -106,7 +104,6 @@ func (s *AppState) signInFailed(email string) {
 	}
 }
 
-// handleSessionSignOut signs out.
 func (s *AppState) handleSessionSignOut(w http.ResponseWriter, r *http.Request) error {
 	if me := callerOf(r); me != nil {
 		if err := s.Auth.EndSession(r.Context(), me.Session.ID); err != nil {

@@ -1,6 +1,4 @@
 
-# --- control: Meridian, Postgres for its records, ClickHouse for its history --
-
 POSTGRES_IMAGE=postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
 POSTGRES_ENV=$ETC_DIR/postgres.env

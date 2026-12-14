@@ -12,7 +12,6 @@ import (
 
 const uploadTimeout = 30 * time.Minute
 
-// HasBlob says whether the repository already holds the blob.
 func (r *Registry) HasBlob(ctx context.Context, repository, digest string) (bool, error) {
 	target, err := r.URL(repository + "/blobs/" + digest)
 	if err != nil {

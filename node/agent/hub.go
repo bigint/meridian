@@ -35,7 +35,6 @@ func newStatsHub(engine *docker.Engine) *statsHub {
 	return &statsHub{Docker: engine, Streams: statsStreams{}}
 }
 
-// Open starts streaming, unless the hub is open already.
 func (h *statsHub) Open() {
 	h.Mu.Lock()
 	defer h.Mu.Unlock()
@@ -61,7 +60,6 @@ func (h *statsHub) Publish(window context.Context, streams statsStreams) {
 	}
 }
 
-// Close ends the window, and every stats stream with it.
 func (h *statsHub) Close() {
 	h.Mu.Lock()
 	defer h.Mu.Unlock()
@@ -72,7 +70,6 @@ func (h *statsHub) Close() {
 	}
 }
 
-// samples are a container's last two stats readings.
 type samples struct {
 	Prev *docker.Counters
 	Cur  *docker.Counters
@@ -109,7 +106,6 @@ func (s samples) Fresh(now time.Time) bool {
 	return now.Sub(s.Arrived) <= staleAfter
 }
 
-// Rates are the rates between the last two readings, while fresh.
 func (s samples) Rates(now time.Time) (docker.Rates, bool) {
 	if s.Prev == nil || s.Cur == nil || !s.Fresh(now) {
 		return docker.Rates{}, false
@@ -117,7 +113,6 @@ func (s samples) Rates(now time.Time) (docker.Rates, bool) {
 	return s.Cur.Since(*s.Prev)
 }
 
-// statsStream is one container's stats stream.
 type statsStream struct {
 	Stop context.CancelFunc
 	// Closed when the stream has ended; Err is how.

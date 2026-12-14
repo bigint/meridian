@@ -88,7 +88,6 @@ type WorldMap struct {
 	Unlocated []*Host
 }
 
-// NewWorldMap groups the servers into sites.
 func NewWorldMap(servers map[uuid.UUID]Host) WorldMap {
 	hosts := make([]*Host, 0, len(servers))
 	for _, host := range servers {
@@ -126,7 +125,6 @@ func NewWorldMap(servers map[uuid.UUID]Host) WorldMap {
 func (m WorldMap) Places() []*Site {
 	out := slices.Clone(m.sites)
 	slices.SortStableFunc(out, func(a, b *Site) int {
-		// Stale ones first.
 		return cmp.Or(compareBool(b.Stale(), a.Stale()), strings.Compare(a.Name(), b.Name()))
 	})
 	return out

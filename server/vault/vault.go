@@ -36,7 +36,6 @@ func bindingGlobal(secret Secret) Binding {
 	return Binding{text: "global/" + string(secret)}
 }
 
-// BindingVariable is a service's variable.
 func BindingVariable(service uuid.UUID, name string) Binding {
 	return Binding{text: fmt.Sprintf("for/service/%s/variable/%s", service, name)}
 }
@@ -51,10 +50,8 @@ func BindingRegistry(service uuid.UUID) Binding {
 	return Binding{text: fmt.Sprintf("for/service/%s/registry", service)}
 }
 
-// BindingTunnelToken is the Cloudflare tunnel's token.
 var BindingTunnelToken = Binding{text: "for/tunnel/1/token"}
 
-// BindingNotification is a notification channel's secret.
 func BindingNotification(kind string) Binding {
 	return Binding{text: fmt.Sprintf("for/notification/%s/secret", kind)}
 }
@@ -67,7 +64,6 @@ type Vault struct {
 	cipher cipher.AEAD
 }
 
-// New returns a Vault that seals with key.
 func New(key [32]byte) *Vault {
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
@@ -93,7 +89,6 @@ func (v *Vault) Seal(binding Binding, value []byte) []byte {
 	return v.cipher.Seal(nonce, nonce, value, []byte(binding.String()))
 }
 
-// Open opens a value sealed for binding.
 func (v *Vault) Open(binding Binding, sealed []byte) ([]byte, error) {
 	if len(sealed) < nonceSize {
 		return nil, errTooShort
@@ -107,7 +102,6 @@ func (v *Vault) Open(binding Binding, sealed []byte) ([]byte, error) {
 	return value, nil
 }
 
-// SealString seals text.
 func (v *Vault) SealString(binding Binding, value string) []byte {
 	return v.Seal(binding, []byte(value))
 }

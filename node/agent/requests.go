@@ -21,7 +21,6 @@ type requestTarget struct {
 // requestTargets are the containers by their 12-digit id.
 type requestTargets map[string]requestTarget
 
-// verdict is what becomes of a line.
 type verdict int
 
 const (

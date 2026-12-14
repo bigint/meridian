@@ -1,5 +1,5 @@
 
-# --- meridian-node: on every server, it runs and watches the containers ----
+# meridian-node runs on every server and watches its containers.
 
 # Docker pulls from the builders' registries over plain HTTP.
 TRUSTED_REGISTRIES='["172.16.0.0/12","192.168.0.0/16","100.64.0.0/10"]'

@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Actor is who did it.
 type Actor struct {
 	UserID *uuid.UUID
 	Label  string
@@ -28,12 +27,11 @@ func NewTarget(kind string, id uuid.UUID) Target {
 	return Target{Kind: kind, ID: &id}
 }
 
-// Project is a project as a target, in itself.
 func Project(id uuid.UUID) Target {
 	return Target{Kind: "project", ID: &id, ProjectID: &id}
 }
 
-// Record records one row; details is a map or struct that marshals to JSON, never nil.
+// Record: details is a map or struct that marshals to JSON, never nil.
 func Record(ctx context.Context, db store.DB, actor Actor, action string, target Target, details any) error {
 	_, err := db.Exec(ctx,
 		`INSERT INTO audit_log (at, user_id, actor, action, target_kind, target_id, project_id, details)
@@ -56,7 +54,7 @@ func RecordAlone(ctx context.Context, st *store.Store, actor Actor, action strin
 	return tx.Commit(ctx)
 }
 
-// Service is a service as a target, with the project it sits in (none if it is gone).
+// Service: the target's project is nil once the service is gone.
 func Service(ctx context.Context, db store.DB, id uuid.UUID) (Target, error) {
 	projectID, err := lookupProject(ctx, db, "SELECT project_id FROM services WHERE id = $1", id)
 	if err != nil {
@@ -65,7 +63,6 @@ func Service(ctx context.Context, db store.DB, id uuid.UUID) (Target, error) {
 	return Target{Kind: "service", ID: &id, ProjectID: projectID}, nil
 }
 
-// Deployment is a deployment as a target, with the project of its service.
 func Deployment(ctx context.Context, db store.DB, id uuid.UUID) (Target, error) {
 	projectID, err := lookupProject(ctx, db,
 		`SELECT services.project_id FROM deployments

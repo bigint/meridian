@@ -17,7 +17,6 @@ const maxJSONBody = 1 << 20
 
 var ErrTooLarge = errors.New("the body is too large")
 
-// ReadBody reads at most limit bytes of the body.
 func ReadBody(r *http.Request, limit int) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
 	if err != nil {

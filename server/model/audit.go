@@ -45,7 +45,6 @@ func (k *AuditKind) UnmarshalText(text []byte) error {
 	return setWord(k, text, "audit kind", AuditKindDeploys, AuditKindServices, AuditKindPeople, auditKindSettings)
 }
 
-// ListAuditParams is the audit list's query string.
 type ListAuditParams struct {
 	User    *uuid.UUID
 	Project *uuid.UUID

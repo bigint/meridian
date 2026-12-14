@@ -25,7 +25,6 @@ const (
 	maxUpstreams = 3
 )
 
-// listening is where the resolver listens now; stop ends it.
 type listening struct {
 	gateway netip.Addr
 	clients netip.Prefix

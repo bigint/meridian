@@ -1,5 +1,5 @@
 
-# --- join: every server, the control server too, joins Meridian -----------
+# Every server joins Meridian, the control server too.
 
 joined() {
   [ -n "$(setting MERIDIAN_TOKEN)" ] && [ -n "$(setting MERIDIAN_SERVER_ID)" ]

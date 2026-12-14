@@ -11,7 +11,6 @@ import (
 	"github.com/bigint/meridian/server/store"
 )
 
-// Service is a service row, with its project's name.
 type Service struct {
 	ID          uuid.UUID
 	ProjectID   uuid.UUID
@@ -68,7 +67,6 @@ func OfProject(ctx context.Context, db store.DB, projectID uuid.UUID) ([]Service
          WHERE project_id = $1 ORDER BY services.name, services.id`, projectID))
 }
 
-// AutoDeploying is every service with auto-deploy on.
 func AutoDeploying(ctx context.Context, db store.DB) ([]Service, error) {
 	return collect(db.Query(ctx, "SELECT "+columns+
 		` FROM services JOIN projects ON projects.id = services.project_id
@@ -83,7 +81,6 @@ type Named struct {
 	Name      string
 }
 
-// WithIDs is these services, by id.
 func WithIDs(ctx context.Context, db store.DB, ids []uuid.UUID) ([]Named, error) {
 	rows, err := db.Query(ctx,
 		"SELECT id, project_id, name FROM services WHERE id = ANY($1) ORDER BY id", ids)

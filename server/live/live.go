@@ -20,7 +20,6 @@ func NewViewers(h *hub.Hub, a *auth.Auth, cfg *config.Config) *Viewers {
 	return &Viewers{hub: h, auth: a, config: cfg}
 }
 
-// Routes is the pages' live line.
 func (v *Viewers) Routes() httpapi.Routes {
 	return httpapi.Routes{
 		{Pattern: "GET /live", Handler: v.serve},

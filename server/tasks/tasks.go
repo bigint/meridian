@@ -29,7 +29,6 @@ type Group struct {
 	fail   context.CancelFunc
 }
 
-// New returns a Tasks with no groups yet.
 func New() *Tasks {
 	failed, fail := context.WithCancel(context.Background())
 	return &Tasks{failed: failed, fail: fail}
@@ -94,7 +93,6 @@ func (g *Group) Context() context.Context {
 	return g.ctx
 }
 
-// Go runs task in a new goroutine of the group.
 func (g *Group) Go(task func()) {
 	g.wg.Go(func() {
 		defer func() {

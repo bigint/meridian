@@ -41,7 +41,6 @@ func defaultSwitches() Switches {
 	}
 }
 
-// LoadSwitches is the user's switches for the project.
 func LoadSwitches(ctx context.Context, db store.DB, projectID uuid.UUID, userID uuid.UUID) (Switches, error) {
 	var s Switches
 	err := db.QueryRow(ctx,
@@ -240,7 +239,6 @@ func markFinished(ctx context.Context, s *store.Store, now time.Time) ([]finishe
 	return finished, nil
 }
 
-// DomainProblem is a domain and its new problem.
 type DomainProblem struct {
 	Domain  string
 	Message string

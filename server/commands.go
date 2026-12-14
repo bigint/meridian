@@ -26,7 +26,6 @@ import (
 
 const healthcheckTimeout = 5 * time.Second
 
-// healthcheck asks the server's /up whether it is up.
 func healthcheck() int {
 	port, err := config.PortFromEnv()
 	if err != nil {

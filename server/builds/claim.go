@@ -140,7 +140,6 @@ func workFor(ctx context.Context, st *store.Store, builder uuid.UUID, limit int6
 	return work, err
 }
 
-// held is how many builds the builder holds.
 func held(ctx context.Context, db store.DB, builder uuid.UUID) (int64, error) {
 	var held int64
 	err := db.QueryRow(ctx,

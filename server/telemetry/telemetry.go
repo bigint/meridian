@@ -17,7 +17,7 @@ type Handler struct {
 	World      *world.Worlds
 }
 
-// Routes takes the agents' rows. One resolver for the routes, so its answers are shared.
+// Routes: one resolver for the routes, so its answers are shared.
 func (s *Handler) Routes() httpapi.Routes {
 	resolver := newResolver()
 	return httpapi.Routes{

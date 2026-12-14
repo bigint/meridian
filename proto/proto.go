@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 )
 
-// SHA256Hex is the SHA-256 of data, in lower-case hex.
 func SHA256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])

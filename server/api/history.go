@@ -22,7 +22,6 @@ func (s *AppState) historyRoutes() httpapi.Routes {
 	}
 }
 
-// errHistoryDown answers a history read while ClickHouse isn't answering.
 var errHistoryDown = httpapi.ErrUnavailable("History isn't available: ClickHouse isn't answering.")
 
 func historyInvalid(message string) error {

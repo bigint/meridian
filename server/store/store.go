@@ -73,12 +73,10 @@ type Scope struct {
 	id    uuid.UUID
 }
 
-// ScopeServer is the rows of one server.
 func ScopeServer(id uuid.UUID) Scope {
 	return Scope{class: serverLocks, id: id}
 }
 
-// ScopeBuild is the rows of one build.
 func ScopeBuild(id uuid.UUID) Scope {
 	return Scope{class: buildLocks, id: id}
 }
@@ -119,7 +117,6 @@ func (h *Held) Release(ctx context.Context) {
 	_ = h.conn.Close(ctx)
 }
 
-// Store holds the read and write pools.
 type Store struct {
 	read  *pgxpool.Pool
 	write *pgxpool.Pool
@@ -343,13 +340,11 @@ func (s *Store) ForgetChanges(ctx context.Context, before time.Time) error {
 	return tx.Commit(ctx)
 }
 
-// Ping checks Postgres answers.
 func (s *Store) Ping(ctx context.Context) error {
 	_, err := s.read.Exec(ctx, "SELECT 1")
 	return err
 }
 
-// About reads Postgres's version and the database's size.
 func (s *Store) About(ctx context.Context) (About, error) {
 	var version string
 	var bytes int64

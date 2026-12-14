@@ -10,7 +10,6 @@ import (
 	"github.com/bigint/meridian/server/httpapi"
 )
 
-// routes is every route of the API's own.
 func (s *AppState) routes() httpapi.Routes {
 	return slices.Concat(
 		s.upRoutes(),

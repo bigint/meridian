@@ -21,12 +21,10 @@ import (
 // tones is how many colours a page tells its containers apart by.
 const tones = 8
 
-// failure is a failed read for a live page.
 func failure(err error) error {
 	return fmt.Errorf("live pages: %w", err)
 }
 
-// placementRow is a placement as live pages show it.
 type placementRow struct {
 	ID           uuid.UUID
 	ServerID     uuid.UUID
@@ -187,7 +185,6 @@ func (v *Viewers) logsGrant(user uuid.UUID, rows []placementRow) string {
 	return v.auth.Grants().Grant(user, subject, store.Now())
 }
 
-// found is whether the query finds a row.
 func found(ctx context.Context, db store.DB, query string, id uuid.UUID) (bool, error) {
 	var found uuid.UUID
 	err := db.QueryRow(ctx, query, id).Scan(&found)

@@ -16,7 +16,6 @@ import (
 	"github.com/bigint/meridian/server/world"
 )
 
-// SweepEvery is how often Sweep runs.
 const SweepEvery = 15 * time.Second
 
 // deployTimeout is counted from when the image was ready or this process started, whichever

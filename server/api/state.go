@@ -43,8 +43,6 @@ type AppState struct {
 	World   *world.Worlds
 }
 
-// NewAppState makes the state every handler shares from the config, the store, when the server
-// started and the world it loaded.
 func NewAppState(cfg config.Config, st *store.Store, started presence.Started, worlds *world.Worlds) *AppState {
 	v := vault.New(cfg.SecretsKey)
 	a := auth.New(st, cfg.SecretKey, cfg.HTTPS)
@@ -80,7 +78,6 @@ func NewAppState(cfg config.Config, st *store.Store, started presence.Started, w
 	}
 }
 
-// Notifier is what notify reads and sends with.
 func (s *AppState) Notifier() *notify.Notifier {
 	return &notify.Notifier{Config: s.Config, Store: s.Store, Vault: s.Vault, Git: s.Git}
 }

@@ -118,7 +118,6 @@ func (s *AppState) handleProjectsList(w http.ResponseWriter, r *http.Request) er
 	return httpapi.WriteJSON(w, http.StatusOK, model.ProjectList{Projects: projects})
 }
 
-// handleProjectCreate makes a project.
 func (s *AppState) handleProjectCreate(w http.ResponseWriter, r *http.Request) error {
 	me, err := signedIn(r)
 	if err != nil {
@@ -539,7 +538,7 @@ func (s *AppState) handleProjectDelete(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	defer tx.Rollback(context.Background())
-	// Nodes drop the units and volumes at their next poll, since nothing places them.
+	// Nodes drop the units and volumes once nothing places them.
 	rows, err := tx.Query(ctx, "SELECT id FROM services WHERE project_id = $1", id)
 	if err != nil {
 		return err

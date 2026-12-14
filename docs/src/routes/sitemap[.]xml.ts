@@ -2,7 +2,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { siteUrl } from "@/lib/layout.shared";
 import { source } from "@/lib/source";
 
-// The landing page and every docs page, for search engines.
 const sitemap = () => {
   const urls = ["/", ...source.getPages().map((page) => page.url)]
     .map((url) => `  <url><loc>${siteUrl}${url}</loc></url>`)

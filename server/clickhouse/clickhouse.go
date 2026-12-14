@@ -127,7 +127,6 @@ func says(err error, codes ...string) bool {
 	return false
 }
 
-// badResponse is an answer that wasn't a success.
 func badResponse(message string) error {
 	if strings.Contains(message, "DB::Exception") {
 		return &exception{message: message}
@@ -234,7 +233,6 @@ func (c *Client) sayDown() bool {
 	return !said
 }
 
-// read runs a query and decodes its rows into out.
 func (c *Client) read(ctx context.Context, sql string, params Params, out any) error {
 	query := values(params)
 	for _, setting := range readSettings {
@@ -249,13 +247,12 @@ func (c *Client) read(ctx context.Context, sql string, params Params, out any) e
 	return decode(body, out)
 }
 
-// run runs a statement and drops any answer; bare names no database.
+// run drops any answer; bare names no database.
 func (c *Client) run(ctx context.Context, bare bool, sql string, params Params) error {
 	_, err := c.request(ctx, bare, values(params), []byte(sql))
 	return err
 }
 
-// request posts body with query's settings, within timeout, and returns the answer.
 func (c *Client) request(ctx context.Context, bare bool, query url.Values, body []byte) ([]byte, error) {
 	base, err := url.Parse(c.config.URL)
 	if err != nil {
@@ -436,13 +433,11 @@ func escape(text string) string {
 	return out.String()
 }
 
-// firstLine is err's first line, for a log line.
 func firstLine(err error) string {
 	line, _, _ := strings.Cut(err.Error(), "\n")
 	return line
 }
 
-// SavedRetention is the retention saved in Postgres.
 func SavedRetention(ctx context.Context, st *store.Store) (Retention, error) {
 	var retention Retention
 	err := st.Read().QueryRow(ctx, "SELECT event_days, metrics_days FROM retention WHERE id = 1").
@@ -453,7 +448,7 @@ func SavedRetention(ctx context.Context, st *store.Store) (Retention, error) {
 	return retention, nil
 }
 
-// SaveRetention saves retention in Postgres; ApplySavedRetention then applies it.
+// SaveRetention only saves; ApplySavedRetention then applies it.
 func SaveRetention(ctx context.Context, tx store.DB, retention Retention, now time.Time) error {
 	_, err := tx.Exec(ctx,
 		"UPDATE retention SET event_days = $1, metrics_days = $2, updated_at = $3 WHERE id = 1",

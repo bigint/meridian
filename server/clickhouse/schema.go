@@ -16,7 +16,6 @@ var schema string
 // The raw metrics tables keep at most a week; their minute rollups keep the rest.
 const rawMetricsDays = 7
 
-// KeptDays is how many days table keeps under retention.
 func KeptDays(table string, retention Retention) int64 {
 	switch table {
 	case TableLogs, TableHTTP:

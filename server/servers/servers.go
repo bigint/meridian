@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Labels are a server's labels, by name.
 type Labels = map[string]string
 
 // Role is a part a server plays.
@@ -48,7 +47,6 @@ func (r *Role) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// Server is a row of servers.
 type Server struct {
 	ID           uuid.UUID
 	MachineID    *string

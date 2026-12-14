@@ -47,7 +47,6 @@ var Statuses = [7]Status{
 	StatusRemoved,
 }
 
-// ParseStatus is the status named word, false for none.
 func ParseStatus(word string) (Status, bool) {
 	for _, status := range Statuses {
 		if string(status) == word {
@@ -73,7 +72,6 @@ var (
 	ErrSourceChanged  = errors.New("deployments: the source changed")
 )
 
-// wrap marks a store or variables error as this package's.
 func wrap(err error) error {
 	return fmt.Errorf("deployments: %w", err)
 }
@@ -89,7 +87,6 @@ func SkipCI(message string) bool {
 	return false
 }
 
-// firstLine is the message's first line, trimmed, unless it is empty.
 func firstLine(message string) (string, bool) {
 	line, _, _ := strings.Cut(message, "\n")
 	line = strings.TrimSpace(line)

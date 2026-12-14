@@ -23,19 +23,16 @@ import (
 // Labels are the labels the board filters by.
 var Labels = []string{"region", "provider", "role"}
 
-// read is a board query that failed.
 func read(what string, err error) error {
 	return fmt.Errorf("board: read %s: %w", what, err)
 }
 
-// Host is a server on the board.
 type Host struct {
 	Server    servers.Server
 	Reporting bool
 	Stale     bool
 }
 
-// NewHost judges the server as of now.
 func NewHost(server servers.Server, now time.Time) Host {
 	return Host{
 		Reporting: server.LastSeenAt != nil,
@@ -88,7 +85,6 @@ type Board struct {
 	All     []Cell
 }
 
-// LoadBoard reads the board the filters keep.
 func LoadBoard(ctx context.Context, db store.DB, targets *placement.Targets, filters Filters, now time.Time) (Board, error) {
 	every, err := alive(ctx, db)
 	if err != nil {

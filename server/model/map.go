@@ -9,10 +9,9 @@ type MapSite struct {
 	Radius float64   `json:"radius"`
 	Name   string    `json:"name"`
 	// No server there is reporting fresh.
-	Stale   bool   `json:"stale"`
-	Regions string `json:"regions"`
-	Href    string `json:"href"`
-	// Its servers, by id.
+	Stale   bool       `json:"stale"`
+	Regions string     `json:"regions"`
+	Href    string     `json:"href"`
 	Servers []NamedRef `json:"servers"`
 }
 
@@ -29,7 +28,6 @@ type MapHub struct {
 	Name string  `json:"name"`
 }
 
-// WorldMap is the servers by site, for the map.
 type WorldMap struct {
 	Hub       *MapHub   `json:"hub"`
 	Sites     []MapSite `json:"sites"`

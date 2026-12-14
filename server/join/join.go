@@ -164,7 +164,6 @@ type Handler struct {
 	Live  *hub.Hub
 }
 
-// Routes is where a new server joins.
 func (s *Handler) Routes() httpapi.Routes {
 	return httpapi.Routes{
 		{Pattern: "POST /agent/join", Handler: s.handleJoin},

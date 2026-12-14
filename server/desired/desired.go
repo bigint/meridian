@@ -24,17 +24,14 @@ import (
 	"github.com/bigint/meridian/server/world"
 )
 
-// settingsError: the deployment's settings don't fit a unit.
 func settingsError(deployment uuid.UUID) error {
 	return fmt.Errorf("deployment %s: its settings don't fit a unit", deployment)
 }
 
-// wrap marks an error as desired state's.
 func wrap(err error) error {
 	return fmt.Errorf("desired state: %w", err)
 }
 
-// errUnreadable is a body that can't be read as what the route takes.
 var errUnreadable = errors.New("unreadable")
 
 // Handler serves the nodes' routes: their desired state, reports and volumes.
@@ -47,7 +44,6 @@ type Handler struct {
 	Started *presence.Started
 }
 
-// Routes is the nodes' routes.
 func (s *Handler) Routes() httpapi.Routes {
 	routes := httpapi.Routes{
 		{Pattern: "GET " + proto.ControlPath, Handler: s.handleControl},
@@ -124,7 +120,6 @@ func (s *Handler) handleReports(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// readIdentity reads an identity.
 func readIdentity(r *http.Request) (proto.Identity, error) {
 	var identity proto.Identity
 	body, err := httpapi.ReadBody(r, proto.MaxReportBytes)

@@ -184,7 +184,6 @@ func (s *AppState) handleGithubRepos(w http.ResponseWriter, r *http.Request) err
 	return httpapi.WriteJSON(w, http.StatusOK, list)
 }
 
-// handleGithubBranches is a repository's branches.
 func (s *AppState) handleGithubBranches(w http.ResponseWriter, r *http.Request) error {
 	repo := r.PathValue("owner") + "/" + r.PathValue("repo")
 	branches, err := s.Git.Branches(r.Context(), repo)

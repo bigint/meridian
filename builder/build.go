@@ -18,7 +18,6 @@ import (
 // claimEvery is how often the builder asks for a build while it has none to start.
 const claimEvery = 3 * time.Second
 
-// errCancelled ends a step, a download or a push that was cancelled.
 var errCancelled = errors.New("cancelled")
 
 func userAgent() string {

@@ -134,7 +134,6 @@ func removals(reported []world.Reported, placed map[string]bool) []string {
 	return removals
 }
 
-// privateAddresses is every server's private address, sorted.
 func privateAddresses(servers []*servers.Server) []netip.Addr {
 	set := map[netip.Addr]bool{}
 	for _, s := range servers {

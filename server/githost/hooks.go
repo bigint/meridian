@@ -88,7 +88,6 @@ func (g *GitHub) Deliveries(ctx context.Context, since time.Time) ([]Delivery, e
 	})
 }
 
-// Redeliver asks GitHub to send a delivery again.
 func (g *GitHub) Redeliver(ctx context.Context, deliveryID int64) error {
 	u := endpoint("app", "hook", "deliveries", strconv.FormatInt(deliveryID, 10), "attempts")
 	jwt, err := g.bearer(ctx, asApp())

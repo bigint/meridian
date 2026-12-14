@@ -43,7 +43,6 @@ func (e *UpgradeError) Refused() bool {
 	return e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden
 }
 
-// closeError is Meridian closing the socket.
 type closeError struct {
 	Code   int
 	Reason string
@@ -53,7 +52,6 @@ func (e *closeError) Error() string {
 	return fmt.Sprintf("Meridian closed the socket: %d %s", e.Code, e.Reason)
 }
 
-// Dialer dials Meridian's control socket.
 type Dialer struct {
 	endpoint string
 	token    string

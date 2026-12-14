@@ -88,7 +88,6 @@ type Link struct {
 	line   *agent.LineEnd
 }
 
-// session is where a session stands.
 type session struct {
 	// Waiting for the whole state: changes until then don't fit what is held.
 	asked bool

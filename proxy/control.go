@@ -120,7 +120,6 @@ func (s *ControlState) Handler() http.Handler {
 	return mux
 }
 
-// writeError answers status with a proto.ErrorBody.
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, proto.ErrorBody{Error: message})
 }

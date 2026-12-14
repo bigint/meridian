@@ -91,7 +91,10 @@ func tunnelApply(engine *docker.Engine, tunnel *proto.Tunnel, dns *netip.Addr, u
 		}
 	}
 
-	want := tunnelHash(tunnelImage, tunnel.Token, dns)
+	want, err := tunnelHash(tunnelImage, tunnel.Token, dns)
+	if err != nil {
+		return err
+	}
 	var current, stale []docker.Summary
 	for _, container := range ours {
 		if have, ok := container.Labels[tunnelHashLabel]; ok && have == want {
@@ -337,15 +340,18 @@ func tunnelUnwantedLongEnough(since *time.Time) bool {
 
 // tunnelHash tells whether a connector runs what is wanted now. It is hashed so the token never
 // lands in a label.
-func tunnelHash(image string, token string, dns *netip.Addr) string {
+func tunnelHash(image string, token string, dns *netip.Addr) (string, error) {
 	identity := struct {
 		Image       string
 		Command     []string
-		StopTimeout time.Duration `json:",format:units"`
+		StopTimeout string
 		Token       string
 		DNS         *netip.Addr
-	}{image, tunnelCommand, tunnelStopTimeout, token, dns}
-	// Strings, a duration and an address always encode.
-	made, _ := json.Marshal(identity)
-	return proto.SHA256Hex(made)[:32]
+	}{image, tunnelCommand, tunnelStopTimeout.String(), token, dns}
+	// A failed encode would hash nothing, the same for every connector, so none would be replaced.
+	made, err := json.Marshal(identity)
+	if err != nil {
+		return "", err
+	}
+	return proto.SHA256Hex(made)[:32], nil
 }

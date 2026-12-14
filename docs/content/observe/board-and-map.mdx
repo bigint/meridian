@@ -34,11 +34,11 @@ Each pair of a service and a server where it is placed or runs has a state. Meri
 
 | State | When |
 | --- | --- |
-| **Unknown** | The server's agent has never reported, or something runs but the service has no active deployment. |
+| **Unknown** | The server's agent has never reported. |
 | **Stale** | The agent sends a report every 15 seconds and none has come for 45. This is **Silent** on the Overview, the map and the server's page. |
 | **Stray** | Something runs, but Meridian doesn't place the service on this server. |
 | **Missing** | Meridian places the service here, but nothing runs. |
-| **In sync** | It runs where Meridian places it. |
+| **In sync** | It runs where Meridian places it. If the service has no active deployment, the state is **Unknown** instead. |
 
 **In sync** is about place, not version: a container on another version than its deployment's is not drift, as the node moves it to the right version on its own.
 
@@ -95,7 +95,7 @@ Give the server's install line `--labels` with its latitude and longitude:
 --labels lat=52.37,lng=4.9,city=Amsterdam
 ```
 
-The installer remembers the labels, and `--labels ''` clears them. The node agent sends them with every report, so they reach Meridian only from a server with the `node` role. `lat` must be from -90 to 90 and `lng` from -180 to 180, and the server needs both. See [Installer](/docs/reference/installer).
+The installer remembers the labels, and `--labels ''` clears them. Every server's agent sends them with each report. `lat` must be from -90 to 90 and `lng` from -180 to 180, and the server needs both. See [Installer](/docs/reference/installer).
 
 You can also place a server by hand on its **Settings → Location**: **Latitude** and **Longitude**. Leave both blank to take it off the map. An agent that reports `lat` and `lng` labels overrides them on its next report.
 

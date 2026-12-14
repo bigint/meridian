@@ -66,10 +66,4 @@ Meridian reads its databases from environment variables, which the installer wri
 
 On every start, Meridian migrates Postgres to its release's schema, and makes the ClickHouse database and tables if they don't exist.
 
-### An outside Postgres or ClickHouse
-
-Meridian connects to whatever these variables name. The installer, though, always runs its own two containers and writes their addresses into `meridian.env` each time it runs, upgrades included, so a change you make there is undone at the next run. If you run Meridian against another Postgres, its migrations need Postgres 18 or newer, and a user that can make tables. A ClickHouse user needs to make the database and its tables.
-
-## Backups before upgrades
-
-Before a new release of Meridian migrates the records, the installer dumps Postgres to `/var/lib/meridian/backups/` and keeps the newest five. See [Back up and restore](/docs/self-host/backups).
+The installer writes these each time it runs, upgrades included, so a change you make in `meridian.env` is undone at the next run.

@@ -5,21 +5,9 @@ description: "Email through your own SMTP server, for invites, reset links, and 
 
 Meridian sends notifications through channels you set under **Settings → Notifications**. Each kind of channel is one row there, with **Add** or, once it's set, **Edit**, which opens its settings. Only Owners and Admins see the page. What each user hears about a project, they choose themselves on that project: see [Project notifications](#project-notifications).
 
-| Channel | What goes through it |
-| --- | --- |
-| Email | [Invites](/docs/self-host/users#invite-someone), [reset links](/docs/self-host/users#reset-a-password), [account changes](#account-changes), [alerts to Owners](#alerts-to-owners) and [project notifications](#project-notifications), through your SMTP server |
-
 ## Email
 
 Meridian sends email through an SMTP server you already have: your mail provider's, or a sending service such as Amazon SES, Postmark, Resend or Mailgun. It runs no mail server of its own.
-
-```mermaid
-flowchart LR
-  F[Fill in the server] --> T[Send test email]
-  T -- arrives in your inbox --> S[Save]
-  S --> I[Invites go out by email]
-  T -- refused --> E[The server's error shows; fix and test again]
-```
 
 <Steps>
 <Step>
@@ -69,7 +57,7 @@ When email is set, Meridian sends these from your **From** address, as plain tex
 | [GitHub App broken](#alerts-to-owners) | Every Owner | `Meridian's GitHub App stopped working` |
 | [Disk nearly full](#alerts-to-owners) | Every Owner | `<server>'s disk is <n>% full` |
 
-An invite names who invited them, Meridian's address, their role and the join link; a reset email names who made it and the link. Both links work once and last 7 days. The Users page still shows the link, and says whether the email went. If the server refuses the email, the link is made anyway, and the page shows why it didn't go, so you can send it yourself.
+An invite names who invited them, Meridian's address, their role and the link; a reset email names who made it and the link. If the server refuses the email, the Users page shows why, so you can send the link yourself.
 
 ### Remove it
 
@@ -88,18 +76,9 @@ Each user chooses what they hear about each project, on the project's **Settings
 
 Everything starts off. Turning on the main switch turns on all three, which you can then turn off one by one. If email isn't set yet, the page says so, and nothing goes out.
 
-```mermaid
-flowchart LR
-  D[A deploy goes live or fails] --> L[Meridian's leader notices it]
-  C[Cloudflare check finds a new domain problem] --> L
-  L --> U{Who in the project turned this on?}
-  U --> E[One email to each of them]
-```
-
 - **Each event is told once.** A deployment is marked as told the moment Meridian picks it up, within about five seconds of it finishing, so a restart never sends it twice. An email the server refuses isn't tried again.
 - **A domain problem is told when it is new.** Meridian checks domains every 30 seconds; the same problem on the next check sends nothing. If it goes away and comes back, or its message changes, it is told again.
 - Each email links to the deployment or service, and to the page where you turn it off.
-
 
 ## Account changes
 
@@ -115,7 +94,7 @@ Each says to ask an Owner or Admin for a reset link if it wasn't them. A passwor
 
 ## Alerts to Owners
 
-Problems with the whole install go to every Owner. There is no switch: they go whenever email is set. Meridian's leader checks once a minute.
+Problems with the whole install go to every Owner. There is no switch: they go whenever email is set. Meridian checks once a minute.
 
 | Alert | Opens when | Closes when |
 | --- | --- | --- |
@@ -128,8 +107,6 @@ Problems with the whole install go to every Owner. There is no switch: they go w
 - **Out of reach isn't broken.** If GitHub can't be reached, the GitHub alert stays as it was.
 - Each alert links to the page to fix it: **Settings → Cloudflare**, **Settings → GitHub**, or the server.
 
-Every server's agent reports its disk's used and free space every 15 seconds, with its memory.
-
 ## What is kept
 
-Each channel is one row of `notification_channels` in Postgres: its settings in plain text (for email, the host, port, username and from address) and its one secret (the password) sealed for that channel. See [What is sealed](/docs/security/secrets#what-is-sealed). Each user's project switches are a row of `project_notifications`, and each deployment keeps when it was told (`notified_at`). Each open alert is a row of `alerts`, and each server keeps its disk's used and free bytes. Adding, changing and removing a channel, and changing your switches, is written to the [audit log](/docs/self-host/users#audit-log).
+The email password is sealed: see [What is sealed](/docs/security/secrets#what-is-sealed). Adding, changing and removing a channel, and changing your switches, is written to the [audit log](/docs/self-host/users#audit-log).

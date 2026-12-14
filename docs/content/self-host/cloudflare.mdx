@@ -32,7 +32,7 @@ The **Tunnel** line shows its status as Cloudflare reports it (**Healthy**, **De
 
 ### Connectors on edge nodes
 
-Every node is an edge until you turn that off on the server's **Settings → Edge** page, under **Takes public traffic**. Meridian won't turn off the last edge.
+You choose edge nodes on each server: see [Edge nodes](/docs/self-host/servers#edge-nodes).
 
 On each edge, `meridian-node` runs a `cloudflared` container with the tunnel's token. It connects out to Cloudflare over HTTP/2, not QUIC. Cloudflare runs at most 25 connectors of one tunnel, so at most 25 edges run one, spread over [regions](/docs/deploy/servers-and-regions): each region's first edge, then each region's second, and so on. Edges with no region come last.
 

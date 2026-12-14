@@ -22,24 +22,13 @@ To rebuild Meridian you need the records and `/etc/meridian` from the control se
 
 ### The secrets key
 
-`MERIDIAN_SECRETS_KEY`, in `/etc/meridian/meridian.env`, seals every secret Meridian keeps in Postgres: variables, each deployment's copy of them, registry credentials, the GitHub App's key and webhook secret, the Cloudflare token, the tunnel's token and the email server's password.
+`MERIDIAN_SECRETS_KEY`, in `/etc/meridian/meridian.env`, seals every secret Meridian keeps in Postgres: see [What is sealed](/docs/security/secrets#what-is-sealed).
 
 <Callout type="warn" title="A Postgres backup needs its key">
-Without the `MERIDIAN_SECRETS_KEY` the records were sealed with, none of those secrets can be opened. Meridian checks the key at start and refuses another: `MERIDIAN_SECRETS_KEY is not the key these records were sealed with`. Keep a copy of `/etc/meridian` with every Postgres backup.
+Without the `MERIDIAN_SECRETS_KEY` the records were sealed with, none of the secrets can be opened. Meridian checks the key at start and refuses another: `MERIDIAN_SECRETS_KEY is not the key these records were sealed with`. Keep a copy of `/etc/meridian` with every Postgres backup.
 </Callout>
 
-### The files in /etc/meridian
-
-| File | Holds |
-| --- | --- |
-| `meridian.env` | `MERIDIAN_SECRETS_KEY`; `MERIDIAN_SECRET_KEY`, which signs the setup code and short-lived grants; `MERIDIAN_URL`; the database addresses and ClickHouse password; this server's token, id, roles, release, private address, labels and subnet |
-| `postgres.env` | Postgres's user, database and password |
-| `clickhouse.env` | ClickHouse's user, database and password |
-| `clickhouse.xml` | ClickHouse's settings |
-| `client.env` | Meridian's URL and this server's token, for `meridian-node` and `meridian-builder` |
-| `server.key` | This server's own secret, which proves it is the same machine when it joins again |
-
-Every server has `/etc/meridian`, but only the control server's is needed to rebuild Meridian.
+Every server has `/etc/meridian`, but only the control server's is needed to rebuild Meridian. [What the installer keeps](/docs/reference/installer#what-the-installer-keeps) lists each file.
 
 ## Back up the records
 
@@ -51,8 +40,6 @@ tar -czf meridian-etc.tar.gz -C / etc/meridian
 ```
 
 Postgres keeps running while it dumps. Keep the two files together, off the server, as secret as the keys they hold.
-
-Before a new release migrates the records, the installer makes the same dump itself, as `/var/lib/meridian/backups/meridian-<time>.dump`, readable by root only, and keeps the newest five. Those stay on the control server, so they don't replace your own.
 
 ## Back up your services' volumes
 
@@ -68,7 +55,7 @@ The surest backup is the app's own: `pg_dump` for a Postgres service, for exampl
 
 ClickHouse holds history only. Without a backup you lose old logs, metrics and requests, and Meridian makes empty tables again. To keep it, stop `meridian-clickhouse` with `systemctl stop meridian-clickhouse`, copy the `meridian_clickhouse` volume, and start it again. Meridian keeps working meanwhile, without history.
 
-The builder's registry holds every image Meridian built. A new build doesn't need it, but a rollback does, and so does a node pulling an image it doesn't have. If the registry is lost, deploy again to build a fresh image.
+If a builder's registry is lost, deploy again to build a fresh image.
 
 ## Restore the control server
 

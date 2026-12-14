@@ -60,10 +60,7 @@ For a private image on GitHub's registry:
 
 ### How credentials are kept
 
-- Meridian seals the password with AES-256-GCM under its secrets key, bound to the service, and keeps it in its database. See [Secrets](/docs/security/secrets).
-- No page or API answer shows the password again. To change it, enter it again.
-- Meridian uses the credentials to read the image's digest on each deploy.
-- Each node the service runs on gets them only when the image is on their registry, and hands them to Docker for the pull.
+Meridian seals the password under its secrets key and never shows it again: to change it, enter it again. See [Registry credentials](/docs/security/secrets#registry-credentials).
 
 ## Deploy a new version
 

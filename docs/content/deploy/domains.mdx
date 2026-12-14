@@ -22,10 +22,7 @@ The first domain you add is the service's public one. It shows as **Public**, th
 
 ## What Meridian makes in Cloudflare
 
-- One tunnel for the whole fleet, named `meridian-` and six hex characters, in the token's account.
-- For each domain, a proxied `CNAME` record to `<tunnel-id>.cfargotunnel.com`, with the comment `Made by Meridian`.
-
-Meridian checks its records every 30 seconds and puts back any that were changed or deleted by hand. **Settings → Cloudflare** lists them under **DNS records**, each **Live**, **Pending**, **Problem** or **No record**.
+Meridian makes one tunnel for the whole fleet, and a proxied `CNAME` to it for each domain. It checks the records every 30 seconds and puts back any that changed. See [DNS records](/docs/self-host/cloudflare#dns-records).
 
 Cloudflare serves HTTPS with its own certificate. The tunnel carries plain HTTP to `meridian-proxy` on the node, so your servers hold no certificate.
 
@@ -45,9 +42,4 @@ Removing the Cloudflare token deletes the tunnel and every record Meridian made,
 
 ## What you do in Cloudflare
 
-Meridian makes and keeps its own records. You only:
-
-- Add the domain's zone to Cloudflare, in the account the token's zones are in.
-- Delete a record of that name that Meridian didn't make. Meridian leaves such a record alone and shows a problem until it's gone.
-- Send a domain in no zone the token sees to the tunnel yourself, such as with a Cloudflare for SaaS hostname. Meridian serves it but makes no record, and shows **No record**.
-- Delete a domain's record by hand if the token can no longer see its zone. Meridian says so on **Settings → Cloudflare**.
+Add the domain's zone to the token's account, and delete any record at that name that Meridian didn't make. See [DNS records](/docs/self-host/cloudflare#dns-records) for the other cases.

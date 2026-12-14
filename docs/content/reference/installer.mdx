@@ -50,15 +50,7 @@ Any other flag stops the installer with "unknown flag".
 
 ### Labels
 
-Meridian keeps the first 32 labels of a server, by key. These keys mean something to it:
-
-| Key | Use |
-| --- | --- |
-| `lat`, `lng` | The server's place on the map, in degrees: -90 to 90 and -180 to 180. They win over the place set in the server's **Settings → Location**. A server with no region yet is put in the region nearest this place. |
-| `city` | The place name the map shows. Without it, the map uses the region's city. |
-| `provider`, `role` | Filters on the map and on **Servers**, beside the server's region. |
-
-Other keys are kept with the server. A server's region is not a label: set it in the server's **Settings → Location**.
+Meridian keeps the first 32 labels of a server, by key. `lat`, `lng`, `city`, `country`, `provider` and `role` mean something to it: see [How a server gets its place](/docs/observe/board-and-map#how-a-server-gets-its-place). A server's region is not a label: set it in the server's **Settings → Location**.
 
 ### Environment
 

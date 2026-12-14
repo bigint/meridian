@@ -94,13 +94,13 @@ A commit message with `[skip ci]`, `[ci skip]` or `[skip deploy]` never deploys.
 | An old container stopping | 30 seconds after `SIGTERM`, then it is killed |
 | Stopped old containers kept on a node | 5 a service, for a fast rollback |
 
-A node not heard from for 45 seconds doesn't count toward a deployment going active: the deployment goes active once every node that is heard from runs it. A server silent for 5 minutes is taken as down. A service without a volume whose every node is down moves to a live node; a service with a volume stays, as its data is there.
+A node not heard from for 45 seconds doesn't count toward a deployment going active. A server silent for 5 minutes is taken as down: see [When a server goes silent](/docs/deploy/servers-and-regions#when-a-server-goes-silent).
 
 ## Logs and metrics
 
 | What | Limit |
 | --- | --- |
-| A log line | 8,192 bytes; longer lines are cut and end in `…` |
+| A log line | 8 KiB kept; longer lines are cut |
 | A request's path | 2 KiB kept |
 | A request's user agent | 512 bytes kept |
 | Live log, on opening | The last 200 lines |
@@ -116,6 +116,5 @@ A node not heard from for 45 seconds doesn't count toward a deployment going act
 | Raw host and container metrics | 7 days, or the metrics setting if it is shorter |
 | Deployments | The newest 100 of each service. Older ones go only if they failed, were cancelled or removed, and nothing still uses them. |
 | Built images in a builder's registry | Those running or deploying, and the newest 5 active or removed deployments' of each service. The rest are deleted. |
-| The service's deployment list | Shows 50 at a time |
 | Dumps of the records, on the control server | The newest 5, made before each upgrade |
 | Docker logs of Meridian's own containers and your containers | Three files of 10 MB each |

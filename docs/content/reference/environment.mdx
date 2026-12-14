@@ -35,7 +35,7 @@ A build from a repository gets the service's variables and these:
 | `MERIDIAN_DEPLOYMENT_ID` | The deployment's id |
 | `MERIDIAN_SERVICE_NAME` | The service's name |
 
-Railpack gets every one in every step. A Dockerfile gets each as a build argument if it declares it with `ARG`, and every one as a build secret whose id is its name. A build doesn't get `PORT` or the other container variables. See [Builds](/docs/deploy/builds).
+A build doesn't get `PORT` or the other container variables. See [Variables in the build](/docs/deploy/builds#variables-in-the-build) for how Railpack and a Dockerfile read them.
 
 ## Meridian's own settings
 
@@ -60,7 +60,7 @@ The control plane. The installer passes it `/etc/meridian/meridian.env`.
 | `PORT` | `3000` | The port it listens on, on every address. | Not set: the image sets `80` |
 | `MERIDIAN_WEB_DIR` | Unset: no web app is served | The built web app, a folder holding `index.html`. | Not set: the image sets `/meridian/web` |
 | `MERIDIAN_PEER_URL` | `http://$HOSTNAME:$PORT` | Where other copies of meridian on the same Postgres reach this one, an `http://` or `https://` URL. | Not set |
-| `MERIDIAN_VERSION` | Set by the image | The release, shown in the app. Join lines name it, with `--version`, so new servers install the same release. | The image's release tag |
+| `MERIDIAN_VERSION` | `dev` | The release, shown in the app. Join lines name it, with `--version`, so new servers install the same release. | Not set: the image sets the release tag |
 
 <Callout type="error" title="Keep MERIDIAN_SECRETS_KEY">
 A database restored without the key it was sealed with can't be opened. See [Secrets](/docs/security/secrets).

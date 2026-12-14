@@ -45,7 +45,7 @@ Containers see their server's region as `MERIDIAN_REGION`.
 
 ## How requests reach the copies
 
-**From the web.** Cloudflare sends each request to an edge node, which runs a connector of the tunnel. Up to 25 edges run one: the first edge of each region, then the second of each, and so on, with edges that have no region last. The edge serves the request from its own copy of the service if it has one. If not, it sends it over the private network to a node with a copy in its own region, or else in the nearest region, taking those nodes in turn. See [Domains](/docs/deploy/domains#how-a-request-reaches-a-copy).
+**From the web.** An edge serves a request from its own copy of the service, or else sends it to a copy in its own region, then the nearest region. See [Domains](/docs/deploy/domains#how-a-request-reaches-a-copy).
 
 So to serve visitors in a region from nearby, pick a server there that is an edge. Every node is one until you turn off **Takes public traffic** in its **Settings → Edge**.
 
@@ -59,4 +59,4 @@ A service with a volume runs on one server, so its **Servers** card lets you pic
 
 If every server a service runs on has been silent for 5 minutes, Meridian moves the service to a live node, picked as on the first deploy. That node replaces the servers you picked. The same happens if the servers it ran on are deleted.
 
-A service with a volume doesn't move when its server goes silent: its data is there. If its server is deleted, it starts on another node with an empty volume.
+A service with a volume doesn't move: see [Volumes](/docs/deploy/volumes#when-its-server-goes-silent).

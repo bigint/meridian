@@ -61,7 +61,6 @@ Only history stops: logs, metrics and request logs in the web app. Deploys, buil
 The installer sets up one control server, with Meridian, Postgres and ClickHouse on it. While it is down, nothing can change. If its disk is lost, the record is lost: keep backups of Postgres off that server.
 </Callout>
 
-- **The control server.** See above. The `meridian` program can run as several copies on one Postgres, with a lock to pick the leader, but the installer has no way to set that up.
 - **Each builder's registry.** It is the only copy of the images that builder made. Meridian keeps the images of each service's five newest deployments there.
 - **A service with a volume.** It runs on one server, and its data is only there.
 - **The tunnel.** All public traffic goes through one Cloudflare Tunnel.
@@ -74,8 +73,6 @@ A service runs a copy on each server you tick under its **Settings → Deploy �
 - **Public traffic** goes to a copy on the edge that took it, or to the copies in the edge's region, or else in the nearest region, in turn.
 - **Private traffic** to `<service>.meridian.internal` gets every copy, this node's first.
 - **Deploys** start the new version beside the old on every server. The old copies serve until the new ones are healthy.
-
-A server's region comes from Meridian's built-in list: the nearest to its `lat` and `lng` labels at first, or the one you pick under its **Settings → Location**.
 
 ## How the work grows
 

@@ -3,7 +3,7 @@ title: Traffic
 description: The requests meridian-proxy serves, what each one records, the Traffic pages and their filters, and how long requests are kept.
 ---
 
-Every node runs meridian-proxy, which serves your services' domains. It writes a line for each request it serves, and the node's agent stores that line in ClickHouse as a row. **Traffic** in the sidebar shows these requests for every service at once.
+meridian-proxy, on each node that runs a service or a tunnel connector, serves your services' domains. It writes a line for each request it serves, and the node's agent stores that line in ClickHouse as a row. **Traffic** in the sidebar shows these requests for every service at once.
 
 ## Which requests are recorded
 

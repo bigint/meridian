@@ -92,7 +92,7 @@ With **Deploy on every push** on, GitHub sends each push to Meridian through the
 
 Pushes to tags and deleted branches do nothing. If pushes arrive out of order, Meridian asks GitHub for the branch's newest commit and builds that.
 
-If Meridian misses a delivery, for example while it restarts, it catches up. Every hour it asks GitHub to send again each push from the last 3 days that never reached it, up to 3 tries.
+If Meridian misses a delivery, for example while it restarts, it asks GitHub to send it again: see [Missed deliveries](/docs/self-host/github-app#missed-deliveries).
 
 ### A newer commit replaces a queued build
 

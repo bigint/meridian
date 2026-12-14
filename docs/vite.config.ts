@@ -7,7 +7,8 @@ import { defineConfig } from "vite";
 import { remarkDiagram } from "./src/lib/remark-diagram";
 
 // Every page is rendered to HTML at build time. The Node server in .output
-// serves those pages and the search route; it listens on PORT.
+// serves those pages and the search, sitemap, llms.txt and og image routes;
+// it listens on PORT.
 export default defineConfig({
   plugins: [
     // ```mermaid blocks become SVG at build time, beside Fumadocs' own

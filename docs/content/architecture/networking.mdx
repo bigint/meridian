@@ -36,7 +36,7 @@ The proxy routes by the request's host: a service's domains point at its contain
 
 With a Cloudflare API token under **Settings → Cloudflare**, Meridian makes one tunnel for the whole fleet, in the account that holds your token's zones. Each domain you add gets a DNS record that points at the tunnel. Cloudflare serves HTTPS.
 
-Every node is an edge until you turn off **Takes public traffic** under the server's **Settings → Edge**. Meridian picks up to 25 edges, Cloudflare's limit for one tunnel, to run a connector: the first edge of each region, then the second, and so on, with edges that have no region last. A server's region is one of Meridian's built-in regions. A server with `lat` and `lng` labels starts in the nearest one, and you can pick another under its **Settings → Location**. A connector is a `cloudflared` container that `meridian-node` runs on the node, and it connects out to Cloudflare over HTTP/2.
+Every node is an edge until you turn off **Takes public traffic** under the server's **Settings → Edge**. Meridian picks up to 25 edges, Cloudflare's limit for one tunnel, to run a connector: the first edge of each region, then the second, and so on, with edges that have no region last. A connector is a `cloudflared` container that `meridian-node` runs on the node, and it connects out to Cloudflare over HTTP/2.
 
 A node keeps its connector out of the tunnel while it should run services but runs none, so Cloudflare sends visitors to other edges. A replaced connector keeps serving for 5 minutes beside the new one. You can't turn off the last edge. See [Cloudflare](/docs/self-host/cloudflare).
 
@@ -70,6 +70,4 @@ It answers a container only names in that container's own project. The answer li
 
 ## The builder's registry
 
-Each builder runs a registry on port 5000, on `127.0.0.1` and its private address. It speaks plain HTTP and asks for no password. `meridian-builder` pushes to it on loopback, and nodes pull from it at the builder's private address.
-
-The firewall `meridian-node` writes on every server keeps everyone else out. A connection to port 5000 on any server's private address passes only when it comes from another server's private address, over the private network. Containers can't open a connection to any server's address. So only servers reach a registry. Other machines on your private network, such as your laptop, don't.
+Each builder runs a registry on port 5000. `meridian-builder` pushes to it on loopback, and nodes pull from it at the builder's private address. Only servers reach it: see [The registry](/docs/security/isolation#the-registry).

@@ -53,10 +53,6 @@ If the log stops after `Fetching <repo> at <commit>`, Meridian couldn't get the 
 
 A new container must pass its health check within the service's **Health check timeout**, 60 seconds unless set, at most 600, in **Settings → Deploy**. Until it does, the old container keeps serving.
 
-- A service with no domain passes if its container is still running after 5 seconds, and its image's own `HEALTHCHECK`, if it has one, says it is healthy.
-- A service with a domain and no **Health check path** passes once its **Port** accepts a connection.
-- With a path, the proxy asks it for the service's domain, and wants a 2xx or 3xx answer.
-
 See [Health checks and restarts](/docs/deploy/health-checks).
 
 The reason shows under the deployment in **Deployments**, and as **Note** on the service's page.
@@ -72,12 +68,10 @@ A slow start, such as migrations, needs a longer timeout.
 
 ## A server is Silent or Behind
 
-**Servers** marks each server:
+- **Silent:** on that server, run `systemctl status meridian-node` and `journalctl -u meridian-node`, and check it can reach `--url`. At start, `meridian-node` waits up to a minute for that address to resolve.
+- **Behind:** run the line Meridian shows on it, as root. See [Upgrade](/docs/self-host/upgrades).
 
-- **Silent:** it hasn't reported for 45 seconds; it reports every 15. On that server, run `systemctl status meridian-node` and `journalctl -u meridian-node`, and check it can reach `--url`. At start, `meridian-node` waits up to a minute for that address to resolve.
-- **Behind:** it runs an older release than Meridian. Servers don't update themselves: run the line Meridian shows on it, as root. See [Upgrade](/docs/self-host/upgrades).
-- **No agent yet:** it joined but hasn't reported.
-- **Stray:** it runs services Meridian didn't place.
+See [States](/docs/self-host/servers#states) for every mark.
 
 A server Meridian deleted is turned away. To bring it back, run a new join line from **Servers → Add server** on it.
 
@@ -118,13 +112,9 @@ Meridian asks GitHub for missed deliveries a minute after it starts and every ho
 
 ## Sign-in answers 429
 
-Meridian checks at most four passwords at a time, as each check holds 19 MiB. When all four are busy, sign-in answers 429, `Meridian is busy; try again in a moment.`, rather than making you wait in line behind a flood of sign-ins. Try again after a few seconds. `meridian-server`'s log lists every request, without its body, if you want to see where the sign-ins come from.
+Meridian checks at most four passwords at a time. When all four are busy, sign-in answers 429, `Meridian is busy; try again in a moment.` Try again after a few seconds.
 
-If you've lost your password, set a new one on the control server. It signs out your sessions:
-
-```bash
-docker exec -it meridian meridian reset-password you@example.com
-```
+If you've lost your password, see [Reset a password](/docs/self-host/users#reset-a-password).
 
 ## Postgres or ClickHouse doesn't answer
 

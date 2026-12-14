@@ -37,7 +37,7 @@ The service stops on the old server, and its data is copied to the new one throu
 
 ## When its server goes silent
 
-A service without a volume moves to another node once every server it runs on has been silent for 5 minutes. A service with a volume stays, since its data is on that server: it runs again when the server comes back.
+A service with a volume doesn't move when its server goes silent, since its data is there: it runs again when the server comes back.
 
 <Callout type="warn" title="Deleting the server leaves the data behind">
 If you delete the server a volume is on, Meridian starts the service on another node with an empty volume. Move the service before you delete its server.

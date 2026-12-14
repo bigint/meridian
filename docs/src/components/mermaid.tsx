@@ -1,4 +1,4 @@
-// A diagram drawn at build time (lib/diagram.ts), in a frame.
+// A diagram drawn at build time (lib/remark-diagram.ts), in a frame.
 export const Mermaid = ({ svg }: { svg: string }) => (
   <div
     className="diagram"

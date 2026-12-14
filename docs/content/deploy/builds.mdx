@@ -37,15 +37,7 @@ An image service has only **Start command**.
 
 ## Variables in the build
 
-The build gets the service's variables, as they were when the deployment was made, and these from Meridian, which win over a variable of the same name:
-
-| Name | Value |
-| --- | --- |
-| `MERIDIAN_GIT_COMMIT_SHA` | The commit being built |
-| `MERIDIAN_GIT_BRANCH` | The branch |
-| `MERIDIAN_GIT_REPO` | The repository, as `owner/name` |
-| `MERIDIAN_DEPLOYMENT_ID` | The deployment's id |
-| `MERIDIAN_SERVICE_NAME` | The service's name |
+The build gets the service's variables, as they were when the deployment was made, and Meridian's own, such as `MERIDIAN_GIT_COMMIT_SHA`, which win over a variable of the same name. [In a build](/docs/reference/environment#in-a-build) lists them.
 
 - **Railpack**: every step sees them all. Variables named `RAILPACK_...` also set Railpack's own options.
 - **Dockerfile**: each one is a build argument, which a stage sees only if it declares it with `ARG`. Each is also a BuildKit secret, with the variable's name as its id.
@@ -72,7 +64,7 @@ Meridian keeps the last 1 MiB of each build's log. A longer log loses its oldest
 
 ## Cancel and retry
 
-**Cancel**, on the service's **Deployments** tab or the deployment's page, stops a queued or running build. A running build stops the next time its builder reports, within about a second. **Retry** builds a failed or cancelled build's commit again, with the settings and variables as they are now. See [Cancel and retry](/docs/deploy/deployments#cancel-and-retry).
+**Cancel** stops a queued or running build within about a second. **Retry** builds a failed or cancelled build's commit again. See [Cancel and retry](/docs/deploy/deployments#cancel-and-retry).
 
 ## When a build fails
 

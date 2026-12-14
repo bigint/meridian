@@ -7,13 +7,7 @@ A fleet is the control server plus the servers you add to it. Each server you ad
 
 ## Roles
 
-| Role | What it does |
-| --- | --- |
-| `control` | Runs Meridian, Postgres and ClickHouse. Only the server you installed with `control` has it. |
-| `builder` | Builds your repos into images with BuildKit and Railpack, and keeps them in a registry the nodes pull from. |
-| `node` | Runs your services' containers, with `meridian-proxy` in front of them. |
-
-A server you add is a node, a builder, or both. The control server has all three roles unless you installed it with `--no-builder` or `--no-node`. See [Install](/docs/self-host/install#roles).
+A server you add is a node, a builder, or both: see [Servers and roles](/docs/concepts#servers-and-roles). The control server has all three roles unless you installed it with `--no-builder` or `--no-node`. See [Install](/docs/self-host/install#roles).
 
 ## Before you add a server
 
@@ -89,7 +83,7 @@ Open a server under **Servers**, then **Settings**:
 
 ## Edge nodes
 
-Every node is an edge node until you turn that off. An edge node serves your services' public domains: up to 25 edge nodes run Cloudflare's tunnel connector, picked across regions in turn, so each region gets one before any gets a second.
+Every node is an edge node until you turn that off. Edge nodes serve your services' public domains through Cloudflare: see [Connectors on edge nodes](/docs/self-host/cloudflare#connectors-on-edge-nodes).
 
 To turn it off, clear **Takes public traffic** under **Settings → Edge**. The node still runs services and serves them to the edge nodes. Meridian won't turn off the last edge node, since the public domains would stop answering.
 
@@ -106,7 +100,7 @@ To turn it off, clear **Takes public traffic** under **Settings → Edge**. The 
 | **Stray** | It runs containers of services Meridian didn't place on it. |
 | **Needs a region** | A node with no region. Set one under **Settings → Location**. |
 
-When a node's `meridian-node` has been silent for 5 minutes, Meridian counts the node as gone. A service whose every node is gone moves to a live node, unless it has a volume: its data is on that node, so it stays.
+When a node's `meridian-node` has been silent for 5 minutes, Meridian counts the node as gone: see [When a server goes silent](/docs/deploy/servers-and-regions#when-a-server-goes-silent).
 
 ## Change a server's roles
 

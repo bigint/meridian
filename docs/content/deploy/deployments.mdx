@@ -9,7 +9,7 @@ A deployment is one version of a service: an image, and the settings and variabl
 
 Saving a setting stages it. Nothing changes on your servers until you deploy. The same goes for saved variables and for the nodes chosen under **Settings → Deploy**.
 
-While changes are staged, the service's page shows how many, and which: `3 staged changes: branch, port, and variables`. Each changed setting counts once, each part of the source on its own. Changed nodes count once, and changed variables once. A section of **Settings** with staged changes says so in its header.
+While changes are staged, the service's page lists them, such as `3 staged changes: branch, port, and variables`. A section of **Settings** with staged changes says so in its header.
 
 The banner has two buttons:
 
@@ -74,7 +74,7 @@ Each deployment also shows what made it:
 | Label | Made by |
 | --- | --- |
 | **push** | A push to the branch. |
-| **deploy** | Making the service, **Deploy changes**, **Deploy latest commit**, **Pull latest image** or **Turn back on**. |
+| **deploy** | Making the service, **Deploy changes**, **Deploy latest commit**, **Pull latest image**, **Turn back on**, or a volume change. |
 | **redeploy** | **Redeploy** or **Retry**. |
 | **rollback** | A rollback. |
 
@@ -127,6 +127,6 @@ A rollback makes a new deployment from an earlier one's exact image, settings an
 
 To roll back, press **Roll back to #...** on the active deployment for the one before it, **Roll back** on a row, or **Roll back to this deployment** on a deployment's page.
 
-Each builder keeps the images of a service's 5 newest deployments that went live. Older built images are deleted, and those deployments can't be rolled back to. An image service's deployments pull from their registry by digest, so they can be rolled back to while the registry still has the image. See [Old images](/docs/deploy/builds#old-images).
+Built images are kept for each service's 5 newest deployments that went live: see [Old images](/docs/deploy/builds#old-images). An image service's deployments pull from their registry by digest, so they can be rolled back to while the registry still has the image.
 
 Meridian keeps each service's newest 100 deployments. Older failed, cancelled and removed ones are deleted once nothing needs them.

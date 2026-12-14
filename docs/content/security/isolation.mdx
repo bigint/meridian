@@ -82,6 +82,4 @@ See [Private networking](/docs/deploy/private-networking).
 
 ## Between servers
 
-A fleet of more than one server needs a WireGuard network of yours, Tailscale or NetBird; Meridian doesn't manage it. It encrypts the traffic between servers and ties each address to one machine. Meridian's rules rely on that: they trust a server by its private address, and tell containers apart by their own addresses.
-
-So route each node's container subnet to that node without SNAT, as [Private network](/docs/self-host/private-network) shows. Addresses in `10.0.0.0/8` can't be a server's private address: containers use that range.
+Meridian's rules trust a server by its private address and tell containers apart by their own addresses, so they rely on your WireGuard network tying each address to one machine. Route each node's container subnet to that node without SNAT, as [Private network](/docs/self-host/private-network) shows.

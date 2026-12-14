@@ -49,17 +49,7 @@ The roles are set at the first install. Running it again with a different set fa
 
 ## What it sets up
 
-Each part runs in its own container, as a systemd unit that starts it at boot.
-
-| Unit | Role | What it runs |
-| --- | --- | --- |
-| `meridian-server` | control | Meridian: the API and the web app, on `127.0.0.1:80`. |
-| `meridian-postgres` | control | Postgres 18, Meridian's records, in the `meridian_postgres` volume. |
-| `meridian-clickhouse` | control | ClickHouse 25.8, Meridian's history of logs and metrics, in the `meridian_clickhouse` volume. |
-| `meridian-buildkitd` | builder | BuildKit, in a privileged container on a Docker network of its own. |
-| `meridian-registry` | builder | The registry that holds built images, on port 5000. |
-| `meridian-builder` | builder | Takes build jobs from Meridian and runs them in BuildKit. |
-| `meridian-node` | every server | Reports the server to Meridian and, on a node, runs your services' containers. |
+Each part runs in its own container, under a systemd unit that starts it at boot: see [Components](/docs/architecture/overview#components) and [systemd units](/docs/reference/installer#systemd-units).
 
 The control server joins its own Meridian like any other server, so it shows under **Servers**.
 
@@ -84,7 +74,7 @@ curl -fsSL https://github.com/bigint/meridian/releases/latest/download/install.s
 
 `--labels ''` clears them. See [Labels](/docs/self-host/servers#labels).
 
-`--version` installs a given release, such as `--version v0.1.0`. Without it, the line installs the release the `install.sh` came from: the latest one for `releases/latest`. Each release's `install.sh` names its images by digest, and the release also publishes `install.sh.sha256`.
+`--version` installs a given release, such as `--version v0.1.0`. Without it, the line installs the release the `install.sh` came from: the latest one for `releases/latest`.
 
 ## Run the installer again
 
@@ -94,6 +84,6 @@ Run the installer with no command to apply it again, or to [upgrade](/docs/self-
 curl -fsSL https://github.com/bigint/meridian/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
 ```
 
-A server remembers its roles, URL, private address, labels and release. Without `--version`, it installs the release it was last given with `--version`, or, if it never was, the release of the `install.sh` you run. The installer restarts a unit only when its settings or image changed.
+A server remembers its roles, URL, private address, labels and release. The installer restarts a unit only when its settings or image changed. See [Upgrade](/docs/self-host/upgrades).
 
 For every flag, see [Installer](/docs/reference/installer).

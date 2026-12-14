@@ -11,7 +11,7 @@ Saving a section of **Source**, **Build**, **Networking** or **Deploy** stages t
 
 Domains, registry credentials and the volume don't wait: they apply as you save them.
 
-When you deploy, Meridian builds again only when it must. For a service built from a repository, a change to the source, the build command or the start command builds the branch's newest commit. A change to the variables alone builds the running commit again, since the build sees them. See [Deployments and rollback](/docs/deploy/deployments#deploy-changes). Every other change redeploys the image already built. A service that runs an image is never built: changing its image pulls the new one.
+When you deploy, Meridian builds again only when it must: see [Deploy changes](/docs/deploy/deployments#deploy-changes). The **Rebuilds** column says which settings do.
 
 ## Set when you add a service
 
@@ -56,7 +56,7 @@ The credentials apply at once, not with the next deploy. Meridian uses them only
 
 ### Watch paths
 
-A push deploys only when it changes a file that matches one of these patterns, one a line, at most 100, each at most 255 characters. Blank watches the root directory, or every file without one. A commit message with `[skip ci]`, `[ci skip]` or `[skip deploy]` never deploys. See [Watch paths](/docs/deploy/github#watch-paths) for the pattern rules.
+A push deploys only when it changes a file that matches one of these patterns. Blank watches the root directory, or every file without one. A commit message with `[skip ci]`, `[ci skip]` or `[skip deploy]` never deploys. See [Watch paths](/docs/deploy/github#watch-paths) for the pattern rules.
 
 ## Build
 
@@ -103,9 +103,7 @@ The **Deploy** card:
 | `memory_mib` | **Memory** | 1 GB | 0.25 to 8 GB, in steps of 0.25 GB (256 to 8192 MiB) | No |
 | `cpu_millicores` | **CPU** | 1 vCPU | 0.25 to 8 vCPU, in steps of 0.25 (250 to 8000 thousandths of a core) | No |
 
-A service with a domain passes its health check when the proxy gets an answer on the health check path, or a connection on the port. Each try waits at most 5 seconds. A service with no domain passes when its container is still running 5 seconds after it starts; if its image has a Docker `HEALTHCHECK`, it must also say healthy within the timeout. The health check path is not used.
-
-The limits are per container. A container that uses more memory than its limit is killed, and it gets no swap. A CPU limit equal to or above the server's own CPUs is not applied, since Docker refuses one above them. Each container may also run at most 4096 processes, and has no `NET_RAW` capability, so it can't open raw sockets. See [Health checks](/docs/deploy/health-checks) and [Servers and regions](/docs/deploy/servers-and-regions).
+The limits are per container. See [Health checks](/docs/deploy/health-checks) and [CPU and memory](/docs/deploy/health-checks#cpu-and-memory).
 
 ## Danger zone
 
@@ -122,7 +120,7 @@ The **Variables** tab. **Add variable** adds a row, and **Save variables** stage
 | Name | Letters, digits and `_`, not starting with a digit |
 | Value | Any text without a NUL character |
 
-The whole set is sent in one request of at most 1 MiB. Values are sealed with `MERIDIAN_SECRETS_KEY` in Meridian's database. A save stages them: the running container keeps its old values until the next deploy, which also rebuilds a service built from a repository, since a build sees the variables. Meridian's own variables, listed under **Set by Meridian**, win over one of yours with the same name. See [Variables](/docs/deploy/variables) and [Environment variables](/docs/reference/environment).
+The whole set is sent in one request of at most 1 MiB. Values are sealed with `MERIDIAN_SECRETS_KEY` in Meridian's database. A save stages them, as [above](#how-changes-apply). See [Variables](/docs/deploy/variables) and [Environment variables](/docs/reference/environment).
 
 ## Volume
 
@@ -133,4 +131,4 @@ Add a volume with **Attach volume** on the service's page. Once it has one, the 
 | `path` | **Mount path** | An absolute path, at most 255 characters, of letters, digits and `/ . _ -`. It can't be `/` or contain `..`. |
 | Node | Picked when attaching | Asked only for a service on more than one node: the node that keeps the volume. The others stop running it. |
 
-A volume change deploys at once, with no build: Meridian deploys the running image again with the new volume, and other staged changes stay staged. If a build is on its way, the change goes out with it instead, and before the first deploy it waits for it. Changing the mount path keeps the data. **Remove volume** deploys without it and deletes its data for good. A service with a volume runs on one node, and a deploy stops its old container before it starts the new one. See [Volumes](/docs/deploy/volumes).
+A volume change deploys at once, with no build, and other staged changes stay staged. Changing the mount path keeps the data; **Remove volume** deletes it. See [Volumes](/docs/deploy/volumes).

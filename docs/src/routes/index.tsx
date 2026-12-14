@@ -99,7 +99,7 @@ const Home = () => (
         <World />
         <p className="mt-10 text-center text-[13px] text-fd-muted-foreground">
           One server, or a fleet in any of 13 built-in regions. Cloudflare
-          reaches every edge node through one tunnel.
+          serves your domains through one tunnel.
         </p>
       </section>
 

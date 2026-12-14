@@ -1,6 +1,6 @@
 /* The docs' styles: Fumadocs' neutral theme, with its colours set to the
    app's (web/styles/app.css), so the docs look like Meridian. Tailwind's
-   zinc throughout; Fumadocs switches themes with the .dark class. */
+   zinc throughout. */
 @import "tailwindcss";
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";

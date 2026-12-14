@@ -61,7 +61,7 @@ So no server needs a port open to the internet, for Meridian or for public traff
 
 ## The database is the record
 
-Apart from history, which is in ClickHouse, everything Meridian knows is in its Postgres: every project, service, setting, variable, deployment and server, and where each service runs. You change it in the web app, and there is no file or repository to keep in step. A deployment is a snapshot of its image, settings and variables that never changes, so going back to an older one brings all of them back.
+Apart from history, which is in ClickHouse, everything Meridian knows is in its Postgres: every project, service, setting, variable, deployment and server, and where each service runs. See [The record](/docs/concepts#the-record).
 
 A server holds only what it needs to reach Meridian, in `/etc/meridian`, and a copy of its last desired state in `/var/lib/meridian-node`. That copy lets it keep serving while Meridian is out of reach, and is replaced by whatever Meridian sends next.
 

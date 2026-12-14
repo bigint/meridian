@@ -81,13 +81,7 @@ The volume is a Docker volume on its node. A service with a volume moves only wh
 
 ## Reports and drift
 
-The node reports each unit as applying, succeeded, failed with its error, or removed, with the container's address. Meridian settles the deployment from these reports:
-
-- **Failed** as soon as one node fails it, with that node's error.
-- **Active** once every targeted node it hears from has succeeded. The service's previous active deployment is then **Removed**, and older ones still deploying are **Cancelled**.
-- **Failed** if a live node with nothing else to do hasn't started it within a minute, or if it isn't done in 30 minutes and no node is still working on it.
-
-When a deployment fails, the service's active deployment is again what its nodes should run, and a node that had already switched deploys it again.
+The node reports each unit as applying, succeeded, failed with its error, or removed, with the container's address. Meridian settles the deployment from these reports, as [Deployments on several nodes](/docs/deploy/deployments#deployments-on-several-nodes) says. A node that had already switched deploys the active one again when a deployment fails.
 
 The agent's snapshot every 15 seconds lists the server's containers. The **Overview** compares them with where Meridian placed each service, in states **In sync**, **Missing**, **Stray**, **Stale** and **Unknown**. See [Board and map](/docs/observe/board-and-map). The node corrects some drift itself: it deploys again a container on another version than its deployment's, removes a service Meridian no longer places on it, and starts again the containers Docker left stopped after a reboot.
 

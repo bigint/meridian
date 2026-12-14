@@ -80,9 +80,7 @@ REDIS_URL=redis://:<password>@redis.meridian.internal:6379
 
 ## Deploys and restarts
 
-A service with a volume runs on one server, and a deploy stops the old container before it starts the new one. Each deploy or restart drops the database's connections for a moment, so make your apps reconnect and retry.
-
-With no domain, the health check path isn't used: a new container passes once it is still running after 5 seconds. See [Health checks and restarts](/docs/deploy/health-checks).
+A deploy stops the old container before it starts the new one, so each deploy or restart drops the database's connections for a moment. Make your apps reconnect and retry.
 
 ## More than one server
 

@@ -10,11 +10,7 @@ import type { Row, rowsOf } from "./model";
 type Live = Pick<LogView, "stream" | "grant">;
 
 export type HistoryMode =
-  | "none"
-  | "loading"
-  | "stored"
-  | "unavailable"
-  | "error";
+  "none" | "loading" | "stored" | "unavailable" | "error";
 
 export const PAGE = 500;
 

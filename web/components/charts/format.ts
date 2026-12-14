@@ -37,13 +37,7 @@ export const isRange = (value: unknown): value is Range => {
 };
 
 export type Unit =
-  | "cores"
-  | "percent"
-  | "bytes"
-  | "bytes/s"
-  | "req/min"
-  | "ms"
-  | "count";
+  "cores" | "percent" | "bytes" | "bytes/s" | "req/min" | "ms" | "count";
 
 export type ChartTone =
   | "1"

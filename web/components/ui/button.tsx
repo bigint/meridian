@@ -2,11 +2,7 @@ import { Link } from "@/components/link";
 import { cx } from "@/lib/cx";
 
 type ButtonVariant =
-  | "default"
-  | "primary"
-  | "danger"
-  | "plain"
-  | "plain-danger";
+  "default" | "primary" | "danger" | "plain" | "plain-danger";
 type ButtonSize = "default" | "small" | "icon";
 
 // Each utility lives in one map, so two classes never fight over a property.

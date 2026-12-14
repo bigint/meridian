@@ -89,16 +89,9 @@ func (i Isolation) forwardRules(stale []string, others []string) []string {
 	}
 	// An edge's proxy fetches Let's Encrypt's challenges from Meridian, on its port alone, even on
 	// the private network.
-	if p := i.Public; p != nil {
-		for _, proxy := range sortedAddrs(i.Proxies) {
-			for _, meridian := range p.Meridian {
-				if !meridian.Addr().Is4() {
-					continue
-				}
-				lines = append(lines, fmt.Sprintf("-A %s -s %s/32 -d %s/32 -p tcp -m tcp --dport %d -j ACCEPT",
-					forwardChain, proxy, meridian.Addr(), meridian.Port()))
-			}
-		}
+	for _, way := range i.proxiesToMeridian() {
+		lines = append(lines, fmt.Sprintf("-A %s -s %s/32 -d %s/32 -p tcp -m tcp --dport %d -j ACCEPT",
+			forwardChain, way.proxy, way.meridian.Addr(), way.meridian.Port()))
 	}
 	// From the private network: servers, their proxies, and other nodes' containers of the same
 	// project. Nothing else.
@@ -176,6 +169,11 @@ func (i Isolation) serversRules() []string {
 		for _, server := range servers {
 			lines = append(lines, fmt.Sprintf("-A %s -s %s/32 -i %s -j RETURN", serversChain, server, *private))
 		}
+	}
+	// Meridian's address is a server's too: an edge's proxy still reaches it, on its port alone.
+	for _, way := range i.proxiesToMeridian() {
+		lines = append(lines, fmt.Sprintf("-A %s -s %s/32 -d %s/32 -p tcp -m tcp --dport %d -j RETURN",
+			serversChain, way.proxy, way.meridian.Addr(), way.meridian.Port()))
 	}
 	for _, server := range servers {
 		lines = append(lines, fmt.Sprintf("-A %s -d %s/32 -p tcp -m tcp --dport %d -j DROP", serversChain, server, proto.RegistryPort))
@@ -314,4 +312,27 @@ func rangeOf(subnet string) (string, bool) {
 // sortedAddrs is the set in order, so the rules come out the same each time.
 func sortedAddrs(set map[netip.Addr]struct{}) []netip.Addr {
 	return slices.SortedFunc(maps.Keys(set), netip.Addr.Compare)
+}
+
+// toMeridian is one proxy's way to Meridian, to fetch Let's Encrypt's challenges.
+type toMeridian struct {
+	proxy    netip.Addr
+	meridian netip.AddrPort
+}
+
+// proxiesToMeridian is every proxy's way to each of Meridian's IPv4 addresses, on an edge only.
+func (i Isolation) proxiesToMeridian() []toMeridian {
+	p := i.Public
+	if p == nil {
+		return nil
+	}
+	var ways []toMeridian
+	for _, proxy := range sortedAddrs(i.Proxies) {
+		for _, meridian := range p.Meridian {
+			if meridian.Addr().Is4() {
+				ways = append(ways, toMeridian{proxy: proxy, meridian: meridian})
+			}
+		}
+	}
+	return ways
 }

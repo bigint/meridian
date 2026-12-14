@@ -83,3 +83,28 @@ func TestEdgeProxyReachesMeridianOnItsPortAlone(t *testing.T) {
 		t.Fatal("a server that takes no public traffic opened Meridian to its proxy")
 	}
 }
+
+// Meridian's address is a server's too, and the servers chain, in mangle, comes before the
+// forward chain: the proxy's way to Meridian must be open there as well.
+func TestEdgeProxyReachesMeridianPastTheServersChain(t *testing.T) {
+	proxy := netip.MustParseAddr("10.0.4.254")
+	meridian := netip.MustParseAddr("100.100.1.28")
+	private := "tailscale0"
+	i := Isolation{
+		Interface: &private,
+		Servers:   map[netip.Addr]struct{}{meridian: {}},
+		Proxies:   map[netip.Addr]struct{}{proxy: {}},
+		Public:    &Public{Proxy: proxy, Meridian: []netip.AddrPort{netip.AddrPortFrom(meridian, 443)}},
+	}
+	rules := i.rules(nil)
+	open := "-A MERIDIAN-PREROUTING -s 10.0.4.254/32 -d 100.100.1.28/32 -p tcp -m tcp --dport 443 -j RETURN"
+	drop := "-A MERIDIAN-PREROUTING -s 10.0.0.0/8 -d 100.100.1.28/32 -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP"
+	o, d := strings.Index(rules, open), strings.Index(rules, drop)
+	if o < 0 || d < 0 || o > d {
+		t.Fatalf("want %q before %q:\n%s", open, drop, rules)
+	}
+	off := Isolation{Interface: &private, Servers: i.Servers, Proxies: i.Proxies}
+	if strings.Contains(off.rules(nil), "-d 100.100.1.28/32 -p tcp -m tcp --dport 443 -j RETURN") {
+		t.Fatal("a server that takes no public traffic opened Meridian to its proxy")
+	}
+}

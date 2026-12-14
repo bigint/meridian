@@ -7,7 +7,9 @@ import (
 	"github.com/bigint/meridian/node/docker"
 )
 
-const deployKeepOld = 5
+// Old containers a deploy keeps, newest first, counting the one it replaces: that one, so a node can
+// go back to it without the registry. Each keeps its image on disk.
+const deployKeepOld = 1
 
 // unitPlan is what a deploy does with a unit's containers.
 type unitPlan struct {

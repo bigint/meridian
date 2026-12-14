@@ -42,7 +42,7 @@ Each deploy pins the tag to the digest it points to at that moment, and the depl
 
 An image given by digest never changes.
 
-Nodes pull by digest. A node that already has the image doesn't pull it again, so a rollback works even while the registry is down. A pull has 10 minutes. Every node the service runs on must be able to reach the registry.
+Nodes pull by digest. A node that already has the image doesn't pull it again. Each node keeps the container a deploy replaced, and its image, so a rollback to the deployment before works even while the registry is down; an older one is pulled again. A pull has 10 minutes. Every node the service runs on must be able to reach the registry.
 
 ## Private registries
 

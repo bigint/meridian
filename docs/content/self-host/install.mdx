@@ -17,7 +17,7 @@ When it's done, the installer prints Meridian's URL and a setup code.
 
 ### The URL
 
-`--url` is the HTTPS address you put in front of Meridian. Meridian listens on the control server's `127.0.0.1:80` and speaks plain HTTP, so something on that server has to serve HTTPS and pass requests to it: a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/), or another proxy. People, the other servers and GitHub all reach Meridian at this address.
+`--url` is the HTTPS address you put in front of Meridian. Meridian listens on the control server's `127.0.0.1:80` and speaks plain HTTP, so something on that server has to serve HTTPS and pass requests to it: a reverse proxy such as Caddy, or a tunnel such as [Tailscale Funnel](https://tailscale.com/kb/1223/funnel). People, the other servers and GitHub all reach Meridian at this address.
 
 - The first install needs `--url`. The installer remembers it.
 - An `http://` URL works, but the installer warns you to put HTTPS in front and run it again with an `https://` URL.
@@ -32,9 +32,17 @@ Set this up before you install, so the URL works when the installer finishes. Wh
 - pass requests to `http://127.0.0.1:80` on the control server;
 - keep the `Host` header. Meridian answers 403 to a request for any other host, except health checks and the servers' own connections.
 
-With a **Cloudflare Tunnel**: in Cloudflare's Zero Trust dashboard, make a tunnel, install its connector on the control server as Cloudflare shows you, and give it a public hostname, such as `meridian.example.com`, that sends to `http://127.0.0.1:80`. This tunnel is yours, and Meridian never changes it. It only carries Meridian's own address: your services' domains are served by Meridian's own [edges](/docs/self-host/edge).
+With **Caddy**, point the URL's domain at the control server and serve it with:
 
-Another proxy on the control server works too. Port 80 on `127.0.0.1` is Meridian's, so the proxy must not listen on port 80 itself.
+```txt title="Caddyfile"
+meridian.example.com {
+  reverse_proxy 127.0.0.1:80
+}
+```
+
+With **Tailscale Funnel**, run `tailscale funnel --bg 80` on the control server and use the `https://<machine>.<tailnet>.ts.net` address it prints.
+
+Either only carries Meridian's own address: your services' domains are served by Meridian's own [edges](/docs/self-host/edge). Port 80 on `127.0.0.1` is Meridian's, so a proxy must not listen on port 80 itself.
 
 <Callout type="warn" title="An edge's ports 80 and 443 are meridian-proxy's">
 Once a server has a **Public IPv4** under its **Settings → Edge**, `meridian-node` sends TCP 80 and 443 that arrive at the host to `meridian-proxy`. Anything else on that server serving 80 or 443, such as a Caddy or nginx in front of Meridian's URL on a single-server install, stops getting that traffic. On such a server, put Meridian's URL behind a tunnel, which connects out, or leave its **Public IPv4** blank and use another server as the edge. See [Edge and DNS](/docs/self-host/edge).

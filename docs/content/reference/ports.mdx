@@ -89,7 +89,7 @@ Allow these, in and out, and Meridian works with anything else closed:
 
 | Role | Allow in | Allow out |
 | --- | --- | --- |
-| Control | Whatever your HTTPS proxy or tunnel needs to serve Meridian's URL. With a Cloudflare Tunnel or Tailscale Funnel, nothing. | 443 to the internet, and 80 to your domains; DNS |
+| Control | Whatever your HTTPS proxy or tunnel needs to serve Meridian's URL. With a tunnel such as Tailscale Funnel, nothing. | 443 to the internet, and 80 to your domains; DNS |
 | Builder | TCP 5000 on the private interface, from the other servers | 443 and whatever your builds fetch; DNS, including `1.1.1.1` and `9.9.9.9` |
 | Node | On the private interface: traffic to `10.0.0.0/8` from the other servers | 443 to the internet and Meridian's URL; TCP 5000 to builders and traffic to `10.0.0.0/8` over the private interface; DNS |
 | Edge | Also, from anywhere: TCP 80 and 443 | Also TCP 80 to the other edges' public IPv4 addresses |

@@ -98,8 +98,8 @@ const Home = () => (
       <section className="mx-auto max-w-6xl px-6 pt-12">
         <World />
         <p className="mt-10 text-center text-[13px] text-fd-muted-foreground">
-          One server, or a fleet in any of 13 built-in regions. Cloudflare
-          serves your domains through one tunnel.
+          One server, or a fleet in any of 13 built-in regions. Your own servers
+          serve your domains, each with one CNAME.
         </p>
       </section>
 

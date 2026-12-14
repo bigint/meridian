@@ -52,7 +52,7 @@ Under **Settings → Edge**, set the **edge address**, a name such as `edge.exam
 With one server, it is the only nameserver. When you add servers, make two or more of them nameservers, in different regions.
 
 <Callout type="warn">
-Once the server has a public IPv4, TCP 80 and 443 arriving at it go to `meridian-proxy`. A proxy of yours that serves Meridian's own address on those ports of this server no longer gets them, so serve that address another way, such as a Cloudflare Tunnel of your own.
+Once the server has a public IPv4, TCP 80 and 443 arriving at it go to `meridian-proxy`. A proxy of yours that serves Meridian's own address on those ports of this server no longer gets them, so serve that address another way, such as a tunnel that connects out, like Tailscale Funnel.
 </Callout>
 
 </Step>

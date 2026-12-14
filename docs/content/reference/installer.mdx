@@ -37,7 +37,7 @@ A server that runs Meridian itself can't join another. A server that has joined 
 
 | Flag | Commands | Default | What it does |
 | --- | --- | --- | --- |
-| `--url URL` | `control` | The saved URL. Required the first time. | The address people, other servers and GitHub reach Meridian at: the HTTPS proxy or Cloudflare Tunnel in front of `127.0.0.1:80` on this server. Must start with `http://` or `https://`. A trailing `/` is dropped. With `http://`, the installer reminds you to put HTTPS in front and run it again. |
+| `--url URL` | `control` | The saved URL. Required the first time. | The address people, other servers and GitHub reach Meridian at: the HTTPS proxy or tunnel in front of `127.0.0.1:80` on this server. Must start with `http://` or `https://`. A trailing `/` is dropped. With `http://`, the installer reminds you to put HTTPS in front and run it again. |
 | `--no-builder` | `control`, first install | Builder on | The control server runs no builder. |
 | `--no-node` | `control`, first install | Node on | The control server runs no services. |
 | `--private-address IP\|NAME` | All | The saved address, or none | This server's IPv4 address on your private network, or a name that resolves to it on this server, such as a MagicDNS name. A name must resolve to one IPv4 address, is looked up again on every run, and is shown in the server's **Settings → Info**. An interface on the server must already hold the address. Meridian refuses addresses in `10.0.0.0/8`, which containers use, and loopback, link-local, multicast, broadcast and documentation addresses. A builder also serves its registry on this address. Without it, the server runs alone. |

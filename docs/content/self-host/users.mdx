@@ -13,7 +13,7 @@ Each role can do everything the one before it can.
 | --- | --- |
 | Viewer | Read projects, services, deployments, servers and settings. Variable values show blank |
 | Member | Change and deploy projects and services, and their variables, domains and volumes |
-| Admin | Also run servers and join tokens, change **Settings** (GitHub, Cloudflare, Notifications, Database, Location), manage users and invites, and read the audit log |
+| Admin | Also run servers and join tokens, including each server's **Settings → Edge**, change **Settings** (GitHub, Edge, Notifications, Database, Location), manage users and invites, and read the audit log |
 | Owner | Also invite, promote, change and remove Owners |
 
 The first user, made at first run, is an Owner. There is always at least one: Meridian refuses to remove the last Owner or change their role (`There must be at least one Owner.`). Nobody can change their own role or remove themselves.
@@ -52,6 +52,6 @@ Every change made in Meridian is written to the audit log in Postgres: who made 
 | Deploys | Deploys, redeploys, rollbacks, retries and cancels |
 | Services | Projects and users' project notifications, services, variables, domains and volumes |
 | People | Sign-ins, invites, reset links, roles and users |
-| Servers and settings | Servers, join tokens, GitHub, Cloudflare, Notifications and Database |
+| Servers and settings | Servers, join tokens, GitHub, Edge, Notifications and Database. Entries from before the move to Meridian's own edge keep their Cloudflare labels |
 
 An entry names things and never holds a secret value: a variable's name, never its value. Entries outlive what they name, so a deleted project's history stays.

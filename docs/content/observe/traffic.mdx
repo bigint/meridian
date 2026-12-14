@@ -3,12 +3,13 @@ title: Traffic
 description: The requests meridian-proxy serves, what each one records, the Traffic pages and their filters, and how long requests are kept.
 ---
 
-meridian-proxy, on each node that runs a service or a tunnel connector, serves your services' domains. It writes a line for each request it serves, and the node's agent stores that line in ClickHouse as a row. **Traffic** in the sidebar shows these requests for every service at once.
+meridian-proxy, on each node that runs a service or takes visitors, serves your services' domains. It writes a line for each request it serves, and the node's agent stores that line in ClickHouse as a row. **Traffic** in the sidebar shows these requests for every service at once.
 
 ## Which requests are recorded
 
 - A request is recorded when its response ends. A WebSocket is recorded with status 101 once both sides close. A client that leaves before the response is recorded with status 499.
 - A request for a host that no service serves gets a 404 and is not recorded.
+- A plain HTTP request that an edge redirects to HTTPS is not recorded, nor are the edge's health checks and Let's Encrypt's challenges.
 - A request one node's proxy sends on to another node is recorded once, by the node whose container served it.
 - Calls between services on their private names, such as `api.meridian.internal`, go straight to the container, so they are not recorded. See [Private networking](/docs/deploy/private-networking).
 
@@ -26,12 +27,12 @@ meridian-proxy, on each node that runs a service or a tunnel connector, serves y
 | `duration_us` | Microseconds from the request reaching the proxy to the end of the response |
 | `rx_bytes` | The request's `Content-Length` header, or 0 without one |
 | `tx_bytes` | The bytes of response body sent |
-| `client_ip` | `CF-Connecting-IP`, else the first `X-Forwarded-For` address, else the address that connected |
-| `country` | Cloudflare's `CF-IPCountry`; empty without it, or when it is `XX` |
+| `client_ip` | The visitor's address: the one that connected to the edge, or for a request that came through Cloudflare, Cloudflare's `CF-Connecting-IP` |
+| `country` | Cloudflare's `CF-IPCountry` when the request came through Cloudflare. Otherwise the country of the visitor's address, from the DB-IP country database built into `meridian-proxy`, also when the edge sent the request on to another node. Empty when the country isn't known |
 | `user_agent` | The `User-Agent` header, up to 512 bytes |
 | `proto` | The HTTP version |
-| `cf_ray` | Cloudflare's ray ID |
-| `trace` | The way the request came: its Cloudflare location, then each region and server it passed. The proxy also sends it to your service, and back to the client, as the `x-meridian-trace` header |
+| `cf_ray` | Cloudflare's ray ID, when the request came through Cloudflare |
+| `trace` | The way the request came: its Cloudflare location when it came through Cloudflare, then each region and server it passed. The proxy also sends it to your service, and back to the client, as the `x-meridian-trace` header |
 
 Client addresses and user agents are kept as long as other requests: see [How long requests are kept](#how-long-requests-are-kept).
 
@@ -59,7 +60,7 @@ Client addresses and user agents are kept as long as other requests: see [How lo
 | **Took** | Its duration |
 | **Service** | The service that served it |
 | **Served by** | The server that served it |
-| **Cloudflare** | The ray ID |
+| **Cloudflare** | The ray ID, when the request came through Cloudflare |
 
 **All**, **2xx**, **3xx**, **4xx** and **5xx** show one status class, with a count of each. **Host or path** shows only rows whose host and path hold the text, in any case. **Pause** stops new rows; **Resume** starts them again. **Load older**, at the end of the table, adds older stored rows, 100 at a time. The page holds the newest 5,000 requests; read older ones in the explorer.
 

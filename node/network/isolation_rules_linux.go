@@ -25,6 +25,8 @@ const (
 	serversChain = "MERIDIAN-PREROUTING"
 	// In `nat` POSTROUTING: what keeps a container's own address.
 	keepChain = "MERIDIAN-POSTROUTING"
+	// In `nat` PREROUTING: visitors' ports, sent to the proxy.
+	publicChain = "MERIDIAN-PUBLIC"
 )
 
 // projectMembers is one project with a container here: who of it is here, and everyone of it.
@@ -50,7 +52,7 @@ func (i Isolation) rules(stale []string) string {
 	lines = append(lines, i.serversRules()...)
 	lines = append(lines, forward...)
 	lines = append(lines, "COMMIT")
-	lines = append(lines, keepRules(i.Interface, others)...)
+	lines = append(lines, natRules(i.Interface, others, i.Public)...)
 	lines = append(lines, "*filter")
 	lines = append(lines, forward...)
 	lines = append(lines, "COMMIT")
@@ -74,9 +76,29 @@ func (i Isolation) forwardRules(stale []string, others []string) []string {
 	}
 
 	lines = append(lines, fmt.Sprintf("-A %s -d %s -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT", forwardChain, all))
+	// Visitors, once the public chain sent them to the proxy, and only those.
+	if p := i.Public; p != nil {
+		for _, port := range publicPorts(*p) {
+			lines = append(lines, fmt.Sprintf("-A %s -d %s/32 -p %s -m %s --dport %d -m conntrack --ctstate DNAT -j ACCEPT",
+				forwardChain, p.Proxy, port.protocol, port.protocol, port.number))
+		}
+	}
 	for _, proxy := range sortedAddrs(i.Proxies) {
 		lines = append(lines, fmt.Sprintf("-A %s -s %s/32 -d %s -j ACCEPT", forwardChain, proxy, all))
 		lines = append(lines, fmt.Sprintf("-A %s -s %s -d %s/32 -j ACCEPT", forwardChain, all, proxy))
+	}
+	// An edge's proxy fetches Let's Encrypt's challenges from Meridian, on its port alone, even on
+	// the private network.
+	if p := i.Public; p != nil {
+		for _, proxy := range sortedAddrs(i.Proxies) {
+			for _, meridian := range p.Meridian {
+				if !meridian.Addr().Is4() {
+					continue
+				}
+				lines = append(lines, fmt.Sprintf("-A %s -s %s/32 -d %s/32 -p tcp -m tcp --dport %d -j ACCEPT",
+					forwardChain, proxy, meridian.Addr(), meridian.Port()))
+			}
+		}
 	}
 	// From the private network: servers, their proxies, and other nodes' containers of the same
 	// project. Nothing else.
@@ -231,17 +253,52 @@ func arrival(project string) string {
 	return arrivalPrefix + strings.TrimPrefix(project, projectPrefix)
 }
 
-// keepRules keeps a container's own address to other nodes' containers, which check the sender's
-// own address: no masquerade.
-func keepRules(private *string, others []string) []string {
+// natRules keeps a container's own address to other nodes' containers, which check the sender's
+// own address: no masquerade. On an edge, visitors' ports go to the proxy.
+func natRules(private *string, others []string, public *Public) []string {
 	all := proto.ContainerRange
-	lines := []string{"*nat", fmt.Sprintf(":%s - [0:0]", keepChain)}
+	lines := []string{"*nat", fmt.Sprintf(":%s - [0:0]", keepChain), fmt.Sprintf(":%s - [0:0]", publicChain)}
 	if private != nil {
 		for _, subnet := range others {
 			lines = append(lines, fmt.Sprintf("-A %s -s %s -d %s -o %s -j ACCEPT", keepChain, all, subnet, *private))
 		}
 	}
+	lines = append(lines, publicRules(private, public)...)
 	lines = append(lines, "COMMIT")
+	return lines
+}
+
+type port struct {
+	protocol string
+	number   int
+}
+
+func publicPorts(p Public) []port {
+	ports := []port{{"tcp", 80}, {"tcp", 443}}
+	if p.DNS {
+		ports = append(ports, port{"udp", 53}, port{"tcp", 53})
+	}
+	return ports
+}
+
+// publicRules sends visitors' ports on this server's own addresses to the proxy. Never what comes
+// from containers, builds or the private network: containers' DNS goes to the gateway on port 53.
+func publicRules(private *string, public *Public) []string {
+	if public == nil {
+		return nil
+	}
+	skipped := []string{"lo", Network, buildBridge, "docker0", "br-+"}
+	if private != nil {
+		skipped = append(skipped, *private)
+	}
+	lines := []string{}
+	for _, name := range skipped {
+		lines = append(lines, fmt.Sprintf("-A %s -i %s -j RETURN", publicChain, name))
+	}
+	for _, port := range publicPorts(*public) {
+		lines = append(lines, fmt.Sprintf("-A %s -p %s -m addrtype --dst-type LOCAL -m %s --dport %d -j DNAT --to-destination %s",
+			publicChain, port.protocol, port.protocol, port.number, public.Proxy))
+	}
 	return lines
 }
 

@@ -29,7 +29,12 @@ type Config struct {
 	SecretsKey [32]byte
 	// Where other replicas reach this one: `MERIDIAN_PEER_URL`, or this host's name and port.
 	PeerURL url.URL
+	// The ACME directory certificates come from: `MERIDIAN_ACME_DIRECTORY`, or Let's Encrypt's.
+	ACMEDirectory string
 }
+
+// LetsEncrypt is Let's Encrypt's production directory.
+const LetsEncrypt = "https://acme-v02.api.letsencrypt.org/directory"
 
 // Site is Meridian's own address, without a trailing slash.
 func (c *Config) Site() string {
@@ -122,16 +127,22 @@ func FromEnv() (Config, error) {
 		return Config{}, err
 	}
 
+	acmeDirectory := or("MERIDIAN_ACME_DIRECTORY", LetsEncrypt)
+	if parsed, ok := parseHTTPURL(acmeDirectory); !ok || parsed.Scheme != "https" {
+		return Config{}, fmt.Errorf("MERIDIAN_ACME_DIRECTORY must be an ACME directory's https URL, such as %s (got %q)", LetsEncrypt, acmeDirectory)
+	}
+
 	return Config{
-		URL:         siteURL,
-		HTTPS:       https,
-		SecretKey:   secretKey,
-		DatabaseURL: databaseURL,
-		Port:        port,
-		WebDir:      webDir,
-		ClickHouse:  clickhouse,
-		SecretsKey:  secretsKey,
-		PeerURL:     peerURL,
+		ACMEDirectory: acmeDirectory,
+		URL:           siteURL,
+		HTTPS:         https,
+		SecretKey:     secretKey,
+		DatabaseURL:   databaseURL,
+		Port:          port,
+		WebDir:        webDir,
+		ClickHouse:    clickhouse,
+		SecretsKey:    secretsKey,
+		PeerURL:       peerURL,
 	}, nil
 }
 

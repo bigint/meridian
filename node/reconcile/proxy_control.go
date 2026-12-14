@@ -128,3 +128,25 @@ func controlError(call string, ctx context.Context, after time.Duration, err err
 	}
 	return fmt.Errorf("%s %s: %w", proto.ProxyName, call, err)
 }
+
+func (p proxyHandle) Certificates() ([]proto.CertRef, error) {
+	var held []proto.CertRef
+	err := p.control("certificates", proxyControlTimeout, func(ctx context.Context) error {
+		listed, err := proto.ProxyCertificates(ctx)
+		held = listed
+		return err
+	})
+	return held, err
+}
+
+func (p proxyHandle) PutCertificate(certificate proto.Certificate) error {
+	return p.control("certificate", proxyControlTimeout, func(ctx context.Context) error {
+		return proto.ProxyPutCertificate(ctx, certificate)
+	})
+}
+
+func (p proxyHandle) DropCertificate(name string) error {
+	return p.control("certificate", proxyControlTimeout, func(ctx context.Context) error {
+		return proto.ProxyDropCertificate(ctx, name)
+	})
+}

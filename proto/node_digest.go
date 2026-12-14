@@ -49,3 +49,8 @@ func sameJSON(a, b any) bool {
 func compareUUID(a, b uuid.UUID) int {
 	return bytes.Compare(a[:], b[:])
 }
+
+// SameJSON reports whether a and b encode the same.
+func SameJSON(a, b any) bool {
+	return sameJSON(a, b)
+}

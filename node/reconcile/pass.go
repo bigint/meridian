@@ -37,11 +37,6 @@ func passProxyUpgrade(err error) error {
 	return fmt.Errorf("proxy upgrade: %w", err)
 }
 
-type connectorsSent struct {
-	Connectors []proto.Connector
-	At         time.Time
-}
-
 type firewallApplied struct {
 	DNS bool
 	At  time.Time
@@ -58,20 +53,21 @@ type node struct {
 	Engine     *docker.Engine
 	Firewall   *network.Firewall
 	ProxyImage string
-	Shutdown   context.Context
-	Store      *stateStore
-	State      savedState
-	Last       *proto.Desired
+	// Meridian's own address, and where it last led.
+	MeridianURL      string
+	MeridianAt       []netip.AddrPort
+	MeridianLookedUp time.Time
+	Shutdown         context.Context
+	Store            *stateStore
+	State            savedState
+	Last             *proto.Desired
 	// The revision the last whole pass applied.
-	Applied         *string
-	Offline         *offlineState
-	OfflineStore    *stateStore
-	ReportsHeld     bool
-	ConnectorsSent  *connectorsSent
-	FirewallApplied *firewallApplied
-	PeeringApplied  *proto.Peering
-	// When the node was first told to run no tunnel connector while one still ran; zero when not.
-	TunnelUnwanted   time.Time
+	Applied          *string
+	Offline          *offlineState
+	OfflineStore     *stateStore
+	ReportsHeld      bool
+	FirewallApplied  *firewallApplied
+	PeeringApplied   *proto.Peering
 	DNS              *dns.Resolver
 	Gateway          *netip.Addr
 	PrivateInterface *string
@@ -82,6 +78,15 @@ type node struct {
 	// Measured, not yet sent.
 	VolumeSizes []proto.VolumeSize
 	SweepAt     time.Time
+	// Probes other edges.
+	Prober *Prober
+	// The desired revision whose certificates the proxy holds, and when they were last looked at.
+	CertificatesFor string
+	CertificatesAt  time.Time
+	// Whether a unit of this node serves, as last looked at, and as Meridian last took it.
+	ServesNow    *bool
+	ServesSent   *bool
+	ServesSentAt time.Time
 }
 
 func openNode(config Config, engine *docker.Engine, shutdown context.Context) (*node, error) {
@@ -102,7 +107,9 @@ func openNode(config Config, engine *docker.Engine, shutdown context.Context) (*
 		VolumesDropped:   map[uuid.UUID]struct{}{},
 		VolumesKept:      map[uuid.UUID]string{},
 		SweepAt:          time.Now().Add(sweepFirst),
+		Prober:           NewProber(),
 		ProxyImage:       config.ProxyImage,
+		MeridianURL:      meridianURL(config.Meridian),
 		Shutdown:         shutdown,
 		Store:            store,
 		State:            state,
@@ -160,6 +167,7 @@ func (n *node) Pass(latest *proto.Desired) error {
 		return err
 	}
 	desired, offline := n.Last, n.Offline
+	n.Prober.Set(desired.ProbeTargets)
 	// Only a state not yet applied whole looks for orphans.
 	fresh := n.Applied == nil || *n.Applied != desired.Revision
 
@@ -179,8 +187,12 @@ func (n *node) Pass(latest *proto.Desired) error {
 	// Answer names now: after a restart the DNS knows none yet.
 	serving := n.Serving()
 	serves := n.Serves(serving)
+	if serves != nil {
+		n.ServesNow = serves
+	}
 	n.Refresh(offline, serving)
-	if err := n.Tunnel(desired, offline, serves); err != nil {
+	n.SyncCertificates(desired)
+	if err := n.EnsureProxy(desired, offline); err != nil {
 		return err
 	}
 	n.RestoresOver(desired)
@@ -234,7 +246,7 @@ func (n *node) take(desired *proto.Desired) (bool, error) {
 	}
 	slog.Info("desired state", "revision", desired.Revision, "units", len(desired.Units))
 	n.JoinedAs(desired.Server)
-	offline := offlineFrom(desired)
+	offline := offlineFrom(desired, n.MeridianURL)
 	proxyMoved := !proto.SamePtr(proxyAddress(n.Offline), proxyAddress(offline))
 	if err := n.OfflineStore.Save(offline); err != nil {
 		return false, err
@@ -249,4 +261,11 @@ func (n *node) CheckCancelled() error {
 		return errCancelled
 	}
 	return nil
+}
+
+func meridianURL(config proto.Config) string {
+	if config.URL == nil {
+		return ""
+	}
+	return strings.TrimSuffix(config.URL.String(), "/")
 }

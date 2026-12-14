@@ -130,6 +130,9 @@ func (f *Firewall) write(isolation Isolation) error {
 	if err := ensureJump(ctx, "nat", "POSTROUTING", keepChain); err != nil {
 		return err
 	}
+	if err := ensureJump(ctx, "nat", "PREROUTING", publicChain); err != nil {
+		return err
+	}
 	return ensureJump(ctx, "filter", forwardFrom, forwardChain)
 }
 

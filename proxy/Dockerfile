@@ -21,6 +21,12 @@ COPY proxy/ proxy/
 # An empty directory, for the ones below the proxy owns: distroless has no
 # shell to make them.
 RUN mkdir /owned
+# DB-IP's IP to Country Lite, which GeoDNS places visitors by. Pinned by
+# checksum: bump the month and the sum together (DB-IP keeps only recent
+# months). Licensed CC BY 4.0, credited in THIRD_PARTY_LICENSES below.
+ADD --checksum=sha256:377db6bea7629904eace4bfc84291d1bf9008bc05c71a1b24af2ffa37b10c521 \
+    https://download.db-ip.com/free/dbip-country-lite-2026-12.mmdb.gz /geoip.mmdb.gz
+RUN gunzip /geoip.mmdb.gz && chmod 0644 /geoip.mmdb
 # The version is not compiled in: the image sets it below, so a release
 # reuses this build from main's cache. The licences of the modules the binary
 # links, with their texts, which their licences ask to travel with it, are
@@ -29,13 +35,17 @@ ARG TARGETARCH
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     export CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" \
  && go build -trimpath -ldflags="-s -w" -o /meridian-proxy ./proxy \
- && bin/licences ./proxy > /THIRD_PARTY_LICENSES
+ && bin/licences ./proxy > /THIRD_PARTY_LICENSES \
+ && printf '\n%s\n\n%s\n' "DB-IP IP to Country Lite (geoip.mmdb)" \
+      "IP Geolocation by DB-IP (https://db-ip.com), licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/" \
+      >> /THIRD_PARTY_LICENSES
 
 FROM gcr.io/distroless/static-debian13@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
 LABEL org.opencontainers.image.licenses=MIT
 COPY --from=build /meridian-proxy /usr/local/bin/meridian-proxy
 COPY LICENSE /usr/share/doc/meridian/LICENSE
 COPY --from=build /THIRD_PARTY_LICENSES /usr/share/doc/meridian/THIRD_PARTY_LICENSES
+COPY --from=build /geoip.mmdb /usr/share/meridian/geoip.mmdb
 # The proxy runs as distroless's nonroot user, never as root: it serves the
 # internet. Its state and its control socket are its own: Docker gives an
 # empty volume mounted on either these directories' owner.

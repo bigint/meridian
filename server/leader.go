@@ -9,8 +9,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/bigint/meridian/server/acme"
 	"github.com/bigint/meridian/server/api"
-	"github.com/bigint/meridian/server/cloudflare"
 	"github.com/bigint/meridian/server/hub"
 	"github.com/bigint/meridian/server/store"
 	"github.com/bigint/meridian/server/tasks"
@@ -65,7 +65,13 @@ func lead(ctx context.Context, s *api.AppState, held *store.Held, t *tasks.Tasks
 	slog.Info("leader: this replica runs the background work")
 	jobs := t.Sub()
 	spawnScheduler(s, jobs)
-	cloudflare.Spawn(s.Cloudflare, s.Live, jobs)
+	acme.Spawn(&acme.Issuer{
+		Store:     s.Store,
+		Vault:     s.Vault,
+		Directory: s.Config.ACMEDirectory,
+		Pointed:   acme.PointedClient(),
+		Site:      &s.Config.URL,
+	}, jobs)
 	defer func() {
 		jobs.Shutdown(time.Now().Add(leadStopWithin))
 		held.Release(context.Background())

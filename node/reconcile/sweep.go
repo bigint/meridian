@@ -13,11 +13,15 @@ import (
 const sweepEvery = 24 * time.Hour
 const sweepFirst = 10 * time.Minute
 
+// oldTunnelLabel marks the Cloudflare tunnel connectors older releases ran.
+const oldTunnelLabel = "meridian.tunnel.hash"
+
 func (n *node) Sweep() {
 	if time.Now().Before(n.SweepAt) {
 		return
 	}
 	n.SweepAt = time.Now().Add(sweepEvery)
+	n.dropOldTunnel()
 	images, err := n.Engine.Unused(context.Background())
 	if err != nil {
 		slog.Warn("sweep: " + err.Error())
@@ -36,5 +40,22 @@ func (n *node) Sweep() {
 	}
 	if removed > 0 {
 		slog.Info(fmt.Sprintf("sweep: removed %d unused images", removed))
+	}
+}
+
+// dropOldTunnel removes the Cloudflare tunnel connectors an older release left running: visitors
+// now reach the edges directly. Their images go with this sweep.
+func (n *node) dropOldTunnel() {
+	old, err := n.Engine.ListLabelled(context.Background(), oldTunnelLabel)
+	if err != nil {
+		slog.Warn("sweep: " + err.Error())
+		return
+	}
+	for _, container := range old {
+		if err := n.Engine.Remove(context.Background(), container.ID); err != nil {
+			slog.Warn("sweep: " + err.Error())
+			continue
+		}
+		slog.Info("sweep: removed the old tunnel connector " + container.Name)
 	}
 }

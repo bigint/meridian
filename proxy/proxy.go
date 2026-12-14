@@ -11,6 +11,8 @@ import (
 	"net/netip"
 	"sync"
 	"time"
+
+	"github.com/bigint/meridian/proxy/geodns"
 )
 
 const connectTimeout = 10 * time.Second
@@ -46,6 +48,14 @@ type Proxy struct {
 	Transport *http.Transport
 	// Requests being answered, so a shutdown that cuts connections can wait for their lines.
 	Handlers sync.WaitGroup
+	// Nil on the peer listener; elsewhere it answers the edge's health and ACME challenges.
+	Side       *Side
+	Challenges *http.Client
+	// On the public listeners: visitors straight from the internet, over TLS on 443.
+	Public bool
+	TLS    bool
+	// Names a visitor's country when Cloudflare doesn't; nil for none.
+	Locator geodns.Locator
 }
 
 func newProxy(table *Table, hop *Hop, transport *http.Transport, log *AccessLog, gate Gate) *Proxy {
@@ -63,6 +73,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.Handlers.Add(1)
 	defer p.Handlers.Done()
 	start := time.Now()
+	if p.Public {
+		believe(r, peerAddr(r.RemoteAddr), p.TLS)
+	}
+	if p.Side != nil && p.answerWellKnown(w, r) {
+		return
+	}
 	trace := p.trace(r.Header)
 	// Two Host headers would let the backend read another host than the one routed by: net/http
 	// refuses such a request before it gets here.
@@ -76,8 +92,23 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if p.Public && !reachedOverHTTPS(r, p.TLS) {
+		if route.Lease != nil {
+			route.Lease.Release()
+		}
+		redirectToHTTPS(w, r)
+		return
+	}
 	peer := peerAddr(r.RemoteAddr)
 	line := accessLine(r, host, peer, route)
+	// By the visitor's address: on the peer listener, the edge before told it.
+	if line.Country == "" && p.Locator != nil {
+		if client, err := netip.ParseAddr(line.ClientIP); err == nil {
+			if code, ok := p.Locator.Country(client); ok {
+				line.Country = code
+			}
+		}
+	}
 	if visibleASCII(trace) {
 		line.Trace = trace
 	}
@@ -121,11 +152,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pending.Respond(w, r, response)
 }
 
-// trace starts from CF-Ray on the tunnel listener, the peer's trace on the peer listener. It is
+// trace starts from CF-Ray on a public listener, the peer's trace on the peer listener. It is
 // the header value to send on, or "" for none.
 func (p *Proxy) trace(headers http.Header) string {
 	var soFar Trace
-	if _, tunnel := p.Gate.(*Connector); tunnel {
+	if p.Public {
 		soFar = traceFromCfRay(firstHeader(headers, cfRay))
 	} else {
 		soFar = parseTrace(firstHeader(headers, xMeridianTrace))

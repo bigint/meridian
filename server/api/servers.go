@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -16,9 +17,11 @@ import (
 
 	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/audit"
+	"github.com/bigint/meridian/server/edge"
 	"github.com/bigint/meridian/server/fleet"
 	"github.com/bigint/meridian/server/form"
 	"github.com/bigint/meridian/server/httpapi"
+	"github.com/bigint/meridian/server/hub"
 	"github.com/bigint/meridian/server/join"
 	"github.com/bigint/meridian/server/model"
 	"github.com/bigint/meridian/server/placement"
@@ -117,6 +120,9 @@ func (s *AppState) handleServerGet(w http.ResponseWriter, r *http.Request) error
 	return httpapi.WriteJSON(w, http.StatusOK, model.ServerDetail{
 		Server:           serverSummary(fleet.NewHost(server, now), int(running), stray),
 		Edge:             server.Edge,
+		PublicIPv4:       addressText(server.PublicIPv4),
+		PublicIPv6:       addressText(server.PublicIPv6),
+		Nameserver:       server.Nameserver,
 		BuildConcurrency: server.BuildConcurrency,
 		Board:            serverBoardJSON(&board),
 		PrivateAddress:   server.PrivateAddress,
@@ -251,8 +257,8 @@ func (s *AppState) handleServerRegionUpdate(w http.ResponseWriter, r *http.Reque
 	return nil
 }
 
-// handleServerEdgeUpdate turns public traffic on or off for a node: an edge runs the world tunnel's
-// connector when the connector limit allows, and gets the public routes.
+// handleServerEdgeUpdate sets whether a node takes public traffic, the addresses visitors reach it
+// at, and whether it answers DNS for the edge address.
 func (s *AppState) handleServerEdgeUpdate(w http.ResponseWriter, r *http.Request) error {
 	me, err := admin(r)
 	if err != nil {
@@ -265,6 +271,20 @@ func (s *AppState) handleServerEdgeUpdate(w http.ResponseWriter, r *http.Request
 	body, err := httpapi.ReadJSON[model.EdgeRequest](r)
 	if err != nil {
 		return err
+	}
+	ipv4, err := publicAddressInput("public_ipv4", body.PublicIPv4, true)
+	if err != nil {
+		return err
+	}
+	ipv6, err := publicAddressInput("public_ipv6", body.PublicIPv6, false)
+	if err != nil {
+		return err
+	}
+	if body.Nameserver && !body.Edge {
+		return form.Invalid("nameserver", "A nameserver must take public traffic.")
+	}
+	if body.Nameserver && ipv4 == nil {
+		return form.Invalid("nameserver", "A nameserver needs a public IPv4 address.")
 	}
 	ctx := r.Context()
 	tx, err := s.Store.Write(ctx)
@@ -286,25 +306,56 @@ func (s *AppState) handleServerEdgeUpdate(w http.ResponseWriter, r *http.Request
 				"This is the only edge server, so the public domains would stop answering: turn edge on for another server first")
 		}
 	}
+	now := store.Now()
 	changed, err := tx.Exec(ctx,
-		"UPDATE servers SET edge = $1, updated_at = $2 WHERE id = $3 AND deleted_at IS NULL",
-		body.Edge, store.Now(), id)
+		`UPDATE servers
+            SET edge = $1, public_ipv4 = $2, public_ipv6 = $3, nameserver = $4,
+                nameserver_since = CASE WHEN NOT $4 THEN NULL ELSE COALESCE(nameserver_since, $5) END,
+                updated_at = $5
+          WHERE id = $6 AND deleted_at IS NULL`,
+		body.Edge, ipv4, ipv6, body.Nameserver, now, id)
 	if err != nil {
 		return err
 	}
 	if changed.RowsAffected() == 0 {
 		return httpapi.ErrNotFound("server")
 	}
-	details := map[string]any{"edge": body.Edge}
+	details := map[string]any{
+		"edge":        body.Edge,
+		"public_ipv4": addressText(ipv4),
+		"public_ipv6": addressText(ipv6),
+		"nameserver":  body.Nameserver,
+	}
 	if err := audit.Record(ctx, tx, me.User.Actor(), "server.edge", audit.NewTarget("server", id), details); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	s.Live.Changed(s.World.ServerTopics(id))
+	s.Live.Changed(append(s.World.ServerTopics(id), hub.TopicSettings))
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// publicAddressInput is the field's address, nil when blank; an address visitors can't reach, or
+// of the wrong family, is refused.
+func publicAddressInput(field string, raw *string, ipv4 bool) (*netip.Addr, error) {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return nil, nil
+	}
+	addr, ok := edge.PublicAddress(*raw)
+	if !ok || addr.Is4() != ipv4 {
+		return nil, form.Invalid(field, "Enter the address visitors reach this server at.")
+	}
+	return &addr, nil
+}
+
+func addressText(addr *netip.Addr) *string {
+	if addr == nil {
+		return nil
+	}
+	text := addr.String()
+	return &text
 }
 
 // handleServerBuildsUpdate sets how many builds a builder runs at once.

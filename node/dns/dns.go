@@ -46,6 +46,10 @@ type wanted struct {
 	// Lowercase, without the root's dot; this node's own copy first.
 	Names   map[uuid.UUID]map[string][]netip.Addr `json:"names"`
 	Callers map[netip.Addr]uuid.UUID              `json:"callers"`
+	// On an edge: the fleet's public domains, lowercase, each answered with this server's proxy,
+	// so a container reaching one doesn't go out and back in through the public address.
+	Edge    *netip.Addr         `json:"edge,omitzero"`
+	Domains map[string]struct{} `json:"domains,omitzero"`
 }
 
 // Resolver is the node's side of the private resolver: its container, and the names it answers.
@@ -153,6 +157,25 @@ func (r *Resolver) Update(local map[uuid.UUID]map[string][]netip.Addr, internal 
 	}
 }
 
+// Public answers the fleet's public domains with the proxy at edge; nil edge answers none.
+func (r *Resolver) Public(edge *netip.Addr, domains []string) {
+	err := r.change(func(w *wanted) {
+		w.Edge = nil
+		w.Domains = nil
+		if edge == nil {
+			return
+		}
+		w.Edge = edge
+		w.Domains = make(map[string]struct{}, len(domains))
+		for _, domain := range domains {
+			w.Domains[normalize(domain)] = struct{}{}
+		}
+	})
+	if err != nil {
+		slog.Warn("private DNS: " + err.Error())
+	}
+}
+
 // Admit lets a container's address ask ahead of the next update, so the deploy's health check can
 // resolve its project's names.
 func (r *Resolver) Admit(address netip.Addr, project uuid.UUID) {
@@ -215,6 +238,8 @@ type table struct {
 	Names     map[uuid.UUID]map[string][]netip.Addr
 	Callers   map[netip.Addr]uuid.UUID
 	Upstreams []netip.AddrPort
+	Edge      *netip.Addr
+	Domains   map[string]struct{}
 }
 
 func normalize(name string) string {

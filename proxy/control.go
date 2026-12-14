@@ -27,6 +27,9 @@ type ControlState struct {
 	Remote *Remote
 	Peers  *KnownPeers
 	Hop    *Hop
+	Side   *Side
+	Zone   *Zone
+	Certs  *CertStore
 	Health *HealthClient
 	// Never held across a health check or a drain.
 	Changes *ContextLock
@@ -117,6 +120,9 @@ func (s *ControlState) Handler() http.Handler {
 	mux.HandleFunc("DELETE /services/{name}", s.handleRemove)
 	mux.HandleFunc("PUT /peering", s.handleSetPeering)
 	mux.HandleFunc("GET /instance", s.handleInstance)
+	mux.HandleFunc("GET /certificates", s.handleCertificates)
+	mux.HandleFunc("PUT /certificates/{name}", s.handlePutCertificate)
+	mux.HandleFunc("DELETE /certificates/{name}", s.handleDropCertificate)
 	return mux
 }
 
@@ -300,10 +306,40 @@ func (s *ControlState) handleSetPeering(w http.ResponseWriter, r *http.Request) 
 	s.Remote.Set(body.Routes)
 	s.Peers.Set(body.Peers)
 	s.Hop.Set(body.Region, body.Name)
+	s.Side.Set(body)
+	s.Zone.Set(body)
 	saved := savePeering(body)
 	s.Changes.Unlock()
 	if saved != nil {
 		writeError(w, http.StatusInternalServerError, "peering set but not persisted: "+saved.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *ControlState) handleCertificates(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.Certs.Refs())
+}
+
+func (s *ControlState) handlePutCertificate(w http.ResponseWriter, r *http.Request) {
+	var body proto.Certificate
+	if !readJSON(w, r, &body) {
+		return
+	}
+	if body.Name != r.PathValue("name") {
+		writeError(w, http.StatusBadRequest, "the certificate's name isn't the path's")
+		return
+	}
+	if err := s.Certs.Put(body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *ControlState) handleDropCertificate(w http.ResponseWriter, r *http.Request) {
+	if err := s.Certs.Drop(r.PathValue("name")); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

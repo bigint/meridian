@@ -50,16 +50,23 @@ The installer checks no minimum for CPU, memory or disk. Some parts limit themse
 
 ## Network
 
-A server needs no inbound HTTP or HTTPS. Cloudflare reaches your services through a tunnel that nodes connect out to, and every server connects out to Meridian.
+Every server connects out to Meridian, which needs no way in. Only edges, the nodes that take public traffic, take connections from the internet:
+
+- **An edge** needs a public IPv4 address, with TCP 80 and 443 open to it from anywhere. Behind 1:1 NAT, give the outside address in the server's **Settings → Edge**. On a cloud server, allow these ports in the provider's firewall; at home, forward them on the router.
+- **A nameserver**, an edge that answers DNS for the edge address, also needs UDP and TCP 53 open from anywhere. Run at least two, in different regions.
+- **Other servers** need nothing inbound from the internet.
+
+You need a domain whose DNS you control, to delegate the edge address, such as `edge.example.com`, to your nameservers. You don't need a Cloudflare account. See [Edge and DNS](/docs/self-host/edge).
 
 Outbound, servers need:
 
 - **github.com**, to download `install.sh`.
 - **ghcr.io**, for Meridian's images.
-- **Docker Hub**, for Postgres and ClickHouse on the control server, BuildKit and the registry on a builder, and Cloudflare's tunnel connector on nodes.
+- **Docker Hub**, for Postgres and ClickHouse on the control server, and BuildKit and the registry on a builder.
 - **download.docker.com** and your apt mirror, when the installer installs Docker or packages.
-- **Meridian's URL**, the `--url` of the control server, over HTTPS.
+- **Meridian's URL**, the `--url` of the control server, over HTTPS. Edges fetch certificates and Let's Encrypt's challenges there.
+- **Other edges' public IPv4 addresses**, on TCP 80, from each edge: edges check each other there.
 
-The control server also reaches `api.github.com` and `api.cloudflare.com`. A builder's builds reach whatever they download, with BuildKit asking the public resolvers `1.1.1.1` and `9.9.9.9`.
+The control server also reaches `api.github.com`, Let's Encrypt at `acme-v02.api.letsencrypt.org`, and each of your domains over HTTP, to check that it reaches Meridian before it asks for a certificate. A builder's builds reach whatever they download, with BuildKit asking the public resolvers `1.1.1.1` and `9.9.9.9`.
 
 A fleet of more than one server also needs a [private network](/docs/self-host/private-network) between its servers.

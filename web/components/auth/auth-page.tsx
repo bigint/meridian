@@ -55,8 +55,8 @@ export const AuthCard = ({
 const steps = [
   "Create account",
   "Connect GitHub",
-  "Connect Cloudflare",
   "Add a server",
+  "Set the edge address",
   "Create a project",
   "Deploy something"
 ];

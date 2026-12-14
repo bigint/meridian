@@ -9,7 +9,7 @@ A deploy turns a change in Meridian's record into running containers. Meridian d
 
 Saving a setting stages it. **Deploy changes**, **Redeploy** or a push to the service's branch makes a deployment: a fixed snapshot of the service's image, settings, variables and servers, kept in Postgres. When it needs a new image built, it is **Queued** until a builder takes it and **Building** while it builds. Then it is **Deploying** until its nodes finish, and **Active** or **Failed**. See [Deployments](/docs/deploy/deployments).
 
-From the record, Meridian builds each server's desired state: a unit for each service placed on it, with its image, start command, variables, port, domains, health check, restart policy, limits and volume. It adds what the node needs to route and resolve: the routes to other nodes, the private names, the tunnel token if it runs a connector, and the units to remove. It sends this down the server's socket: the whole state first, then only what changed.
+From the record, Meridian builds each server's desired state: a unit for each service placed on it, with its image, start command, variables, port, domains, health check, restart policy, limits and volume. It adds what the node needs to route and resolve: the routes to other nodes, the private names, and the units to remove. An edge also gets the names of the certificates to fetch and the edges to check, and a nameserver what to answer for the edge address. It sends this down the server's socket: the whole state first, then only what changed.
 
 ## Where a service runs
 
@@ -19,7 +19,7 @@ While a deployment moves a service to other servers, the old servers keep runnin
 
 ## The leader
 
-Some work must run exactly once: settling deployments every 15 seconds, which includes moving services off dead nodes; failing builds whose builder went quiet; trimming old deployments; deleting expired sessions and links; asking GitHub to resend missed pushes; emailing finished deploys and Owners' alerts; and the Cloudflare pass every 30 seconds. The `meridian` process that holds a Postgres advisory lock runs it. It checks the lock every 5 seconds, and lets it go if Postgres doesn't answer within 5. Serving requests and building desired state run in every process.
+Some work must run exactly once: settling deployments every 15 seconds, which includes moving services off dead nodes; failing builds whose builder went quiet; trimming old deployments; deleting expired sessions and links; asking GitHub to resend missed pushes; emailing finished deploys and Owners' alerts; and getting and renewing domains' certificates from Let's Encrypt, a pass every 15 seconds. The `meridian` process that holds a Postgres advisory lock runs it. It checks the lock every 5 seconds, and lets it go if Postgres doesn't answer within 5. Serving requests and building desired state run in every process.
 
 The installer sets up one control server with its own Postgres, and **Add server** can't add the control role, so a fleet has one control server.
 
@@ -87,7 +87,7 @@ The agent's snapshot every 15 seconds lists the server's containers. The **Overv
 
 ## When a node goes offline
 
-A node is offline when Meridian stops hearing from it: it is down, or cut off from Meridian. If it is still up, nothing on it stops. Its containers, `meridian-proxy`, `meridian-dns` and `cloudflared` run in containers of their own. `meridian-node` keeps serving its last desired state from disk, and dials Meridian again with a growing wait, up to 30 seconds.
+A node is offline when Meridian stops hearing from it: it is down, or cut off from Meridian. If it is still up, nothing on it stops. Its containers, `meridian-proxy` and `meridian-dns` keep running. `meridian-node` keeps serving its last desired state from disk, and dials Meridian again with a growing wait, up to 30 seconds.
 
 In Meridian, liveness is judged every second:
 

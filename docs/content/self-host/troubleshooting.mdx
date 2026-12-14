@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: What to check when a build fails, a deploy doesn't pass its health check, a server goes quiet, a domain doesn't answer, a push doesn't deploy or sign-in is busy.
+description: What to check when a build fails, a deploy doesn't pass its health check, a server goes quiet, a domain or its certificate doesn't work, an edge or nameserver doesn't answer, a push doesn't deploy or sign-in is busy.
 ---
 
 Start with the message Meridian shows, then read the log of the program involved.
@@ -19,9 +19,8 @@ Every Meridian program runs in a Docker container. The installer runs some under
 | BuildKit | Builders | `meridian-buildkitd` | `meridian-buildkitd` |
 | Registry | Builders | `meridian-registry` | `meridian-registry` |
 | Registry cleanup | Builders | `meridian-registry-gc.timer`, daily | |
-| meridian-proxy | Nodes | | `meridian-proxy` |
+| meridian-proxy, with the edge's HTTPS and DNS | Nodes | | `meridian-proxy` |
 | Private DNS | Nodes | | `meridian-dns` |
-| Tunnel connector | Edge nodes | | `cloudflared` |
 | Your services | Nodes | | `svc-<service id>-…` |
 
 Read a unit's log with `journalctl`, and any container's with `docker logs`:
@@ -77,14 +76,61 @@ A server Meridian deleted is turned away. To bring it back, run a new join line 
 
 ## A domain doesn't answer
 
-Check in this order:
+Open the service's **Settings → Domains**. Each domain shows its certificate's state, and until it is **Live**, the DNS record to set. See [Domains](/docs/deploy/domains).
 
-1. **Settings → Cloudflare:** the token is set, the tunnel is **Healthy** with connections, and **Problems** is empty.
-2. The domain's status under **DNS records**. **Pending** means Meridian hasn't made the record yet, and it checks every 30 seconds; **Problem** says what is wrong; **No record** means the domain is in no zone the token sees.
-3. `No edge server is connected to Cloudflare, so the public domains don't answer`: no edge node's connector is up. Run `docker logs cloudflared` on an edge node, and check that the node is online and is an edge.
-4. A plain `404 page not found` comes from a node's proxy: no service there answers for that name. Check the domain under the service's **Settings → Domains**, and that the service has an active deployment.
+1. If the card says the domains won't resolve until Meridian has an edge address, set one under **Settings → Edge**.
+2. **Waiting for DNS:** see [below](#a-domain-stays-waiting-for-dns).
+3. **Gave up:** see [below](#a-domain-says-gave-up).
+4. The browser warns about the certificate: see [below](#the-browser-gets-a-self-signed-certificate).
+5. A plain `404 page not found` comes from an edge's proxy: no service there answers for that name. Check the domain under the service's **Settings → Domains**, and that the service has an active deployment.
+6. The name doesn't resolve at all: check the edge address's nameservers, [below](#a-nameserver-doesnt-answer).
 
-See [Connect Cloudflare](/docs/self-host/cloudflare).
+### A domain stays Waiting for DNS
+
+Meridian asks `http://<domain>/.well-known/meridian/edge` and waits for one of its servers' ids. It asks every minute for the first hour after you add the domain, then every 15 minutes, or at once when you press **Check now**. It never gives up while it waits. Check that:
+
+- The record shown is set at the domain's DNS host: a `CNAME` to the edge address for a subdomain, or an `ALIAS` at an apex. A DNS host with no ALIAS or CNAME flattening takes the `A` records under **DNS host has no ALIAS or CNAME flattening?** instead.
+- `curl http://<domain>/.well-known/meridian/edge` prints one of your servers' ids from where you are. Anything else means the request doesn't reach an edge on port 80.
+- The edge address resolves: see [A nameserver doesn't answer](#a-nameserver-doesnt-answer).
+
+### A domain says Gave up
+
+Getting the domain a certificate failed for 72 hours, while Meridian tried again after 5 minutes, 15 minutes, an hour, then every 6 hours. The red line under the domain is the last error, and users who turned on **Domain or DNS problem** for the project got an email. Fix what it says, then press **Check now**. Edges take visitors on IPv4 only, so an `AAAA` record for the domain can send Let's Encrypt somewhere that isn't an edge.
+
+Let's Encrypt fetches its challenge from an edge on port 80, and the edge asks Meridian for the answer at `--url`. If your proxy in front of Meridian has an access rule, leave `/acme/challenge/` open.
+
+### The browser gets a self-signed certificate
+
+Until a domain's certificate reaches an edge, its proxy serves a self-signed one.
+
+- If the domain isn't **Live** yet, wait for it: see [above](#a-domain-stays-waiting-for-dns).
+- If it is **Live**, the edge hasn't taken the certificate. Edges fetch certificates from Meridian at `--url`: on the edge, `journalctl -u meridian-node` logs `certificate taken` for each one, and `certificates:` with the reason when a fetch fails. Only an edge with a public IPv4 gets certificates.
+- A name that is no service's domain always gets the self-signed certificate.
+
+### An edge is left out of DNS
+
+Meridian sends visitors only to edges that answer. It leaves an edge out of the edge address's answers while:
+
+- it has no **Public IPv4**, or **Takes public traffic** is off, under its **Settings → Edge**;
+- Meridian doesn't hear from its `meridian-node`: see [A server is Silent or Behind](#a-server-is-silent-or-behind);
+- it holds services but runs none of them;
+- every edge checking it failed 3 times in a row. Edges check each other every 15 seconds at `http://<public IPv4>/.well-known/meridian/edge`, with a 3-second timeout, and an edge comes back on its next success.
+
+For the last, run `curl http://<public IPv4>/.well-known/meridian/edge` from another edge: it should print the server's id. If it doesn't, allow TCP 80 and 443 to the edge in your cloud's firewall, or forward them on your router, and check that **Public IPv4** is the address from outside, not the host's own behind NAT. `docker logs meridian-proxy` on the edge shows whether the proxy runs.
+
+If no edge passes, Meridian answers with every edge it hears from, and every Owner gets [No Meridian edge is reachable](/docs/self-host/notifications#alerts-to-owners).
+
+### A nameserver doesn't answer
+
+The edge address resolves only once its parent zone delegates it. **Settings → Edge** lists the records to set at the parent zone's DNS host: an `NS` record for each nameserver, and an `A` glue record with each one's public IPv4.
+
+- Ask each nameserver directly: `dig @<public IPv4> <edge address>`. It should answer with up to two edges' addresses.
+- No answer: allow UDP and TCP 53 to it in your cloud's firewall, or forward them on your router. Check that **Answers DNS** is on, under its **Settings → Edge**.
+- `REFUSED`: you asked for a name outside the edge address's zone. A nameserver answers nothing else.
+- A nameserver's records at the parent zone must match **Settings → Edge**. They change when you turn **Answers DNS** on or off for a server, or change its **Public IPv4**.
+- Each source address gets at most 50 queries a second answered. The rest are dropped.
+
+See [Edge and DNS](/docs/self-host/edge).
 
 ## A push doesn't deploy
 

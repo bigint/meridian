@@ -1,0 +1,92 @@
+---
+title: Edge
+description: The one address every domain points at, the servers that answer for it, and the certificates Meridian gets for your domains.
+---
+
+Meridian serves your domains from its own edge. Every domain points at one name, the **edge address**, such as `edge.example.com`. Your servers answer DNS for that name and send each visitor to the nearest edge. That edge serves HTTPS with a certificate from Let's Encrypt, and its `meridian-proxy` sends the request on to the service. You need no Cloudflare account and no tunnel.
+
+You set it up once:
+
+1. Choose which servers take public traffic, and give each its public IPv4 address.
+2. Turn on **Answers DNS** on two or more of them.
+3. Set the edge address under **Settings → Edge**.
+4. Add the records **Settings → Edge** lists at the DNS host of the edge address's parent zone.
+
+Then each domain needs one record: see [Domains](/docs/deploy/domains).
+
+## Edges
+
+An edge is a server that takes visitors. You set it in the server's **Settings → Edge**:
+
+| Setting | What it does |
+| --- | --- |
+| **Takes public traffic** | On by default. Off, the server still runs services and serves them to the edges, but takes no visitors. |
+| **Public IPv4** | The address visitors reach the server at. Behind 1:1 NAT or a router's port forward, the outside address, not the host's own. An edge without one takes no public traffic. |
+| **Public IPv6** | Kept for later. Edges take visitors and answer DNS on IPv4 only for now. |
+| **Answers DNS** | Makes the edge one of the edge address's nameservers. It must take public traffic and have a public IPv4. |
+
+On an edge with a public IPv4, `meridian-node` sends TCP 80 and 443 arriving at the server to `meridian-proxy`, and on a nameserver UDP and TCP 53 too. It opens nothing else. Allow these ports in your hosting's firewall, or forward them on your router: see [Ports](/docs/reference/ports).
+
+### Which edges answer
+
+Edges check each other. Every 15 seconds each edge asks up to three others, the nearest, for `http://<address>/.well-known/meridian/edge`, and waits 3 seconds for the answer. An edge is left out of DNS answers once every edge checking it has failed 3 times in a row, and is back on its next answer. It is also left out while Meridian doesn't hear from its server, and while it holds services but runs none of them. If no edge passes, Meridian answers with every edge it hears from.
+
+When every edge has been out of reach of the others for 5 minutes, or no edge has a public address, Meridian emails every Owner: **No Meridian edge is reachable**.
+
+## Nameservers
+
+The edges with **Answers DNS** on answer DNS for the edge address on port 53, over UDP and TCP. They are named `ns1.<edge address>`, `ns2.<edge address>` and so on, numbered by when each became one.
+
+For a question about the edge address, a nameserver answers with the two nearest edges that pass their checks, with a TTL of 30 seconds, so an edge that stops answering leaves resolvers' caches within a minute. Nearness is by country: Meridian finds the visitor's country from the resolver's EDNS Client Subnet when it sends one, and otherwise from the resolver's own address. The nameservers' own records have a TTL of an hour.
+
+A nameserver answers only for the edge address and the names under it, and refuses anything else: it is not a resolver for anyone. It answers each source address at most 50 times a second.
+
+<Callout title="Two or more, apart">
+While every nameserver is down, no domain resolves. Run two or more, in different regions, on hosting that filters attacks. A home line works, but it shares its bandwidth with everything else there.
+</Callout>
+
+The country database is [DB-IP](https://db-ip.com)'s IP to Country Lite, licensed under CC BY 4.0, built into the `meridian-proxy` image.
+
+## Set the edge address
+
+Under **Settings → Edge**, admins type the edge address and press **Save**. It is a name you control, such as `edge.example.com`. It can't be Meridian's own address, and no service's domain can be it or under it. Changing it later means changing every domain's record.
+
+Once it is set and a nameserver exists, **Settings → Edge** lists the records to add at the DNS host of the zone that holds the edge address, here `example.com`:
+
+| Type | Name | Value |
+| --- | --- | --- |
+| NS | `edge.example.com` | `ns1.edge.example.com` |
+| NS | `edge.example.com` | `ns2.edge.example.com` |
+| A | `ns1.edge.example.com` | the first nameserver's public IPv4 |
+| A | `ns2.edge.example.com` | the second nameserver's public IPv4 |
+
+The `A` records are the glue: they tell resolvers where the nameservers are. When you add or remove a nameserver, or its address changes, update them.
+
+## Certificates
+
+Meridian gets a certificate from Let's Encrypt for each domain, with the HTTP-01 challenge. Only the Meridian that leads does this.
+
+1. When you add a domain, Meridian waits for it to reach Meridian: it asks `http://<domain>/.well-known/meridian/edge` and expects one of your servers to answer. It asks every minute for the first hour, then every 15 minutes.
+2. Once it does, Meridian orders the certificate. Let's Encrypt asks for `http://<domain>/.well-known/acme-challenge/<token>`; the edge's proxy fetches the answer from `<MERIDIAN_URL>/acme/challenge/<token>`. Edges must reach `MERIDIAN_URL`.
+3. Meridian keeps the certificate and its key, then gives them to every edge with a public IPv4.
+
+After a failed order Meridian tries again in 5 minutes, 15 minutes, an hour, then every 6 hours, and waits longer when Let's Encrypt says to. After 72 hours of failures it gives up and tells the project, as a domain problem. **Check now** on the domain tries again at once. A certificate is renewed 30 days before it expires.
+
+Until a domain's certificate reaches an edge, that edge serves a certificate of its own, which browsers don't trust.
+
+To test against Let's Encrypt's staging service, set `MERIDIAN_ACME_DIRECTORY`: see [Environment](/docs/reference/environment).
+
+### What Meridian keeps
+
+- The Let's Encrypt account's key, made once, registered with no email address. It is sealed with `MERIDIAN_SECRETS_KEY` in Postgres.
+- Each certificate's private key, sealed the same way. Edges fetch certificates over the node's authenticated connection to Meridian, and `meridian-proxy` keeps them in its volume at `/var/lib/meridian-proxy/certs`, readable by it alone.
+
+See [Secrets](/docs/security/secrets).
+
+## Requests
+
+On port 80, an edge answers its health path and Let's Encrypt's challenges. Any other request for a domain it serves gets a `308` redirect to HTTPS. A name it doesn't serve gets `404`.
+
+On port 443 it takes TLS 1.2 and later, with HTTP/2 and HTTP/1.1, and picks the certificate by the name the browser asks for. A connection idle for 75 seconds is closed. Then the proxy routes the request as it always has: see [How a request reaches a copy](/docs/deploy/domains#how-a-request-reaches-a-copy).
+
+The visitor's address is the connection's own. Headers such as `CF-Connecting-IP`, `X-Forwarded-For` and `CF-Ray` are believed only from Cloudflare's addresses, so a domain its owner proxies through Cloudflare still logs the real visitor.

@@ -54,11 +54,7 @@ type Placement struct {
 type Hub struct {
 	store   *store.Store
 	replica replica
-	// kick wakes the Cloudflare pass, if this replica leads.
-	kick chan struct{}
-	// kicked is a kick asked for since the last signal.
-	kicked atomic.Bool
-	// wake is rung when a topic moves or a kick is asked for.
+	// wake is rung when a topic moves.
 	wake chan struct{}
 	said *queue[string]
 	asks *queue[ask]
@@ -108,13 +104,12 @@ func (q *queue[T]) take() []T {
 	return items
 }
 
-// New makes the hub; kick is rung when the leader's Cloudflare pass should run.
-func New(st *store.Store, cfg *config.Config, kick chan struct{}) *Hub {
+// New makes the hub.
+func New(st *store.Store, cfg *config.Config) *Hub {
 	shutdown, cancel := context.WithCancel(context.Background())
 	return &Hub{
 		store:    st,
 		replica:  newReplica(cfg),
-		kick:     kick,
 		wake:     make(chan struct{}, 1),
 		said:     newQueue[string](),
 		asks:     newQueue[ask](),
@@ -152,16 +147,9 @@ func (h *Hub) wakeUp() {
 	}
 }
 
-// KickCloudflare runs the leader's Cloudflare pass, within minGap.
-func (h *Hub) KickCloudflare() {
-	h.kicked.Store(true)
-	h.wakeUp()
-}
-
-// Changed refreshes the pages showing the topics, and Cloudflare looks again.
+// Changed refreshes the pages showing the topics.
 func (h *Hub) Changed(topics []Topic) {
 	h.Publish(topics)
-	h.KickCloudflare()
 }
 
 // Publish tells every replica's browsers, within minGap.
@@ -202,9 +190,6 @@ func (h *Hub) announce() {
 	h.pending, h.local = map[Topic]struct{}{}, map[Topic]struct{}{}
 	h.movedMu.Unlock()
 	h.sayTopics(Sorted(pending))
-	if h.kicked.Swap(false) {
-		h.say(signal{Kick: true})
-	}
 	h.fanOut(Sorted(here))
 }
 

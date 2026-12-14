@@ -1,6 +1,3 @@
-// A domain outside the token's zones is served with no record, for someone else to send to the
-// tunnel.
-
 package api
 
 import (
@@ -9,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bigint/meridian/server/audit"
+	"github.com/bigint/meridian/server/edge"
 	"github.com/bigint/meridian/server/form"
 	"github.com/bigint/meridian/server/httpapi"
 	"github.com/bigint/meridian/server/hub"
@@ -25,6 +23,8 @@ func (s *AppState) domainsRoutes() httpapi.Routes {
 	return httpapi.Routes{
 		{Pattern: "POST /api/services/{id}/domains", Handler: s.handleServiceDomainAdd},
 		{Pattern: "DELETE /api/services/{id}/domains/{name}", Handler: s.handleServiceDomainRemove},
+		{Pattern: "GET /api/services/{id}/domains", Handler: s.handleServiceDomains},
+		{Pattern: "POST /api/services/{id}/domains/{name}/check", Handler: s.handleServiceDomainCheck},
 	}
 }
 
@@ -95,6 +95,13 @@ func (s *AppState) handleServiceDomainAdd(w http.ResponseWriter, r *http.Request
 		return err
 	}
 	defer tx.Rollback(context.Background())
+	settings, err := edge.Load(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if edgeName(name, settings.Address) {
+		return domainRefused("is Meridian's edge address")
+	}
 	_, err = tx.Exec(ctx,
 		"INSERT INTO service_domains (service_id, name, created_at) VALUES ($1, $2, $3)",
 		id, name, now)

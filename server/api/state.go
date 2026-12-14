@@ -7,7 +7,6 @@ import (
 	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/auth"
 	"github.com/bigint/meridian/server/clickhouse"
-	"github.com/bigint/meridian/server/cloudflare"
 	"github.com/bigint/meridian/server/config"
 	"github.com/bigint/meridian/server/githost"
 	"github.com/bigint/meridian/server/hub"
@@ -34,7 +33,6 @@ type AppState struct {
 	Live       *hub.Hub
 	Viewers    *live.Viewers
 	Ingest     *ingest.Queue
-	Cloudflare *cloudflare.Reconciler
 	Clickhouse *clickhouse.Client
 	Git        *githost.GitHub
 	// Nil when Meridian serves no web pages.
@@ -53,9 +51,7 @@ func NewAppState(cfg config.Config, st *store.Store, started presence.Started, w
 			next:  http.DefaultTransport,
 		},
 	}
-	// One kick for both: the hub's signal wakes the leader's Cloudflare pass.
-	kick := make(chan struct{}, 1)
-	h := hub.New(st, &cfg, kick)
+	h := hub.New(st, &cfg)
 	var files *web.Files
 	if cfg.WebDir != "" {
 		files = &web.Files{Dir: cfg.WebDir}
@@ -69,7 +65,6 @@ func NewAppState(cfg config.Config, st *store.Store, started presence.Started, w
 		Live:       h,
 		Viewers:    live.NewViewers(h, a, &cfg),
 		Ingest:     ingest.NewQueue(),
-		Cloudflare: cloudflare.NewReconciler(st, v, client, worlds, kick, cfg.URL),
 		Clickhouse: clickhouse.NewClient(cfg.ClickHouse),
 		Git:        githost.New(),
 		web:        files,

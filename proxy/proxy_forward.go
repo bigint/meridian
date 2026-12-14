@@ -36,7 +36,8 @@ func outgoingRequest(r *http.Request, to Upstream, peer netip.Addr, upgrade stri
 	// An absolute URI's authority wins over Host, as in routing, so the backend sees the routed
 	// host: r.Host is already that one.
 
-	// The peer is the connector or another node's proxy: what it says of the visitor stands.
+	// The peer is another node's proxy, or a visitor whose untrusted headers believe dropped: what it
+	// says of the visitor stands.
 	priorFor, hasPriorFor := joinedHeader(headers, xForwardedFor)
 	forwardedProto := "http"
 	if firstHeader(headers, xForwardedProto) == "https" {

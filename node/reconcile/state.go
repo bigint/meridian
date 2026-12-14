@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/bigint/meridian/proto"
@@ -23,14 +25,9 @@ type savedState struct {
 	Unsent map[string]proto.UnitReport `json:"unsent"`
 	Proxy  *string                     `json:"proxy,omitzero"`
 	// Whether Meridian has the proxy's listener.
-	ProxySent bool `json:"proxy_sent"`
-	// Noted before they stop, so none stays out of the tunnel if the upgrade fails midway.
-	Paused []string `json:"paused,omitempty"`
-	// Cloudflare would send this node requests it can't serve.
-	Held       []string                `json:"held,omitempty"`
-	Connectors []runningConnector      `json:"connectors,omitempty"`
-	Exporting  map[uuid.UUID]uuid.UUID `json:"exporting,omitempty"`
-	Restored   map[uuid.UUID]uuid.UUID `json:"restored,omitempty"`
+	ProxySent bool                    `json:"proxy_sent"`
+	Exporting map[uuid.UUID]uuid.UUID `json:"exporting,omitempty"`
+	Restored  map[uuid.UUID]uuid.UUID `json:"restored,omitempty"`
 }
 
 // ensure gives every map a value, so entries can be added.
@@ -61,6 +58,14 @@ type offlineState struct {
 	Private    map[uuid.UUID]privateNet              `json:"private"`
 	Servers    []netip.Addr                          `json:"servers"`
 	Subnets    []string                              `json:"subnets"`
+	// This server, and whether it takes visitors.
+	Server     uuid.UUID         `json:"server"`
+	Public     bool              `json:"public,omitempty"`
+	Nameserver *proto.Nameserver `json:"nameserver,omitzero"`
+	// Meridian's own address, for the proxy's ACME challenges.
+	Meridian string `json:"meridian,omitempty"`
+	// Every public domain this proxy routes, here or to another node.
+	Domains []string `json:"domains,omitempty"`
 }
 
 type privateNet struct {
@@ -73,18 +78,34 @@ func (o *offlineState) Peering() proto.Peering {
 	for domain, targets := range o.Routes {
 		routes[domain] = append([]string(nil), targets...)
 	}
-	return proto.Peering{
-		Routes: routes,
-		Peers:  append(proto.Peers(nil), o.ProxyPeers...),
-		Region: o.Region,
-		Name:   o.Name,
+	peering := proto.Peering{
+		Routes:   routes,
+		Peers:    append(proto.Peers(nil), o.ProxyPeers...),
+		Region:   o.Region,
+		Name:     o.Name,
+		Meridian: o.Meridian,
+		Public:   o.Public,
 	}
+	if o.Server != uuid.Nil {
+		peering.Server = o.Server.String()
+	}
+	if o.Public {
+		peering.Nameserver = o.Nameserver
+	}
+	return peering
 }
 
-func offlineFrom(desired *proto.Desired) *offlineState {
+func offlineFrom(desired *proto.Desired, meridian string) *offlineState {
 	private := make(map[uuid.UUID]privateNet, len(desired.Units))
+	domains := map[string]struct{}{}
 	for _, unit := range desired.Units {
 		private[unit.Service] = privateNet{Project: unit.Project, Name: unit.PrivateDomain}
+		for _, domain := range unit.Domains {
+			domains[domain] = struct{}{}
+		}
+	}
+	for domain := range desired.Routes {
+		domains[domain] = struct{}{}
 	}
 	return &offlineState{
 		Subnet:     desired.Subnet,
@@ -96,6 +117,11 @@ func offlineFrom(desired *proto.Desired) *offlineState {
 		Servers:    desired.Servers,
 		Subnets:    desired.Subnets,
 		Private:    private,
+		Server:     desired.Server,
+		Public:     desired.Public,
+		Nameserver: desired.Nameserver,
+		Meridian:   meridian,
+		Domains:    slices.Sorted(maps.Keys(domains)),
 	}
 }
 

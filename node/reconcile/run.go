@@ -82,6 +82,7 @@ func Run(ctx context.Context, config Config, engine *docker.Engine, latest *link
 	}
 	node.Start()
 	go reconcileWatch(ctx, node.Engine, node.Firewall)
+	go node.Prober.Run(ctx)
 
 	// A pass runs every few seconds to keep things as they should be, and at once when the state moves.
 	next := time.Now()

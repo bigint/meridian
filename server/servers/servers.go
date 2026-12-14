@@ -71,9 +71,18 @@ type Server struct {
 	DiskUsed      *int64
 	DiskFree      *int64
 	CollectHealth jsontext.Value
-	// Takes public traffic: runs the world tunnel's connector when the connector limit allows, and
-	// gets the public routes.
+	// Takes public traffic: in the edge address's DNS answers while it is healthy, and gets the
+	// public routes.
 	Edge bool
+	// The addresses visitors reach it at, which differ from the host's own behind 1:1 NAT; an edge
+	// without an IPv4 one takes no public traffic.
+	PublicIPv4 *netip.Addr
+	PublicIPv6 *netip.Addr
+	// Answers DNS for the edge address, numbered by when it started.
+	Nameserver      bool
+	NameserverSince *time.Time
+	// Holds units but runs none, as the node last said.
+	Held bool
 	// How many builds it runs at once, when a builder.
 	BuildConcurrency int32
 	// A code from regions, set from the UI; none until a user or its place sets one.
@@ -127,7 +136,7 @@ func ShortName(name string) string {
 const columns = `id, machine_id, name, hostname, labels, latitude, longitude, agent_version, last_seen_at,
          node_seen_at, roles, node_index, server_key, private_address, private_name,
          proxy_address, memory_free, disk_used, disk_free, collect_health, edge, build_concurrency,
-         region, deleted_at`
+         region, public_ipv4, public_ipv6, nameserver, nameserver_since, held, deleted_at`
 
 func scan(rows pgx.Rows) ([]Server, error) {
 	defer rows.Close()
@@ -138,7 +147,8 @@ func scan(rows pgx.Rows) ([]Server, error) {
 		err := rows.Scan(&s.ID, &s.MachineID, &s.Name, &s.Hostname, &s.Labels, &s.Latitude,
 			&s.Longitude, &s.AgentVersion, &s.LastSeenAt, &s.NodeSeenAt, &s.Roles, &s.NodeIndex,
 			&s.Key, &s.PrivateAddress, &s.PrivateName, &s.ProxyAddress, &s.MemoryFree,
-			&s.DiskUsed, &s.DiskFree, &collect, &s.Edge, &s.BuildConcurrency, &s.Region, &s.DeletedAt)
+			&s.DiskUsed, &s.DiskFree, &collect, &s.Edge, &s.BuildConcurrency, &s.Region, &s.PublicIPv4, &s.PublicIPv6, &s.Nameserver,
+			&s.NameserverSince, &s.Held, &s.DeletedAt)
 		if err != nil {
 			return nil, err
 		}

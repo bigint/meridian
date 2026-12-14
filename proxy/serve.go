@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -21,17 +22,23 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/bigint/meridian/proto"
+	"github.com/bigint/meridian/proxy/geodns"
 )
 
 var (
-	tunnelListen = netip.AddrPortFrom(netip.IPv4Unspecified(), 8080)
 	// peerListen serves only this node's own services, so a forwarded request never goes round.
 	peerListen = netip.AddrPortFrom(netip.IPv4Unspecified(), proto.ProxyPeerPort)
+	// Visitors, sent here from the server's public address on an edge.
+	httpListen  = netip.AddrPortFrom(netip.IPv4Unspecified(), 80)
+	httpsListen = netip.AddrPortFrom(netip.IPv4Unspecified(), 443)
+	dnsListen   = netip.AddrPortFrom(netip.IPv4Unspecified(), 53)
 )
 
 const (
 	// headerReadTimeout also closes an idle keep-alive connection.
 	headerReadTimeout = 10 * time.Second
+	// publicIdle: a visitor's browser keeps its connection for the next page.
+	publicIdle = 75 * time.Second
 	// keepAliveIdle: so a vanished client gives back an idle WebSocket's two connections in
 	// minutes.
 	keepAliveIdle     = 60 * time.Second
@@ -50,26 +57,37 @@ func serve(ctx context.Context, log *AccessLog) error {
 		return fmt.Errorf("load state: %w", err)
 	}
 
-	tunnel, err := listen(tunnelListen)
-	if err != nil {
-		return err
+	var bound []net.Listener
+	closeBound := func() {
+		for _, listener := range bound {
+			listener.Close()
+		}
 	}
-	peer, err := listen(peerListen)
+	for _, addr := range []netip.AddrPort{peerListen, httpListen, httpsListen} {
+		listener, err := listen(addr)
+		if err != nil {
+			closeBound()
+			return err
+		}
+		bound = append(bound, listener)
+	}
+	dns, err := listenDNS(dnsListen)
 	if err != nil {
-		tunnel.Close()
+		closeBound()
 		return err
 	}
 	// Last: once it answers here, it takes connections.
 	control, socket, err := listenSocket()
 	if err != nil {
-		tunnel.Close()
-		peer.Close()
+		closeBound()
+		dns.Close()
 		return err
 	}
 
 	transport := newTransport()
-	tunnelProxy, peerProxy := loaded.proxies(transport, log)
-	listening := newListening(tunnel, tunnelProxy, peer, peerProxy)
+	proxies := loaded.proxies(transport, log)
+	listening := newListening(bound, proxies, loaded.Certs)
+	go dns.Serve(loaded.Zone, loaded.Locator)
 
 	controlServer := &http.Server{
 		Handler:  loaded.controlState().Handler(),
@@ -82,8 +100,10 @@ func serve(ctx context.Context, log *AccessLog) error {
 
 	slog.Info("meridian-proxy started",
 		"version", proto.Version(),
-		"tunnel", tunnelListen.String(),
 		"peers", peerListen.String(),
+		"http", httpListen.String(),
+		"https", httpsListen.String(),
+		"dns", dnsListen.String(),
 		"socket", proto.Socket,
 	)
 
@@ -106,6 +126,7 @@ func serve(ctx context.Context, log *AccessLog) error {
 			slog.Error("control socket failed", "error", controlErr)
 		}
 	}
+	dns.Close()
 	removeSocket(socket)
 	if controlFailed {
 		return errControlStopped
@@ -115,10 +136,14 @@ func serve(ctx context.Context, log *AccessLog) error {
 
 // Loaded is the proxy's state as read from disk at start.
 type Loaded struct {
-	Table  *Table
-	Remote *Remote
-	Peers  *KnownPeers
-	Hop    *Hop
+	Table   *Table
+	Remote  *Remote
+	Peers   *KnownPeers
+	Hop     *Hop
+	Side    *Side
+	Zone    *Zone
+	Certs   *CertStore
+	Locator geodns.Locator
 }
 
 func load() (*Loaded, error) {
@@ -137,19 +162,47 @@ func load() (*Loaded, error) {
 	}
 	remote := newRemote()
 	remote.Set(peering.Routes)
+	certs, err := newCertStore(certsDir)
+	if err != nil {
+		return nil, err
+	}
+	locator, err := geodns.OpenLocator(geoipFile)
+	if err != nil {
+		slog.Warn("no country database: visitors aren't placed", "error", err)
+		locator, _ = geodns.OpenLocator("")
+	}
 	return &Loaded{
-		Table:  table,
-		Remote: remote,
-		Peers:  newKnownPeers(peering.Peers),
-		Hop:    newHop(peering.Region, peering.Name),
+		Table:   table,
+		Remote:  remote,
+		Peers:   newKnownPeers(peering.Peers),
+		Hop:     newHop(peering.Region, peering.Name),
+		Side:    newSide(peering),
+		Zone:    newZone(peering),
+		Certs:   certs,
+		Locator: locator,
 	}, nil
 }
 
-func (l *Loaded) proxies(transport *http.Transport, log *AccessLog) (tunnel, peer *Proxy) {
-	tunnel = newProxy(l.Table, l.Hop, transport, log, &Connector{})
-	tunnel.Remote = l.Remote
-	peer = newProxy(l.Table, l.Hop, transport, log, l.Peers)
-	return tunnel, peer
+// geoipFile is the country database the image carries.
+const geoipFile = "/usr/share/meridian/geoip.mmdb"
+
+// proxies are the peers', and the visitors' over HTTP and HTTPS, in the order the listeners were
+// bound.
+func (l *Loaded) proxies(transport *http.Transport, log *AccessLog) []*Proxy {
+	challenges := newChallengeClient()
+	peer := newProxy(l.Table, l.Hop, transport, log, l.Peers)
+	peer.Locator = l.Locator
+	public := func(tls bool) *Proxy {
+		proxy := newProxy(l.Table, l.Hop, transport, log, Anyone{})
+		proxy.Remote = l.Remote
+		proxy.Side = l.Side
+		proxy.Challenges = challenges
+		proxy.Public = true
+		proxy.TLS = tls
+		proxy.Locator = l.Locator
+		return proxy
+	}
+	return []*Proxy{peer, public(false), public(true)}
 }
 
 func (l *Loaded) controlState() *ControlState {
@@ -158,6 +211,9 @@ func (l *Loaded) controlState() *ControlState {
 		Remote:   l.Remote,
 		Peers:    l.Peers,
 		Hop:      l.Hop,
+		Side:     l.Side,
+		Zone:     l.Zone,
+		Certs:    l.Certs,
 		Health:   newHealthClient(),
 		Changes:  newContextLock(),
 		Services: newServiceLocks(),
@@ -278,22 +334,29 @@ func removeSocket(ours SocketID) {
 	}
 }
 
-// Listening is the tunnel's and the peers' listeners, each with its server and proxy.
+// Listening is each listener, with its server and proxy.
 type Listening struct {
 	Servers   []*http.Server
 	Proxies   []*Proxy
-	listeners []*GatedListener
+	listeners []net.Listener
+	gated     []*GatedListener
 }
 
-func newListening(tunnel net.Listener, tunnelProxy *Proxy, peer net.Listener, peerProxy *Proxy) *Listening {
+func newListening(bound []net.Listener, proxies []*Proxy, certs *CertStore) *Listening {
 	listening := &Listening{}
-	for _, pair := range []struct {
-		listener net.Listener
-		proxy    *Proxy
-	}{{tunnel, tunnelProxy}, {peer, peerProxy}} {
-		listening.Servers = append(listening.Servers, newServer(pair.proxy))
-		listening.Proxies = append(listening.Proxies, pair.proxy)
-		listening.listeners = append(listening.listeners, newGatedListener(pair.listener, pair.proxy.Gate))
+	for i, listener := range bound {
+		proxy := proxies[i]
+		gated := newGatedListener(listener, proxy.Gate)
+		server := newServer(proxy)
+		var serving net.Listener = gated
+		if proxy.TLS {
+			server.TLSConfig = tlsConfig(certs)
+			serving = tls.NewListener(gated, server.TLSConfig)
+		}
+		listening.Servers = append(listening.Servers, server)
+		listening.Proxies = append(listening.Proxies, proxy)
+		listening.gated = append(listening.gated, gated)
+		listening.listeners = append(listening.listeners, serving)
 	}
 	return listening
 }
@@ -301,19 +364,32 @@ func newListening(tunnel net.Listener, tunnelProxy *Proxy, peer net.Listener, pe
 func (l *Listening) serve() {
 	for i, server := range l.Servers {
 		listener := l.listeners[i]
-		go listener.accept()
+		go l.gated[i].accept()
 		go func() { _ = server.Serve(listener) }()
 	}
 }
 
-// newServer speaks HTTP/1 only: Cloudflare's connector and other nodes' proxies speak it.
+// newServer: other nodes' proxies speak HTTP/1; visitors over HTTPS
+// speak HTTP/2 too.
 func newServer(proxy *Proxy) *http.Server {
-	return &http.Server{
+	server := &http.Server{
 		Handler:                      proxy,
 		ReadHeaderTimeout:            headerReadTimeout,
 		IdleTimeout:                  headerReadTimeout,
 		ErrorLog:                     debugLog(),
 		DisableGeneralOptionsHandler: true,
+	}
+	if proxy.Public {
+		server.IdleTimeout = publicIdle
+	}
+	return server
+}
+
+func tlsConfig(certs *CertStore) *tls.Config {
+	return &tls.Config{
+		GetCertificate: certs.Get,
+		MinVersion:     tls.VersionTLS12,
+		NextProtos:     []string{"h2", "http/1.1"},
 	}
 }
 
@@ -322,8 +398,8 @@ func newServer(proxy *Proxy) *http.Server {
 // not reach a service by its Host, past Cloudflare and with headers of its own making.
 type GatedListener struct {
 	inner net.Listener
-	// Who this listener serves at all: the connector on the tunnel's, other nodes' proxies on the
-	// peer listener.
+	// Who this listener serves at all: other nodes' proxies on the peer listener, anyone on the
+	// public ones.
 	gate    Gate
 	conns   chan net.Conn
 	done    chan struct{}

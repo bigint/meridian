@@ -15,9 +15,10 @@ import (
 type Secret string
 
 const (
-	SecretCloudflareAPIToken Secret = "cloudflare_api_token"
-	SecretGitHubAppKey       Secret = "github_app_key"
-	SecretGitHubWebhook      Secret = "github_webhook_secret"
+	SecretGitHubAppKey  Secret = "github_app_key"
+	SecretGitHubWebhook Secret = "github_webhook_secret"
+	// The Let's Encrypt account's private key, PEM.
+	SecretACMEAccountKey Secret = "acme_account_key"
 )
 
 func secretReadError(secret Secret, err error) error {

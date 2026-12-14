@@ -1,6 +1,6 @@
 package hub
 
-// Hints every replica hears through Postgres: topics that moved, a Cloudflare kick, build log
+// Hints every replica hears through Postgres: topics that moved, build log
 // text, sessions and agent tokens that ended. Each replica acts on them for what it holds. They
 // are hints, not records: one lost costs a refresh, so a listener that lost its connection
 // refreshes everyone it serves.
@@ -26,10 +26,8 @@ const maxBuildText = 1000
 const retry = time.Second
 
 // signal is one hint. On the wire it is an object whose one member names the hint:
-// {"kick":true}, {"topics":[…]}, {"build":{…}}, {"end_session":{…}} or {"token":{…}}.
+// {"topics":[…]}, {"build":{…}}, {"end_session":{…}} or {"token":{…}}.
 type signal struct {
-	// Kick: the leader's Cloudflare pass should run.
-	Kick       bool           `json:"kick,omitzero"`
 	Topics     []string       `json:"topics,omitempty"`
 	Build      *buildSignal   `json:"build,omitempty"`
 	EndSession *sessionSignal `json:"end_session,omitempty"`
@@ -117,11 +115,6 @@ func (h *Hub) heard(payload string) {
 	}
 	me := h.Replica()
 	switch {
-	case signal.Kick:
-		select {
-		case h.kick <- struct{}{}:
-		default:
-		}
 	case signal.Topics != nil:
 		topics := make([]Topic, 0, len(signal.Topics))
 		for _, text := range signal.Topics {

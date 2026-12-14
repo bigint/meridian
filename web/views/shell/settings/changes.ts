@@ -1,8 +1,7 @@
 import { coordinate, field } from "@/lib/api/action";
 import { del, post, put } from "@/lib/api/client";
 import type {
-  CloudflareRemoved,
-  CloudflareToken,
+  EdgeAddressInput,
   EmailChannelInput,
   EmailTestSent,
   GitHubAppInput,
@@ -28,16 +27,6 @@ export const saveUser = (user: {
   current_password: string;
 }): Promise<void> => {
   return put("/api/settings/user", user satisfies UserSettingsRequest);
-};
-
-// The token comes from its input, never mutation variables; the API never sends it back.
-export const saveCloudflareToken = (value: string): Promise<void> => {
-  return put("/api/cloudflare/token", { value } satisfies CloudflareToken);
-};
-
-export const deleteCloudflareToken = async (): Promise<string[]> => {
-  const { left } = await del<CloudflareRemoved>("/api/cloudflare/token");
-  return left;
 };
 
 export const saveGitHubApp = (form: FormData): Promise<void> => {
@@ -79,4 +68,10 @@ export const testEmailChannel = (
 
 export const removeChannel = (kind: NotificationKind): Promise<void> => {
   return del(`/api/notifications/${kind}`);
+};
+
+export const saveEdgeAddress = (form: FormData): Promise<void> => {
+  return put("/api/edge", {
+    address: field(form, "address").trim()
+  } satisfies EdgeAddressInput);
 };

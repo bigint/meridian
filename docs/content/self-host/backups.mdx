@@ -9,13 +9,13 @@ Meridian doesn't back itself up, apart from a dump of the records before each up
 
 | What | Where | Back it up |
 | --- | --- | --- |
-| Records | Postgres, in the Docker volume `meridian_postgres` on the control server | Yes |
+| Records, with your domains' certificates and Meridian's Let's Encrypt account | Postgres, in the Docker volume `meridian_postgres` on the control server | Yes |
 | Keys and settings | `/etc/meridian` on the control server | Yes, kept secret |
 | Your services' data | A Docker volume for each service with a volume, on the node that runs it | Yes |
 | History | ClickHouse, in the Docker volume `meridian_clickhouse` on the control server | If you want old logs and metrics |
 | Built images | `/var/lib/meridian/registry` on each builder | Not to rebuild Meridian; a rollback to an older image needs it |
 | BuildKit's cache | The Docker volume `meridian_buildkit` on each builder | No |
-| Node state | `/var/lib/meridian-node` and the Docker volumes `meridian_proxy_run` and `meridian_proxy_state` on each node | No |
+| Node state, with an edge's copies of the certificates | `/var/lib/meridian-node` and the Docker volumes `meridian_proxy_run` and `meridian_proxy_state` on each node | No: an edge fetches its certificates from Meridian again |
 | Pre-upgrade dumps | `/var/lib/meridian/backups` on the control server | Copy them off the server |
 
 To rebuild Meridian you need the records and `/etc/meridian` from the control server, taken at the same time. Your services' volumes hold your own data, which Meridian can't make again.
@@ -103,6 +103,8 @@ Then check that it started: `journalctl -u meridian-server`.
 </Steps>
 
 Servers that joined before the backup connect again on their own, as they hold their own tokens. A server that joined after it needs a new join line from **Servers → Add server**.
+
+If the old control server was an edge, the records still hold its public addresses. Set the new server's **Public IPv4** under its **Settings → Edge**. If it answered DNS, change its glue record at the edge address's parent zone to match **Settings → Edge**. See [Edge and DNS](/docs/self-host/edge).
 
 <Callout type="warn" title="Volumes on the control server">
 If the old control server was also a node, its services' volumes were on its disk. `meridian-node` makes a missing volume empty. Put each one back, under the same name, before you start `meridian-server` again.

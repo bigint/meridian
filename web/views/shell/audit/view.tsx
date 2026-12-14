@@ -23,6 +23,7 @@ const ACTIONS: Record<string, string> = {
   "deployment.rollback": "rolled back %",
   "domain.add": "added a domain to %",
   "domain.remove": "removed a domain from %",
+  "edge.address_set": "set the edge address",
   "github.app_delete": "removed the GitHub app",
   "github.app_set": "saved the GitHub app",
   "invite.accept": "accepted an invite",

@@ -3,7 +3,7 @@ title: Ports and firewall
 description: Every port Meridian's programs listen on, every connection each server makes out, and what a firewall must allow.
 ---
 
-Meridian opens no port to the internet. Meridian itself listens on `127.0.0.1:80` of the control server, behind the HTTPS proxy or tunnel you put in front of it. Your services' domains reach them through a Cloudflare Tunnel, which connects out. Everything else is on loopback, inside Docker, or on your private network.
+Meridian itself listens on `127.0.0.1:80` of the control server, behind the HTTPS proxy or tunnel you put in front of it. The only ports Meridian opens to the internet are on edges: TCP 80 and 443 for your services' domains, and on a nameserver UDP and TCP 53 for the edge address. Everything else is on loopback, inside Docker, or on your private network.
 
 ## What listens
 
@@ -14,13 +14,26 @@ Meridian opens no port to the internet. Meridian itself listens on `127.0.0.1:80
 | `meridian-clickhouse` | Its ports on the `meridian-control` Docker network only; Meridian uses 8123, HTTP | `meridian` |
 | `meridian-registry` | `127.0.0.1:5000`, and port 5000 on the builder's private address, TCP, plain HTTP | The builder itself, and nodes pulling images |
 | `meridian-buildkitd` | A Unix socket, `/run/buildkit/buildkitd.sock` | `meridian-builder` |
-| `meridian-proxy` | Port 8080 on its own container address, TCP | The Cloudflare Tunnel connector on the same node, and nothing else |
+| `meridian-proxy` | Ports 80 and 443 on its own container address, TCP | Visitors, sent there from the server's own addresses on an edge with a public IPv4; Let's Encrypt, on 80; other edges checking it, on 80; and this node's containers |
+| `meridian-proxy` | Port 53 on its own container address, UDP and TCP | Anyone, sent there on a nameserver. It answers only for the edge address's zone |
 | `meridian-proxy` | Port 8081 on its own container address, TCP | Other nodes' proxies and the control server, over the private network |
 | `meridian-proxy` | A Unix socket, `/run/meridian-proxy/control.sock` | `meridian-node` |
 | `meridian-node` (private DNS) | Port 53, UDP and TCP, on the gateway address of the `meridian` Docker network | This node's containers |
 | Your services | Their **Port** on their own container address | The proxy, the health check, and containers of the same project |
 
 `meridian-node` and `meridian-builder` listen on nothing. A container's address is in the node's own `/22` of `10.0.0.0/8`, and is never published on the server.
+
+## Open to the internet
+
+On each edge with a public IPv4, `meridian-node`'s firewall forwards these ports, arriving at the host from outside, to `meridian-proxy`, and opens nothing else:
+
+| Port | Protocol | From | Why |
+| --- | --- | --- | --- |
+| 80 | TCP | Anyone | Sends visitors to HTTPS with a `308`, answers Let's Encrypt's HTTP-01 challenges, and answers the edge's health check at `/.well-known/meridian/edge` |
+| 443 | TCP | Anyone | HTTPS for your domains |
+| 53 | UDP and TCP | Anyone, on nameservers only | DNS for the edge address |
+
+Allow them in your cloud's firewall, or forward them on your router, to each edge's **Public IPv4**. Behind 1:1 NAT, that is the outside address. See [Edge and DNS](/docs/self-host/edge).
 
 Inside its container, `meridian` listens on every address on `PORT`. The installer sets no other port.
 
@@ -30,7 +43,7 @@ Inside its container, `meridian` listens on every address on `PORT`. The install
 
 | To | Port | Why |
 | --- | --- | --- |
-| Meridian's URL | 443, or the port in the URL | Joining, reports, logs, metrics, build jobs, volume moves and a live control link. Every server reaches Meridian only at this address, never by its private address. |
+| Meridian's URL | 443, or the port in the URL | Joining, reports, logs, metrics, build jobs, volume moves and a live control link, and on an edge, certificates and Let's Encrypt's challenges. Every server reaches Meridian only at this address, never by its private address. |
 | `ghcr.io` | 443 | Meridian's own images |
 | `download.docker.com` | 443 | Docker, when the installer installs it |
 | `github.com` and its download hosts | 443 | `install.sh` itself |
@@ -42,7 +55,8 @@ Inside its container, `meridian` listens on every address on `PORT`. The install
 | To | Port | Why |
 | --- | --- | --- |
 | `api.github.com`, and the hosts its tarball links lead to | 443 | The GitHub App: repositories, branches, commits, changed files, the App's webhook and missed deliveries, and source tarballs for builds |
-| `api.cloudflare.com` | 443 | The tunnel, its routes and your domains' DNS records |
+| Let's Encrypt, `acme-v02.api.letsencrypt.org` | 443 | Certificates for your domains |
+| Each of your domains | 80, and 443 if a redirect leads there | Checks that the domain reaches Meridian before asking for its certificate |
 | The registry of each image a service runs, such as `registry-1.docker.io` | 443 | Pins each deploy's tag to a digest, with the service's registry credentials when set |
 | Docker Hub | 443 | The `postgres` and `clickhouse/clickhouse-server` images |
 
@@ -64,8 +78,7 @@ A builder doesn't reach GitHub: it fetches each build's source from Meridian, wh
 | --- | --- | --- |
 | Each builder's private address | 5000, plain HTTP | Pulls the images it built |
 | The registry of each image a service runs | 443 | Pulls the image, with the service's registry credentials for that registry |
-| Docker Hub | 443 | `cloudflare/cloudflared`, on edge nodes |
-| Cloudflare's network | Cloudflare's tunnel port, TCP | The tunnel connector, on edge nodes. It uses HTTP/2, not QUIC, so it needs no UDP. |
+| Other edges' public IPv4 addresses | 80 | On an edge: checks the others every 15 seconds at `/.well-known/meridian/edge` |
 | Other nodes' container subnets, over the private network | 8081 to proxies; your services' ports between containers | A request that came in on another node, and services of one project on different nodes |
 
 Your services can reach the internet, but can open no new connection to a private address other than their own project's containers and the proxy. They reach the server itself only for DNS. See [Isolation](/docs/security/isolation).
@@ -76,9 +89,11 @@ Allow these, in and out, and Meridian works with anything else closed:
 
 | Role | Allow in | Allow out |
 | --- | --- | --- |
-| Control | Whatever your HTTPS proxy or tunnel needs to serve Meridian's URL. With a Cloudflare Tunnel or Tailscale Funnel, nothing. | 443 to the internet; DNS |
+| Control | Whatever your HTTPS proxy or tunnel needs to serve Meridian's URL. With a Cloudflare Tunnel or Tailscale Funnel, nothing. | 443 to the internet, and 80 to your domains; DNS |
 | Builder | TCP 5000 on the private interface, from the other servers | 443 and whatever your builds fetch; DNS, including `1.1.1.1` and `9.9.9.9` |
-| Node | On the private interface: traffic to `10.0.0.0/8` from the other servers | 443 to the internet, Meridian's URL and Cloudflare; TCP 5000 to builders and traffic to `10.0.0.0/8` over the private interface; DNS |
+| Node | On the private interface: traffic to `10.0.0.0/8` from the other servers | 443 to the internet and Meridian's URL; TCP 5000 to builders and traffic to `10.0.0.0/8` over the private interface; DNS |
+| Edge | Also, from anywhere: TCP 80 and 443 | Also TCP 80 to the other edges' public IPv4 addresses |
+| Nameserver | Also, from anywhere: UDP and TCP 53 | |
 
 On the private network, each node's container subnet must be routed to that node's private address, without SNAT. The installer prints the subnet at the end of each run. See [Private network](/docs/self-host/private-network) and [Networking](/docs/architecture/networking).
 
@@ -87,5 +102,6 @@ On the private network, each node's container subnet must be routed to that node
 - Let only the servers' private addresses, over the private interface, reach a builder's registry on port 5000. Containers never reach it.
 - Let into the container range, from the private interface, only the servers' private addresses, other nodes' proxies, and containers of the same project on other nodes.
 - Drop traffic from builds to the server and to private addresses.
+- On an edge with a public IPv4, send TCP 80 and 443, and on a nameserver UDP and TCP 53, arriving at the server from outside to `meridian-proxy`. Traffic from containers, builds and the private network isn't sent.
 
 A server without `--private-address` runs alone: it has no private interface, and other servers can't reach it.

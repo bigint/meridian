@@ -2,7 +2,7 @@
 // regions.
 package regions
 
-import "math"
+import "github.com/bigint/meridian/proto"
 
 type Region struct {
 	Code string
@@ -54,18 +54,5 @@ func Nearest(latitude float64, longitude float64) Region {
 
 // DistanceKm is the great-circle distance in kilometres.
 func DistanceKm(lat1 float64, lng1 float64, lat2 float64, lng2 float64) float64 {
-	const earthRadiusKm = 6371.0
-	p1 := radians(lat1)
-	p2 := radians(lat2)
-	dlat := p2 - p1
-	dlng := radians(lng2 - lng1)
-	sinLat := math.Sin(dlat / 2.0)
-	sinLng := math.Sin(dlng / 2.0)
-	// The conversions keep Go from fusing a multiply and an add, so the sum rounds as it always has.
-	h := float64(sinLat*sinLat) + float64(math.Cos(p1)*math.Cos(p2)*float64(sinLng*sinLng))
-	return 2.0 * earthRadiusKm * math.Asin(math.Sqrt(min(max(h, 0.0), 1.0)))
-}
-
-func radians(degrees float64) float64 {
-	return degrees * (math.Pi / 180.0)
+	return proto.DistanceKm(lat1, lng1, lat2, lng2)
 }

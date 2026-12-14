@@ -14,7 +14,8 @@ var proxyBinds = []string{
 	"meridian_proxy_run:/run/meridian-proxy",
 }
 
-// proxySpec has no published ports: only the tunnel and other nodes reach it.
+// proxySpec has no published ports: visitors reach it through the firewall's DNAT, other nodes
+// over the private network.
 func proxySpec(image string, holder string, instance string) docker.Spec {
 	stopTimeout := proto.StopTimeout
 	return docker.Spec{

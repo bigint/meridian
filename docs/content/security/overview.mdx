@@ -12,8 +12,9 @@ flowchart LR
   browser([Browser]) -- session cookie --> m[Meridian]
   gh([GitHub]) -- signed webhook --> m
   servers[Your servers] -- server token --> m
-  m -- TLS --> api([GitHub and Cloudflare])
-  net([Internet]) -- Cloudflare tunnel --> apps[Your apps]
+  m -- TLS --> api([GitHub and Let's Encrypt])
+  net([Internet]) -- HTTPS and DNS --> edges[Your edges]
+  edges --> apps[Your apps]
 ```
 
 | Between | What crosses | What checks it |
@@ -21,9 +22,9 @@ flowchart LR
 | A browser and Meridian | The web app, its API and live streams | A session cookie, and the [request checks](#request-checks) |
 | Your servers and Meridian | Joins, desired state, reports, logs, builds | A one-time join token, then each server's own token |
 | GitHub and Meridian | Webhooks | An HMAC-SHA256 signature |
-| Meridian and GitHub or Cloudflare | API calls | TLS, with the GitHub App's key or the Cloudflare API token |
+| Meridian and GitHub or Let's Encrypt | API calls | TLS, with the GitHub App's key or Meridian's ACME account key |
 | One server and another | Image pulls, proxy-to-proxy requests, container traffic | Your WireGuard network, and meridian-node's firewall |
-| The internet and your apps | Requests to your domains | Cloudflare, the tunnel connector and meridian-proxy |
+| The internet and your edges | Requests to your domains on ports 80 and 443, and DNS questions on port 53 to nameservers | meridian-proxy on each edge, with a Let's Encrypt certificate for each domain |
 
 Meridian trusts:
 
@@ -63,11 +64,13 @@ First run asks for a setup code, so nobody who finds the page before you can tak
 
 The control server joins its own Meridian the same way, with a token from `meridian join-token`.
 
-**Remove server**, under a server's **Settings → Danger zone**, revokes its tokens and hangs up its open connections at once. If it was a node, Meridian also gives the Cloudflare tunnel a new token: see [Cloudflare token](/docs/security/secrets#cloudflare-token). A server that joins again has its old token revoked too.
+**Remove server**, under a server's **Settings → Danger zone**, revokes its tokens and hangs up its open connections at once. A server that joins again has its old token revoked too.
 
 ## Connections go out
 
-meridian-node and meridian-builder dial out to Meridian at the URL they joined with, the same `MERIDIAN_URL` people use, and Meridian sends their work down that connection. Meridian holds no SSH key and needs no way into a server. Nodes need no inbound HTTP or HTTPS: Cloudflare reaches them through the tunnel connector they run. Servers reach one another only over your private network.
+meridian-node and meridian-builder dial out to Meridian at the URL they joined with, the same `MERIDIAN_URL` people use, and Meridian sends their work down that connection. Meridian holds no SSH key and needs no way into a server. Servers reach one another only over your private network.
+
+Only edges take connections from the internet: an edge with a public IPv4 takes visitors on TCP 80 and 443, and a nameserver also takes DNS on UDP and TCP 53. meridian-node's firewall sends those ports, and nothing else, to meridian-proxy. Other servers need nothing inbound from the internet. See [Ports and firewall](/docs/reference/ports) and [Edge and DNS](/docs/self-host/edge).
 
 ## Encryption in transit
 
@@ -75,16 +78,24 @@ meridian-node and meridian-builder dial out to Meridian at the URL they joined w
 - Meridian, meridian-node and meridian-builder make their TLS connections with Go's standard TLS library, which speaks TLS 1.3 and 1.2. Its key exchange offers X25519MLKEM768 first, a post-quantum hybrid of X25519 and ML-KEM-768, and uses it wherever the other side does. It isn't run in FIPS mode.
 - meridian-node and meridian-builder check certificates against the root certificates in their own images.
 - Postgres and ClickHouse run beside Meridian on a Docker network of their own, `meridian-control`, and publish no port.
-- For your domains, Cloudflare serves HTTPS. Traffic between servers, registry pulls and proxy-to-proxy requests included, crosses your WireGuard network.
+- For your domains, each edge's meridian-proxy serves HTTPS itself, with TLS 1.2 or later and a certificate from Let's Encrypt for each domain. On port 80 it answers only its health path and Let's Encrypt's challenges, and sends every other request for a known domain to HTTPS with a `308`. Until a domain's certificate arrives, the proxy serves a self-signed one. See [Domains](/docs/deploy/domains).
+- Traffic between servers, registry pulls and proxy-to-proxy requests included, crosses your WireGuard network.
 
 ## Request checks
 
 - **Sign-in first.** Every `/api/` request without a session gets `401` before it reaches a route, except `GET`, `POST` and `DELETE` on `/api/session`, `GET` and `POST` on `/api/setup`, and `GET` and `POST` on `/api/links/<token>`, which open an invite or reset link.
 - **Host.** A request whose `Host` isn't `MERIDIAN_URL`'s host gets `403`. This stops DNS rebinding. `/up` and the servers' `/agent/` paths are exempt: they carry no cookie.
+- **Let's Encrypt's challenges.** `GET /acme/challenge/<token>` answers without a session. Edges ask it when Let's Encrypt checks a domain, and it answers only a challenge Meridian has open, for at most 10 minutes.
 - **Origin.** A `POST`, `PUT`, `PATCH` or `DELETE` to `/api/` must carry an `Origin` equal to `MERIDIAN_URL`'s, or it gets `403`. With the `SameSite=Lax` cookie, this stops cross-site requests.
 - **Live streams.** The `/live` WebSocket needs a session, and refuses a browser `Origin` other than `MERIDIAN_URL`'s. A log or traffic stream also needs a grant from the page that opened it: signed with HMAC-SHA256, bound to your account and to the exact containers, and good for 12 hours.
 - **Body sizes.** An API request body is at most 1 MiB, a join request 16 KiB, and a GitHub delivery 5 MiB.
 - **Request logs** hold the method, path, status, duration and request ID, and never a query string, header, cookie or body. Each response carries its `X-Request-Id`.
+
+## Requests to your domains
+
+- **Who a visitor is.** The proxy takes the client's address from the TCP connection. It believes `CF-Connecting-IP`, `X-Forwarded-For`, `X-Forwarded-Proto` and `CF-Ray` only from Cloudflare's published address ranges, for a domain whose owner keeps Cloudflare's proxy in front.
+- **Unknown names.** A request for a host no service has gets `404`.
+- **DNS.** A nameserver answers only for the edge address's own zone, and refuses every other question: it is no open resolver, and doesn't recurse. Each source address gets at most 50 queries a second.
 
 ## Security headers
 

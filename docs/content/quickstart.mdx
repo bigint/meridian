@@ -9,7 +9,9 @@ You need:
 
 - A fresh Ubuntu 22.04/24.04 or Debian 12/13 server, VM or LXC container, with root.
 - An HTTPS address for Meridian, such as `https://meridian.example.com`, that reaches the server's `127.0.0.1:80`. See [Put HTTPS in front](/docs/self-host/install#put-https-in-front).
-- A GitHub account, and a domain on Cloudflare to serve your services on.
+- A GitHub account.
+- A domain whose DNS you can change, at any DNS host, to serve your services on.
+- The server's public IPv4 address, with TCP 80 and 443 and UDP and TCP 53 open to it from the internet.
 
 <Steps>
 <Step>
@@ -34,11 +36,24 @@ Open the URL. Enter the **Setup code**, your **Email** and a **Password**. This 
 </Step>
 <Step>
 
-### Connect GitHub and Cloudflare
+### Connect GitHub
 
 Under **Settings → GitHub**, connect a GitHub App so Meridian can read your repos and hear about pushes. See [Connect GitHub](/docs/self-host/github-app).
 
-Under **Settings → Cloudflare**, add an API token so Meridian can serve your services on your domains. See [Connect Cloudflare](/docs/self-host/cloudflare).
+</Step>
+<Step>
+
+### Set up the edge
+
+The server you installed on is already under **Servers**: it joined its own Meridian as a node, and takes public traffic. Open it, and under its **Settings → Edge** enter its **Public IPv4** and turn on **Answers DNS**.
+
+Under **Settings → Edge**, set the **edge address**, a name such as `edge.example.com` that every domain will point at. Meridian then lists the records to add at the DNS host of `example.com`: an `NS` record for the edge address and a glue `A` record for each nameserver. Add them. See [Edge](/docs/self-host/edge).
+
+With one server, it is the only nameserver. When you add servers, make two or more of them nameservers, in different regions.
+
+<Callout type="warn">
+Once the server has a public IPv4, TCP 80 and 443 arriving at it go to `meridian-proxy`. A proxy of yours that serves Meridian's own address on those ports of this server no longer gets them, so serve that address another way, such as a Cloudflare Tunnel of your own.
+</Callout>
 
 </Step>
 <Step>
@@ -54,7 +69,7 @@ Meridian builds the repo with its Dockerfile, or with Railpack if it has none, t
 
 ### Add a domain
 
-On the service, open **Settings → Domains** and **Add a domain**, such as `app.example.com`. Meridian makes its DNS record in Cloudflare, and the service is live over HTTPS. See [Domains](/docs/deploy/domains).
+On the service, open **Settings → Domains** and **Add a domain**, such as `app.example.com`. The domain shows the record to set at your DNS host: a `CNAME` to the edge address, or for a domain such as `example.com` itself an `ALIAS`. Once the domain reaches Meridian, Meridian gets its certificate from Let's Encrypt, and the service is live over HTTPS. See [Domains](/docs/deploy/domains).
 
 </Step>
 </Steps>

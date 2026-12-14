@@ -22,21 +22,15 @@ export type BuildLog = { log: string, truncated: boolean, deployment: Deployment
 
 export type BuildsRequest = { build_concurrency: number, };
 
+export type CertificateState = "waiting_for_dns" | "issuing" | "issued" | "failed";
+
 export type ClickHouseHealth = { ready: boolean, version: string, event_days: number, metrics_days: number, tables: Array<ClickHouseTable>, };
 
 export type ClickHouseTable = { table: string, rows: number, bytes: number, };
 
-export type Cloudflare = { token_set: boolean, status: string | null, tone: Tone | null, problems: Array<string>, tunnel: CloudflareTunnel | null, domains: Array<CloudflareDomain>, };
-
-export type CloudflareDomain = { name: string, service_id: string, service_name: string, project_id: string, project_name: string, dns: DnsState | null, dns_error: string | null, target: string | null, };
-
-export type CloudflareRemoved = { left: Array<string>, };
-
-export type CloudflareToken = { value: string, };
-
-export type CloudflareTunnel = { name: string, status: string | null, connections: number, error: string | null, checked_at: string | null, };
-
 export type Created = { id: string, };
+
+export type DNSRecordHint = { type: string, name: string, value: string, };
 
 export type Database = { postgres: PostgresHealth, clickhouse: ClickHouseHealth, };
 
@@ -50,7 +44,7 @@ export type DeploymentList = { deployments: Array<Deployment>, };
 
 export type DeploymentStatus = "queued" | "building" | "deploying" | "active" | "failed" | "cancelled" | "removed";
 
-export type DnsState = "ok" | "pending" | "problem" | "outside";
+export type DomainCertificate = { state: CertificateState, not_after: string | null, last_error: string | null, next_try_at: string | null, };
 
 export type DomainInput = { name: string, };
 
@@ -58,7 +52,13 @@ export type DraftInput = { settings: ServiceSettings, };
 
 export type DriftState = "in_sync" | "missing" | "stray" | "stale" | "unknown";
 
-export type EdgeRequest = { edge: boolean, };
+export type Edge = { address: string | null, nameservers: Array<EdgeNameserver>, records: Array<DNSRecordHint>, };
+
+export type EdgeAddressInput = { address: string, };
+
+export type EdgeNameserver = { name: string, server_id: string, server_name: string, ipv4: string, ipv6: string | null, };
+
+export type EdgeRequest = { edge: boolean, public_ipv4: string | null, public_ipv6: string | null, nameserver: boolean, };
 
 export type EmailChannel = { host: string, port: number, username: string | null, from_address: string, password_set: boolean, };
 
@@ -258,7 +258,7 @@ export type SeriesBy = "service" | "server" | "replica" | "status_class";
 
 export type ServerBoard = { cells: Array<BoardCell>, services: Array<NamedRef>, };
 
-export type ServerDetail = { edge: boolean, build_concurrency: number, board: ServerBoard, private_address: string | null, private_name: string | null, subnet: string | null, log_shipping: LogShipping | null, roles: Array<string>, running: number, stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, last_seen_at: string | null, reporting: boolean, stale: boolean, live_node: boolean, region: string | null, disk_used: number | null, disk_free: number | null, };
+export type ServerDetail = { edge: boolean, public_ipv4: string | null, public_ipv6: string | null, nameserver: boolean, build_concurrency: number, board: ServerBoard, private_address: string | null, private_name: string | null, subnet: string | null, log_shipping: LogShipping | null, roles: Array<string>, running: number, stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, last_seen_at: string | null, reporting: boolean, stale: boolean, live_node: boolean, region: string | null, disk_used: number | null, disk_free: number | null, };
 
 export type ServerHeaviest = { rows: Array<HeavyContainer>, warnings: Array<HistoryWarning>, };
 
@@ -269,6 +269,8 @@ export type ServerList = { servers: Array<ServerSummary>, };
 export type ServerSummary = { roles: Array<string>, running: number, stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, last_seen_at: string | null, reporting: boolean, stale: boolean, live_node: boolean, region: string | null, disk_used: number | null, disk_free: number | null, };
 
 export type ServiceDetail = { id: string, name: string, project: NamedRef, variables_count: number, settings: ServiceSettings, draft: ServiceSettings | null, pending_changes: number, variables_changed: boolean, active: Deployment | null, auto_deploy_paused: boolean, domains: Array<string>, registry: RegistrySignIn | null, node_ids: Array<string>, draft_node_ids: Array<string> | null, nodes: Array<NamedRef>, volume: VolumeDetail | null, };
+
+export type ServiceDomain = { name: string, certificate: DomainCertificate | null, records: Array<DNSRecordHint>, anchors: Array<DNSRecordHint>, };
 
 export type ServiceInput = { name: string, source: ServiceSource, port?: number | null, registry?: RegistryCredentials | null, };
 
@@ -301,8 +303,6 @@ export type SourceKind = "repo" | "image";
 export type StringMap = { [key in string]: string };
 
 export type TileKey = "requests" | "error_rate" | "p95" | "cpu" | "memory" | "egress";
-
-export type Tone = "ok" | "warn" | "bad";
 
 export type TopBy = "service" | "country" | "status";
 

@@ -13,7 +13,6 @@ import (
 	"github.com/bigint/meridian/server/presence"
 	"github.com/bigint/meridian/server/servers"
 	"github.com/bigint/meridian/server/store"
-	"github.com/bigint/meridian/server/world"
 )
 
 const SweepEvery = 15 * time.Second
@@ -54,34 +53,24 @@ func noteVolumes(ctx context.Context, st *store.Store, serverID uuid.UUID, volum
 }
 
 // record keeps a node's report. Only units of services that target the node are kept as
-// reported: a serving unit routes traffic there. A report that changes nothing, such as the node's
-// connector heartbeat, writes nothing.
+// reported: a serving unit routes traffic there. A report that changes nothing, such as a node's
+// heartbeat, writes nothing.
 func record(ctx context.Context, st *store.Store, server servers.Server, report proto.Report, now time.Time, started presence.Started) (bool, error) {
 	serverID := server.ID
 	proxy := proxyAddress(server, report.Proxy)
 	// Before the fleet loads, so settle counts this node as heard.
 	presence.Default.HeardNode(serverID, now)
+	edgeMoved, err := noteEdge(ctx, st, server, report, now)
+	if err != nil {
+		return false, err
+	}
 	if len(report.Volumes) > 0 {
 		if err := noteVolumes(ctx, st, serverID, report.Volumes, now); err != nil {
 			return false, err
 		}
 	}
-	var reported []proto.Connector
-	if report.Connectors != nil {
-		reported = connectors(*report.Connectors)
-	}
 	if len(report.Units) == 0 && !notesChange(server, proxy) {
-		if report.Connectors == nil {
-			return false, nil
-		}
-		same, err := world.SameConnectors(ctx, st.Read(), serverID, reported)
-		if err != nil {
-			return false, err
-		}
-		if same {
-			presence.Default.HeardConnectors(serverID, now)
-			return false, nil
-		}
+		return edgeMoved, nil
 	}
 	tx, err := st.Write(ctx)
 	if err != nil {
@@ -100,11 +89,6 @@ func record(ctx context.Context, st *store.Store, server servers.Server, report 
 	moved, err := noteServer(ctx, tx, server, proxy)
 	if err != nil {
 		return false, err
-	}
-	if report.Connectors != nil {
-		if err := world.PutConnectors(ctx, tx, serverID, reported, now); err != nil {
-			return false, err
-		}
 	}
 	settling := map[uuid.UUID]bool{}
 	for _, unit := range report.Units {
@@ -153,7 +137,7 @@ func record(ctx context.Context, st *store.Store, server servers.Server, report 
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
-	return moved, nil
+	return moved || edgeMoved, nil
 }
 
 // Sweep settles the deployments going out. Waits count from process start: nodes that

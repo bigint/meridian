@@ -116,7 +116,7 @@ A unit restarts its container only when the unit, its image, or a file it reads 
 
 ## Images
 
-Meridian's own images come from `ghcr.io/bigint`: `meridian`, `meridian-node`, `meridian-proxy` and `meridian-builder`, tagged with the release. When you install the release the script came from, they are pinned by digest as well. The other images are pinned by digest in the script: `postgres:18`, `clickhouse/clickhouse-server:25.8`, `moby/buildkit:v0.35.2` and `registry:3`. `meridian-node` pulls `cloudflare/cloudflared:2026.12.0`, pinned by digest, on edge nodes.
+Meridian's own images come from `ghcr.io/bigint`: `meridian`, `meridian-node`, `meridian-proxy` and `meridian-builder`, tagged with the release. When you install the release the script came from, they are pinned by digest as well. The other images are pinned by digest in the script: `postgres:18`, `clickhouse/clickhouse-server:25.8`, `moby/buildkit:v0.35.2` and `registry:3`.
 
 ## What the installer keeps
 
@@ -155,7 +155,7 @@ The installer remembers its settings between runs. `/etc/meridian` is readable b
 `MERIDIAN_SECRETS_KEY` seals every variable and token in the records. Without it, a restored database can't be read. See [Back up and restore](/docs/self-host/backups).
 </Callout>
 
-The Docker volumes are `meridian_postgres` and `meridian_clickhouse` on the control server, `meridian_buildkit` and `meridian_buildkit_run` on a builder, and `meridian_proxy_run`, which `meridian-node` shares with the proxy, and `meridian_proxy_state`, the proxy's own. Each service volume is a Docker volume named `meridian-svc-<id>` on its node.
+The Docker volumes are `meridian_postgres` and `meridian_clickhouse` on the control server, `meridian_buildkit` and `meridian_buildkit_run` on a builder, and `meridian_proxy_run`, which `meridian-node` shares with the proxy, and `meridian_proxy_state`, the proxy's own, which on an edge holds its copies of the domains' certificates. Each service volume is a Docker volume named `meridian-svc-<id>` on its node.
 
 ## The meridian command
 

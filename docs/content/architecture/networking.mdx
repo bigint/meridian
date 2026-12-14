@@ -1,9 +1,9 @@
 ---
 title: Networking
-description: The private network, container subnets, meridian-proxy, the Cloudflare Tunnel, private DNS and the registry, and the path a request takes.
+description: The private network, container subnets, meridian-proxy, the edge, private DNS and the registry, and the path a request takes.
 ---
 
-Meridian uses two networks: a private network of yours between the servers, and a Cloudflare Tunnel for public traffic. Nodes need no port open to the internet.
+Meridian uses two networks: a private network of yours between the servers, and the public internet, where your edges take visitors. Meridian opens ports to the internet only on edges: TCP 80 and 443, and port 53 on the edges that answer DNS.
 
 ## Reaching Meridian
 
@@ -23,42 +23,59 @@ You route each node's subnet to that node over the private network, without SNAT
 
 ## meridian-proxy
 
-`meridian-proxy` runs on each node that runs a service or a tunnel connector, at the last address of the node's subnet. It publishes no port on the host. It has two listeners, and each serves only the peers it trusts:
+`meridian-proxy` runs on each node that runs a service or takes visitors, at the last address of the node's subnet. It publishes no port on the host. It has these listeners, and each serves only the peers it trusts:
 
 | Port | Who it serves | What it routes to |
 | --- | --- | --- |
-| 8080 | The node's `cloudflared` | This node's copy of the service, or another node's proxy |
+| 80 and 443 | Visitors, sent on by the node's firewall from an edge's public address | This node's copy of the service, or another node's proxy |
+| 53 | Resolvers asking for the edge address, on a nameserver | Answers DNS itself |
 | 8081 | Other nodes' proxies and the control server, over the private network | This node's copy only, so a request never goes round |
 
 The proxy routes by the request's host: a service's domains point at its container. It saves its routes to disk, so after a restart it serves at once. An upgraded proxy normally starts beside the old one, at the same address, and takes over from it.
 
-## The Cloudflare Tunnel
+## The edge
 
-With a Cloudflare API token under **Settings → Cloudflare**, Meridian makes one tunnel for the whole fleet, in the account that holds your token's zones. Each domain you add gets a DNS record that points at the tunnel. Cloudflare serves HTTPS.
+Every domain has one DNS record, which points at the **edge address** you set under **Settings → Edge**, such as `edge.example.com`. You delegate the edge address to your nameservers with `NS` records and glue `A` records at its parent zone's DNS host. See [Edge](/docs/self-host/edge).
 
-Every node is an edge until you turn off **Takes public traffic** under the server's **Settings → Edge**. Meridian picks up to 25 edges, Cloudflare's limit for one tunnel, to run a connector: the first edge of each region, then the second, and so on, with edges that have no region last. A connector is a `cloudflared` container that `meridian-node` runs on the node, and it connects out to Cloudflare over HTTP/2.
+An **edge** is a node that takes visitors: **Takes public traffic** is on under the server's **Settings → Edge**, as it is by default, and it has a **Public IPv4**. On an edge, the node's firewall sends TCP 80 and 443 arriving at the server to `meridian-proxy`. It opens nothing else. Edges take visitors on IPv4 only for now. You can't turn off the last edge.
 
-A node keeps its connector out of the tunnel while it should run services but runs none, so Cloudflare sends visitors to other edges. A replaced connector keeps serving for 5 minutes beside the new one. You can't turn off the last edge. See [Cloudflare](/docs/self-host/cloudflare).
+An edge with **Answers DNS** on is a **nameserver**: its firewall also sends UDP and TCP 53 to the proxy, which answers for the edge address. A nameserver answers only the edge address's own zone, refuses any other question, and answers each source address at most 50 times a second.
+
+### DNS answers
+
+A question for the edge address gets the 2 nearest edges that pass their checks, with a TTL of 30 seconds. Nearness is by country, from the built-in DB-IP country database: the country of the resolver's EDNS Client Subnet when it sends one, else of the resolver's own address. The nameservers' own `NS` and `A` records have a TTL of an hour.
+
+### Edge checks
+
+Edges check each other. Every 15 seconds each edge sends `GET http://<ip>/.well-known/meridian/edge` to up to 3 others, the nearest, and waits 3 seconds for the answer: the server's id. An edge leaves the DNS answers once every edge checking it has failed 3 times in a row, and comes back on its next success. It is also left out while Meridian doesn't hear from its node, and while it holds services but runs none of them. If no edge passes, Meridian answers with every edge it hears from, or else with all of them.
+
+When every edge has been out of reach of the others for 5 minutes, or no edge has a public address, Meridian emails every Owner: **No Meridian edge is reachable**.
+
+### Certificates
+
+The leading `meridian` process gets a certificate for each domain from Let's Encrypt, with the HTTP-01 challenge, once the domain reaches Meridian. An edge's proxy answers Let's Encrypt's challenge by asking Meridian at `<MERIDIAN_URL>/acme/challenge/<token>`, so edges must reach Meridian's URL. Edges with a public IPv4 fetch the certificates over their node's connection to Meridian, and the proxy keeps them in its volume. Until a domain's certificate arrives, the proxy serves one of its own, which browsers don't trust. See [Certificates](/docs/self-host/edge#certificates).
 
 ## A request, end to end
 
 ```mermaid
 flowchart TB
-  b([Browser]) -- HTTPS --> cf[Cloudflare]
-  cf -- tunnel --> edge["**Edge node**<br/>cloudflared, then<br/>meridian-proxy :8080"]
+  b([Browser]) -- DNS --> ns[Nameserver]
+  b -- HTTPS --> edge["**Edge node**<br/>meridian-proxy :443"]
   edge -- copy here --> c1[Its container]
   edge -- no copy here --> other["**Another node**<br/>meridian-proxy :8081"]
   other --> c2[Its container]
 ```
 
-1. Cloudflare takes the request over HTTPS and sends it down the tunnel to one of its connectors.
-2. `cloudflared` passes it to `meridian-proxy` on port 8080 of the same node.
+1. The browser looks up the domain. Its record points at the edge address, and a nameserver answers with the 2 nearest edges that pass their checks.
+2. The browser connects to an edge on port 443. The proxy picks the domain's certificate by the name the browser asks for. A request on port 80 gets a `308` redirect to HTTPS, unless Cloudflare in front says the visitor came over HTTPS.
 3. The proxy looks up the host. An unknown host gets 404.
 4. If this node runs a copy of the service, the proxy sends the request to it. If that copy refused a connection in the last 10 seconds, the proxy tries another node's copy first, if there is one.
 5. Otherwise it sends the request to another node's proxy on port 8081, over the private network. It takes the nodes that run a copy in the edge's own region, or else in the nearest region, in turn.
 6. That proxy sends it to its own copy.
 
-When a connection can't be made, so nothing was sent yet, the proxy tries once more at the next address: another node, or its own copy. Any other error answers 502. Traffic behind Cloudflare is plain HTTP/1.1, and WebSockets pass through.
+When a connection can't be made, so nothing was sent yet, the proxy tries once more at the next address: another node, or its own copy. Any other error answers 502. Visitors reach the edge over HTTP/2 or HTTP/1.1; the proxy sends requests on as HTTP/1.1, and WebSockets pass through.
+
+The visitor's address is the connection's own. `CF-Connecting-IP`, `X-Forwarded-For` and `CF-Ray` are believed only from Cloudflare's addresses, for a domain its owner proxies through Cloudflare.
 
 Meridian lists a node in the edges' routes only while it hears from it. See [Scale and availability](/docs/architecture/scale#a-node).
 
@@ -66,7 +83,7 @@ Meridian lists a node in the edges' routes only while it hears from it. See [Sca
 
 A service is reachable from its project's other services at `<service>.meridian.internal`. Each node runs `meridian-dns` in a container of its own, at the `meridian` network's gateway, and its containers use it as their resolver.
 
-It answers a container only names in that container's own project. The answer lists every running copy: this node's first, then copies on other nodes. Records live 5 seconds, as copies come and go with deploys. A private name is never sent elsewhere. Any other name goes to the server's own resolvers. The resolver keeps answering while `meridian-node` restarts. See [Private networking](/docs/deploy/private-networking).
+It answers a container only names in that container's own project. The answer lists every running copy: this node's first, then copies on other nodes. Records live 5 seconds, as copies come and go with deploys. A private name is never sent elsewhere. On an edge, a container asking for one of the fleet's domains gets the node's own proxy, so the request doesn't leave and come back in at the public address. Any other name goes to the server's own resolvers. The resolver keeps answering while `meridian-node` restarts. See [Private networking](/docs/deploy/private-networking).
 
 ## The builder's registry
 

@@ -27,7 +27,7 @@ Meridian is an open-source platform you run on your own servers. Connect a GitHu
 
 - **Builds** every push with BuildKit, from a Dockerfile or a Railpack plan.
 - **Deploys** a new copy beside the old one, switches once it's healthy, and rolls back exactly.
-- **Domains** over HTTPS through a Cloudflare Tunnel.
+- **Domains** with one CNAME at any DNS host, served over HTTPS by your own servers, with certificates from Let's Encrypt.
 - **Private networking**: services in a project reach each other at `<service>.meridian.internal`.
 - **Volumes**, variables encrypted at rest, live logs, metrics and every request.
 - **A world map** of your servers, grouped by region.

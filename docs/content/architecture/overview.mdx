@@ -25,9 +25,8 @@ The installer runs each part in its own Docker container under a systemd unit. `
 | Postgres 18 | control | The record: projects, services, settings, variables, deployments and servers. |
 | ClickHouse 25.8 | control | History: logs, metrics and request logs. |
 | `meridian-node` | every server | Applies the server's desired state, writes its firewall and reports back. Its agent sends snapshots, logs and metrics. |
-| `meridian-proxy` | node | Routes each request by its host to a container on this node or to another node's proxy. |
+| `meridian-proxy` | node | Routes each request by its host to a container on this node or to another node's proxy. On an edge it takes visitors on ports 80 and 443 with Let's Encrypt certificates, and on a nameserver it answers DNS for the edge address. |
 | `meridian-dns` | node | Answers `<service>.meridian.internal` for the node's containers. |
-| `cloudflared` | edge node | A connector of the fleet's Cloudflare Tunnel. Meridian picks up to 25 edges to run one. |
 | BuildKit | builder | Runs the builds, on a Docker network of its own. |
 | registry | builder | Holds the images this builder made. Nodes pull from it. |
 | `meridian-builder` | builder | Takes builds from Meridian, runs them in BuildKit and pushes the image to the registry. |
@@ -38,13 +37,13 @@ The installer runs each part in its own Docker container under a systemd unit. `
 flowchart BT
   control["**Control server**<br/>meridian, Postgres, ClickHouse"]
   builder["**Builder**<br/>BuildKit, registry"]
-  edge["**Edge node**<br/>cloudflared, proxy, apps"]
+  edge["**Edge node**<br/>proxy, apps"]
   node["**Node**<br/>proxy, apps"]
   you([You, GitHub]) -- HTTPS --> control
   builder -- dials out --> control
   edge -- dials out --> control
   node -- dials out --> control
-  visitors([Visitors]) -- Cloudflare tunnel --> edge
+  visitors([Visitors]) -- DNS, HTTPS --> edge
 ```
 
 ## Servers connect out
@@ -57,7 +56,7 @@ Meridian never opens a connection to a server, and it holds no SSH key. Each ser
 
 Each server proves who it is with a token of its own, made when it joins. Meridian keeps only its SHA-256. Deleting a server revokes its token and closes its socket, and an open socket checks its token once a minute.
 
-So no server needs a port open to the internet, for Meridian or for public traffic: `cloudflared` also connects out. Servers reach each other over your private network. See [Networking](/docs/architecture/networking).
+So no server needs a port open to the internet for Meridian. Only edges take visitors: TCP 80 and 443, and port 53 on the edges that answer DNS for the edge address. Servers reach each other over your private network. See [Networking](/docs/architecture/networking) and [Edge](/docs/self-host/edge).
 
 ## The database is the record
 

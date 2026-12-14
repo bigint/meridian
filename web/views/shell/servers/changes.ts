@@ -23,9 +23,17 @@ export const setServerRegion = (id: string, region: string): Promise<void> => {
   } satisfies RegionRequest);
 };
 
+const optionalText = (form: FormData, name: string): string | null => {
+  const value = String(form.get(name) ?? "").trim();
+  return value === "" ? null : value;
+};
+
 export const setServerEdge = (id: string, form: FormData): Promise<void> => {
   return put(`/api/servers/${id}/edge`, {
-    edge: form.get("edge") === "1"
+    edge: form.get("edge") === "1",
+    public_ipv4: optionalText(form, "public_ipv4"),
+    public_ipv6: optionalText(form, "public_ipv6"),
+    nameserver: form.get("nameserver") === "1"
   } satisfies EdgeRequest);
 };
 

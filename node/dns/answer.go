@@ -35,6 +35,9 @@ func reply(message []byte, table *table, client netip.Addr, udp bool) (answer []
 		question := query.Question[0]
 		addresses, ok := private(question.Name, table, project, known)
 		if !ok {
+			if edge, ok := public(question.Name, table); ok {
+				return answerFrom(query, question, []netip.Addr{edge}, udp), false
+			}
 			return nil, true
 		}
 		return answerFrom(query, question, addresses, udp), false
@@ -88,6 +91,17 @@ func private(name string, table *table, project uuid.UUID, known bool) ([]netip.
 		return nil, true
 	}
 	return table.Names[project][key], true
+}
+
+// public is this server's proxy, when the name is one of the fleet's public domains on an edge.
+func public(name string, table *table) (netip.Addr, bool) {
+	if table.Edge == nil {
+		return netip.Addr{}, false
+	}
+	if _, ok := table.Domains[normalize(name)]; !ok {
+		return netip.Addr{}, false
+	}
+	return *table.Edge, true
 }
 
 func responseTo(query *mdns.Msg) *mdns.Msg {

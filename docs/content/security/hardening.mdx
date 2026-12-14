@@ -9,7 +9,7 @@ Work through this list when you set up Meridian, and again when you add servers.
 
 - **Serve it over HTTPS.** Install with `--url https://…` and put a Cloudflare Tunnel or another HTTPS proxy in front of `127.0.0.1:80`. Only then is the session cookie `Secure` and HSTS on. See [Encryption in transit](/docs/security/overview#encryption-in-transit).
 - **Pass the `Host` header through unchanged.** Meridian answers `403` to a request for another host, and to an API write from another origin than `MERIDIAN_URL`. See [Request checks](/docs/security/overview#request-checks).
-- **Add a sign-in limit if you want one.** Meridian has no lockout or limit per address. If your proxy adds one, or an access rule, leave `/agent/` and `/hooks/github` open: your servers and GitHub use them with credentials of their own. See [Sign-in](/docs/security/overview#sign-in).
+- **Add a sign-in limit if you want one.** Meridian has no lockout or limit per address. If your proxy adds one, or an access rule, leave `/agent/`, `/hooks/github` and `/acme/challenge/` open: your servers and GitHub use the first two with credentials of their own, and edges ask the last when Let's Encrypt checks a domain. See [Sign-in](/docs/security/overview#sign-in).
 - **Use a long, unique password.** It can be up to 72 characters. See [Sign-in](/docs/security/overview#sign-in).
 
 ## Servers
@@ -19,8 +19,14 @@ Work through this list when you set up Meridian, and again when you add servers.
 - **Keep root and Docker to yourself.** Whoever is root on a server, or can use its Docker, can read what runs there, and on the control server every secret. Add nobody to the `docker` group. See [Trust boundaries](/docs/security/overview#trust-boundaries).
 - **Check that projects are kept apart on each server.** If the installer printed `projects on this server can reach each other's containers`, load `br_netfilter`, set `net.bridge.bridge-nf-call-iptables` to `1` (on the host, for an LXC container), and run it again. See [On one server](/docs/security/isolation#on-one-server).
 - **Leave IPv6 off for Docker's networks.** Meridian's rules are IPv4 iptables rules, so don't turn IPv6 on in Docker's own settings. See [Isolation](/docs/security/isolation).
-- **Remove servers you retire.** **Remove server** revokes the server's tokens, and for a node gives the Cloudflare tunnel a new token. See [How servers authenticate](/docs/security/overview#how-servers-authenticate).
+- **Remove servers you retire.** **Remove server** revokes the server's tokens. See [How servers authenticate](/docs/security/overview#how-servers-authenticate).
 - **Treat a join line as a secret.** Whoever runs it first, within the hour, joins your fleet with its roles. Make one right before you use it. See [How servers authenticate](/docs/security/overview#how-servers-authenticate).
+
+## Edges and nameservers
+
+- **Open only the edge ports.** An edge with a public IPv4 takes TCP 80 and 443, and a nameserver also UDP and TCP 53. meridian-node sends those to meridian-proxy and opens nothing else. Allow them in your cloud's firewall, or forward them on your router, only to the servers that take public traffic. See [Ports and firewall](/docs/reference/ports).
+- **Put nameservers where attacks are filtered.** Port 53 draws floods. Each nameserver answers only for the edge address's zone, never recurses, and answers each source address at most 50 times a second, but it can't stop a flood that fills its line. Pick hosting that filters attacks for your nameservers. A home line is fine for an edge, but visitors share its bandwidth with everything else there.
+- **Run two or more nameservers, in different regions.** While the only one is down, no domain resolves. See [Edge and DNS](/docs/self-host/edge).
 
 ## Private network
 
@@ -29,7 +35,6 @@ Work through this list when you set up Meridian, and again when you add servers.
 
 ## Integrations
 
-- **Give Cloudflare a narrow token.** Limit it to one account and the zones you serve domains from. Meridian only reads zones, edits their DNS records and manages Cloudflare Tunnels: in Cloudflare's terms, Zone · Zone · Read, Zone · DNS · Edit and Account · Cloudflare Tunnel · Edit. See [Cloudflare token](/docs/security/secrets#cloudflare-token).
 - **Give the GitHub App no more than it needs.** Contents and Metadata read-only, and the Push event. Install it only on the repos you deploy. See [GitHub App](/docs/security/secrets#github-app).
 - **Use pull-only registry tokens.** Meridian only reads an image's digest and pulls it with a service's registry credentials. See [Registry credentials](/docs/security/secrets#registry-credentials).
 

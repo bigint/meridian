@@ -18,8 +18,7 @@ const deploySpecHashLabel = "meridian.spec.hash"
 // Far more than any app needs, far fewer than it takes to starve the host.
 const deployPidsLimit int64 = 4096
 
-// Raw sockets would let an app forge ARP on the shared bridge and pose as the proxy or tunnel
-// connector.
+// Raw sockets would let an app forge ARP on the shared bridge and pose as the proxy.
 var deployCapDrop = []string{"NET_RAW"}
 
 // unitTarget is what a unit deploys: its app, its image's version and the image to run.

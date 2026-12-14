@@ -125,6 +125,9 @@ func (n *node) Isolation(serving *servingContainers) network.Isolation {
 	}
 	if offline != nil {
 		isolation.Subnet = offline.Subnet
+		if proxy := proxyAddress(offline); proxy != nil && offline.Public {
+			isolation.Public = &network.Public{Proxy: *proxy, DNS: offline.Nameserver != nil, Meridian: n.MeridianAddrs()}
+		}
 		for project, names := range offline.Internal {
 			addresses := map[netip.Addr]struct{}{}
 			for _, list := range names {
@@ -221,6 +224,11 @@ func (n *node) Refresh(offline *offlineState, serving *servingContainers) {
 		}
 	}
 	n.DNS.Update(local, offline.Internal, callers)
+	if proxy := proxyAddress(offline); proxy != nil && offline.Public {
+		n.DNS.Public(proxy, offline.Domains)
+	} else {
+		n.DNS.Public(nil, nil)
+	}
 }
 
 // v4 is an IPv4 address written as text; false for anything else.

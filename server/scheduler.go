@@ -76,13 +76,9 @@ func spawnScheduler(s *api.AppState, t *tasks.Tasks) {
 			}
 			led = &started
 		}
-		moved, err := desired.Sweep(ctx, s.Store, store.Now(), *led)
-		switch {
-		case err != nil:
+		// The feed tells the pages: deployments are in it.
+		if _, err := desired.Sweep(ctx, s.Store, store.Now(), *led); err != nil {
 			slog.Warn("settle deployments", "error", err.Error())
-		case moved:
-			// The feed tells the pages: deployments are in it.
-			s.Cloudflare.Kick()
 		}
 	})
 

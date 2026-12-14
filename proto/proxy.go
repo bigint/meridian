@@ -34,6 +34,14 @@ type Peering struct {
 	Region *string `json:"region,omitzero"`
 	// This server's name.
 	Name string `json:"name,omitempty"`
+	// This server's id, answered on EdgeHealthPath.
+	Server string `json:"server,omitempty"`
+	// Meridian's own address, which answers ACME challenges.
+	Meridian string `json:"meridian,omitempty"`
+	// Whether this server takes visitors on ports 80 and 443.
+	Public bool `json:"public,omitempty"`
+	// What it answers DNS for; nil when it isn't a nameserver.
+	Nameserver *Nameserver `json:"nameserver,omitzero"`
 }
 
 type Service struct {

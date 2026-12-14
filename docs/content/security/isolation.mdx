@@ -12,7 +12,7 @@ The rules are IPv4 iptables rules, and Meridian doesn't ask Docker for IPv6 on i
 | Destination | Can an app open a connection? |
 | --- | --- |
 | Its own project's containers, on any node | Yes |
-| Its node's meridian-proxy | Yes, but the proxy serves only the tunnel connector and other nodes' proxies, and closes any other connection unanswered |
+| Its node's meridian-proxy | Yes. On ports 80 and 443 it answers as it does any visitor. Its other ports serve only other nodes' proxies, and close any other connection unanswered |
 | Another project's containers, on any node | No |
 | Its own server, at any address | Only DNS, port 53 on the `meridian` network's gateway |
 | Any server's private address | No |
@@ -22,7 +22,7 @@ The rules are IPv4 iptables rules, and Meridian doesn't ask Docker for IPv6 on i
 
 Replies to connections made to an app still go back. The rules that keep apps off the server and off private addresses match traffic by the bridge it arrives on, not by its source address. Rules about servers' addresses run before Docker's port forwarding, so they catch published ports too.
 
-Meridian runs each image as built, as the user the image names. It drops one capability, `NET_RAW`, so an app can't forge packets on the shared bridge to pose as the proxy or the tunnel connector, and sets no other security options, so Docker's defaults apply. Each container also has:
+Meridian runs each image as built, as the user the image names. It drops one capability, `NET_RAW`, so an app can't forge packets on the shared bridge to pose as the proxy, and sets no other security options, so Docker's defaults apply. Each container also has:
 
 - a memory limit from the service's settings, with no swap beyond it;
 - a CPU limit from the service's settings, unless that is as many CPUs as the server has, or more;
@@ -76,7 +76,9 @@ A container finds its project's services at `<service>.meridian.internal`. merid
 
 - A name of the asker's own project resolves to that service's containers. The same name in two projects resolves to each project's own service.
 - Any other name under `meridian.internal` gets no address.
-- Names under `meridian.internal` never leave the node. Every other name goes to the server's own resolvers.
+- Names under `meridian.internal` never leave the node.
+- On an edge with a public IPv4, one of the fleet's public domains resolves to the node's own meridian-proxy, so a container reaching it doesn't go out to the public address and back.
+- Every other name goes to the server's own resolvers.
 
 See [Private networking](/docs/deploy/private-networking).
 

@@ -59,6 +59,7 @@ The control plane. The installer passes it `/etc/meridian/meridian.env`.
 | `MERIDIAN_CLICKHOUSE_DB` | `meridian` | ClickHouse's database. | Not set: the default |
 | `PORT` | `3000` | The port it listens on, on every address. | Not set: the image sets `80` |
 | `MERIDIAN_WEB_DIR` | Unset: no web app is served | The built web app, a folder holding `index.html`. | Not set: the image sets `/meridian/web` |
+| `MERIDIAN_ACME_DIRECTORY` | Let's Encrypt, `https://acme-v02.api.letsencrypt.org/directory` | The ACME directory Meridian gets domains' certificates from, an `https://` URL. Set Let's Encrypt's staging directory to test. | Not set |
 | `MERIDIAN_PEER_URL` | `http://$HOSTNAME:$PORT` | Where other copies of meridian on the same Postgres reach this one, an `http://` or `https://` URL. | Not set |
 | `MERIDIAN_VERSION` | `dev` | The release, shown in the app. Join lines name it, with `--version`, so new servers install the same release. | Not set: the image sets the release tag |
 

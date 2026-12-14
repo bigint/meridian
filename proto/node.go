@@ -53,7 +53,6 @@ type Desired struct {
 	Revision string              `json:"revision"`
 	Server   uuid.UUID           `json:"server"`
 	Subnet   *string             `json:"subnet,omitzero"`
-	Tunnel   *Tunnel             `json:"tunnel,omitzero"`
 	Routes   map[string][]string `json:"routes,omitempty"`
 	// Peers whose forwarding headers we trust: subnet routes don't masquerade, so source IPs
 	// survive.
@@ -69,6 +68,14 @@ type Desired struct {
 	// Volumes, by id, to delete once nothing mounts them.
 	DropVolumes []uuid.UUID `json:"drop_volumes,omitempty"`
 	Exports     []Export    `json:"exports,omitempty"`
+	// Takes visitors on ports 80 and 443: an edge with a public address.
+	Public bool `json:"public,omitempty"`
+	// Edges probe these other edges.
+	ProbeTargets []ProbeTarget `json:"probe_targets,omitempty"`
+	// What a nameserver edge answers DNS for; nil on any other server.
+	Nameserver *Nameserver `json:"nameserver,omitzero"`
+	// The certificates an edge serves, by name.
+	Certificates []CertRef `json:"certificates,omitempty"`
 }
 
 type Export struct {
@@ -77,15 +84,6 @@ type Export struct {
 	Upload     bool      `json:"upload"`
 	// The volume it sends.
 	Volume uuid.UUID `json:"volume"`
-}
-
-type Tunnel struct {
-	Token string `json:"token"`
-}
-
-// String hides the token.
-func (t Tunnel) String() string {
-	return fmt.Sprintf("{Token:%s}", redacted)
 }
 
 type Unit struct {
@@ -160,24 +158,17 @@ func (p *RestartPolicy) UnmarshalText(text []byte) error {
 type Report struct {
 	Units []UnitReport `json:"units"`
 	Proxy *string      `json:"proxy,omitzero"`
-	// Nil when the node couldn't look; Meridian then keeps what it had.
-	Connectors *[]Connector `json:"connectors,omitzero"`
 	// What units' volumes hold, measured now and then.
 	Volumes []VolumeSize `json:"volumes,omitempty"`
+	// What probing other edges found since the last report.
+	Probes []ProbeResult `json:"probes,omitempty"`
+	// False while the node holds units but runs none; nil when it couldn't tell.
+	Serves *bool `json:"serves,omitzero"`
 }
 
 type VolumeSize struct {
 	Key   string `json:"key"`
 	Bytes int64  `json:"bytes"`
-}
-
-type Connector struct {
-	ID        string `json:"id"`
-	TokenHash string `json:"token_hash"`
-}
-
-func TokenHash(token string) string {
-	return SHA256Hex([]byte(token))
 }
 
 type UnitReport struct {

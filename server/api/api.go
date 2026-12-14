@@ -30,7 +30,7 @@ func (s *AppState) routes() httpapi.Routes {
 		s.projectsRoutes(),
 		s.servicesRoutes(),
 		s.domainsRoutes(),
-		s.cloudflareRoutes(),
+		s.edgeRoutes(),
 		s.queryRoutes(),
 	)
 }

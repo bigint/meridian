@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Network is the Docker network apps, the proxy and the tunnel join; its bridge has the same name.
+// Network is the Docker network apps and the proxy join; its bridge has the same name.
 const Network = "meridian"
 
 // Longer than a listing of Docker takes.

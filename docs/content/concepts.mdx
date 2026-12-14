@@ -45,7 +45,7 @@ Every server connects out to the control plane. Meridian never connects in and h
 
 A server is in one of Meridian's built-in **regions** once it has a place on the map: the one nearest it, or the one you pick in its **Location** settings. The UI groups servers by region. A service picks servers, not regions. See [Servers and regions](/docs/deploy/servers-and-regions).
 
-The fleet has one Cloudflare Tunnel, and every domain's DNS record points at it. An **edge node** is a node that can take requests from the tunnel; nodes are edge nodes until you turn that off. Up to 25 edge nodes run the tunnel's connector, spread across regions. An edge node's proxy serves its own copy of a service, or sends the request over the private network to a copy on another node.
+Every domain's DNS record points at one name, the fleet's **edge address**. An **edge node** is a node that takes visitors at its public IPv4 address; nodes take public traffic until you turn that off. Edges that answer DNS are the edge address's nameservers, and send each visitor to the nearest edges that are up. An edge node's proxy serves HTTPS with a certificate from Let's Encrypt, then serves its own copy of the service, or sends the request over the private network to a copy on another node. See [Edge](/docs/self-host/edge).
 
 ## The private network
 

@@ -9,9 +9,9 @@ import type {
   AuditPage,
   BoardPage,
   BuildLog,
-  Cloudflare,
   Database,
   DeploymentList,
+  Edge,
   FirstRunState,
   GetBoardParams,
   GetMapParams,
@@ -45,6 +45,7 @@ import type {
   ServerHeaviestParams,
   ServerList,
   ServiceDetail,
+  ServiceDomain,
   SessionInfo,
   Settings,
   TrafficView,
@@ -129,6 +130,11 @@ export const queries = {
       queryKey: ["services", id],
       queryFn: () => get<ServiceDetail>(`/api/services/${id}`)
     }),
+  serviceDomains: (id: string) =>
+    queryOptions({
+      queryKey: ["services", id, "domains"],
+      queryFn: () => get<ServiceDomain[]>(`/api/services/${id}/domains`)
+    }),
   deployments: (serviceId: string) =>
     queryOptions({
       queryKey: ["services", serviceId, "deployments"],
@@ -209,10 +215,10 @@ export const queries = {
       queryKey: ["github"],
       queryFn: () => get<GitHubStatus>("/api/github")
     }),
-  cloudflare: () =>
+  edge: () =>
     queryOptions({
-      queryKey: ["cloudflare"],
-      queryFn: () => get<Cloudflare>("/api/cloudflare")
+      queryKey: ["edge"],
+      queryFn: () => get<Edge>("/api/edge")
     }),
   notifications: () =>
     queryOptions({

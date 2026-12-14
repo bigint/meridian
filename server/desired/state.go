@@ -35,7 +35,7 @@ func stateFor(ctx context.Context, world *world.World, st *store.Store, v *vault
 	desired.Servers = privateAddresses(servers)
 	desired.Subnets = subnets(servers, server.ID)
 	targets := world.Targets
-	// Only a node serves: a builder runs no connector.
+	// Only a node serves: a builder runs no units.
 	if server.IsLiveNode() {
 		if err := addServing(ctx, world, st, v, server, started, &desired); err != nil {
 			return proto.Desired{}, err
@@ -91,19 +91,10 @@ func stateFor(ctx context.Context, world *world.World, st *store.Store, v *vault
 	return desired, nil
 }
 
-// addServing adds what a live node needs to serve: the tunnel, routes, names and moves.
+// addServing adds what a live node needs to serve: its edge, routes, names and moves.
 func addServing(ctx context.Context, w *world.World, st *store.Store, v *vault.Vault, server *servers.Server, started presence.Started, desired *proto.Desired) error {
-	// Only an edge takes public traffic, and the tunnel runs at most so many connectors.
-	if w.RunsConnector(server.ID) {
-		if sealed := w.Tunnel(); sealed != nil {
-			token, err := world.OpenTunnelToken(v, sealed)
-			if err != nil {
-				return wrap(err)
-			}
-			desired.Tunnel = &proto.Tunnel{Token: token}
-		}
-	}
 	now := store.Now()
+	addEdge(w, server, desired, now, started)
 	elsewhere := servedElsewhere(w, server.ID, server.Region, now, started)
 	if server.Edge {
 		desired.Routes = elsewhere.Routes

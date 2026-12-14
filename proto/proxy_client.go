@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 )
 
 // ControlServerError is the proxy's own refusal: its message, and the status it came with.
@@ -68,6 +69,28 @@ func ProxyInstance(ctx context.Context) (string, error) {
 
 func ProxySetPeering(ctx context.Context, peering Peering) error {
 	_, err := controlCall(ctx, http.MethodPut, "/peering", peering)
+	return err
+}
+
+func ProxyCertificates(ctx context.Context) ([]CertRef, error) {
+	answer, err := controlCall(ctx, http.MethodGet, "/certificates", nil)
+	if err != nil {
+		return nil, err
+	}
+	var held []CertRef
+	if err := json.Unmarshal(answer, &held); err != nil {
+		return nil, fmt.Errorf("decode answer: %w", err)
+	}
+	return held, nil
+}
+
+func ProxyPutCertificate(ctx context.Context, certificate Certificate) error {
+	_, err := controlCall(ctx, http.MethodPut, "/certificates/"+url.PathEscape(certificate.Name), certificate)
+	return err
+}
+
+func ProxyDropCertificate(ctx context.Context, name string) error {
+	_, err := controlCall(ctx, http.MethodDelete, "/certificates/"+url.PathEscape(name), nil)
 	return err
 }
 

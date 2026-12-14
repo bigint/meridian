@@ -1,6 +1,6 @@
 ---
 title: Add servers
-description: Add builders and nodes, label them, set where they are and whether they take public traffic, and remove them.
+description: Add builders and nodes, label them, set where they are, whether they take public traffic and answer DNS, and remove them.
 ---
 
 A fleet is the control server plus the servers you add to it. Each server you add runs the installer once, with a one-time join line from Meridian.
@@ -78,14 +78,25 @@ Open a server under **Servers**, then **Settings**:
 - **Info**: its hostname, private name and address, subnet, agent version, log shipping, roles, when it was last seen and its location.
 - **Location**: **Latitude**, **Longitude** and **Region**. Leave both coordinates blank to take it off the map. A server with no region gets the built-in region nearest its location. See [Servers and regions](/docs/deploy/servers-and-regions).
 - **Builds**, on a builder: **Builds at once**, how many builds it runs side by side. The default is 1. They share its CPU, memory and disk.
-- **Edge**, on a node: whether it takes public traffic. See below.
+- **Edge**, on a node: whether it takes public traffic, its public addresses, and whether it answers DNS. See below.
 - **Danger zone**: **Remove server**.
 
 ## Edge nodes
 
-Every node is an edge node until you turn that off. Edge nodes serve your services' public domains through Cloudflare: see [Connectors on edge nodes](/docs/self-host/cloudflare#connectors-on-edge-nodes).
+Edge nodes take your visitors and serve your services' public domains. A node's **Settings → Edge** card has:
 
-To turn it off, clear **Takes public traffic** under **Settings → Edge**. The node still runs services and serves them to the edge nodes. Meridian won't turn off the last edge node, since the public domains would stop answering.
+| Field | What it does |
+| --- | --- |
+| **Takes public traffic** | On by default. An edge takes visitors on ports 80 and 443 and is in the edge address's DNS answers while it is reachable. Off, the node still runs services and serves them to the edges. |
+| **Public IPv4** | The address visitors reach the server at. Behind 1:1 NAT, the outside address, not the host's own. An edge without one takes no public traffic. |
+| **Public IPv6** | Optional, and not used yet: edges take visitors and answer DNS on IPv4 only. |
+| **Answers DNS** | Makes the edge a nameserver for the edge address, on port 53. It must take public traffic and have a public IPv4. Pick two or more edges in different regions, on hosting that filters attacks. |
+
+Meridian refuses an address visitors can't reach, such as a private one. Only Admins and Owners change the card.
+
+Once a node has a public IPv4 and takes public traffic, `meridian-node` sends TCP 80 and 443 that reach the server, and UDP and TCP 53 on a nameserver, to `meridian-proxy`. Allow these ports in your cloud's firewall, or forward them on your router. Meridian won't turn off the last edge node, since the public domains would stop answering.
+
+See [Edge and DNS](/docs/self-host/edge) for the edge address, nameservers, and how Meridian picks the edges each visitor is sent to.
 
 ## States
 

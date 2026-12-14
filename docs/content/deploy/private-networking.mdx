@@ -3,7 +3,7 @@ title: Private networking
 description: Reach the other services in a project by name, over the private network.
 ---
 
-Services in one project reach each other by name: `<service>.meridian.internal`, such as `api.meridian.internal` for a service named `api`. The name works on every server the project runs on, and needs no domain and no Cloudflare. Each container gets its own name as `MERIDIAN_PRIVATE_DOMAIN`.
+Services in one project reach each other by name: `<service>.meridian.internal`, such as `api.meridian.internal` for a service named `api`. The name works on every server the project runs on, and needs no domain and no edge. Each container gets its own name as `MERIDIAN_PRIVATE_DOMAIN`.
 
 Between servers, the traffic crosses your private network, which encrypts it. A fleet of more than one server needs one: see [Private network](/docs/self-host/private-network).
 
@@ -46,7 +46,7 @@ http://api.meridian.internal:8080/health
 
 ## A service on several servers
 
-Each node runs a resolver for its containers. It answers names under `meridian.internal` itself and passes other names on.
+Each node runs a resolver for its containers. It answers names under `meridian.internal` itself and passes other names on. On an edge, it also answers the fleet's public domains with the node's own `meridian-proxy`, so a container calling a service's domain doesn't go out and back in through the edge's public address.
 
 The answer for a service lists the address of every running copy, with the copy on the same server first. A client that takes the first address reaches that copy when there is one. The answer lasts 5 seconds, so it follows deploys and moves.
 

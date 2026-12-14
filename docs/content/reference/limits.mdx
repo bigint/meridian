@@ -11,7 +11,7 @@ These limits are set in Meridian's code. Only the ones marked as a setting can b
 | --- | --- |
 | Project and service names | 1 to 31 characters: lower-case letters, digits and `-`, starting with a letter. A project name is unique; a service name is unique in its project. |
 | Variable names | Letters, digits and `_`, not starting with a digit |
-| Domains | At most 253 characters, with at least one dot. Each label is 1 to 63 lower-case letters, digits or `-`, not starting or ending with `-`. A domain belongs to one service, and can't be Meridian's own host name. |
+| Domains | At most 253 characters, with at least one dot. Each label is 1 to 63 lower-case letters, digits or `-`, not starting or ending with `-`. A domain belongs to one service, and can't be Meridian's own host name, the edge address or a name under it. |
 | Repositories | `owner/name`, each part of letters, digits, `_`, `.` and `-` |
 | Branch | At most 255 characters |
 | Root directory, Dockerfile path | At most 255 characters for the Dockerfile path, no leading or trailing `/`, and no way out of the repository or the root directory with `..` |
@@ -41,11 +41,39 @@ See [Service settings](/docs/reference/service-settings) for each one.
 | Volumes | One a service. A service with a volume runs on exactly one node. |
 | Nodes | At most 16,383 in one Meridian |
 | Containers on a node | They share the node's `/22` of `10.0.0.0/8`: 1,024 addresses, the proxy's and the gateway's among them |
-| Edge nodes | The tunnel connector runs on at most 25 of them. You can't turn off edge on the only edge server. |
+| Edge nodes | You can't turn off edge on the only edge server. An edge without a public IPv4 takes no public traffic. A nameserver must be an edge with a public IPv4. |
 | Builds at once | 1 or more a builder, 1 by default: a setting, under the builder's **Settings → Builds** |
 | Join tokens | One use each, valid for one hour |
 
 A deleted service's volumes are remembered for 30 days, so a node that was down when you deleted it still removes them when it comes back.
+
+## Edge and DNS
+
+| What | Limit |
+| --- | --- |
+| Edges in an answer for the edge address | The 2 nearest reachable edges to the visitor |
+| An answer for the edge address | 30 seconds TTL |
+| `NS` records and the nameservers' `A` records | 3,600 seconds TTL |
+| DNS queries from one source address | 50 a second; the rest are dropped |
+| Edges each edge checks | 3, every 15 seconds, with a 3-second timeout |
+| An edge left out of DNS | After 3 failed checks in a row from every edge checking it; back on its next success |
+| A visitor's idle connection on port 443 | 75 seconds |
+| TLS on port 443 | TLS 1.2 or later, HTTP/2 and HTTP/1.1 |
+| Edges and nameservers | IPv4 only, for now |
+
+See [Edge and DNS](/docs/self-host/edge).
+
+## Certificates
+
+| What | Limit |
+| --- | --- |
+| A domain waiting for its DNS | Checked every minute for the first hour after it is added, then every 15 minutes. It never gives up. |
+| After a failed order | Tried again after 5 minutes, 15 minutes and an hour, then every 6 hours, or later if Let's Encrypt asks |
+| Giving up | After 72 hours of failures, until you press **Check now** |
+| Renewal | 30 days before the certificate expires |
+| An open challenge | Answered for 10 minutes |
+
+See [Domains](/docs/deploy/domains).
 
 ## Requests
 

@@ -131,5 +131,9 @@ func samePeering(a, b proto.Peering) bool {
 	return maps.EqualFunc(a.Routes, b.Routes, slices.Equal) &&
 		slices.Equal(a.Peers, b.Peers) &&
 		proto.SamePtr(a.Region, b.Region) &&
-		a.Name == b.Name
+		a.Name == b.Name &&
+		a.Server == b.Server &&
+		a.Meridian == b.Meridian &&
+		a.Public == b.Public &&
+		proto.SameJSON(a.Nameserver, b.Nameserver)
 }

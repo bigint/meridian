@@ -91,11 +91,6 @@ func declarations() []declaration {
 		typeOf(GettingStarted{}), typeOf(ServerBoard{}),
 		enumAs("DriftState", fleet.StateInSync, fleet.StateMissing, fleet.StateStray, fleet.StateStale, fleet.StateUnknown),
 
-		typeOf(Cloudflare{}), typeOf(CloudflareDomain{}), typeOf(CloudflareRemoved{}),
-		typeOf(CloudflareToken{}), typeOf(CloudflareTunnel{}),
-		enumOf(DnsStateOk, DnsStatePending, DnsStateProblem, DnsStateOutside),
-		enumOf(ToneOk, ToneWarn, ToneBad),
-
 		typeOf(Created{}), typeOf(NamedRef{}), typeOf(StringMap{}),
 		{name: "JsonValue", typ: reflect.TypeFor[any](), literal: jsonValue},
 
@@ -154,6 +149,9 @@ func declarations() []declaration {
 		typeOf(ServiceLink{}), typeOf(servicePosition{}),
 
 		typeOf(BuildsRequest{}), typeOf(EdgeRequest{}),
+		typeOf(DNSRecordHint{}), typeOf(Edge{}), typeOf(EdgeAddressInput{}), typeOf(EdgeNameserver{}),
+		typeOf(ServiceDomain{}), typeOf(DomainCertificate{}),
+		enumOf(CertificateWaiting, CertificateIssuing, CertificateIssued, CertificateFailed),
 		enumOf(heaviestByCPU, HeaviestByMemory),
 		typeOf(HeavyContainer{}), typeOf(LocationRequest{}), typeOf(LogShipping{}), typeOf(RegionInfo{}),
 		typeOf(RegionRequest{}), typeOf(ServerDetail{}), typeOf(ServerHeaviest{}),

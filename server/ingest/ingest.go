@@ -67,8 +67,6 @@ func run(ctx context.Context, st *store.Store, h *hub.Hub, jobs <-chan job) {
 		switch {
 		case err == nil && changed:
 			h.Publish([]hub.Topic{hub.TopicServer(server), hub.TopicFleet})
-			// Its region label may have changed, and with it which tunnel it runs.
-			h.KickCloudflare()
 		case err == nil:
 		case errors.As(err, &rejected):
 			slog.Info("snapshot rejected", "machine_id", machineID, "reason", rejected.Reason)

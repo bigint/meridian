@@ -92,7 +92,7 @@ control() {
   fi
   [ -z "$url" ] || save MERIDIAN_URL "$url"
   [ -n "$(setting MERIDIAN_URL)" ] ||
-    die "--url is required: the HTTPS address in front of 127.0.0.1:80 on this server (a Cloudflare Tunnel or another proxy)"
+    die "--url is required: the HTTPS address in front of 127.0.0.1:80 on this server (a reverse proxy, or a tunnel such as Tailscale Serve)"
   join_url="$(setting MERIDIAN_URL)"
 
   pull "$MERIDIAN_IMAGE"

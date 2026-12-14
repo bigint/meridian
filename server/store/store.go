@@ -91,7 +91,7 @@ func (s Scope) key() (int32, int32) {
 // ErrURL says the URL is bad; check it with errors.Is.
 var ErrURL = errors.New("MERIDIAN_DATABASE_URL isn't a Postgres URL")
 
-// For the lead's connection only: a held turn waits on Cloudflare, idle far longer.
+// For the lead's connection only: a held turn waits on outside services, idle far longer.
 var leadSettings = []string{
 	// Ended once idle this long: a holder that stopped checking has hung.
 	"SET idle_session_timeout = '30s'",

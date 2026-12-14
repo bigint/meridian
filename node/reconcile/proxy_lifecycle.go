@@ -140,8 +140,8 @@ func (p proxyHandle) Outdated(shutdown context.Context) (*proxyUpgrade, error) {
 	}, nil
 }
 
-// Upgrade replaces the proxy. Call with no deploy running and tunnel connectors stopped: until a
-// proxy answers they'd fail requests.
+// Upgrade replaces the proxy. Call with no deploy running: until a proxy answers, requests to this
+// node fail.
 func (p proxyHandle) Upgrade(upgrade *proxyUpgrade, shutdown context.Context) error {
 	slog.Info("replacing " + proto.ProxyName + " with " + p.Image)
 	old := upgrade.Old

@@ -40,8 +40,13 @@ type ServerList struct {
 
 type ServerDetail struct {
 	Server ServerSummary `json:",embed"`
-	// Takes public traffic: runs the world tunnel's connector when the connector limit allows, and gets the public routes.
+	// Takes public traffic: in the edge address's DNS answers while healthy, and gets the public routes.
 	Edge bool `json:"edge"`
+	// The addresses visitors reach it at; null for none.
+	PublicIPv4 *string `json:"public_ipv4"`
+	PublicIPv6 *string `json:"public_ipv6"`
+	// Answers DNS for the edge address.
+	Nameserver bool `json:"nameserver"`
 	// How many builds it runs at once, when a builder.
 	BuildConcurrency int32       `json:"build_concurrency"`
 	Board            ServerBoard `json:"board"`
@@ -104,6 +109,11 @@ type LogShipping struct {
 
 type EdgeRequest struct {
 	Edge bool `json:"edge"`
+	// The addresses visitors reach the server at; null for none.
+	PublicIPv4 *string `json:"public_ipv4"`
+	PublicIPv6 *string `json:"public_ipv6"`
+	// Answers DNS for the edge address: needs edge and a public IPv4 address.
+	Nameserver bool `json:"nameserver"`
 }
 
 type RegionInfo struct {

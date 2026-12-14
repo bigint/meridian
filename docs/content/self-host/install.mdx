@@ -32,9 +32,13 @@ Set this up before you install, so the URL works when the installer finishes. Wh
 - pass requests to `http://127.0.0.1:80` on the control server;
 - keep the `Host` header. Meridian answers 403 to a request for any other host, except health checks and the servers' own connections.
 
-With a **Cloudflare Tunnel**: in Cloudflare's Zero Trust dashboard, make a tunnel, install its connector on the control server as Cloudflare shows you, and give it a public hostname, such as `meridian.example.com`, that sends to `http://127.0.0.1:80`. This tunnel is yours. It is separate from the one Meridian makes for your services under **Settings → Cloudflare**, and Meridian never changes it.
+With a **Cloudflare Tunnel**: in Cloudflare's Zero Trust dashboard, make a tunnel, install its connector on the control server as Cloudflare shows you, and give it a public hostname, such as `meridian.example.com`, that sends to `http://127.0.0.1:80`. This tunnel is yours, and Meridian never changes it. It only carries Meridian's own address: your services' domains are served by Meridian's own [edges](/docs/self-host/edge).
 
 Another proxy on the control server works too. Port 80 on `127.0.0.1` is Meridian's, so the proxy must not listen on port 80 itself.
+
+<Callout type="warn" title="An edge's ports 80 and 443 are meridian-proxy's">
+Once a server has a **Public IPv4** under its **Settings → Edge**, `meridian-node` sends TCP 80 and 443 that arrive at the host to `meridian-proxy`. Anything else on that server serving 80 or 443, such as a Caddy or nginx in front of Meridian's URL on a single-server install, stops getting that traffic. On such a server, put Meridian's URL behind a tunnel, which connects out, or leave its **Public IPv4** blank and use another server as the edge. See [Edge and DNS](/docs/self-host/edge).
+</Callout>
 
 ### Roles
 
@@ -62,7 +66,7 @@ Open the URL. The **Welcome to Meridian** page asks for:
 - **Setup code**: the code the installer printed. It proves you run the server. To print it again, run `docker exec meridian meridian setup-code` on the control server.
 - **Name (optional)**, **Email** and **Password**. The password is 12 to 72 characters.
 
-**Create account** makes the first user, an Owner. Once it exists, the page is closed: [invite](/docs/self-host/users#invite-someone) everyone else from **Users**. Next, connect [GitHub](/docs/self-host/github-app) and [Cloudflare](/docs/self-host/cloudflare), then [add servers](/docs/self-host/servers) if you want more than one.
+**Create account** makes the first user, an Owner. Once it exists, the page is closed: [invite](/docs/self-host/users#invite-someone) everyone else from **Users**. Next, connect [GitHub](/docs/self-host/github-app), [add servers](/docs/self-host/servers) if you want more than one, and set the [edge address](/docs/self-host/edge) that your domains point at.
 
 ## Labels and versions
 

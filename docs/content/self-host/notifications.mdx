@@ -53,7 +53,7 @@ When email is set, Meridian sends these from your **From** address, as plain tex
 | [Password changed](#account-changes) | The user | `Your Meridian password was changed` |
 | [Email changed](#account-changes) | The user's old address | `Your Meridian email address was changed` |
 | [Role changed](#account-changes) | The user | `Your Meridian role is now <role>` |
-| [Tunnel down](#alerts-to-owners) | Every Owner | `Meridian's Cloudflare tunnel is down` |
+| [No edge reachable](#alerts-to-owners) | Every Owner | `No Meridian edge is reachable` |
 | [GitHub App broken](#alerts-to-owners) | Every Owner | `Meridian's GitHub App stopped working` |
 | [Disk nearly full](#alerts-to-owners) | Every Owner | `<server>'s disk is <n>% full` |
 
@@ -72,12 +72,12 @@ Each user chooses what they hear about each project, on the project's **Settings
 | Notifications for `<project>` | Your main switch for the project. Off, you get nothing from it |
 | Deploy succeeded | A deployment of one of its services went live |
 | Deploy failed | A build or deployment of one of its services failed, with its error |
-| Domain or DNS problem | One of its domains gets a new problem, such as a DNS record Meridian didn't make in the way, or a zone in another Cloudflare account |
+| Domain or DNS problem | Meridian gave up getting one of its domains a certificate, after 72 hours of trying, with the last error |
 
 Everything starts off. Turning on the main switch turns on all three, which you can then turn off one by one. If email isn't set yet, the page says so, and nothing goes out.
 
 - **Each event is told once.** A deployment is marked as told the moment Meridian picks it up, within about five seconds of it finishing, so a restart never sends it twice. An email the server refuses isn't tried again.
-- **A domain problem is told when it is new.** Meridian checks domains every 30 seconds; the same problem on the next check sends nothing. If it goes away and comes back, or its message changes, it is told again.
+- **A domain problem is told when Meridian gives up.** A domain waiting for its DNS sends nothing, however long it waits. After **Check now**, Meridian tries again, and tells you again only if it gives up again. See [Domains](/docs/deploy/domains).
 - Each email links to the deployment or service, and to the page where you turn it off.
 
 ## Account changes
@@ -98,14 +98,14 @@ Problems with the whole install go to every Owner. There is no switch: they go w
 
 | Alert | Opens when | Closes when |
 | --- | --- | --- |
-| Tunnel down | Cloudflare reports the tunnel as `down`: no edge node is connected, so no domain is served | Cloudflare reports it as anything else |
+| No edge reachable | Once the edge address is set: every edge has been out of reach of the others for 5 minutes, or no server takes public traffic with a public IPv4. Visitors likely reach none of your domains | An edge with a public IPv4 is reachable again |
 | GitHub App broken | GitHub refuses the App's key (`401`): the key was revoked or the App deleted, so pushes don't deploy | GitHub takes the key again, or the App is removed from Meridian |
 | Disk nearly full | A server's disk is 90% full or more, as `df` counts it | The disk is below 85% |
 
 - **Told once.** An alert is emailed when it opens, and not again while it lasts. Once it closes, it can open again.
 - **Nothing goes while email isn't set.** A problem that is already open when email is set is emailed then.
 - **Out of reach isn't broken.** If GitHub can't be reached, the GitHub alert stays as it was.
-- Each alert links to the page to fix it: **Settings → Cloudflare**, **Settings → GitHub**, or the server.
+- Each alert links to the page to fix it: **Settings → Edge**, **Settings → GitHub**, or the server.
 
 ## What is kept
 

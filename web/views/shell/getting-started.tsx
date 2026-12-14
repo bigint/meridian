@@ -13,11 +13,11 @@ type Step = {
 
 export const gettingStartedSteps = ({
   github,
-  cloudflare,
+  edge,
   started
 }: {
   github: boolean | undefined;
-  cloudflare: boolean | undefined;
+  edge: boolean | undefined;
   started: Started;
 }): Step[] => [
   {
@@ -27,16 +27,16 @@ export const gettingStartedSteps = ({
     done: github
   },
   {
-    title: "Connect Cloudflare",
-    detail: "Add a token so your services can be served on your domains.",
-    href: "/settings/cloudflare",
-    done: cloudflare
-  },
-  {
     title: "Add a server",
     detail: "Run the join command on a server. Your services run on it.",
     href: "/servers/add",
     done: started.reports
+  },
+  {
+    title: "Set the edge address",
+    detail: "The one name every domain points at, answered by your servers.",
+    href: "/settings/edge",
+    done: edge
   },
   {
     title: "Create a project",

@@ -225,34 +225,40 @@ type Change struct {
 }
 
 type Rest struct {
-	Server      uuid.UUID                             `json:"server"`
-	Subnet      *string                               `json:"subnet"`
-	Tunnel      *Tunnel                               `json:"tunnel"`
-	ProxyPeers  []netip.Addr                          `json:"proxy_peers"`
-	Region      *string                               `json:"region"`
-	Name        string                                `json:"name,omitempty"`
-	Internal    map[uuid.UUID]map[string][]netip.Addr `json:"internal"`
-	Servers     []netip.Addr                          `json:"servers,omitempty"`
-	Subnets     []string                              `json:"subnets,omitempty"`
-	Remove      []string                              `json:"remove"`
-	DropVolumes []uuid.UUID                           `json:"drop_volumes"`
-	Exports     []Export                              `json:"exports"`
+	Server       uuid.UUID                             `json:"server"`
+	Subnet       *string                               `json:"subnet"`
+	ProxyPeers   []netip.Addr                          `json:"proxy_peers"`
+	Region       *string                               `json:"region"`
+	Name         string                                `json:"name,omitempty"`
+	Internal     map[uuid.UUID]map[string][]netip.Addr `json:"internal"`
+	Servers      []netip.Addr                          `json:"servers,omitempty"`
+	Subnets      []string                              `json:"subnets,omitempty"`
+	Remove       []string                              `json:"remove"`
+	DropVolumes  []uuid.UUID                           `json:"drop_volumes"`
+	Exports      []Export                              `json:"exports"`
+	Public       bool                                  `json:"public,omitempty"`
+	ProbeTargets []ProbeTarget                         `json:"probe_targets,omitempty"`
+	Nameserver   *Nameserver                           `json:"nameserver,omitzero"`
+	Certificates []CertRef                             `json:"certificates,omitempty"`
 }
 
 func (d Desired) rest() Rest {
 	return Rest{
-		Server:      d.Server,
-		Subnet:      d.Subnet,
-		Tunnel:      d.Tunnel,
-		ProxyPeers:  d.ProxyPeers,
-		Region:      d.Region,
-		Name:        d.Name,
-		Internal:    d.Internal,
-		Servers:     d.Servers,
-		Subnets:     d.Subnets,
-		Remove:      d.Remove,
-		DropVolumes: d.DropVolumes,
-		Exports:     d.Exports,
+		Server:       d.Server,
+		Subnet:       d.Subnet,
+		ProxyPeers:   d.ProxyPeers,
+		Region:       d.Region,
+		Name:         d.Name,
+		Internal:     d.Internal,
+		Servers:      d.Servers,
+		Subnets:      d.Subnets,
+		Remove:       d.Remove,
+		DropVolumes:  d.DropVolumes,
+		Exports:      d.Exports,
+		Public:       d.Public,
+		ProbeTargets: d.ProbeTargets,
+		Nameserver:   d.Nameserver,
+		Certificates: d.Certificates,
 	}
 }
 
@@ -316,19 +322,22 @@ func (d Desired) Changed(change Change) (Desired, bool) {
 		rest = *change.Rest
 	}
 	next := Desired{
-		Server:      rest.Server,
-		Subnet:      rest.Subnet,
-		Tunnel:      rest.Tunnel,
-		Routes:      routes,
-		ProxyPeers:  rest.ProxyPeers,
-		Region:      rest.Region,
-		Name:        rest.Name,
-		Internal:    rest.Internal,
-		Servers:     rest.Servers,
-		Subnets:     rest.Subnets,
-		Remove:      rest.Remove,
-		DropVolumes: rest.DropVolumes,
-		Exports:     rest.Exports,
+		Server:       rest.Server,
+		Subnet:       rest.Subnet,
+		Routes:       routes,
+		ProxyPeers:   rest.ProxyPeers,
+		Region:       rest.Region,
+		Name:         rest.Name,
+		Internal:     rest.Internal,
+		Servers:      rest.Servers,
+		Subnets:      rest.Subnets,
+		Remove:       rest.Remove,
+		DropVolumes:  rest.DropVolumes,
+		Exports:      rest.Exports,
+		Public:       rest.Public,
+		ProbeTargets: rest.ProbeTargets,
+		Nameserver:   rest.Nameserver,
+		Certificates: rest.Certificates,
 	}
 	for _, key := range slices.Sorted(maps.Keys(units)) {
 		next.Units = append(next.Units, units[key])

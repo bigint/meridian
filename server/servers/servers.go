@@ -66,9 +66,12 @@ type Server struct {
 	Key            string
 	PrivateAddress *string
 	// The host name the installer looked PrivateAddress up by.
-	PrivateName   *string
-	ProxyAddress  *string
-	MemoryFree    *int64
+	PrivateName  *string
+	ProxyAddress *string
+	MemoryFree   *int64
+	// The root filesystem, as the agent last said: used bytes and bytes free to use.
+	DiskUsed      *int64
+	DiskFree      *int64
 	CollectHealth jsontext.Value
 	// Takes public traffic: runs the world tunnel's connector when the connector limit allows, and
 	// gets the public routes.
@@ -125,7 +128,8 @@ func ShortName(name string) string {
 
 const columns = `id, machine_id, name, hostname, labels, latitude, longitude, agent_version, last_seen_at,
          node_seen_at, roles, node_index, server_key, private_address, private_name,
-         proxy_address, memory_free, collect_health, edge, build_concurrency, region, deleted_at`
+         proxy_address, memory_free, disk_used, disk_free, collect_health, edge, build_concurrency,
+         region, deleted_at`
 
 func scan(rows pgx.Rows) ([]Server, error) {
 	defer rows.Close()
@@ -136,7 +140,7 @@ func scan(rows pgx.Rows) ([]Server, error) {
 		err := rows.Scan(&s.ID, &s.MachineID, &s.Name, &s.Hostname, &s.Labels, &s.Latitude,
 			&s.Longitude, &s.AgentVersion, &s.LastSeenAt, &s.NodeSeenAt, &s.Roles, &s.NodeIndex,
 			&s.Key, &s.PrivateAddress, &s.PrivateName, &s.ProxyAddress, &s.MemoryFree,
-			&collect, &s.Edge, &s.BuildConcurrency, &s.Region, &s.DeletedAt)
+			&s.DiskUsed, &s.DiskFree, &collect, &s.Edge, &s.BuildConcurrency, &s.Region, &s.DeletedAt)
 		if err != nil {
 			return nil, err
 		}

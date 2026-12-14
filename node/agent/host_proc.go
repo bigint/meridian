@@ -80,18 +80,6 @@ func parseMeminfo(text string) (uint64, uint64, error) {
 	return *total - *available, *total, nil
 }
 
-func parseLoadavg(text string) (float64, error) {
-	fields := strings.Fields(text)
-	if len(fields) == 0 {
-		return 0, errors.New("loadavg: bad value")
-	}
-	load, err := strconv.ParseFloat(fields[0], 64)
-	if err != nil {
-		return 0, errors.New("loadavg: bad value")
-	}
-	return load, nil
-}
-
 // skippedInterfaces are links whose bytes cross a physical interface too, or never leave the
 // host.
 var skippedInterfaces = [4]string{"docker", "veth", "br-", "wg"}

@@ -426,5 +426,7 @@ func serverSummary(host fleet.Host, running int, stray int) model.ServerSummary 
 		Stale:        host.Stale,
 		LiveNode:     server.IsLiveNode(),
 		Region:       server.Region,
+		DiskUsed:     server.DiskUsed,
+		DiskFree:     server.DiskFree,
 	}
 }

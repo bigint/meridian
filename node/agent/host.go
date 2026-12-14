@@ -42,14 +42,6 @@ func (h *hostMetrics) Sample() (proto.HostRow, bool) {
 	if err != nil {
 		return proto.HostRow{}, false
 	}
-	loadavg, err := readProc("loadavg")
-	if err != nil {
-		return proto.HostRow{}, false
-	}
-	load1, err := parseLoadavg(loadavg)
-	if err != nil {
-		return proto.HostRow{}, false
-	}
 
 	cpuCores := 0.0
 	if cur.Total > prev.Total && cur.Busy >= prev.Busy {
@@ -61,7 +53,6 @@ func (h *hostMetrics) Sample() (proto.HostRow, bool) {
 		Cores:    cores,
 		MemUsed:  int64(memoryUsed),
 		MemTotal: int64(memoryTotal),
-		Load1:    load1,
 	}
 	if used, _, err := rootDiskSpace(hostDiskPath); err == nil {
 		diskUsed := int64(used)

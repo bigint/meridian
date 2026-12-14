@@ -200,7 +200,7 @@ type HistorySeriesParams struct {
 	Scope HistoryScope `json:"scope"`
 	// The server, project or service; not for fleet.
 	ID *uuid.UUID `json:"id" ts:"nullable"`
-	// Comma list: cpu, cpu_percent, memory, memory_percent, network_rx, network_tx, disk_read, disk_write, load1, disk_used, requests, errors_4xx, errors_5xx, error_rate, p50, p95, p99, egress
+	// Comma list: cpu, cpu_percent, memory, memory_percent, network_rx, network_tx, disk_read, disk_write, disk_used, requests, errors_4xx, errors_5xx, error_rate, p50, p95, p99, egress
 	Metrics string       `json:"metrics"`
 	Range   HistoryRange `json:"range" ts:"nullable"`
 	By      *SeriesBy    `json:"by" ts:"nullable"`

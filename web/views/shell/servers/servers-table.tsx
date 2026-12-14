@@ -142,9 +142,6 @@ export const ServersTable = ({
               <th scope="col">CPU</th>
               <th scope="col">Memory</th>
               <th scope="col">Disk</th>
-              <th scope="col" className="text-end">
-                Load, 1 min
-              </th>
               <th scope="col">Agent</th>
             </tr>
           </thead>
@@ -160,7 +157,7 @@ export const ServersTable = ({
               />
             ))}
             {shown.length === 0 && (
-              <EmptyRow columns={9}>
+              <EmptyRow columns={8}>
                 {servers.length === 0
                   ? "No servers."
                   : "No servers match these filters."}

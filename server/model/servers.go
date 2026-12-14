@@ -28,6 +28,10 @@ type ServerSummary struct {
 	LiveNode bool `json:"live_node"`
 	// A code from the region list; null until one is set.
 	Region *string `json:"region"`
+	// The root filesystem, as its agent last said: used bytes and bytes free to use; null until it
+	// says.
+	DiskUsed *int64 `json:"disk_used"`
+	DiskFree *int64 `json:"disk_free"`
 }
 
 type ServerList struct {

@@ -19,7 +19,7 @@ import type { HistorySeries, HistoryTile } from "@/lib/api/types";
 import { hostNow } from "./stats";
 
 const HOST =
-  "cpu_percent,memory_percent,memory,load1,disk_used,network_rx,network_tx,disk_read,disk_write,requests";
+  "cpu_percent,memory_percent,memory,disk_used,network_rx,network_tx,disk_read,disk_write,requests";
 
 const useHost = (id: string, range: Range) => {
   return useQuery(
@@ -60,10 +60,6 @@ export const HostTiles = ({ id, range }: { id: string; range: Range }) => {
               value={formatValue(h.memory, "bytes")}
               delta={change(memory)}
             />
-            <StatTile
-              label="Load"
-              value={h.load != null ? h.load.toFixed(2) : <NoValue />}
-            />
             <StatTile label="Disk" value={formatValue(h.disk, "bytes")} />
             <StatTile
               label="Network"
@@ -99,7 +95,6 @@ const useHostLines = (series: HistorySeries) => {
     return {
       cpu: one("cpu_percent", "CPU"),
       memory: one("memory", "Memory"),
-      load: one("load1", "Load"),
       io: [
         ...as(lineOf(series, "disk_write"), "Write", "green"),
         ...as(lineOf(series, "disk_read"), "Read", "blue")
@@ -138,7 +133,7 @@ const HostChartGrid = ({
     to: series.to
   };
   return (
-    <ChartGrid label="Host charts" count={6}>
+    <ChartGrid label="Host charts" count={5}>
       <Chart
         title="CPU"
         value={formatValue(h.cpuPercent, "percent")}
@@ -155,14 +150,6 @@ const HostChartGrid = ({
         unit="bytes"
         limit={memoryLimit}
         series={lines.memory}
-        {...shared}
-      />
-      <Chart
-        title="Load"
-        value={h.load != null ? h.load.toFixed(2) : undefined}
-        kind="line"
-        unit="load"
-        series={lines.load}
         {...shared}
       />
       <Chart

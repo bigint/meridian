@@ -42,7 +42,6 @@ export type Unit =
   | "bytes"
   | "bytes/s"
   | "req/min"
-  | "load"
   | "ms"
   | "count";
 
@@ -176,8 +175,6 @@ export const formatValue = (
       return `${bytes(v, false)}/s`;
     case "req/min":
       return `${compact(v)}/min`;
-    case "load":
-      return fixed(v);
     case "ms":
       return formatMs(v);
     case "count":
@@ -196,7 +193,6 @@ export const formatAxis = (v: number, unit: Unit): string => {
   if (v === 0) return "0";
   switch (unit) {
     case "cores":
-    case "load":
       return tickNumber(v);
     case "percent":
       return `${tickNumber(v)}%`;

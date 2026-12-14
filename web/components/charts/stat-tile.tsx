@@ -91,11 +91,13 @@ export const StatGrid = ({
 };
 
 // Full rows by count, as the stat tiles: six read 3 + 3 or 2 + 2 + 2, four
-// 2 + 2 or four across, never a lone chart under a row.
+// 2 + 2 or four across, five 2 + 2 and one full width, never a lone chart
+// under a row.
 const chartColumns = {
   2: "grid-cols-1 @3xl:grid-cols-2",
   3: "grid-cols-1 @5xl:grid-cols-3",
   4: "grid-cols-1 @3xl:grid-cols-2 @7xl:grid-cols-4",
+  5: "grid-cols-1 @3xl:grid-cols-2 @3xl:[&>:last-child]:col-span-2",
   6: "grid-cols-1 @3xl:grid-cols-2 @5xl:grid-cols-3"
 };
 

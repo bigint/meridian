@@ -78,7 +78,6 @@ type HostRow struct {
 	Cores    uint32    `json:"cores"`
 	MemUsed  int64     `json:"mem_used"`
 	MemTotal int64     `json:"mem_total"`
-	Load1    float64   `json:"load1"`
 	DiskUsed *int64    `json:"disk_used,omitzero"`
 	NetRx    int64     `json:"net_rx"`
 	NetTx    int64     `json:"net_tx"`

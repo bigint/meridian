@@ -11,7 +11,6 @@ Every 10 seconds, the agent in meridian-node records, for its server:
 
 - CPU in use, and the number of cores
 - memory used and total
-- the 1-minute load average
 - disk used on the root filesystem
 - network in and out, over the server's own interfaces: loopback, Docker, `veth`, `br-` and `wg` links are left out
 
@@ -62,7 +61,6 @@ A project's **Metrics** tab has the same six tiles for all its services, then **
 A server's **Overview** tab charts the server itself: see [A server's pages](/docs/observe/board-and-map#overview) for the layout. Its figures mean:
 
 - **CPU**: the share of all its cores in use.
-- **Load**: the 1-minute load average.
 - **Disk usage**: space used on the root filesystem.
 - **Disk I/O**: what its service containers read and write, added up.
 - **Network**: traffic on the server's own interfaces, as above.

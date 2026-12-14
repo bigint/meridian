@@ -1,6 +1,5 @@
 import { formatValue } from "@/components/charts/format";
 import { Meter } from "@/components/charts/meter";
-import { Sparkline } from "@/components/charts/sparkline";
 import { Labels, Place } from "@/components/fleet";
 import { Link } from "@/components/link";
 import { Badge, TimeAgo } from "@/components/page";
@@ -30,6 +29,8 @@ export const ServerRow = ({
   onIssues: () => void;
 }) => {
   const issues = issuesOf(s, release);
+  // Used plus free to use, as `df` reads a disk's share in use.
+  const diskSize = (s.disk_used ?? 0) + (s.disk_free ?? 0);
   return (
     <tr className={cx(s.stale && "bg-warn-soft")}>
       <th scope="row" className={cx(s.stale && "border-l-2 border-warn")}>
@@ -81,11 +82,13 @@ export const ServerRow = ({
           <Labels labels={s.labels} />
         </div>
       </td>
-      <td className="text-end">{s.running}</td>
+      <td className="text-end">
+        {s.roles.includes("node") ? s.running : <NoValue label="Not a node" />}
+      </td>
       <td>
         {h.cpuPercent != null ? (
           <>
-            <div className="flex min-w-42 items-center gap-2">
+            <div className="flex items-center gap-2">
               <Meter
                 value={h.cpuPercent}
                 max={100}
@@ -95,11 +98,6 @@ export const ServerRow = ({
               <span className="w-9 text-end">
                 {formatValue(h.cpuPercent, "percent")}
               </span>
-              <Sparkline
-                points={h.cpuLine?.points ?? []}
-                max={100}
-                className="block h-5 w-14"
-              />
             </div>
             {h.cores != null && h.coresUsed != null && (
               <span className="text-xs text-ink-muted">
@@ -130,15 +128,23 @@ export const ServerRow = ({
           <NoFigure capped={capped} />
         )}
       </td>
-      <td className="whitespace-nowrap">
-        {h.disk != null ? (
-          formatValue(h.disk, "bytes")
+      <td>
+        {s.disk_used != null && s.disk_free != null && diskSize > 0 ? (
+          <>
+            <Meter
+              value={(s.disk_used * 100) / diskSize}
+              max={100}
+              tone="level"
+              className="w-24"
+            />
+            <span className="text-xs whitespace-nowrap text-ink-muted">
+              {formatValue(s.disk_used, "bytes")} /{" "}
+              {formatValue(diskSize, "bytes")}
+            </span>
+          </>
         ) : (
-          <NoFigure capped={capped} />
+          <NoValue />
         )}
-      </td>
-      <td className="text-end">
-        {h.load != null ? h.load.toFixed(2) : <NoFigure capped={capped} />}
       </td>
       <td className="whitespace-nowrap">
         {s.agent_version ? (

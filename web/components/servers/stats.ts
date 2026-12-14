@@ -34,9 +34,7 @@ export const hostNow = (
     memoryTotal:
       memory != null && memoryPercent ? (memory * 100) / memoryPercent : null,
     // The agent stores 0 when it can't read the disk, so 0 means unknown.
-    disk: read("disk_used") || null,
-    load: read("load1"),
-    cpuLine: lineOf(series, key("cpu_percent"))
+    disk: read("disk_used") || null
   };
 };
 

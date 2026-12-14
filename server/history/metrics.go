@@ -97,7 +97,6 @@ const (
 	metricNetworkTx
 	metricDiskRead
 	metricDiskWrite
-	metricLoad1
 	metricDiskUsed
 	metricRequests
 	metricErrors4xx
@@ -111,7 +110,7 @@ const (
 	metricRequestsCount
 )
 
-var charted = [18]metric{
+var charted = [17]metric{
 	metricCPU,
 	metricMemory,
 	metricCPUPercent,
@@ -120,7 +119,6 @@ var charted = [18]metric{
 	metricNetworkTx,
 	metricDiskRead,
 	metricDiskWrite,
-	metricLoad1,
 	metricDiskUsed,
 	metricRequests,
 	metricErrors4xx,
@@ -159,8 +157,6 @@ func (m metric) Name() string {
 		return "disk_read"
 	case metricDiskWrite:
 		return "disk_write"
-	case metricLoad1:
-		return "load1"
 	case metricDiskUsed:
 		return "disk_used"
 	case metricRequests:
@@ -198,8 +194,6 @@ func (m metric) Label() string {
 		return "Disk read"
 	case metricDiskWrite:
 		return "Disk write"
-	case metricLoad1:
-		return "Load"
 	case metricDiskUsed:
 		return "Disk used"
 	case metricRequests, metricRequestsCount:
@@ -241,7 +235,7 @@ func (m metric) Rate() bool {
 
 func (m metric) hostOnly() bool {
 	switch m {
-	case metricCPUPercent, metricMemoryPercent, metricLoad1, metricDiskUsed:
+	case metricCPUPercent, metricMemoryPercent, metricDiskUsed:
 		return true
 	}
 	return false
@@ -261,8 +255,6 @@ func (m metric) column() string {
 		return "disk_read"
 	case metricDiskWrite:
 		return "disk_write"
-	case metricLoad1:
-		return "load1"
 	}
 	panic(m.Name() + " has no column of its own")
 }
@@ -279,7 +271,7 @@ func (m metric) isHTTP() bool {
 func (m metric) onHosts() bool {
 	switch m {
 	case metricCPU, metricMemory, metricCPUPercent, metricMemoryPercent, metricNetworkRx,
-		metricNetworkTx, metricLoad1, metricDiskUsed:
+		metricNetworkTx, metricDiskUsed:
 		return true
 	}
 	return false

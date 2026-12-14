@@ -258,7 +258,7 @@ export type SeriesBy = "service" | "server" | "replica" | "status_class";
 
 export type ServerBoard = { cells: Array<BoardCell>, services: Array<NamedRef>, };
 
-export type ServerDetail = { edge: boolean, build_concurrency: number, board: ServerBoard, private_address: string | null, private_name: string | null, subnet: string | null, log_shipping: LogShipping | null, roles: Array<string>, running: number, stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, last_seen_at: string | null, reporting: boolean, stale: boolean, live_node: boolean, region: string | null, };
+export type ServerDetail = { edge: boolean, build_concurrency: number, board: ServerBoard, private_address: string | null, private_name: string | null, subnet: string | null, log_shipping: LogShipping | null, roles: Array<string>, running: number, stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, last_seen_at: string | null, reporting: boolean, stale: boolean, live_node: boolean, region: string | null, disk_used: number | null, disk_free: number | null, };
 
 export type ServerHeaviest = { rows: Array<HeavyContainer>, warnings: Array<HistoryWarning>, };
 
@@ -266,7 +266,7 @@ export type ServerHeaviestParams = { range?: HistoryRange, by: HeaviestBy, };
 
 export type ServerList = { servers: Array<ServerSummary>, };
 
-export type ServerSummary = { roles: Array<string>, running: number, stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, last_seen_at: string | null, reporting: boolean, stale: boolean, live_node: boolean, region: string | null, };
+export type ServerSummary = { roles: Array<string>, running: number, stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, last_seen_at: string | null, reporting: boolean, stale: boolean, live_node: boolean, region: string | null, disk_used: number | null, disk_free: number | null, };
 
 export type ServiceDetail = { id: string, name: string, project: NamedRef, variables_count: number, settings: ServiceSettings, draft: ServiceSettings | null, pending_changes: number, variables_changed: boolean, active: Deployment | null, auto_deploy_paused: boolean, domains: Array<string>, registry: RegistrySignIn | null, node_ids: Array<string>, draft_node_ids: Array<string> | null, nodes: Array<NamedRef>, volume: VolumeDetail | null, };
 

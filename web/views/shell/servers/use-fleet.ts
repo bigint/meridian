@@ -5,7 +5,7 @@ export const useServersNow = () => {
   return useQuery(
     queries.historySeries({
       scope: "fleet",
-      metrics: "cpu_percent,cpu,memory_percent,memory,load1,disk_used",
+      metrics: "cpu_percent,cpu,memory_percent,memory,disk_used",
       by: "server",
       range: "1h"
     })

@@ -18,7 +18,6 @@ CREATE TABLE IF NOT EXISTS host_metrics
     cores UInt32 CODEC(T64, ZSTD(1)),
     mem_used UInt64 CODEC(T64, ZSTD(1)),
     mem_total UInt64 CODEC(T64, ZSTD(1)),
-    load1 Float64 CODEC(Gorilla, ZSTD(1)),
     disk_used UInt64 CODEC(T64, ZSTD(1)),
     net_rx UInt64 CODEC(T64, ZSTD(1)),
     net_tx UInt64 CODEC(T64, ZSTD(1))
@@ -107,7 +106,6 @@ CREATE TABLE IF NOT EXISTS host_metrics_1m
     cores AggregateFunction(max, UInt32),
     mem_used_avg AggregateFunction(avg, UInt64),
     mem_total AggregateFunction(max, UInt64),
-    load1_avg AggregateFunction(avg, Float64),
     disk_used_max AggregateFunction(max, UInt64),
     net_rx_avg AggregateFunction(avg, UInt64),
     net_tx_avg AggregateFunction(avg, UInt64)
@@ -126,7 +124,6 @@ SELECT
     maxState(cores) AS cores,
     avgState(mem_used) AS mem_used_avg,
     maxState(mem_total) AS mem_total,
-    avgState(load1) AS load1_avg,
     maxState(disk_used) AS disk_used_max,
     avgState(net_rx) AS net_rx_avg,
     avgState(net_tx) AS net_tx_avg

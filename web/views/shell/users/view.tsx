@@ -98,7 +98,6 @@ const InviteButton = ({
   onLink: (shown: Shown) => void;
 }) => {
   const [open, setOpen] = useState(false);
-  const [role, setRole] = useState<Role>("member");
   const invite = useAction({
     run: (input: { email: string; role: Role }) =>
       inviteUser(input.email, input.role)
@@ -129,6 +128,7 @@ const InviteButton = ({
           className="flex flex-col gap-4"
           onSubmit={onSubmit((fields, form) => {
             const email = field(fields, "email_address").trim();
+            const role = field(fields, "role") as Role;
             invite.mutate(
               { email, role },
               {
@@ -162,12 +162,7 @@ const InviteButton = ({
             />
           </Field>
           <Field label="Role" name="role" errors={state.errors}>
-            <select
-              id="role"
-              name="role"
-              value={role}
-              onChange={(e) => setRole(e.target.value as Role)}
-            >
+            <select id="role" name="role" defaultValue="member">
               {roleChoices(me).map((r) => (
                 <option key={r} value={r}>
                   {roleNames[r]}

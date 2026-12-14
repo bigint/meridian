@@ -14,7 +14,6 @@ import { cx } from "@/lib/cx";
 import { useCan } from "@/lib/role";
 import { addDomain, removeDomain } from "../../../changes";
 
-type Service = ServiceDetail;
 type Dns = CloudflareDomain["dns"];
 
 const DomainRow = ({
@@ -76,7 +75,7 @@ const DomainRow = ({
   );
 };
 
-export const Domains = ({ service }: { service: Service }) => {
+export const Domains = ({ service }: { service: ServiceDetail }) => {
   const writes = useCan("member");
   const cloudflare = useQuery(queries.cloudflare());
   // Unknown until the read answers: then the card claims neither.

@@ -1,6 +1,5 @@
-import type { LogSource } from "@/lib/api/types";
+import type { LiveBatch, LogSource } from "@/lib/api/types";
 import { PLAIN, parseAnsi, type Segment } from "@/lib/logs/ansi";
-import type { Batch, Notice } from "@/lib/logs/book";
 import { lowerOf } from "@/lib/logs/highlight";
 import {
   type JSONObject,
@@ -10,6 +9,8 @@ import {
 import { lineIdentity, stamp } from "@/lib/logs/time";
 import { pluralize } from "@/lib/text";
 import { type Level, levelOf } from "./levels";
+
+type Notice = "refused" | "dropped" | "ended";
 
 export type Origin = {
   key: string;
@@ -57,10 +58,11 @@ const fieldsOf = (object: JSONObject): [string, string][] => {
 
 const originsOf = (sources: readonly LogSource[]) => {
   const origins = new Map<string, Origin>();
-  const byId = new Map<string, Origin>();
+  const byId = new Map<string, { origin: Origin; replica: string }>();
   const byReplica = new Map<string, Origin>();
   const byServer = new Map<string, Origin>();
   for (const s of sources) {
+    const replica = s.container_id.slice(0, 12);
     const origin: Origin = {
       key: `live:${s.id}`,
       label: s.label,
@@ -70,8 +72,8 @@ const originsOf = (sources: readonly LogSource[]) => {
       tone: s.tone
     };
     origins.set(origin.key, origin);
-    byId.set(s.id, origin);
-    byReplica.set(s.container_id.slice(0, 12), origin);
+    byId.set(s.id, { origin, replica });
+    byReplica.set(replica, origin);
     if (!byServer.has(s.server)) byServer.set(s.server, origin);
   }
   return { origins, byId, byReplica, byServer };
@@ -180,11 +182,10 @@ export const rowsOf = (
     });
   };
 
-  const live = (batch: Batch): Row[] => {
-    const origin = byId.get(batch.source);
-    const source = sources.find((s) => s.id === batch.source);
-    if (!origin || !source) return [];
-    const replica = source.container_id.slice(0, 12);
+  const live = (batch: LiveBatch): Row[] => {
+    const found = byId.get(batch.source);
+    if (!found) return [];
+    const { origin, replica } = found;
     const rows: Row[] = [];
     if (batch.refused)
       rows.push(
@@ -207,7 +208,7 @@ export const rowsOf = (
       const at = stamp(raw.t);
       rows.push(
         line({
-          id: `${source.server}|${replica}|${lineIdentity(at?.exact ?? raw.t, raw.m)}`,
+          id: `${origin.server}|${replica}|${lineIdentity(at?.exact ?? raw.t, raw.m)}`,
           origin,
           ts: raw.t,
           key: at?.key ?? Date.now(),

@@ -3,7 +3,6 @@ import {
   keepPreviousData,
   queryOptions
 } from "@tanstack/react-query";
-import { nearestCloudflareLocation } from "../cloudflare-locations";
 import { get, post } from "./client";
 import type {
   AuditKind,
@@ -54,27 +53,6 @@ import type {
   WorldMap
 } from "./types";
 
-export type { QueryResult };
-
-export type QueryFilters = Omit<
-  QueryRequest,
-  "from" | "to" | "before" | "limit" | "histogram"
->;
-
-// A place with no city or region label is named after the nearest city.
-const namePlaces = (map: WorldMap): WorldMap => ({
-  ...map,
-  sites: map.sites.map((site) =>
-    site.name
-      ? site
-      : {
-          ...site,
-          name:
-            nearestCloudflareLocation(site.lat, site.lng, Infinity)?.city ?? ""
-        }
-  )
-});
-
 // Refetching restarts the viewer with an empty book, so it is read once per page open and live refresh skips it.
 const stream = {
   staleTime: Infinity,
@@ -123,7 +101,7 @@ export const queries = {
     queryOptions({
       queryKey: ["map", query],
       placeholderData: keepPreviousData,
-      queryFn: () => get<WorldMap>("/api/map", query).then(namePlaces)
+      queryFn: () => get<WorldMap>("/api/map", query)
     }),
   projects: () =>
     queryOptions({

@@ -34,7 +34,6 @@ export const RuntimeLogs = ({
     live
   });
   const { first, total, tail, from: start, to: end } = lines;
-  const following = !tail.paused;
   const all = lines.lines;
   const shown = useMemo(
     () => (hide.size ? all.filter((l) => !hide.has(l.level)) : all),
@@ -83,7 +82,6 @@ export const RuntimeLogs = ({
           serviceName={service.name}
           lines={lines}
           live={live != null}
-          following={following}
           actions={actions}
         />
         <RuntimeLevels
@@ -99,7 +97,6 @@ export const RuntimeLogs = ({
         pending={first.isPending}
         live={live != null}
         tail={tail}
-        following={following}
       />
       <p className="border-t border-line px-4 py-2.5 text-xs text-ink-muted">
         {`Newest ${formatNumber(shown.length)}${total != null ? ` of ${formatNumber(total)}` : ""} lines${from}. ${days ? `Kept for ${days} days.` : ""}${tail.more ? " Scroll to the end for older lines." : ""}`}

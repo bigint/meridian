@@ -31,13 +31,6 @@ const poses = {
     shown: { opacity: 1, transform: "translateY(0px)" },
     in: 180,
     out: 120
-  },
-  // Clipped only while it moves, so focus rings inside show once open.
-  reveal: {
-    hidden: { opacity: 0, height: "0px", overflow: "hidden" },
-    shown: { opacity: 1, overflow: "hidden" },
-    in: 200,
-    out: 150
   }
 } satisfies Record<string, Pose>;
 
@@ -46,14 +39,11 @@ export type PoseName = keyof typeof poses;
 const ENTER = "cubic-bezier(0.16, 1, 0.3, 1)";
 const LEAVE = "cubic-bezier(0.4, 0, 1, 1)";
 
-const looks = (el: HTMLElement, name: PoseName): [Keyframe, Keyframe] => {
+const looks = (name: PoseName): [Keyframe, Keyframe] => {
   const { hidden, shown } = poses[name];
-  // A reveal grows to its content's height.
-  const full =
-    name === "reveal" ? { ...shown, height: `${el.scrollHeight}px` } : shown;
   // Reduced motion only fades.
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  return [reduced ? { ...full, opacity: 0 } : hidden, full];
+  return [reduced ? { ...shown, opacity: 0 } : hidden, shown];
 };
 
 // One animation per element: a new one stops the one before.
@@ -66,7 +56,7 @@ export const play = async (
   coming: boolean
 ): Promise<boolean> => {
   running.get(el)?.cancel();
-  const [hidden, shown] = looks(el, name);
+  const [hidden, shown] = looks(name);
   const animation = el.animate(
     coming ? [hidden, shown] : [shown, hidden],
     coming

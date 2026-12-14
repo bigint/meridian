@@ -1,6 +1,6 @@
+import { useId } from "react";
 import { Section, SectionHeader, SectionTitle } from "@/components/page";
 import { type Window, WindowNote } from "@/components/service/window";
-import { parameterize } from "@/lib/text";
 
 export const Panel = ({
   title,
@@ -13,7 +13,7 @@ export const Panel = ({
   window: Pick<Window, "notes">;
   children: React.ReactNode;
 }) => {
-  const id = `traffic-${parameterize(title)}`;
+  const id = useId();
   return (
     <Section aria-labelledby={id}>
       <SectionHeader>

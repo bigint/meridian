@@ -8,8 +8,7 @@ type Box = {
   height: number;
 };
 
-const CHOSEN =
-  ':scope > [aria-pressed="true"], :scope > [aria-current="true"], :scope > [aria-current="page"]';
+const CHOSEN = ':scope > [aria-pressed="true"], :scope > [aria-current="true"]';
 
 // Put it first in a relative row; the row's data-glide makes the items drop their own fill.
 export const Glide = ({ className }: { className: string }) => {

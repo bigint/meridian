@@ -2,7 +2,7 @@ import { pluralize } from "@/lib/text";
 
 // Every time shown is UTC; a lone clock says UTC, a column says it once in its header.
 
-export type Time = Date | number | string;
+type Time = Date | number | string;
 
 const toDate = (time: Time): Date => {
   return time instanceof Date ? time : new Date(time);
@@ -12,45 +12,15 @@ export const pad = (n: number, width = 2): string => {
   return String(n).padStart(width, "0");
 };
 
-const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December"
-] as const;
+const utc = (options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" });
 
-const SHORT_MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec"
-] as const;
-
-export const SHORT_WEEKDAYS = [
-  "Sun",
-  "Mon",
-  "Tue",
-  "Wed",
-  "Thu",
-  "Fri",
-  "Sat"
-] as const;
+const SHORT_DATE = utc({ month: "short", day: "numeric" });
+const LONG_DATE = utc({ dateStyle: "long" });
+const WEEKDAY = {
+  short: utc({ weekday: "short" }),
+  long: utc({ weekday: "long" })
+};
 
 export const clock = (time: Time): string => {
   const d = toDate(time);
@@ -71,14 +41,19 @@ export const clockMs = (time: Time): string => {
   return `${clockSeconds(d)}.${pad(d.getUTCMilliseconds(), 3)}`;
 };
 
+// "Dec 14"
 export const shortDate = (time: Time): string => {
-  const d = toDate(time);
-  return `${SHORT_MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+  return SHORT_DATE.format(toDate(time));
 };
 
+// "December 14, 2026"
 export const longDate = (time: Time): string => {
-  const d = toDate(time);
-  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+  return LONG_DATE.format(toDate(time));
+};
+
+// "Mon", or "Monday" when long.
+export const weekday = (time: Time, width: "short" | "long" = "short") => {
+  return WEEKDAY[width].format(toDate(time));
 };
 
 export const longTime = (time: Time): string => {

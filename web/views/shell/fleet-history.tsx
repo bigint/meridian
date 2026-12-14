@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { RANGE_NOTE, type Range } from "@/components/charts/format";
-import { HistoryState, historyCode } from "@/components/charts/history-state";
+import { HistoryState, historyDown } from "@/components/charts/history-state";
 import { RangePicker } from "@/components/charts/range-picker";
-import type { RecentDeployment } from "@/components/overview/figures";
 import { FleetCharts } from "@/components/overview/fleet-charts";
 import { FleetTiles } from "@/components/overview/fleet-tiles";
 import { queries } from "@/lib/api/queries";
+import type { RecentDeployment } from "@/lib/api/types";
 
 const FLEET_METRICS =
   "requests,errors_4xx,errors_5xx,p50,p95,p99,cpu_percent,memory";
@@ -13,7 +13,7 @@ const FLEET_METRICS =
 export const useFleetHistory = (range: Range) => {
   const summary = useQuery(queries.historySummary({ scope: "fleet", range }));
   // While ClickHouse is down, the other history reads wait rather than each fail.
-  const on = { enabled: historyCode(summary.error) === null };
+  const on = { enabled: !historyDown(summary.error) };
   const series = useQuery({
     ...queries.historySeries({ scope: "fleet", metrics: FLEET_METRICS, range }),
     ...on

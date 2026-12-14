@@ -7,23 +7,21 @@ import { Button } from "@/components/ui/button";
 import { useAction } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
 import type { ServiceDetail } from "@/lib/api/types";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { staged } from "@/lib/staged";
 import { pluralize, toSentence } from "@/lib/text";
 import { longDate } from "@/lib/time";
 import { shortId } from "@/lib/uuid";
 import { applyChanges, discardDraft, resumeAutoDeploy } from "../changes";
 
-type Service = ServiceDetail;
-
 export const PendingBanner = ({
   service,
   deployments
 }: {
-  service: Service;
+  service: ServiceDetail;
   deployments: Deployment[];
 }) => {
-  const writes = can(useRole(), "member");
+  const writes = useCan("member");
   const nodeIds = service.draft_node_ids;
   const names = [
     ...staged(service.settings, service.draft),

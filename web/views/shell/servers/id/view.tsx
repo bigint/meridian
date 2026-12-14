@@ -41,13 +41,6 @@ export const ServerView = () => {
       <div className="flex flex-wrap items-center gap-3">
         <RangePicker value={range} onChange={setRange} />
         <span className="text-xs text-ink-muted">{RANGE_NOTE[range]}</span>
-        <span className="ms-auto inline-flex items-center gap-2 text-xs text-ink-muted">
-          <span
-            aria-hidden="true"
-            className="inline-block h-3 w-0 shrink-0 border-s border-dashed border-info"
-          />
-          Deploys to this server are marked on every chart
-        </span>
       </div>
 
       {settled(reads) ? (

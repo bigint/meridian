@@ -16,12 +16,7 @@ export const GeneralCard = ({ location }: { location: HubLocation }) => {
   });
   const state = problemsOf(save.error);
   return (
-    <Card
-      as="section"
-      id="general"
-      aria-labelledby="h-general"
-      className="min-w-0"
-    >
+    <Card as="section" aria-labelledby="h-general" className="min-w-0">
       <CardHeader id="h-general" title="Meridian's location" />
       <form onSubmit={onSubmit((fields) => save.mutate(fields))}>
         <CardBody>
@@ -98,12 +93,7 @@ export const AccountCard = ({
   });
   const state = problemsOf(save.error);
   return (
-    <Card
-      as="section"
-      id="settings-account"
-      aria-labelledby="h-settings-account"
-      className="min-w-0"
-    >
+    <Card as="section" aria-labelledby="h-settings-account" className="min-w-0">
       <CardHeader id="h-settings-account" title="Your account" />
       {/* POST, so an early submit never puts the password in the URL. */}
       <form

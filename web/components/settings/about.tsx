@@ -13,11 +13,7 @@ type Server = ServerSummary;
 const NAMED = 3;
 
 const Agents = ({ servers }: { servers: Server[] }) => {
-  const byVersion = new Map<string, Server[]>();
-  for (const s of servers) {
-    const v = s.agent_version ?? "";
-    byVersion.set(v, [...(byVersion.get(v) ?? []), s]);
-  }
+  const byVersion = Map.groupBy(servers, (s) => s.agent_version ?? "");
   const groups = [...byVersion.entries()].sort(
     (a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])
   );

@@ -4,15 +4,25 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/server/deploy"
+	"github.com/bigint/meridian/server/service"
 	"github.com/google/uuid"
 )
 
 type Project struct {
-	ID            uuid.UUID `json:"id"`
-	Name          string    `json:"name"`
-	ServicesCount int64     `json:"services_count"`
+	ID       uuid.UUID        `json:"id"`
+	Name     string           `json:"name"`
+	Services []ProjectService `json:"services"`
 	// Of any service and status; absent when none.
 	LastDeploy *LastDeploy `json:"last_deploy,omitzero"`
+}
+
+// ProjectService is a service as the projects list shows it.
+type ProjectService struct {
+	ID     uuid.UUID      `json:"id"`
+	Name   string         `json:"name"`
+	Source service.Source `json:"source"`
+	// The newest deployment's status; null before the first.
+	Status *deploy.Status `json:"status"`
 }
 
 type LastDeploy struct {

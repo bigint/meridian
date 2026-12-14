@@ -14,14 +14,6 @@ import {
   type Unit
 } from "./format";
 
-export type {
-  HistoryLine,
-  HistoryPoint,
-  HistorySeries,
-  HistorySummary,
-  HistoryTile
-};
-
 export const lineOf = (
   data: HistorySeries | undefined,
   key: string

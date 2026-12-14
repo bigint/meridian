@@ -174,14 +174,12 @@ export const AttachVolumeModal = ({
       title="Attach volume"
       description="Data in it stays across deploys and restarts."
     >
-      {open && (
-        <AttachForm
-          projectId={projectId}
-          serviceId={serviceId}
-          onClose={onClose}
-          onBusy={setBusy}
-        />
-      )}
+      <AttachForm
+        projectId={projectId}
+        serviceId={serviceId}
+        onClose={onClose}
+        onBusy={setBusy}
+      />
     </Modal>
   );
 };

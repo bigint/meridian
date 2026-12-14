@@ -4,9 +4,6 @@ import { StatGrid, StatTile } from "@/components/charts/stat-tile";
 import type { LiveContainerStats, LiveStats } from "@/lib/api/types";
 import { useLive } from "@/lib/use-live";
 
-type Stats = LiveContainerStats;
-type Frame = LiveStats;
-
 const percent = (part: number | undefined, whole: number | undefined) =>
   part != null && whole ? `${Math.round((part / whole) * 100)}%` : undefined;
 
@@ -17,9 +14,12 @@ export const ContainerStats = ({
   serverId: string;
   containerId: string;
 }) => {
-  const [last, setLast] = useState<{ stats: Stats; cores?: number }>();
+  const [last, setLast] = useState<{
+    stats: LiveContainerStats;
+    cores?: number;
+  }>();
   useLive({ stream: "stats", server_id: serverId }, (data) => {
-    const frame = data as Frame;
+    const frame = data as LiveStats;
     const stats = frame.containers.find((c) => c.id === containerId);
     if (!stats) return;
     setLast({ stats, cores: frame.host?.cores });

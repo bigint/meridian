@@ -3,12 +3,12 @@ import { Chart } from "@/components/charts/chart";
 import type { Range } from "@/components/charts/format";
 import {
   as,
-  type HistorySeries,
   latencySeries,
   lineOf,
   statusSeries
 } from "@/components/charts/history";
 import { ChartGrid } from "@/components/charts/stat-tile";
+import type { HistorySeries } from "@/lib/api/types";
 import { byReplica, counts, marks } from "./metric-series";
 
 // focus is undefined for the summed view, null in the replica view with none picked.

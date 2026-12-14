@@ -1,5 +1,5 @@
 import { Icon } from "@/components/icon";
-import type { QueryResult } from "@/lib/api/queries";
+import type { QueryResult } from "@/lib/api/types";
 import { shortDate } from "@/lib/time";
 
 type Warning = QueryResult["warnings"][number];

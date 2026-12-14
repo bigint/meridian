@@ -3,13 +3,13 @@ import { Badge, TimeAgo } from "@/components/page";
 import { SettingsTab } from "@/components/settings/layout";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { useServer, useServerCrumbs } from "../../frame";
 import { sourceTrouble } from "../../log-shipping";
 
 export const ServerInfoView = () => {
   const server = useServer();
-  const role = useRole();
+  const admin = useCan("admin");
   useServerCrumbs("Info");
   const located = server.latitude !== null && server.longitude !== null;
   const lastBatch = server.log_shipping?.last_batch_at;
@@ -85,7 +85,7 @@ export const ServerInfoView = () => {
             <dd>
               {located ? (
                 `${server.latitude}, ${server.longitude}`
-              ) : can(role, "admin") ? (
+              ) : admin ? (
                 <Link href={`/servers/${server.id}/settings/location`}>
                   Set a location
                 </Link>

@@ -61,15 +61,13 @@ const fieldsOf = (row: Row, source: Source): Field[] => {
       filter: { levels: [level as Level] },
       tone: look.text
     });
-    if (source === "logs") {
-      const stream = text(row, "stream");
-      if (stream)
-        out.push({
-          name: "stream",
-          shown: stream,
-          filter: { stream: stream as Stream }
-        });
-    }
+    const stream = text(row, "stream");
+    if (stream)
+      out.push({
+        name: "stream",
+        shown: stream,
+        filter: { stream: stream as Stream }
+      });
   }
   const serviceId = asId(text(row, "service_id"));
   out.push({
@@ -113,9 +111,8 @@ const fieldsOf = (row: Row, source: Source): Field[] => {
       plain(name);
   } else {
     out.push({ name: "message", shown: text(row, "message"), tone: look.text });
-    if (source === "logs")
-      for (const [k, v] of Object.entries(attributesOf(row)))
-        out.push({ name: `@${k}`, shown: v });
+    for (const [k, v] of Object.entries(attributesOf(row)))
+      out.push({ name: `@${k}`, shown: v });
   }
   return out;
 };

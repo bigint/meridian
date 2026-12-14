@@ -508,16 +508,11 @@
 
   /* Exception: logs — the log viewer (components/logs/). Utilities can't
      express:
-     - the page's height, so the viewer fills what the top bar leaves;
      - one colour per container (data-tone, 0 to 7) and per ANSI colour
        (data-ansi, SGR 30-37 and 90-97), each a light and a dark step of
        Tailwind's palette; ANSI black and white follow the ink, so they stay
        readable on either theme;
      - the filter's match highlight, a palette step in each theme. */
-  #main:has(> [data-logs]) {
-    block-size: calc(100svh - --spacing(12));
-  }
-
   [data-logs] {
     [data-tone="0"] {
       --tone: light-dark(var(--color-indigo-700), var(--color-indigo-400));
@@ -623,15 +618,9 @@
   --text-control--line-height: 1.25rem;
 }
 
-/* Stat tiles as many across as fit at 180px; charts at 420px. */
+/* Stat tiles as many across as fit at 180px. */
 @utility grid-cols-stats {
   grid-template-columns: repeat(auto-fit, minmax(--spacing(45), 1fr));
-}
-@utility grid-cols-charts {
-  grid-template-columns: repeat(
-      auto-fit,
-      minmax(min(--spacing(105), 100%), 1fr)
-    );
 }
 
 @layer components {

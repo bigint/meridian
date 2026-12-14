@@ -7,6 +7,18 @@ export type PathTab = {
   count?: number;
 };
 
+// Each tab's href, and whether the page is under it.
+export const usePathTabs = (base: string, tabs: PathTab[]) => {
+  const pathname = usePathname();
+  const here = pathname === base ? "" : pathname.slice(base.length + 1);
+  return tabs.map(({ path, label, count }) => ({
+    href: path ? `${base}/${path}` : base,
+    label,
+    current: path ? here === path || here.startsWith(`${path}/`) : here === "",
+    count
+  }));
+};
+
 export const PathTabs = ({
   label,
   base,
@@ -16,19 +28,5 @@ export const PathTabs = ({
   base: string;
   tabs: PathTab[];
 }) => {
-  const pathname = usePathname();
-  const here = pathname === base ? "" : pathname.slice(base.length + 1);
-  return (
-    <Tabs
-      label={label}
-      tabs={tabs.map(({ path, label, count }) => ({
-        href: path ? `${base}/${path}` : base,
-        label,
-        current: path
-          ? here === path || here.startsWith(`${path}/`)
-          : here === "",
-        count
-      }))}
-    />
-  );
+  return <Tabs label={label} tabs={usePathTabs(base, tabs)} />;
 };

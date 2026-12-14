@@ -6,7 +6,7 @@ import { dotClass } from "@/components/ui/status";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { usePathname } from "@/lib/navigation";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { deploymentLook } from "@/lib/states";
 import { usePopover } from "@/lib/use-popover";
 import type { CrumbSwitch as Switch } from "./crumbs";
@@ -128,7 +128,7 @@ export const CrumbSwitch = ({
   const [query, setQuery] = useState("");
   const { read, choices } = useServiceChoices(menu.open, of.project);
 
-  const writes = can(useRole(), "member");
+  const writes = useCan("member");
   const { close } = menu;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new pathname is what closes the menu
   useEffect(() => {

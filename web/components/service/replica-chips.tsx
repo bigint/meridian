@@ -1,4 +1,4 @@
-import type { HistorySeries } from "@/components/charts/history";
+import type { HistorySeries } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 
 type Chip = {

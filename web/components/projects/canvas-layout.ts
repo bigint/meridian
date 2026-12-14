@@ -169,7 +169,7 @@ const side = (s: Shape, towards: number): End => {
 
 const ROOM = 24;
 
-export type Edge = { d: string; end: Point; mid: Point; length: number };
+type Edge = { d: string; end: Point; mid: Point; length: number };
 
 // A curve from under one card (and its volume) into the top of the other,
 // or between their sides when neither is clear above the other.

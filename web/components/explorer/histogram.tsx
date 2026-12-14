@@ -1,10 +1,18 @@
 import { formatAxis, niceMax } from "@/components/charts/format";
-import type { QueryResult } from "@/lib/api/queries";
+import type { QueryResult } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/text";
 import { clock, shortDate } from "@/lib/time";
 import type { Source } from "./filters";
-import { GROUPS, lookOf, STACK, span, stepWords, ticks } from "./model";
+import {
+  bucketTotal,
+  GROUPS,
+  lookOf,
+  STACK,
+  span,
+  stepWords,
+  ticks
+} from "./model";
 
 const W = 600;
 const H = 88;
@@ -38,12 +46,7 @@ export const Histogram = ({
     ])
   );
   const buckets = histogram.buckets;
-  const peak = Math.max(
-    0,
-    ...buckets.map((b) =>
-      Object.values(b.counts).reduce((sum, n) => sum + n, 0)
-    )
-  );
+  const peak = Math.max(0, ...buckets.map(bucketTotal));
   const top = niceMax(peak, "count");
   const slot = W / Math.max(buckets.length, 1);
   const width = slot * 0.7;

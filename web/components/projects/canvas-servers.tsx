@@ -2,14 +2,14 @@ import { useEffect, useId, useRef } from "react";
 import { Flag } from "@/components/flag";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
-import { ink, stateTone } from "@/components/ui/tone";
+import { ink } from "@/components/ui/tone";
 import type { BoardCell, BoardServer, DriftState } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
-import { LABELS } from "@/lib/drift";
+import { driftLook } from "@/lib/states";
 import { pluralize } from "@/lib/text";
 import { usePopover } from "@/lib/use-popover";
 import { shortId } from "@/lib/uuid";
-import { type Place, troubled } from "./where";
+import type { Place } from "./where";
 
 const GAP = 6;
 const GUTTER = 8;
@@ -58,23 +58,22 @@ export const ServersGlobe = ({
   serviceName,
   cells,
   places,
-  servers,
-  className
+  servers
 }: {
   serviceId: string;
   serviceName: string;
   cells: BoardCell[];
   places: Map<string, Place>;
   servers: Map<string, BoardServer>;
-  // Where it sits: it must be positioned, for its amber dot.
-  className: string;
 }) => {
   const id = useId();
   const opener = useRef<HTMLButtonElement>(null);
   const list = usePopover<HTMLDivElement>("menu", opener);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const rows = rowsOf(cells, places, servers);
-  const trouble = cells.some(troubled);
+  const trouble = cells.some(
+    (c) => c.state === "missing" || c.state === "stale"
+  );
   const regions = new Set(rows.flatMap((r) => (r.place ? [r.place.key] : [])))
     .size;
 
@@ -146,14 +145,13 @@ export const ServersGlobe = ({
         onClick={open}
         {...hover}
         className={cx(
-          "inline-flex size-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 hover:bg-raised",
+          "absolute end-2 top-[33px] z-2 inline-flex size-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 hover:bg-raised",
           list.open && "bg-raised",
           trouble
             ? "text-warn"
             : list.open
               ? "text-ink"
-              : "text-ink-muted hover:text-ink",
-          className
+              : "text-ink-muted hover:text-ink"
         )}
       >
         <Icon name="globe" size={14} />
@@ -187,6 +185,7 @@ export const ServersGlobe = ({
           {rows.map((row, i) => {
             const first = i === 0 || row.place?.key !== rows[i - 1]?.place?.key;
             const state = row.cell.state;
+            const look = driftLook(state);
             return (
               <li
                 key={row.id}
@@ -214,11 +213,11 @@ export const ServersGlobe = ({
                 <span
                   className={cx(
                     "inline-flex items-center gap-1 text-2xs",
-                    ink[stateTone[state]]
+                    ink[look.tone]
                   )}
                 >
-                  <Icon name={state} size={12} />
-                  {LABELS[state]}
+                  <Icon name={look.icon} size={12} />
+                  {look.label}
                 </span>
               </li>
             );

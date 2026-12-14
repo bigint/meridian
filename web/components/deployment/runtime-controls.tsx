@@ -12,16 +12,15 @@ export const RuntimeControls = ({
   serviceName,
   lines,
   live,
-  following,
   actions
 }: {
   serviceName: string;
   lines: ReturnType<typeof useRuntimeLines>;
   live: boolean;
-  following: boolean;
   actions: React.ReactNode;
 }) => {
   const { tail, from, to, ongoing } = lines;
+  const following = !tail.paused;
   const withDate =
     !sameDay(from * 1000, Date.now()) || !sameDay(from * 1000, to * 1000);
   return (

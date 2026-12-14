@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Rect } from "./canvas-layout";
 
 // The canvas's pan, in screen pixels, and its zoom.
-export type View = { x: number; y: number; k: number };
+type View = { x: number; y: number; k: number };
 
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 2;
@@ -15,8 +15,8 @@ const clamp = (k: number): number => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
 
 /**
  * Pans with a drag on the empty canvas or a scroll, and zooms with a pinch or
- * Ctrl (⌘ on a Mac) and the wheel, around the pointer. Cards and the floating
- * controls take their own pointer: mark them `data-canvas-item`.
+ * Ctrl (⌘ on a Mac) and the wheel, around the pointer. Cards, and the controls
+ * on them, take their own pointer: mark them `data-canvas-item`.
  */
 export const useViewport = () => {
   const ref = useRef<HTMLDivElement>(null);
@@ -35,24 +35,21 @@ export const useViewport = () => {
     []
   );
 
-  const zoomTo = useCallback(
-    (to: (k: number) => number) => {
-      const el = ref.current;
-      if (!el) return;
-      zoomAt(to, el.clientWidth / 2, el.clientHeight / 2);
-    },
-    [zoomAt]
-  );
+  const zoomTo = (to: (k: number) => number) => {
+    const el = ref.current;
+    if (!el) return;
+    zoomAt(to, el.clientWidth / 2, el.clientHeight / 2);
+  };
 
-  // The whole of box in view, no closer than most.
-  const fit = useCallback((box: Rect, most = 1) => {
+  // The whole of box in view, but never zoomed past 100%.
+  const fit = (box: Rect) => {
     const el = ref.current;
     if (!el || box.w <= 0 || box.h <= 0) return;
     const k = clamp(
       Math.min(
         (el.clientWidth - PAD * 2) / box.w,
         (el.clientHeight - PAD * 2) / box.h,
-        most
+        1
       )
     );
     setView({
@@ -60,7 +57,7 @@ export const useViewport = () => {
       x: (el.clientWidth - box.w * k) / 2 - box.x * k,
       y: (el.clientHeight - box.h * k) / 2 - box.y * k
     });
-  }, []);
+  };
 
   useEffect(() => {
     const el = ref.current;

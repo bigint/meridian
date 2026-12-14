@@ -1,22 +1,15 @@
 import type { Tone } from "@/components/ui/tone";
 import type { ServiceSummary } from "@/lib/api/types";
-import {
-  type DeploymentState,
-  isBusy,
-  isFailed,
-  type Look
-} from "@/lib/states";
+import { type DeploymentState, isBusy, type Look } from "@/lib/states";
 import { pluralize } from "@/lib/text";
 
-export type { ServiceSummary };
-
-const healthOf = (
+export const healthOf = (
   services: readonly Pick<ServiceSummary, "name" | "status">[]
 ): Look => {
   if (services.length === 0) {
     return { tone: "mute", icon: "empty", label: "No services" };
   }
-  const failed = services.filter((s) => isFailed(s.status));
+  const failed = services.filter((s) => s.status === "failed");
   if (failed.length > 0) {
     return { tone: "bad", icon: "bad", label: `${failed.length} failed` };
   }
@@ -36,17 +29,6 @@ const healthOf = (
   };
 };
 
-export const healthOfRead = (read: {
-  data: { services: readonly ServiceSummary[] } | undefined;
-  error: unknown;
-}): Look => {
-  if (read.data) return healthOf(read.data.services);
-  if (read.error) {
-    return { tone: "warn", icon: "warn", label: "Couldn't check" };
-  }
-  return { tone: "mute", icon: "spinner", label: "Checking" };
-};
-
 export const serviceLook = (
   status: DeploymentState | null
 ): {
@@ -54,7 +36,7 @@ export const serviceLook = (
   word: string;
 } => {
   if (status === "active") return { tone: "ok", word: "Active" };
-  if (isFailed(status)) return { tone: "bad", word: "Failed" };
+  if (status === "failed") return { tone: "bad", word: "Failed" };
   if (isBusy(status)) return { tone: "info", word: "Deploying" };
   if (status === "cancelled") return { tone: "mute", word: "Cancelled" };
   return { tone: "mute", word: "No deploys" };
@@ -66,6 +48,6 @@ export const tally = (
   return {
     active: services.filter((s) => s.status === "active").length,
     busy: services.filter((s) => isBusy(s.status)).length,
-    failed: services.filter((s) => isFailed(s.status)).length
+    failed: services.filter((s) => s.status === "failed").length
   };
 };

@@ -3,8 +3,6 @@ import { Chart, type ChartSeries } from "@/components/charts/chart";
 import { formatValue, type Range } from "@/components/charts/format";
 import {
   countOf,
-  type HistorySeries,
-  type HistorySummary,
   latencySeries,
   lineOf,
   mean,
@@ -14,6 +12,7 @@ import {
 import { ChartGrid } from "@/components/charts/stat-tile";
 import { counts } from "@/components/service/metric-series";
 import { averagePerMinute, windowOf } from "@/components/service/window";
+import type { HistorySeries, HistorySummary } from "@/lib/api/types";
 import { fleetNow } from "./figures";
 import { useFleetHourRead } from "./fleet-now";
 
@@ -35,11 +34,11 @@ export const FleetCharts = ({
   const requests = lineOf(series, "requests");
   const statuses = useMemo(() => statusSeries(series), [series]);
 
-  const servers = useMemo(
-    () => (byServer?.series ?? []).filter((s) => s.group !== "other"),
+  const busiest = useMemo(
+    () =>
+      (byServer?.series ?? []).filter((s) => s.group !== "other").slice(0, 3),
     [byServer]
   );
-  const busiest = useMemo(() => servers.slice(0, 3), [servers]);
   const fleetCpu = mean(lineOf(series, "cpu_percent")?.points);
 
   const memory = lineOf(series, "memory");
@@ -70,7 +69,7 @@ export const FleetCharts = ({
       <Chart
         title="Response time"
         value={p95 != null ? `${formatValue(p95, "ms")} p95` : undefined}
-        head={latency.find((s) => s.label === "p95")?.key}
+        head="p95"
         suffix=" p95"
         kind="line"
         unit="ms"
@@ -88,7 +87,7 @@ export const FleetCharts = ({
         kind="line"
         unit="percent"
         max={100}
-        series={busiest.length ? busiest : NONE}
+        series={busiest}
         {...at}
       />
       <Chart

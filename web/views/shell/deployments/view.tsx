@@ -1,20 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { ActorAvatar } from "@/components/avatar";
 import { useCrumbs } from "@/components/crumbs";
 import { What } from "@/components/deployment/what";
-import { cancellable, DeploymentStatus } from "@/components/deployment-status";
+import { DeploymentStatus } from "@/components/deployment-status";
 import { Link } from "@/components/link";
 import { Badge, PageHeader, TimeAgo } from "@/components/page";
 import { Pending } from "@/components/pending";
-import { duration, kindWords, took } from "@/components/service/deployment";
+import { kindWords, took } from "@/components/service/deployment";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
-import { Segmented, segmentClass } from "@/components/ui/segmented";
+import { Segmented, segment } from "@/components/ui/segmented";
 import { EmptyRow, Table } from "@/components/ui/table";
-import { NoValue } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
 import { useSearchParams } from "@/lib/navigation";
 import { shortId } from "@/lib/uuid";
+import { DeploymentActor, RunTime } from "../services/id/deployment-row";
 
 type Filter = "all" | "running" | "failed";
 
@@ -25,7 +24,7 @@ const filters: Record<Filter, { label: string; status: string }> = {
 };
 
 const isFilter = (value: string | null): value is Filter =>
-  value !== null && value in filters;
+  value !== null && Object.hasOwn(filters, value);
 
 const LIMIT = 100;
 
@@ -58,7 +57,7 @@ export const DeploymentsView = () => {
                     : `/deployments?status=${value}`
                 }
                 aria-current={filter === value ? "true" : undefined}
-                className={segmentClass()}
+                className={segment}
               >
                 {filters[value].label}
               </Link>
@@ -79,71 +78,54 @@ export const DeploymentsView = () => {
               </tr>
             </thead>
             <tbody>
-              {deployments.map((d) => {
-                const spent = took(d);
-                const actor = d.actor ?? "Meridian";
-                return (
-                  <tr key={d.id}>
-                    <td className="whitespace-nowrap">
-                      <DeploymentStatus status={d.status} />
-                    </td>
-                    <th scope="row" className="whitespace-nowrap">
-                      <Link
-                        href={`/deployments/${d.id}`}
-                        className="font-semibold"
-                      >
-                        #{shortId(d.id)}
-                      </Link>{" "}
-                      <Badge>{kindWords[d.kind]}</Badge>
-                    </th>
-                    <td className="whitespace-nowrap">
-                      <Link
-                        href={`/projects/${d.project.id}`}
-                        className="text-ink-muted hover:text-ink"
-                      >
-                        {d.project.name}
-                      </Link>
-                      <span className="mx-1 text-ink-subtle">/</span>
-                      <Link
-                        href={`/services/${d.service.id}`}
-                        className="font-medium text-ink hover:underline"
-                      >
-                        {d.service.name}
-                      </Link>
-                    </td>
-                    <td className="w-full max-w-0 min-w-48">
-                      <What deployment={d} />
-                      {d.error && (
-                        <div className="mt-0.5 text-xs text-ink-muted">
-                          {d.error}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <span
-                        data-tooltip={actor}
-                        // biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows who made it as a tooltip
-                        tabIndex={0}
-                      >
-                        <ActorAvatar actor={d.actor} email={d.actor_email} />
-                        <span className="sr-only">{actor}</span>
-                      </span>
-                    </td>
-                    <td className="text-xs whitespace-nowrap">
-                      <TimeAgo time={d.created_at} />
-                    </td>
-                    <td className="text-xs whitespace-nowrap text-ink">
-                      {spent != null ? (
-                        duration(spent)
-                      ) : cancellable(d.status) || d.status === "deploying" ? (
-                        "Running"
-                      ) : (
-                        <NoValue />
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
+              {deployments.map((d) => (
+                <tr key={d.id}>
+                  <td className="whitespace-nowrap">
+                    <DeploymentStatus status={d.status} />
+                  </td>
+                  <th scope="row" className="whitespace-nowrap">
+                    <Link
+                      href={`/deployments/${d.id}`}
+                      className="font-semibold"
+                    >
+                      #{shortId(d.id)}
+                    </Link>{" "}
+                    <Badge>{kindWords[d.kind]}</Badge>
+                  </th>
+                  <td className="whitespace-nowrap">
+                    <Link
+                      href={`/projects/${d.project.id}`}
+                      className="text-ink-muted hover:text-ink"
+                    >
+                      {d.project.name}
+                    </Link>
+                    <span className="mx-1 text-ink-subtle">/</span>
+                    <Link
+                      href={`/services/${d.service.id}`}
+                      className="font-medium text-ink hover:underline"
+                    >
+                      {d.service.name}
+                    </Link>
+                  </td>
+                  <td className="w-full max-w-0 min-w-48">
+                    <What deployment={d} />
+                    {d.error && (
+                      <div className="mt-0.5 text-xs text-ink-muted">
+                        {d.error}
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    <DeploymentActor d={d} />
+                  </td>
+                  <td className="text-xs whitespace-nowrap">
+                    <TimeAgo time={d.created_at} />
+                  </td>
+                  <td className="text-xs whitespace-nowrap text-ink">
+                    <RunTime d={d} spent={took(d)} />
+                  </td>
+                </tr>
+              ))}
               {deployments.length === 0 && (
                 <EmptyRow columns={7}>
                   {filter === "all"

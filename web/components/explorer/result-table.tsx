@@ -26,7 +26,7 @@ const HEADER = 34;
 export const ResultTable = ({
   rows,
   source,
-  words,
+  search,
   picked,
   onPick,
   onOpen,
@@ -38,7 +38,7 @@ export const ResultTable = ({
 }: {
   rows: Row[];
   source: Source;
-  words: string[];
+  search: string;
   picked: string | null;
   onPick: (id: string | null) => void;
   onOpen: () => void;
@@ -113,7 +113,7 @@ export const ResultTable = ({
                   measure={list.measure}
                   row={row}
                   source={source}
-                  words={words}
+                  search={search}
                   first={first}
                   on={first && id === picked}
                   tabbable={first && id === stop}

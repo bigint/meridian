@@ -1,8 +1,8 @@
 import { formatValue } from "@/components/charts/format";
 import { Icon, type IconName } from "@/components/icon";
 import { Link } from "@/components/link";
-import { soft, type Tone } from "@/components/ui/tone";
-import type { BoardCell, BoardServer } from "@/lib/api/types";
+import { dot, soft, type Tone } from "@/components/ui/tone";
+import type { BoardCell, BoardServer, ServiceSummary } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { isBusy } from "@/lib/states";
 import { pluralize } from "@/lib/text";
@@ -17,7 +17,7 @@ import {
   VOLUME_H
 } from "./canvas-layout";
 import { ServersGlobe } from "./canvas-servers";
-import { type ServiceSummary, serviceLook } from "./data";
+import { serviceLook } from "./data";
 import type { Place } from "./where";
 
 export type ServiceRow = {
@@ -45,14 +45,6 @@ export const shortSource = (service: ServiceSummary): string => {
   return [where, src.branch].filter(Boolean).join(" · ");
 };
 
-const DOT: Record<Tone, string> = {
-  ok: "bg-ok",
-  info: "bg-info",
-  warn: "bg-warn",
-  bad: "bg-bad",
-  mute: "bg-mute"
-};
-
 // Its state, or its staged changes when it has some and is settled.
 export const lookOf = (
   service: ServiceSummary
@@ -60,8 +52,7 @@ export const lookOf = (
   if (service.staged > 0 && !isBusy(service.status)) {
     return { tone: "mute", word: pluralize(service.staged, "change") };
   }
-  const look = serviceLook(service.status);
-  return isBusy(service.status) ? { ...look, word: "Deploying" } : look;
+  return serviceLook(service.status);
 };
 
 export const StatePill = ({
@@ -83,7 +74,7 @@ export const StatePill = ({
     <span
       className={cx(
         "size-1.5 rounded-full",
-        DOT[tone],
+        dot[tone],
         tone === "info" && "motion-safe:animate-pulse"
       )}
       aria-hidden="true"
@@ -188,7 +179,6 @@ export const CanvasNode = ({
           cells={row.cells}
           places={places}
           servers={servers}
-          className="absolute end-2 top-[33px] z-2"
         />
       )}
       {volume && (

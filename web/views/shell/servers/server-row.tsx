@@ -14,8 +14,6 @@ import { cx } from "@/lib/cx";
 import { issuesOf } from "./issues";
 import { TOP_SERVERS } from "./use-fleet";
 
-type Server = ServerSummary;
-
 export const CAPPED = `Only the ${TOP_SERVERS} busiest servers have figures`;
 
 export const ServerRow = ({
@@ -25,7 +23,7 @@ export const ServerRow = ({
   capped,
   onIssues
 }: {
-  server: Server;
+  server: ServerSummary;
   host: ReturnType<typeof hostNow>;
   release: string | null;
   capped: boolean;

@@ -6,11 +6,9 @@ export const pluralize = (count: number, singular: string): string => {
   return `${formatNumber(count)} ${count === 1 ? singular : `${singular}s`}`;
 };
 
-export const toSentence = (items: string[]): string => {
-  if (items.length <= 1) return items.join("");
-  if (items.length === 2) return `${items[0]} and ${items[1]}`;
-  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
-};
+const list = new Intl.ListFormat("en", { type: "conjunction" });
+
+export const toSentence = (items: string[]): string => list.format(items);
 
 export const truncate = (text: string, length: number): string => {
   const characters = Array.from(text);
@@ -23,15 +21,9 @@ export const sentenceCase = (text: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-export const parameterize = (text: string): string => {
-  return text
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/-{2,}/g, "-")
-    .replace(/^-|-$/g, "");
-};
+// A release number reads "v0.1.0"; a build name such as "dev" stays as it is.
+export const versionLabel = (version: string): string =>
+  /^\d/.test(version) ? `v${version}` : version;
 
 // 32-bit FNV-1a, base 36. Not for anything secret.
 export const fnv1a = (text: string): string => {

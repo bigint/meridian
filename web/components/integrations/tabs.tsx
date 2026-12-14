@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ConfirmButton } from "@/components/confirm-button";
-import { useCrumbs } from "@/components/crumbs";
 import { Icon, type IconName } from "@/components/icon";
 import { Badge } from "@/components/page";
 import { Pending } from "@/components/pending";
@@ -27,7 +26,6 @@ const looks: Record<NonNullable<Cloudflare["tone"]>, [Tone, IconName]> = {
 };
 
 export const CloudflareTab = () => {
-  useCrumbs([{ label: "Settings", href: "/settings" }]);
   const read = useQuery(queries.cloudflare());
   const remove = useAction({
     run: deleteCloudflareToken,

@@ -1,7 +1,6 @@
 import type { IconName } from "@/components/icon";
 import { stateTone, type Tone } from "@/components/ui/tone";
 import type { DeploymentStatus, DriftState } from "@/lib/api/types";
-import { LABELS } from "@/lib/drift";
 
 export type Look = {
   tone: Tone;
@@ -32,12 +31,14 @@ export const isBusy = (
   return status === "queued" || status === "building" || status === "deploying";
 };
 
-export const isFailed = (
-  status: DeploymentState | null | undefined
-): boolean => {
-  return status === "failed";
+const DRIFT: Record<DriftState, string> = {
+  in_sync: "In sync",
+  missing: "Missing",
+  stray: "Stray",
+  stale: "Stale",
+  unknown: "Unknown"
 };
 
 export const driftLook = (state: DriftState): Look => {
-  return { tone: stateTone[state], icon: state, label: LABELS[state] };
+  return { tone: stateTone[state], icon: state, label: DRIFT[state] };
 };

@@ -36,7 +36,6 @@ const sectionNames: Record<Section, string[]> = {
     "health check path",
     "health check timeout",
     "restart policy",
-    "nodes",
     "memory limit",
     "CPU limit"
   ]

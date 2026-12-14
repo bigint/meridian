@@ -29,8 +29,8 @@ export const router = createRouter({
   routeTree,
   scrollRestoration: true,
   defaultErrorComponent: ShellError,
-  parseSearch: (search) => parseSearch(search),
-  stringifySearch: (search) => stringifySearch(search)
+  parseSearch,
+  stringifySearch
 });
 
 declare module "@tanstack/react-router" {

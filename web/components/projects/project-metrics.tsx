@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Chart } from "@/components/charts/chart";
 import { formatValue, RANGE_NOTE, type Unit } from "@/components/charts/format";
-import { HistoryState, historyCode } from "@/components/charts/history-state";
+import { HistoryState, historyDown } from "@/components/charts/history-state";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
 import { ChartGrid } from "@/components/charts/stat-tile";
 import { SummaryTiles } from "@/components/charts/summary-tiles";
@@ -93,7 +93,7 @@ export const ProjectMetrics = () => {
             )}
           </HistoryState>
 
-          {historyCode(summary.error) === null && (
+          {!historyDown(summary.error) && (
             <ChartGrid label="Project charts" count={CHARTS.length}>
               <HistoryState query={series}>
                 {(data) => (

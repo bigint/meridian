@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { Link } from "@/components/link";
 import { Pending } from "@/components/pending";
 import { useProject, useProjectCrumbs } from "@/components/projects/frame";
@@ -67,17 +66,12 @@ const SwitchesCard = ({
   emailSet: boolean;
 }) => {
   const admin = useCan("admin");
-  // Flipped at once; the server's answer follows.
-  const [switches, setSwitches] = useState(saved);
   const save = useAction({
     run: (next: NotificationSwitches) => setProjectNotifications(id, next),
     alert: true
   });
-  const flip = (next: NotificationSwitches) => {
-    const before = switches;
-    setSwitches(next);
-    save.mutate(next, { onError: () => setSwitches(before) });
-  };
+  // Flipped at once; the server's answer follows.
+  const switches = save.isPending ? save.variables : saved;
   return (
     <Card
       as="section"
@@ -111,7 +105,7 @@ const SwitchesCard = ({
             detail="Your own switch: each user turns theirs on or off."
             on={switches.enabled}
             disabled={save.isPending}
-            onChange={(enabled) => flip({ ...switches, enabled })}
+            onChange={(enabled) => save.mutate({ ...switches, enabled })}
           />
           <div className="flex flex-col gap-4 border-line border-t pt-4">
             {kinds.map((k) => (
@@ -121,7 +115,7 @@ const SwitchesCard = ({
                 detail={k.detail}
                 on={switches.enabled && switches[k.key]}
                 disabled={!switches.enabled || save.isPending}
-                onChange={(on) => flip({ ...switches, [k.key]: on })}
+                onChange={(on) => save.mutate({ ...switches, [k.key]: on })}
               />
             ))}
           </div>

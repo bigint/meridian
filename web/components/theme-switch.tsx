@@ -1,7 +1,7 @@
 import { cx } from "@/lib/cx";
 import { type Theme, usePrefs } from "@/lib/prefs";
 import { Icon, type IconName } from "./icon";
-import { Segmented, segmentClass } from "./ui/segmented";
+import { Segmented, segment } from "./ui/segmented";
 
 const OPTIONS: { name: string; value: Theme; icon: IconName }[] = [
   { name: "System", value: null, icon: "system" },
@@ -21,7 +21,7 @@ export const ThemeSwitch = () => {
           type="button"
           onClick={() => setPref("theme", option.value)}
           aria-pressed={theme === option.value}
-          className={cx(segmentClass(), "flex-1")}
+          className={cx(segment, "flex-1")}
         >
           <Icon name={option.icon} />
           {option.name}

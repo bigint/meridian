@@ -1,10 +1,7 @@
 import type { ChartDeploy, ChartSeries } from "@/components/charts/chart";
 import { formatValue } from "@/components/charts/format";
-import {
-  countOf,
-  type HistorySeries,
-  lineOf
-} from "@/components/charts/history";
+import { countOf, lineOf } from "@/components/charts/history";
+import type { HistorySeries } from "@/lib/api/types";
 import { shortId } from "@/lib/uuid";
 
 export const METRICS = [

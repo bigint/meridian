@@ -12,6 +12,13 @@ export type Draft =
       username: string;
     };
 
+const ordinals = new Intl.PluralRules("en", { type: "ordinal" });
+const SUFFIX: Partial<Record<Intl.LDMLPluralRule, string>> = {
+  one: "st",
+  two: "nd",
+  few: "rd"
+};
+
 export const ServiceSummary = ({
   draft,
   position,
@@ -21,7 +28,7 @@ export const ServiceSummary = ({
   position: number;
   sharing: string[];
 }) => {
-  const ordinal = `${position}${["th", "st", "nd", "rd"][position % 100 > 10 && position % 100 < 14 ? 0 : position % 10 < 4 ? position % 10 : 0]}`;
+  const ordinal = `${position}${SUFFIX[ordinals.select(position)] ?? "th"}`;
   return (
     <aside
       aria-labelledby="sum-h"

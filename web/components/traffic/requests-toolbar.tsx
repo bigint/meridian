@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import { Segmented, segmentClass } from "@/components/ui/segmented";
+import { Segmented, segment } from "@/components/ui/segmented";
 import { CLASSES, type Class } from "./requests";
 
 export const RequestsToolbar = ({
@@ -34,7 +34,7 @@ export const RequestsToolbar = ({
             type="button"
             aria-pressed={only === c}
             onClick={() => onOnly(c)}
-            className={segmentClass()}
+            className={segment}
           >
             {c === "all" ? "All" : c}{" "}
             <b>{c === "all" ? total : (counts.get(c) ?? 0)}</b>

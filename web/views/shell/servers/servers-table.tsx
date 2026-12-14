@@ -1,7 +1,7 @@
 import { lineOf } from "@/components/charts/history";
 import {
   HistoryUnavailable,
-  historyCode
+  historyDown
 } from "@/components/charts/history-state";
 import { hostNow } from "@/components/servers/stats";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
@@ -99,14 +99,14 @@ export const ServersTable = ({
     if (value) next.set(key, value);
     else next.delete(key);
     const text = next.toString();
-    router.replace(text ? `${path}?${text}` : path, { scroll: false });
+    router.replace(text ? `${path}?${text}` : path);
   };
 
   // by=server keeps the 10 busiest servers; the rest have no line.
   const capped = Boolean(now.data) && servers.length > TOP_SERVERS;
   const noFigure = (id: string) =>
     capped && !lineOf(now.data, `cpu_percent:${id}`);
-  const unavailable = historyCode(now.error) === "unavailable";
+  const unavailable = historyDown(now.error);
 
   return (
     <Card as="section" aria-label="All servers">

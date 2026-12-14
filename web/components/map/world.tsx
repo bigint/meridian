@@ -7,12 +7,19 @@ import { driftLook, type Look } from "@/lib/states";
 import { pluralize } from "@/lib/text";
 import { arc, H, project, W } from "./projection";
 
-export type { WorldMap };
+export const REPORTING: Look = { ...driftLook("in_sync"), label: "Reporting" };
+export const SILENT: Look = {
+  ...driftLook("stale"),
+  tone: "warn",
+  label: "Silent"
+};
 
 export const agentsLook = (site: MapSite): Look =>
-  site.stale
-    ? { ...driftLook("stale"), tone: "warn", label: "Silent" }
-    : { ...driftLook("in_sync"), label: "Reporting" };
+  site.stale ? SILENT : REPORTING;
+
+// "12.34 N, 5.67 E"
+export const coords = (lat: number, lng: number): string =>
+  `${Math.abs(lat).toFixed(2)} ${lat < 0 ? "S" : "N"}, ${Math.abs(lng).toFixed(2)} ${lng < 0 ? "W" : "E"}`;
 
 const siteTitle = (site: MapSite): string =>
   `${site.name}: ${pluralize(site.servers.length, "server")}, ${agentsLook(site).label.toLowerCase()}`;
@@ -154,7 +161,7 @@ export const MiniMap = ({
     Math.abs(latitude) <= 90 &&
     Math.abs(longitude) <= 180;
   const label = placed
-    ? `${what} at ${Math.abs(latitude).toFixed(2)} ${latitude < 0 ? "S" : "N"}, ${Math.abs(longitude).toFixed(2)} ${longitude < 0 ? "W" : "E"}`
+    ? `${what} at ${coords(latitude, longitude)}`
     : `No ${what.toLowerCase()} location yet`;
   const mark = placed ? project({ lat: latitude, lng: longitude }) : null;
   return (

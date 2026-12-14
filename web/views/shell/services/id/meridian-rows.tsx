@@ -3,10 +3,8 @@ import { IconButton } from "@/components/ui/icon-button";
 import type { ServiceDetail } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 
-type Service = ServiceDetail;
-
 // As the server sets them in server/service/variables.go; they win over the user's.
-export const meridianVars = (service: Service): [string, string][] => {
+export const meridianVars = (service: ServiceDetail): [string, string][] => {
   const commit = service.active?.commit_sha;
   const domain = service.domains[0];
   return [
@@ -28,7 +26,7 @@ export const MeridianRows = ({
   service,
   matches
 }: {
-  service: Service;
+  service: ServiceDetail;
   matches: (name: string) => boolean;
 }) => {
   const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set());

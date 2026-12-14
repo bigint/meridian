@@ -1,6 +1,7 @@
 import { Icon } from "@/components/icon";
 import { Card } from "@/components/ui/card";
 import { cx } from "@/lib/cx";
+import { versionLabel } from "@/lib/text";
 
 export const AuthPage = ({
   title,
@@ -31,7 +32,7 @@ export const AuthPage = ({
       </div>
       {children}
       <p className="text-center text-xs text-ink-muted">
-        Meridian {/^\d/.test(version) ? `v${version}` : version}
+        Meridian {versionLabel(version)}
       </p>
     </div>
   );

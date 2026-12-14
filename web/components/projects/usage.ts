@@ -1,18 +1,14 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { queries } from "@/lib/api/queries";
 
 export const useRepoUsage = (): Map<string, string[]> => {
   const projects = useQuery(queries.projects());
-  const list = projects.data?.projects ?? [];
-  const details = useQueries({
-    queries: list.map((p) => queries.project(p.id))
-  });
   const used = new Map<string, string[]>();
-  for (const d of details) {
-    for (const s of d.data?.services ?? []) {
-      if (s.source.kind !== "repo" || !s.source.repo || !d.data) continue;
+  for (const p of projects.data?.projects ?? []) {
+    for (const s of p.services) {
+      if (s.source.kind !== "repo" || !s.source.repo) continue;
       const names = used.get(s.source.repo) ?? [];
-      if (!names.includes(d.data.name)) names.push(d.data.name);
+      if (!names.includes(p.name)) names.push(p.name);
       used.set(s.source.repo, names);
     }
   }

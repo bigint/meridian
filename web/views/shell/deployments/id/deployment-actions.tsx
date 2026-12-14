@@ -9,40 +9,19 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/lib/api/action";
 import type { ServiceDetail } from "@/lib/api/types";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { shortId } from "@/lib/uuid";
-import {
-  cancelDeployment,
-  redeploy,
-  retryDeployment,
-  rollback
-} from "../../services/changes";
+import { redeploy } from "../../services/changes";
+import { useRowActions } from "../../services/id/deployment-row";
 
-type Service = ServiceDetail;
-
-export const useDeploymentActions = (id: string) => {
-  const cancel = useAction({
-    run: () => cancelDeployment(id),
-    done: () => ({ notice: `Deployment ${id} cancelled.` }),
-    alert: true
-  });
-  const back = useAction({
-    run: (to: string) => rollback(to),
-    done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
-    alert: true
-  });
-  const again = useAction({
+export const useDeploymentActions = () => ({
+  ...useRowActions(),
+  again: useAction({
     run: (service: string) => redeploy(service),
     done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
     alert: true
-  });
-  const retry = useAction({
-    run: () => retryDeployment(id),
-    done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
-    alert: true
-  });
-  return { cancel, back, again, retry };
-};
+  })
+});
 
 export const DeploymentActions = ({
   d,
@@ -55,7 +34,7 @@ export const DeploymentActions = ({
   actions: { cancel, back, again, retry }
 }: {
   d: Deployment;
-  service: Service;
+  service: ServiceDetail;
   deployments: Deployment[];
   listed: boolean;
   isActive: boolean;
@@ -63,7 +42,7 @@ export const DeploymentActions = ({
   target: Deployment | null;
   actions: ReturnType<typeof useDeploymentActions>;
 }) => {
-  const writes = can(useRole(), "member");
+  const writes = useCan("member");
   const busy = back.isPending || again.isPending || retry.isPending;
   if (!writes) return null;
   return (
@@ -75,7 +54,7 @@ export const DeploymentActions = ({
           confirmLabel="Cancel deployment"
           variant="danger"
           disabled={cancel.isPending}
-          onConfirm={() => cancel.mutate()}
+          onConfirm={() => cancel.mutate(d.id)}
         >
           Cancel
         </ConfirmButton>
@@ -85,7 +64,7 @@ export const DeploymentActions = ({
           type="button"
           variant="primary"
           disabled={busy || retry.isSuccess}
-          onClick={() => retry.mutate()}
+          onClick={() => retry.mutate(d.id)}
         >
           Retry
         </Button>

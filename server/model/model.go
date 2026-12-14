@@ -168,6 +168,7 @@ func declarations() []declaration {
 		// Projects
 		typeOf(LastDeploy{}), typeOf(Project{}), typeOf(ProjectDetail{}), typeOf(ProjectInput{}),
 		typeOf(ProjectLayoutInput{}), typeOf(ProjectLinks{}), typeOf(ProjectList{}),
+		typeOf(ProjectService{}),
 		typeOf(ServiceLink{}), typeOf(servicePosition{}),
 
 		// Servers

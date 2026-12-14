@@ -5,12 +5,11 @@ import { isStatus } from "@/lib/api/client";
 type Read<T> = {
   error: unknown;
   data: T | undefined;
-  refetch?: () => unknown;
+  refetch: () => unknown;
 };
 
-export const historyCode = (error: unknown): "unavailable" | null => {
-  return isStatus(error, 503) ? "unavailable" : null;
-};
+// ClickHouse isn't answering.
+export const historyDown = (error: unknown): boolean => isStatus(error, 503);
 
 export const HistoryState = <T,>({
   query,
@@ -19,7 +18,7 @@ export const HistoryState = <T,>({
   query: Read<T>;
   children: React.ReactNode | ((data: T) => React.ReactNode);
 }) => {
-  if (historyCode(query.error) === "unavailable") return <HistoryUnavailable />;
+  if (historyDown(query.error)) return <HistoryUnavailable />;
   if (query.data !== undefined) {
     return typeof children === "function"
       ? (children as (data: T) => React.ReactNode)(query.data)
@@ -32,7 +31,7 @@ export const HistoryState = <T,>({
           {
             data: undefined,
             error: query.error,
-            refetch: query.refetch ?? (() => undefined)
+            refetch: query.refetch
           }
         ]}
       />

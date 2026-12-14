@@ -10,7 +10,6 @@ import { StatusBadge } from "@/components/ui/status";
 import { queries } from "@/lib/api/queries";
 import type { ServerDetail } from "@/lib/api/types";
 import { useIdParam } from "@/lib/navigation";
-import { driftLook } from "@/lib/states";
 import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 
 const ServerContext = createContext<ServerDetail | null>(null);
@@ -67,7 +66,7 @@ export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
         badge={
           <>
             {server.stale ? (
-              <StatusBadge {...driftLook("stale")} tone="warn" label="Silent" />
+              <StatusBadge tone="warn" icon="stale" label="Silent" />
             ) : !server.reporting ? (
               <Badge>No agent yet</Badge>
             ) : (

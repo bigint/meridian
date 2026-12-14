@@ -11,11 +11,7 @@ import { ApiError } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
 import { startOver } from "@/lib/api/query-client";
 import { acceptLink } from "./changes";
-
-const labels: Record<string, string> = {
-  name: "Name",
-  password: "Password"
-};
+import { labels, NewPassword } from "./forms";
 
 // An invite asks for a name and a password; a reset only a password.
 export const LinkPage = ({ token }: { token: string }) => {
@@ -97,22 +93,7 @@ const LinkForm = ({ token, join }: { token: string; join: boolean }) => {
                 <input type="text" name="name" id="name" autoComplete="name" />
               </Field>
             )}
-            <Field
-              label="Password"
-              hint="12–72 characters. A passphrase works well."
-              name="password"
-              errors={errors}
-            >
-              <input
-                type="password"
-                name="password"
-                id="password"
-                required
-                autoComplete="new-password"
-                minLength={12}
-                maxLength={72}
-              />
-            </Field>
+            <NewPassword errors={errors} />
             <Button
               type="submit"
               variant="primary"

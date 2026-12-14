@@ -1,5 +1,4 @@
-import { useCallback } from "react";
-import { Segmented, segmentClass } from "@/components/ui/segmented";
+import { Segmented, segment } from "@/components/ui/segmented";
 import { useSearchParams, writeSearch } from "@/lib/navigation";
 import { usePrefs } from "@/lib/prefs";
 import { isRange, RANGES, type Range } from "./format";
@@ -12,16 +11,13 @@ export const useRange = (): [Range, (range: Range) => void] => {
   const saved = usePrefs((p) => p.chartRange);
   const setPref = usePrefs((p) => p.setPref);
   const range = isRange(asked) ? asked : saved;
-  const setRange = useCallback(
-    (next: Range) => {
-      setPref("chartRange", next);
-      writeSearch((params) => {
-        if (next === DEFAULT_RANGE) params.delete("range");
-        else params.set("range", next);
-      });
-    },
-    [setPref]
-  );
+  const setRange = (next: Range) => {
+    setPref("chartRange", next);
+    writeSearch((params) => {
+      if (next === DEFAULT_RANGE) params.delete("range");
+      else params.set("range", next);
+    });
+  };
   return [range, setRange];
 };
 
@@ -40,7 +36,7 @@ export const RangePicker = ({
           type="button"
           aria-pressed={range === value}
           onClick={() => onChange(range)}
-          className={segmentClass()}
+          className={segment}
         >
           {range}
         </button>

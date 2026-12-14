@@ -175,8 +175,7 @@ const requestSegments = (
 ): Segment[] => {
   const segments: Segment[] = [];
   const add = (text: string, ...classes: string[]) => {
-    if (text)
-      segments.push({ text: asText(text).replace(CONTROLS, ""), classes });
+    if (text) segments.push({ text: text.replace(CONTROLS, ""), classes });
   };
   add(
     String(object.status),

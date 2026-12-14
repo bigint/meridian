@@ -1,6 +1,6 @@
 import { UnsavedGuard } from "@/components/unsaved-guard";
 import type { ServiceDetail } from "@/lib/api/types";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { pluralize } from "@/lib/text";
 import { HowTheyReach } from "./how-they-reach";
 import { useVariablesEditor } from "./use-variables-editor";
@@ -8,14 +8,12 @@ import { VariablesAlerts } from "./variables-alerts";
 import { VariablesTable } from "./variables-table";
 import { VariablesToolbar } from "./variables-toolbar";
 
-type Service = ServiceDetail;
-
 export const Variables = ({
   service,
   vars,
   readAt
 }: {
-  service: Service;
+  service: ServiceDetail;
   vars: Record<string, string>;
   // A newer read re-seeds an untouched editor, or over edits says they changed.
   readAt: number;
@@ -31,14 +29,13 @@ export const Variables = ({
     setRows,
     elsewhere,
     update,
-    changed,
     listed,
     unsaved,
     submit,
     addRow
   } = useVariablesEditor(service, vars, readAt);
   // A Viewer sees the names; the server sends no values.
-  const writes = can(useRole(), "member");
+  const writes = useCan("member");
 
   return (
     <div className="flex flex-wrap items-start gap-6">
@@ -70,7 +67,6 @@ export const Variables = ({
           rows={rows}
           shown={shown}
           query={query}
-          changed={changed}
           errors={state.errors}
           onToggle={(key) => {
             const next = new Set(shown);
@@ -88,7 +84,7 @@ export const Variables = ({
         className="flex min-w-0 flex-[1_1_280px] flex-col gap-4"
         aria-label="About variables"
       >
-        <HowTheyReach service={service} changed={changed} />
+        <HowTheyReach service={service} />
       </aside>
     </div>
   );

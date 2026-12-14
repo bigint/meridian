@@ -10,7 +10,6 @@ import {
   liveAt,
   median,
   seconds,
-  toLive,
   took,
   wentLive
 } from "./deployment";
@@ -114,7 +113,7 @@ const DurationChart = ({
     ];
     return {
       series,
-      typical: median(live.map(({ d }) => toLive(d, deployments))),
+      typical: median(live.map(({ d, at }) => seconds(d.created_at, at))),
       from: start / 1000
     };
   }, [deployments]);

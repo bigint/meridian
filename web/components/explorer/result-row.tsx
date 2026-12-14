@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { cx } from "@/lib/cx";
+import { lowerOf } from "@/lib/logs/highlight";
 import type { Source } from "./filters";
 import {
   groupOf,
@@ -11,29 +12,25 @@ import {
   text
 } from "./model";
 
-const Marked = ({ line, words }: { line: string; words: string[] }) => {
-  const wanted = words.map((w) => w.toLowerCase()).filter(Boolean);
-  if (!wanted.length) return <>{line}</>;
-  const lower = line.toLowerCase();
+const Marked = ({ line, search }: { line: string; search: string }) => {
+  const q = search.toLowerCase();
+  if (!q) return <>{line}</>;
+  const lower = lowerOf(line);
   const parts: { text: string; hit: boolean; at: number }[] = [];
   let i = 0;
   while (i < line.length) {
-    let next = -1;
-    let length = 0;
-    for (const w of wanted) {
-      const at = lower.indexOf(w, i);
-      if (at >= 0 && (next < 0 || at < next)) {
-        next = at;
-        length = w.length;
-      }
-    }
+    const next = lower.indexOf(q, i);
     if (next < 0) {
       parts.push({ text: line.slice(i), hit: false, at: i });
       break;
     }
     if (next > i) parts.push({ text: line.slice(i, next), hit: false, at: i });
-    parts.push({ text: line.slice(next, next + length), hit: true, at: next });
-    i = next + length;
+    parts.push({
+      text: line.slice(next, next + q.length),
+      hit: true,
+      at: next
+    });
+    i = next + q.length;
   }
   return (
     <>
@@ -62,7 +59,7 @@ export const ResultRow = memo(
     measure,
     row,
     source,
-    words,
+    search,
     first,
     on,
     tabbable,
@@ -73,7 +70,7 @@ export const ResultRow = memo(
     measure: (el: HTMLElement | null) => void;
     row: Row;
     source: Source;
-    words: string[];
+    search: string;
     first: boolean;
     on: boolean;
     tabbable: boolean;
@@ -136,7 +133,7 @@ export const ResultRow = memo(
                 look.text
               )}
             >
-              <Marked line={line} words={words} />
+              <Marked line={line} search={search} />
             </button>
           </div>
         </td>

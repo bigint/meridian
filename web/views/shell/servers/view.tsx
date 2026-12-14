@@ -9,7 +9,7 @@ import { Pending, settled } from "@/components/pending";
 import { isBehind, releaseOf } from "@/components/servers/versions";
 import { ButtonLink } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { pluralize } from "@/lib/text";
 import { FleetLoad, useFleetLoadRead } from "./fleet-load";
 import { FleetSummary, useFleetSummaryReads } from "./fleet-summary";
@@ -17,7 +17,7 @@ import { IssuesModal } from "./issues";
 import { providerValues, regionValues, ServersTable } from "./servers-table";
 
 export const ServersView = () => {
-  const admin = can(useRole(), "admin");
+  const admin = useCan("admin");
   useCrumbs([{ label: "Servers", href: "/servers" }]);
   const [range, setRange] = useRange();
   const [issuesFor, setIssuesFor] = useState<string | null>(null);

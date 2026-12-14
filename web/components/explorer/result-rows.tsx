@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { QueryResult } from "@/lib/api/queries";
+import type { QueryResult } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import type { Filters, Level, Status } from "./filters";
 import { Histogram } from "./histogram";
@@ -55,7 +55,7 @@ export const ResultRows = ({
       <ResultTable
         rows={results.rows}
         source={answer.source}
-        words={search ? [search] : []}
+        search={search ?? ""}
         picked={picked}
         onPick={(id) => setPick(id === null ? null : { key: results.key, id })}
         onOpen={() =>

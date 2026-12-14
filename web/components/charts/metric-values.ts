@@ -3,7 +3,7 @@ import { formatValue, type Unit } from "./format";
 
 type Drawn = Plot["drawn"][number];
 
-export type Idle = {
+type Idle = {
   value?: string;
   legend?: Record<string, string>;
 };

@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import type { Filters } from "@/components/explorer/filters";
 import type { LogView as Log } from "@/lib/api/types";
 import { usePrefs } from "@/lib/prefs";
@@ -7,7 +7,7 @@ import { LogPane } from "./log-pane";
 import { type Filter, rowsOf } from "./model";
 import { drawRows, shownNoteOf } from "./stream-counts";
 import { Toolbar } from "./toolbar";
-import { type HistoryMode, PAGE, useStoredTail } from "./use-stored-tail";
+import { type HistoryMode, useStoredTail } from "./use-stored-tail";
 
 type LogView = Pick<Log, "stream" | "grant" | "sources">;
 
@@ -75,13 +75,13 @@ const Stream = ({
   const origins = [...make.origins.values()];
   const multi = origins.length > 1;
 
-  const toggleOrigin = useCallback((key: string) => {
+  const toggleOrigin = (key: string) => {
     setHidden((off) => {
       const next = new Set(off);
       if (!next.delete(key)) next.add(key);
       return next;
     });
-  }, []);
+  };
 
   const keeps = mode === "stored" || mode === "loading";
   const shownNote = shownNoteOf({
@@ -103,7 +103,6 @@ const Stream = ({
         stream={stream}
         onStream={(next) => setPref("logStream", next)}
         history={history ? { keeps } : null}
-        page={PAGE}
         explorer={explorer}
         wrap={wrap}
         onWrap={() => setPref("logWrap", !wrap)}

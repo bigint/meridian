@@ -16,8 +16,6 @@ import { JoinCommand } from "./join-command";
 import { RoleChoices } from "./role-choices";
 import { Step } from "./step";
 
-type Server = ServerSummary;
-
 const useWaited = (made: { at: Date } | null) => {
   const [waited, setWaited] = useState(0);
   useEffect(() => {
@@ -37,7 +35,7 @@ export const JoinForm = () => {
   const router = useRouter();
   const [made, setMade] = useState<{ at: Date; roles: string[] } | null>(null);
   const known = useRef<Set<string> | null>(null);
-  const newcomer = (list: Server[] | undefined) =>
+  const newcomer = (list: ServerSummary[] | undefined) =>
     known.current ? list?.find((s) => !known.current?.has(s.id)) : undefined;
   const servers = useQuery({
     ...queries.servers(),

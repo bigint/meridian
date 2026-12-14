@@ -2,7 +2,7 @@ import { useState } from "react";
 import { problemsOf, useAction } from "@/lib/api/action";
 import type { ServiceDetail } from "@/lib/api/types";
 import { saveVariables } from "../changes";
-import { formOf, varsOf } from "./env";
+import { varsOf } from "./env";
 import { useVariableRows } from "./use-variable-rows";
 
 export const useVariablesEditor = (
@@ -11,7 +11,7 @@ export const useVariablesEditor = (
   readAt: number
 ) => {
   const save = useAction({
-    run: (form: FormData) => saveVariables(service.id, form),
+    run: (vars: Record<string, string>) => saveVariables(service.id, vars),
     done: () => ({
       notice: "Variables saved. Deploy the changes to apply them."
     })
@@ -20,7 +20,6 @@ export const useVariablesEditor = (
   const [query, setQuery] = useState("");
   const { shown, setShown, rows, setRows, base, elsewhere, nextKey, update } =
     useVariableRows(vars, readAt);
-  const changed = service.variables_changed;
   const listed = Object.entries(state.errors ?? {}).filter(
     ([key]) => !key.startsWith("vars.")
   );
@@ -30,7 +29,7 @@ export const useVariablesEditor = (
   ].filter((name) => mine[name] !== base[name]).length;
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    save.mutate(formOf(rows));
+    save.mutate(mine);
   };
   const addRow = () =>
     setRows([...rows, { key: nextKey(), name: "", value: "" }]);
@@ -46,7 +45,6 @@ export const useVariablesEditor = (
     setRows,
     elsewhere,
     update,
-    changed,
     listed,
     unsaved,
     submit,

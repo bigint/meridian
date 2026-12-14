@@ -10,8 +10,6 @@ import type { ServerSummary } from "@/lib/api/types";
 import { pluralize } from "@/lib/text";
 import { useServersNow } from "./use-fleet";
 
-type Server = ServerSummary;
-
 type Agents = {
   release: string | null;
   behind: number;
@@ -29,7 +27,7 @@ export const FleetSummary = ({
   agents,
   range
 }: {
-  servers: Server[];
+  servers: ServerSummary[];
   agents: Agents;
   range: Range;
 }) => {

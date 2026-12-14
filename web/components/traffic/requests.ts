@@ -1,4 +1,4 @@
-import type { QueryResult } from "@/lib/api/queries";
+import type { QueryResult } from "@/lib/api/types";
 import { stamp } from "@/lib/logs/time";
 import { asId, UUID_SOURCE } from "@/lib/uuid";
 

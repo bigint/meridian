@@ -13,7 +13,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { useAction } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
 import type { BoardServer } from "@/lib/api/types";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { isBusy } from "@/lib/states";
 import { pluralize } from "@/lib/text";
 import { shortId } from "@/lib/uuid";
@@ -45,7 +45,7 @@ export const CanvasPanel = ({
 }) => {
   const { service, cells } = row;
   const id = service.id;
-  const writes = can(useRole(), "member");
+  const writes = useCan("member");
   const detail = useQuery(queries.service(id));
   const list = useQuery(queries.deployments(id));
   const deploy = useAction({

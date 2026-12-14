@@ -5,7 +5,7 @@ import { EmptyPage } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 
 // With no servers, tiles and charts would only show zeros.
 export const ServersGate = ({
@@ -25,7 +25,7 @@ export const ServersGate = ({
 
 const NoServers = ({ title, href }: { title: string; href: string }) => {
   useCrumbs([{ label: title, href }]);
-  const admin = can(useRole(), "admin");
+  const admin = useCan("admin");
   return (
     <EmptyPage
       title="No servers yet"

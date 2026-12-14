@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Attention } from "@/components/board/attention";
-import { HistoryState, historyCode } from "@/components/charts/history-state";
+import { HistoryState, historyDown } from "@/components/charts/history-state";
 import { useRange } from "@/components/charts/range-picker";
 import { useCrumbs } from "@/components/crumbs";
 import { DeploysCard } from "@/components/overview/deploys-card";
@@ -10,12 +10,12 @@ import { useFleetHourRead } from "@/components/overview/fleet-now";
 import { OverviewHead } from "@/components/overview/overview-head";
 import { Pending, settled } from "@/components/pending";
 import { queries } from "@/lib/api/queries";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { FleetHistory, useFleetHistory } from "./fleet-history";
 import { GettingStarted, gettingStartedSteps } from "./getting-started";
 
 export const BoardView = () => {
-  const admin = can(useRole(), "admin");
+  const admin = useCan("admin");
   useCrumbs([{ label: "Overview" }]);
   const [range, setRange] = useRange();
 
@@ -70,7 +70,7 @@ export const BoardView = () => {
     })
   );
   const fleet = servers.data?.servers;
-  const unavailable = historyCode(summary.error);
+  const unavailable = historyDown(summary.error);
 
   return (
     <div data-wide="" className="flex flex-col gap-6">
@@ -78,7 +78,7 @@ export const BoardView = () => {
       <OverviewHead
         attention={board.attention.length + failed.length}
         services={projects.data?.projects.reduce(
-          (sum, p) => sum + p.services_count,
+          (sum, p) => sum + p.services.length,
           0
         )}
         projects={projects.data?.projects.length}

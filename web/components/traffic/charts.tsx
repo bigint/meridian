@@ -2,13 +2,13 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Chart, type ChartSeries } from "@/components/charts/chart";
 import { formatValue, type Range } from "@/components/charts/format";
-import { countOf, mean } from "@/components/charts/history";
+import { countOf, latencySeries, mean } from "@/components/charts/history";
 import { HistoryState } from "@/components/charts/history-state";
 import { ChartGrid } from "@/components/charts/stat-tile";
 import { averagePerMinute, windowOf } from "@/components/service/window";
-import { divide, type Series } from "./series";
+import type { HistoryPoint, HistorySeries } from "@/lib/api/types";
 
-type Read = UseQueryResult<Series>;
+type Read = UseQueryResult<HistorySeries>;
 
 const STATUS_TONE: Record<string, ChartSeries["tone"]> = {
   "2xx": "green",
@@ -17,13 +17,13 @@ const STATUS_TONE: Record<string, ChartSeries["tone"]> = {
   "5xx": "bad"
 };
 
-const LATENCY_TONE: Record<string, ChartSeries["tone"]> = {
-  p50: "green",
-  p95: "warn",
-  p99: "bad"
-};
-
-const StatusChart = ({ data, range }: { data: Series; range: Range }) => {
+const StatusChart = ({
+  data,
+  range
+}: {
+  data: HistorySeries;
+  range: Range;
+}) => {
   const rate = useMemo(
     () =>
       averagePerMinute(
@@ -68,23 +68,16 @@ const LatencyChart = ({
   range,
   p95
 }: {
-  data: Series;
+  data: HistorySeries;
   range: Range;
   p95: number | null;
 }) => {
-  const series = useMemo(
-    (): ChartSeries[] =>
-      data.series.map((l) => ({
-        ...l,
-        tone: LATENCY_TONE[l.metric] ?? "mute"
-      })),
-    [data]
-  );
+  const series = useMemo(() => latencySeries(data), [data]);
   return (
     <Chart
       title="Response time"
       value={`${formatValue(p95, "ms")} p95`}
-      head={data.series.find((l) => l.metric === "p95")?.key}
+      head="p95"
       suffix=" p95"
       kind="line"
       unit="ms"
@@ -96,7 +89,13 @@ const LatencyChart = ({
   );
 };
 
-const ServiceChart = ({ data, range }: { data: Series; range: Range }) => {
+const ServiceChart = ({
+  data,
+  range
+}: {
+  data: HistorySeries;
+  range: Range;
+}) => {
   const ranked = useMemo(
     () =>
       data.series
@@ -107,11 +106,9 @@ const ServiceChart = ({ data, range }: { data: Series; range: Range }) => {
             countOf(l.points, data.step),
             windowOf(range, data)
           )
-        }))
-        .sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0)),
+        })),
     [data, range]
   );
-  const series = useMemo(() => data.series.slice(0, 4), [data]);
   const total = ranked.length
     ? ranked.reduce((n, r) => n + (r.rate ?? 0), 0)
     : null;
@@ -129,18 +126,26 @@ const ServiceChart = ({ data, range }: { data: Series; range: Range }) => {
       range={range}
       from={data.from}
       to={data.to}
-      series={series}
+      series={data.series}
     />
   );
 };
 
-const BandwidthChart = ({ data, range }: { data: Series; range: Range }) => {
+const BandwidthChart = ({
+  data,
+  range
+}: {
+  data: HistorySeries;
+  range: Range;
+}) => {
   const lines = useMemo(
     () =>
       data.series.map((l) => ({
         ...l,
         label: "Out",
-        points: divide(l.points, data.step)
+        points: l.points.map(
+          ([t, v]): HistoryPoint => [t, v == null ? null : v / data.step]
+        )
       })),
     [data]
   );

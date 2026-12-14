@@ -6,24 +6,22 @@ import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { Pending } from "@/components/pending";
-import { type PathTab, PathTabs } from "@/components/ui/path-tabs";
+import { type PathTab, PathTabs, usePathTabs } from "@/components/ui/path-tabs";
 import { useAction } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
 import type { ProjectDetail } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { isCanvasPath, useIdParam, usePathname } from "@/lib/navigation";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { isBusy } from "@/lib/states";
 import { pluralize, toSentence } from "@/lib/text";
 import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 import { applyChanges } from "@/views/shell/services/changes";
 import { AddMenu } from "./add-menu";
 
-type Project = ProjectDetail;
+const ProjectContext = createContext<ProjectDetail | null>(null);
 
-const ProjectContext = createContext<Project | null>(null);
-
-export const useProject = (): Project => {
+export const useProject = (): ProjectDetail => {
   const project = use(ProjectContext);
   if (!project) throw new Error("useProject is only for pages in ProjectFrame");
   return project;
@@ -50,31 +48,24 @@ const useSlot = (id: string): HTMLElement | null => {
 };
 
 const TopTabs = ({ base, tabs }: { base: string; tabs: PathTab[] }) => {
-  const pathname = usePathname();
-  const here = pathname === base ? "" : pathname.slice(base.length + 1);
   return (
     <nav aria-label="Project" className="flex items-stretch gap-0.5">
-      {tabs.map(({ path, label }) => {
-        const current = path
-          ? here === path || here.startsWith(`${path}/`)
-          : here === "";
-        return (
-          <Link
-            key={path}
-            href={path ? `${base}/${path}` : base}
-            aria-current={current ? "page" : undefined}
-            className="flex items-center border-b-2 border-transparent px-2.5 text-sm text-ink-muted no-underline hover:text-ink aria-[current=page]:border-ink aria-[current=page]:font-medium aria-[current=page]:text-ink"
-          >
-            {label}
-          </Link>
-        );
-      })}
+      {usePathTabs(base, tabs).map(({ href, label, current }) => (
+        <Link
+          key={href}
+          href={href}
+          aria-current={current ? "page" : undefined}
+          className="flex items-center border-b-2 border-transparent px-2.5 text-sm text-ink-muted no-underline hover:text-ink aria-[current=page]:border-ink aria-[current=page]:font-medium aria-[current=page]:text-ink"
+        >
+          {label}
+        </Link>
+      ))}
     </nav>
   );
 };
 
 // Every service's staged changes, deployed together.
-const DeployStaged = ({ project }: { project: Project }) => {
+const DeployStaged = ({ project }: { project: ProjectDetail }) => {
   const staged = project.services.filter(
     (s) => s.staged > 0 && !isBusy(s.status)
   );
@@ -116,7 +107,7 @@ const DeployStaged = ({ project }: { project: Project }) => {
 export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
   const id = useIdParam();
   const canvas = isCanvasPath(usePathname());
-  const writes = can(useRole(), "member");
+  const writes = useCan("member");
   const tabSlot = useSlot("topbar-tabs");
   const actionSlot = useSlot("topbar-actions");
   const read = useQuery(queries.project(id));

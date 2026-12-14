@@ -1,13 +1,10 @@
 import { formatValue, type Range } from "@/components/charts/format";
-import {
-  change,
-  type HistorySummary,
-  tileOf
-} from "@/components/charts/history";
+import { change, tileOf } from "@/components/charts/history";
 import { StatTile } from "@/components/charts/stat-tile";
 import { SummaryTiles } from "@/components/charts/summary-tiles";
 import { windowOf } from "@/components/service/window";
-import { fleetNow, type RecentDeployment, week } from "./figures";
+import type { HistorySummary, RecentDeployment } from "@/lib/api/types";
+import { fleetNow, week } from "./figures";
 import { useFleetHourRead } from "./fleet-now";
 
 export const FleetTiles = ({
@@ -30,10 +27,7 @@ export const FleetTiles = ({
       label="Fleet summary"
     >
       {deploys && (
-        <StatTile
-          label="Deploys, 7 days"
-          value={String(deploys.perDay.reduce((a, b) => a + b, 0))}
-        />
+        <StatTile label="Deploys, 7 days" value={String(deploys.count)} />
       )}
       <StatTile
         label="Fleet CPU"

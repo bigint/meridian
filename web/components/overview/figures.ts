@@ -1,14 +1,8 @@
-import {
-  type HistorySeries,
-  latest,
-  lineOf
-} from "@/components/charts/history";
+import { latest, lineOf } from "@/components/charts/history";
 import { median, took, wentLive } from "@/components/service/deployment";
-import type { RecentDeployment } from "@/lib/api/types";
+import type { HistorySeries, RecentDeployment } from "@/lib/api/types";
 import { duration } from "@/lib/time";
 import { shortId } from "@/lib/uuid";
-
-export type { RecentDeployment };
 
 const WEEK = 7 * 24 * 3600 * 1000;
 
@@ -35,21 +29,12 @@ const finished = (d: RecentDeployment) => wentLive(d) || d.status === "failed";
 export const week = (list: RecentDeployment[], now: number) => {
   const recent = list.filter((d) => (ms(d.created_at) ?? 0) > now - WEEK);
   const done = recent.filter(finished);
-  const failed = done.filter((d) => d.status === "failed");
   const healthy = recent.filter((d) => d.status === "active").map(took);
-  const perDay = Array.from({ length: 7 }, (_, i) => {
-    const from = now - WEEK + i * (WEEK / 7);
-    return recent.filter((d) => {
-      const at = ms(d.created_at) ?? 0;
-      return at >= from && at < from + WEEK / 7;
-    }).length;
-  });
   return {
     finished: done.length,
     succeeded: done.filter(wentLive).length,
-    failed,
     median: median(healthy),
-    perDay
+    count: recent.filter((d) => (ms(d.created_at) ?? 0) < now).length
   };
 };
 

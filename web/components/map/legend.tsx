@@ -1,5 +1,5 @@
 import { StatusBadge } from "@/components/ui/status";
-import { driftLook } from "@/lib/states";
+import { REPORTING, SILENT } from "./world";
 
 const item = "inline-flex flex-wrap items-center gap-2";
 const swatch = "h-2 w-6 overflow-visible";
@@ -17,8 +17,8 @@ export const MapLegend = ({ hub }: { hub: boolean }) => {
       )}
       <span className={item}>
         Agents per place:
-        <StatusBadge {...driftLook("in_sync")} label="Reporting" />
-        <StatusBadge {...driftLook("stale")} tone="warn" label="Silent" />
+        <StatusBadge {...REPORTING} />
+        <StatusBadge {...SILENT} />
       </span>
     </div>
   );

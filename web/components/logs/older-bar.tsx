@@ -7,14 +7,12 @@ export const OlderBar = ({
   state,
   more,
   onLoad,
-  note,
-  children
+  note
 }: {
   state: OlderState;
   more: boolean;
   onLoad: () => void;
   note: React.ReactNode;
-  children?: React.ReactNode;
 }) => {
   const loading = state === "loading";
   return (
@@ -37,7 +35,6 @@ export const OlderBar = ({
       <span className="text-xs text-ink-muted">
         {state === "failed" ? "Meridian couldn't load older lines." : note}
       </span>
-      {children}
     </div>
   );
 };

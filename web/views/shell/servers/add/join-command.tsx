@@ -1,13 +1,13 @@
 import { CodeBlock } from "@/components/code-block";
 import { Alert } from "@/components/ui/alert";
+import type { JoinTokenCreated } from "@/lib/api/types";
 import { clockUtc, pad } from "@/lib/time";
-import type { createJoinCommand } from "../changes";
 
 export const JoinCommand = ({
   join,
   waited
 }: {
-  join: Awaited<ReturnType<typeof createJoinCommand>>;
+  join: JoinTokenCreated;
   waited: number;
 }) => {
   return (

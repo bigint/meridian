@@ -8,7 +8,7 @@ import { cx } from "@/lib/cx";
 import { usePathname } from "@/lib/navigation";
 import { useCan } from "@/lib/role";
 import { isBusy } from "@/lib/states";
-import { formatNumber } from "@/lib/text";
+import { formatNumber, versionLabel } from "@/lib/text";
 import { usePopover } from "@/lib/use-popover";
 import { Icon } from "./icon";
 import { type Count, isCurrent, PLACES, type Place } from "./places";
@@ -138,9 +138,7 @@ export const Sidebar = () => {
           <span>Meridian</span>
           {session && (
             <span className="ms-auto rounded border border-line px-1.5 font-mono text-xs font-normal text-ink-muted">
-              {/^\d/.test(session.version)
-                ? `v${session.version}`
-                : session.version}
+              {versionLabel(session.version)}
             </span>
           )}
         </Link>

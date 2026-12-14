@@ -2,7 +2,6 @@ import { Icon } from "@/components/icon";
 import { StatusBadge } from "@/components/ui/status";
 import type { BoardCell, DriftState, NamedRef } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
-import { LABELS } from "@/lib/drift";
 import { driftLook } from "@/lib/states";
 
 export const StateBadge = ({ state }: { state: DriftState }) => (
@@ -50,7 +49,7 @@ export const VersionCell = ({
   service?: NamedRef;
   server?: { name: string };
 }) => {
-  const word = LABELS[cell.state].toLowerCase();
+  const word = driftLook(cell.state).label.toLowerCase();
   const running = cell.versions.join(", ");
   const version = cell.versions.find((v) => v !== "");
   const text = cell.state === "in_sync" ? (version ?? "—") : word;

@@ -12,8 +12,8 @@ import {
 } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import type { Filters } from "@/components/explorer/filters";
-import { type QueryResult, queries } from "@/lib/api/queries";
-import type { HistoryPoint } from "@/lib/api/types";
+import { queries } from "@/lib/api/queries";
+import type { HistoryPoint, QueryResult } from "@/lib/api/types";
 import { pluralize } from "@/lib/text";
 
 const LEVELS: { key: string; label: string; tone: ChartTone }[] = [

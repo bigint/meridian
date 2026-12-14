@@ -5,23 +5,16 @@ import {
 } from "@tanstack/react-router";
 import { useMemo } from "react";
 
-type Move = {
-  scroll?: boolean;
-};
-
 export const useRouter = () => {
   const router = useTanStackRouter();
   return useMemo(
     () => ({
-      push: (href: string, move?: Move) => {
-        void router.navigate({ href, resetScroll: move?.scroll ?? true });
+      push: (href: string) => {
+        void router.navigate({ href });
       },
-      replace: (href: string, move?: Move) => {
-        void router.navigate({
-          href,
-          replace: true,
-          resetScroll: move?.scroll ?? true
-        });
+      // Keeps the scroll, so focus stays on the control that changed it.
+      replace: (href: string) => {
+        void router.navigate({ href, replace: true, resetScroll: false });
       }
     }),
     [router]

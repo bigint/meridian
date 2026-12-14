@@ -3,7 +3,7 @@ import {
   type QueryKey,
   useQueryClient
 } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { openLive } from "@/lib/live";
 
 type LiveStatus = "connecting" | "connected" | "disconnected" | "rejected";
@@ -17,22 +17,16 @@ const grantOf = (data: unknown): unknown => {
 
 // Handlers may be inline: the stream reopens only when params change.
 export const useLive = (
-  params: Record<string, string | number> | null,
+  params: Record<string, string> | null,
   received: (data: unknown, type: string) => void,
   changed?: (status: LiveStatus) => void
 ): LiveStatus => {
   const client = useQueryClient();
   const [status, setStatus] = useState<LiveStatus>("connecting");
-  const handlers = useRef({ received, changed });
-  useEffect(() => {
-    handlers.current = { received, changed };
-  });
+  const onReceived = useEffectEvent(received);
+  const onChanged = useEffectEvent((next: LiveStatus) => changed?.(next));
 
-  const key = params
-    ? new URLSearchParams(
-        Object.entries(params).map(([k, v]) => [k, String(v)])
-      ).toString()
-    : "";
+  const key = params ? new URLSearchParams(params).toString() : "";
 
   const [streaming, setStreaming] = useState(key);
   if (streaming !== key) {
@@ -45,7 +39,7 @@ export const useLive = (
     let closed = false;
     const update = (next: LiveStatus) => {
       setStatus(next);
-      handlers.current.changed?.(next);
+      onChanged(next);
     };
     const opened = Object.fromEntries(new URLSearchParams(key));
     const grant = opened.grant;
@@ -66,7 +60,7 @@ export const useLive = (
       return views.some((query) => grantOf(query.state.data) !== grant);
     };
     const live = openLive(opened, {
-      received: (data, type) => handlers.current.received(data, type),
+      received: (data, type) => onReceived(data, type),
       connected: () => update("connected"),
       disconnected: () => update("disconnected"),
       rejected: () => {

@@ -1,6 +1,5 @@
 import { Icon } from "@/components/icon";
-import { ShellNotFound } from "@/components/route-states";
-import { Button } from "@/components/ui/button";
+import { LoadError, ShellNotFound } from "@/components/route-states";
 import { isStatus } from "@/lib/api/client";
 
 type Read = {
@@ -18,25 +17,13 @@ export const Pending = ({ queries }: { queries: Read[] }) => {
     return <ShellNotFound />;
   }
   if (failed) {
-    const why = failed.error instanceof Error ? failed.error.message : "";
     return (
-      <div
-        className="flex flex-col items-center gap-3 rounded-card border border-dashed border-line px-6 py-10 text-center"
-        role="alert"
-      >
-        <div className="flex flex-col gap-1">
-          <p className="font-medium">Meridian couldn&apos;t load this page.</p>
-          {why && <p className="text-sm text-ink-muted">{why}</p>}
-        </div>
-        <Button
-          type="button"
-          onClick={() => {
-            for (const q of queries) if (q.error) void q.refetch();
-          }}
-        >
-          Try again
-        </Button>
-      </div>
+      <LoadError
+        why={failed.error instanceof Error ? failed.error.message : ""}
+        onRetry={() => {
+          for (const q of queries) if (q.error) void q.refetch();
+        }}
+      />
     );
   }
   return <Spinner />;

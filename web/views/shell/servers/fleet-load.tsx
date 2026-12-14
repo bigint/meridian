@@ -6,11 +6,9 @@ import { HistoryState } from "@/components/charts/history-state";
 import { RangePicker } from "@/components/charts/range-picker";
 import { ChartGrid } from "@/components/charts/stat-tile";
 import { useFleetHourRead } from "@/components/overview/fleet-now";
-import { fleetHost, shortNames } from "@/components/servers/stats";
+import { fleetHost } from "@/components/servers/stats";
 import { queries } from "@/lib/api/queries";
 import type { ServerSummary } from "@/lib/api/types";
-
-type Server = ServerSummary;
 
 export const useFleetLoadRead = (range: Range) => {
   return useQuery(
@@ -28,14 +26,14 @@ export const FleetLoad = ({
   range,
   onRange
 }: {
-  servers: Server[];
+  servers: ServerSummary[];
   range: Range;
   onRange: (range: Range) => void;
 }) => {
   const fleet = fleetHost(useFleetHourRead().data);
   const trend = useFleetLoadRead(range);
   const lines = useMemo(() => {
-    const names = shortNames(servers);
+    const names = new Map(servers.map((s) => [s.id, s.short_name]));
     const busiest = (metric: string): ChartSeries[] =>
       (trend.data?.series ?? [])
         .filter((l) => l.metric === metric && l.group !== "other")

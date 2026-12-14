@@ -10,13 +10,10 @@ import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { NoValue } from "@/components/ui/text";
 import { ink } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
-import type { MapSite } from "@/lib/api/types";
+import type { MapSite, WorldMap } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
-import { agentsLook, type WorldMap } from "./world";
-
-const north = (v: number) => `${Math.abs(v).toFixed(2)} ${v < 0 ? "S" : "N"}`;
-const east = (v: number) => `${Math.abs(v).toFixed(2)} ${v < 0 ? "W" : "E"}`;
+import { agentsLook, coords } from "./world";
 
 type Figures = {
   requests: number | null;
@@ -98,7 +95,7 @@ const PlaceRow = ({
         </span>
         {at?.latitude != null && at.longitude != null && (
           <span className="block font-mono text-xs font-normal text-ink-muted">
-            {north(at.latitude)}, {east(at.longitude)}
+            {coords(at.latitude, at.longitude)}
           </span>
         )}
       </th>

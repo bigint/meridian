@@ -198,7 +198,7 @@ export type Position = { x: number, y: number, };
 
 export type PostgresHealth = { ready: boolean, version: string, bytes: number | null, };
 
-export type Project = { id: string, name: string, services_count: number, last_deploy?: LastDeploy, };
+export type Project = { id: string, name: string, services: Array<ProjectService>, last_deploy?: LastDeploy, };
 
 export type ProjectDetail = { id: string, name: string, created_at: string, services: Array<ServiceSummary>, };
 
@@ -211,6 +211,8 @@ export type ProjectLinks = { links: Array<ServiceLink>, };
 export type ProjectList = { projects: Array<Project>, };
 
 export type ProjectNotifications = { switches: NotificationSwitches, email_set: boolean, };
+
+export type ProjectService = { id: string, name: string, source: ServiceSource, status: DeploymentStatus | null, };
 
 export type QueryBucket = { t: number, counts: { [key in string]: number }, };
 

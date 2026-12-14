@@ -3,26 +3,23 @@ import { Icon, type IconName } from "@/components/icon";
 import { Link } from "@/components/link";
 import {
   type Deployment,
+  duration,
   liveAt,
+  liveBefore,
   seconds,
   wentLive
 } from "@/components/service/deployment";
 import { Card, CardHeader } from "@/components/ui/card";
+import { Facts } from "@/components/ui/facts";
 import type { ServiceDetail } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
-import {
-  clockSeconds,
-  duration,
-  SHORT_WEEKDAYS,
-  shortDate,
-  timeAgoInWords
-} from "@/lib/time";
+import { clockSeconds, shortDate, timeAgoInWords, weekday } from "@/lib/time";
 import { shortId } from "@/lib/uuid";
 
 type Service = ServiceDetail;
 
 const utcDay = (time: string): string => {
-  return `${SHORT_WEEKDAYS[new Date(time).getUTCDay()]} ${shortDate(time)}, ${clockSeconds(time)} UTC`;
+  return `${weekday(time)} ${shortDate(time)}, ${clockSeconds(time)} UTC`;
 };
 
 type StepState = "done" | "now" | "bad" | "off";
@@ -183,7 +180,7 @@ export const Progress = ({
                 {s.name}
               </span>
               <span className="text-base/6 font-semibold">
-                {s.took == null ? "—" : duration(s.took)}
+                {duration(s.took)}
               </span>
               <span className="font-mono text-xs text-ink-muted">{s.when}</span>
             </li>
@@ -230,11 +227,7 @@ export const SourceCard = ({
 }) => {
   const source = service.settings.source;
   const repo = source.kind === "repo" ? source : null;
-  const before = wentLive(d)
-    ? deployments
-        .filter((x) => x.id < d.id && wentLive(x))
-        .reduce<Deployment | null>((a, x) => (a && a.id > x.id ? a : x), null)
-    : null;
+  const before = wentLive(d) ? liveBefore(d, deployments) : undefined;
   const rows: [string, React.ReactNode][] = [];
   if (repo) {
     rows.push([
@@ -295,14 +288,14 @@ export const SourceCard = ({
   return (
     <Card as="section" aria-labelledby="h-source">
       <CardHeader title="Source" id="h-source" />
-      <dl className="grid grid-cols-facts gap-x-6 gap-y-2 p-4 text-sm terms:text-ink-muted defs:min-w-0 defs:wrap-anywhere">
+      <Facts className="p-4">
         {rows.map(([term, value]) => (
           <Fragment key={term}>
             <dt>{term}</dt>
             <dd>{value}</dd>
           </Fragment>
         ))}
-      </dl>
+      </Facts>
     </Card>
   );
 };

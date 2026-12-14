@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
-import { Segmented, segmentClass } from "@/components/ui/segmented";
+import { Segmented, segment } from "@/components/ui/segmented";
 import { fromInput, RANGES, type RangeKey, toInput } from "./model";
 import { writeView } from "./use-view";
 
@@ -28,7 +28,7 @@ export const RangeRow = ({
           type="button"
           aria-pressed={r.key === range}
           onClick={() => onRange(r.key)}
-          className={segmentClass()}
+          className={segment}
         >
           {r.label}
         </button>

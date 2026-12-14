@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
-import { historyCode } from "@/components/charts/history-state";
+import { historyDown } from "@/components/charts/history-state";
 import type { Filters } from "@/components/explorer/filters";
 import { queries } from "@/lib/api/queries";
 import type { LogView } from "@/lib/api/types";
@@ -40,7 +40,7 @@ export const useStoredTail = ({
   });
   const mode: HistoryMode = !history
     ? "none"
-    : historyCode(first.error) === "unavailable"
+    : historyDown(first.error)
       ? "unavailable"
       : first.error
         ? "error"

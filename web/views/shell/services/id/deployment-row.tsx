@@ -17,11 +17,39 @@ import { Button, buttonClass } from "@/components/ui/button";
 import { NoValue } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
 import type { ServiceDetail } from "@/lib/api/types";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { shortId } from "@/lib/uuid";
 import { cancelDeployment, retryDeployment, rollback } from "../changes";
 
-type Service = ServiceDetail;
+export const DeploymentActor = ({
+  d
+}: {
+  d: Pick<Deployment, "actor" | "actor_email">;
+}) => {
+  const actor = d.actor ?? "Meridian";
+  return (
+    <span
+      data-tooltip={actor}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows who made it as a tooltip
+      tabIndex={0}
+    >
+      <ActorAvatar actor={d.actor} email={d.actor_email} />
+      <span className="sr-only">{actor}</span>
+    </span>
+  );
+};
+
+export const RunTime = ({
+  d,
+  spent
+}: {
+  d: Pick<Deployment, "status">;
+  spent: number | null;
+}) => {
+  if (spent != null) return duration(spent);
+  if (cancellable(d.status) || d.status === "deploying") return "Running";
+  return <NoValue />;
+};
 
 export const useRowActions = () => {
   const back = useAction({
@@ -54,19 +82,17 @@ export const DeploymentRow = ({
   actions
 }: {
   d: Deployment;
-  service: Service;
+  service: ServiceDetail;
   deployments: Deployment[];
   activeId: string | null;
   spent: number | null;
   longest: number;
   actions: RowActions;
 }) => {
-  const shown = d.status;
-  const actor = d.actor ?? "Meridian";
   return (
     <tr>
       <td className="whitespace-nowrap">
-        <DeploymentStatus status={shown} />
+        <DeploymentStatus status={d.status} />
       </td>
       <th scope="row" className="whitespace-nowrap">
         <Link href={`/deployments/${d.id}`} className="font-semibold">
@@ -81,14 +107,7 @@ export const DeploymentRow = ({
         )}
       </td>
       <td>
-        <span
-          data-tooltip={actor}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows who made it as a tooltip
-          tabIndex={0}
-        >
-          <ActorAvatar actor={d.actor} email={d.actor_email} />
-          <span className="sr-only">{actor}</span>
-        </span>
+        <DeploymentActor d={d} />
       </td>
       <td className="text-xs whitespace-nowrap">
         <TimeAgo time={d.created_at} />
@@ -96,19 +115,17 @@ export const DeploymentRow = ({
       <td className="whitespace-nowrap">
         <div className="flex w-24 flex-col gap-1">
           <span className="text-xs text-ink">
-            {spent != null ? (
-              duration(spent)
-            ) : cancellable(d.status) || d.status === "deploying" ? (
-              "Running"
-            ) : (
-              <NoValue />
-            )}
+            <RunTime d={d} spent={spent} />
           </span>
           <Meter
             value={spent}
             max={longest}
             tone={
-              shown === "failed" ? "bad" : shown === "active" ? "ok" : "line"
+              d.status === "failed"
+                ? "bad"
+                : d.status === "active"
+                  ? "ok"
+                  : "line"
             }
             className="w-24"
           />
@@ -135,12 +152,12 @@ const RowButtons = ({
   actions: { back, retry, cancel }
 }: {
   d: Deployment;
-  service: Service;
+  service: ServiceDetail;
   deployments: Deployment[];
   activeId: string | null;
   actions: RowActions;
 }) => {
-  const writes = can(useRole(), "member");
+  const writes = useCan("member");
   return (
     <div className="inline-flex gap-1.5">
       {writes && cancellable(d.status) && (

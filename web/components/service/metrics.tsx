@@ -5,16 +5,14 @@ import { HistoryState } from "@/components/charts/history-state";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
 import { SummaryTiles } from "@/components/charts/summary-tiles";
 import { Spinner, settled } from "@/components/pending";
-import { Segmented, segmentClass } from "@/components/ui/segmented";
+import { Segmented, segment } from "@/components/ui/segmented";
 import { queries } from "@/lib/api/queries";
 import { usePrefs } from "@/lib/prefs";
+import { sentenceCase } from "@/lib/text";
 import { MetricCharts } from "./metric-charts";
 import { METRICS } from "./metric-series";
 import { ReplicaChips } from "./replica-chips";
 import { WindowNote, windowOf } from "./window";
-
-const capital = (words: string) =>
-  words.charAt(0).toUpperCase() + words.slice(1);
 
 export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
   const [range, setRange] = useRange();
@@ -46,7 +44,7 @@ export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
         <div className="flex flex-wrap items-center gap-3">
           <RangePicker value={range} onChange={setRange} />
           <span className="text-xs text-ink-muted">
-            {capital(RANGE_WORDS[range])}
+            {sentenceCase(RANGE_WORDS[range])}
           </span>
           <div className="ms-auto">
             <Segmented role="group" aria-label="Show">
@@ -56,7 +54,7 @@ export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
                   type="button"
                   aria-pressed={split === (label === "Replicas")}
                   onClick={() => setPref("metricsSplit", label === "Replicas")}
-                  className={segmentClass()}
+                  className={segment}
                 >
                   {label}
                 </button>

@@ -37,25 +37,40 @@ export const ErrorPage = ({ reset }: ErrorComponentProps) => {
   );
 };
 
+// The error box a shell page shows in place of its content.
+export const LoadError = ({
+  why,
+  onRetry
+}: {
+  why: string;
+  onRetry: () => void;
+}) => {
+  return (
+    <div
+      className="flex flex-col items-center gap-3 rounded-card border border-dashed border-line px-6 py-10 text-center"
+      role="alert"
+    >
+      <div className="flex flex-col gap-1">
+        <p className="font-medium">Meridian couldn&apos;t load this page.</p>
+        {why && <p className="text-sm text-ink-muted">{why}</p>}
+      </div>
+      <Button type="button" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+};
+
 export const ShellError = ({ error, reset }: ErrorComponentProps) => {
   useDocumentTitle(titleOf("Something went wrong"));
   const retry = useRetry(reset);
-  const why = error instanceof Error ? error.message : "";
   return (
     <>
       <PageHeader title="Something went wrong" />
-      <div
-        className="flex flex-col items-center gap-3 rounded-card border border-dashed border-line px-6 py-10 text-center"
-        role="alert"
-      >
-        <div className="flex flex-col gap-1">
-          <p className="font-medium">Meridian couldn&apos;t load this page.</p>
-          {why && <p className="text-sm text-ink-muted">{why}</p>}
-        </div>
-        <Button type="button" variant="primary" onClick={retry}>
-          Try again
-        </Button>
-      </div>
+      <LoadError
+        why={error instanceof Error ? error.message : ""}
+        onRetry={retry}
+      />
     </>
   );
 };

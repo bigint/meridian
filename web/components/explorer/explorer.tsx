@@ -1,11 +1,11 @@
-import { useCallback, useState } from "react";
-import { HistoryState, historyCode } from "@/components/charts/history-state";
+import { useState } from "react";
+import { HistoryState, historyDown } from "@/components/charts/history-state";
 import { Link } from "@/components/link";
-import type { QueryResult } from "@/lib/api/queries";
+import type { QueryResult } from "@/lib/api/types";
 import { shortDate } from "@/lib/time";
 import { FilterBar } from "./filter-bar";
 import { type Filters, filtersKey, type Source } from "./filters";
-import { type RangeKey, span } from "./model";
+import { histogramTotal, type RangeKey, span } from "./model";
 import { QueryErrorBox, queryErrorOf } from "./query-error";
 import { ResultHead } from "./result-head";
 import { ResultRows } from "./result-rows";
@@ -16,12 +16,7 @@ import { useRun } from "./use-run";
 import { useView, writeView } from "./use-view";
 
 const summarize = (answer: QueryResult | undefined, run: Run) => {
-  const total = answer
-    ? answer.histogram.buckets.reduce(
-        (sum, b) => sum + Object.values(b.counts).reduce((a, n) => a + n, 0),
-        0
-      )
-    : null;
+  const total = answer ? histogramTotal(answer.histogram) : null;
   const shortened = answer?.warnings.find(
     (w) => w.code === "W_RANGE_SHORTENED"
   );
@@ -77,13 +72,10 @@ export const Explorer = ({
   const { first, answer } = results;
   const problem = queryErrorOf(first.error);
 
-  const setFilters = useCallback(
-    (next: Filters) => {
-      if (filtersKey(next) !== fkey) writeView({ filters: next }, true);
-      else setRan({ key: viewKey, at: Date.now() });
-    },
-    [fkey, viewKey, setRan]
-  );
+  const setFilters = (next: Filters) => {
+    if (filtersKey(next) !== fkey) writeView({ filters: next }, true);
+    else setRan({ key: viewKey, at: Date.now() });
+  };
   const setRange = (key: RangeKey) => {
     if (key === "custom") {
       const { from, to } = answer ?? run;
@@ -114,7 +106,7 @@ export const Explorer = ({
 
   const { total, shortened, otherWarnings, spanText } = summarize(answer, run);
   const rangeLabel = range === "custom" ? "custom range" : preset.label;
-  const unavailable = historyCode(first.error) === "unavailable";
+  const unavailable = historyDown(first.error);
 
   return (
     <div className="flex flex-col gap-4">

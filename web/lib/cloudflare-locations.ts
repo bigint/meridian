@@ -1,6 +1,6 @@
 // From https://speed.cloudflare.com/locations, keyed by the IATA code that ends a CF-Ray.
 
-export type CloudflareLocation = {
+type CloudflareLocation = {
   city: string;
   country: string;
   lat: number;

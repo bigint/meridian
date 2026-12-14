@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { CodeBlock } from "@/components/code-block";
 import { ConfirmButton } from "@/components/confirm-button";
-import { useCrumbs } from "@/components/crumbs";
 import { FormProblems } from "@/components/form-errors";
 import { Icon } from "@/components/icon";
 import { Badge } from "@/components/page";
@@ -257,7 +256,6 @@ const AppCard = ({
 };
 
 export const GitHubTab = () => {
-  useCrumbs([{ label: "Settings", href: "/settings" }]);
   const read = useQuery(queries.github());
   return (
     <SettingsTab title="GitHub">

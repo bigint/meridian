@@ -11,17 +11,15 @@ import { Button } from "@/components/ui/button";
 import { NoValue } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
 import type { ServiceDetail } from "@/lib/api/types";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { pluralize } from "@/lib/text";
 import { deployLatest, redeploy } from "../changes";
-
-type Service = ServiceDetail;
 
 const Origin = ({
   service,
   active
 }: {
-  service: Service;
+  service: ServiceDetail;
   active: Deployment | null;
 }) => {
   const { source } = service.settings;
@@ -40,10 +38,10 @@ export const ServiceHeader = ({
   service,
   deployments
 }: {
-  service: Service;
+  service: ServiceDetail;
   deployments: Deployment[];
 }) => {
-  const writes = can(useRole(), "member");
+  const writes = useCan("member");
   const [attaching, setAttaching] = useState(false);
   const newest = deployments[0];
   const status = newest?.status ?? null;

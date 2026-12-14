@@ -11,13 +11,13 @@ import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
 import { Field } from "@/components/ui/field";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { attachVolume, removeVolume } from "../../changes";
 import { useService, useServiceCrumbs } from "../frame";
 
 export const ServiceVolumeView = () => {
   const service = useService();
-  const writes = can(useRole(), "member");
+  const writes = useCan("member");
   useServiceCrumbs("Volume");
   const volume = service.volume;
   const save = useAction({

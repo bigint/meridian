@@ -1,8 +1,11 @@
-import type { QueryFilters } from "@/lib/api/queries";
+import type { QueryRequest } from "@/lib/api/types";
 import { asId } from "@/lib/uuid";
 import { toParam } from "./model";
 
-export type Filters = QueryFilters;
+export type Filters = Omit<
+  QueryRequest,
+  "from" | "to" | "before" | "limit" | "histogram"
+>;
 export type Source = Filters["source"];
 export type Level = NonNullable<Filters["levels"]>[number];
 export type Status = NonNullable<Filters["status"]>[number];
@@ -15,8 +18,6 @@ export const STREAMS: Stream[] = ["stdout", "stderr"];
 
 const isSource = (v: unknown): v is Source => SOURCES.includes(v as Source);
 
-const id = (v: string | null): string | undefined => asId(v);
-
 const list = <T extends string>(v: string | null, of: readonly T[]): T[] =>
   (v ?? "").split(",").filter((x): x is T => of.includes(x as T));
 
@@ -25,9 +26,9 @@ export const filtersFrom = (params: URLSearchParams): Filters => {
   const stream = params.get("stream");
   return {
     source: isSource(source) ? source : "logs",
-    service: id(params.get("service")),
-    server: id(params.get("server")),
-    deployment: id(params.get("deployment")),
+    service: asId(params.get("service")),
+    server: asId(params.get("server")),
+    deployment: asId(params.get("deployment")),
     replica: params.get("replica") ?? undefined,
     levels: list(params.get("level"), LEVELS),
     stream: STREAMS.includes(stream as Stream) ? (stream as Stream) : undefined,

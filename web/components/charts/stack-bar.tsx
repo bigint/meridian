@@ -15,22 +15,14 @@ export const StackBar = ({
   label
 }: {
   parts: readonly StackPart[];
-  label?: string;
+  label: string;
 }) => {
   const total = parts.reduce((sum, p) => sum + Math.max(p.value, 0), 0);
-  const said =
-    label ??
-    parts
-      .map(
-        (p) =>
-          `${p.label} ${(share(Math.max(p.value, 0), total) * 100).toFixed(1)}%`
-      )
-      .join(", ");
   return (
     <div
       className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-raised"
       role="img"
-      aria-label={said}
+      aria-label={label}
     >
       {parts.map((p) =>
         p.value > 0 ? (

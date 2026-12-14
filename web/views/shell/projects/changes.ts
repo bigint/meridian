@@ -79,7 +79,7 @@ export const launchService = async (form: FormData) => {
   try {
     return await addService(project.id, input);
   } catch (error) {
-    await del(`/api/projects/${project.id}`).catch(() => {});
+    await deleteProject(project.id).catch(() => {});
     throw error;
   }
 };

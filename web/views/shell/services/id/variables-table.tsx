@@ -13,7 +13,6 @@ export const VariablesTable = ({
   rows,
   shown,
   query,
-  changed,
   errors,
   onToggle,
   onChange,
@@ -25,7 +24,6 @@ export const VariablesTable = ({
   rows: Row[];
   shown: ReadonlySet<number>;
   query: string;
-  changed: boolean;
   errors?: Record<string, string[]>;
   onToggle: (key: number) => void;
   onChange: (key: number, change: Partial<Row>) => void;
@@ -92,7 +90,7 @@ export const VariablesTable = ({
       <div className="flex flex-col gap-1 border-t border-line px-4 py-2.5 text-xs text-ink-muted">
         <span>
           {pluralize(count, "variable")}
-          {changed && " · changed since the last deploy"}
+          {service.variables_changed && " · changed since the last deploy"}
         </span>
       </div>
     </div>

@@ -126,15 +126,10 @@ export const resumeAutoDeploy = (id: string): Promise<void> => {
   return post(`/api/services/${id}/auto-deploy`);
 };
 
-export const saveVariables = (id: string, form: FormData): Promise<void> => {
-  const names = form.getAll("name");
-  const values = form.getAll("value");
-  const vars: Record<string, string> = {};
-  names.forEach((name, i) => {
-    const value = values[i];
-    if (typeof name !== "string" || name.trim() === "") return;
-    vars[name.trim()] = typeof value === "string" ? value : "";
-  });
+export const saveVariables = (
+  id: string,
+  vars: Record<string, string>
+): Promise<void> => {
   return put(`/api/services/${id}/variables`, { vars } satisfies Variables);
 };
 

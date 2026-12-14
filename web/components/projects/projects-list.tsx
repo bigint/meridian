@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
@@ -6,44 +6,26 @@ import { Badge, EmptyPage, PageHeader } from "@/components/page";
 import { Pending, settled } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { pluralize } from "@/lib/text";
-import { healthOfRead, tally } from "./data";
-import { ProjectCard, type ProjectRow } from "./project-card";
+import { tally } from "./data";
+import { ProjectCard } from "./project-card";
 
 export const ProjectsList = () => {
   useCrumbs([{ label: "Projects", href: "/projects" }]);
-  const writes = can(useRole(), "member");
+  const writes = useCan("member");
   const read = useQuery(queries.projects());
 
   const projects = read.data?.projects;
-  const list = projects ?? [];
-  const details = useQueries({
-    queries: list.map((p) => queries.project(p.id))
-  });
   const servers = useQuery({
     ...queries.servers(),
     select: (data) => data.servers.length
   });
 
-  const rows: ProjectRow[] = list.map((project, i) => {
-    const detail = details[i];
-    return {
-      project,
-      services: detail?.data?.services,
-      health: healthOfRead({
-        data: detail?.data,
-        error: detail?.error
-      }),
-      newest: project.last_deploy
-    };
-  });
-
-  if (!projects || !settled([...details, servers]))
-    return <Pending queries={[read]} />;
+  if (!projects || !settled([servers])) return <Pending queries={[read]} />;
   if (projects.length === 0) return <NoProjects writes={writes} />;
 
-  const all = rows.flatMap((r) => r.services ?? []);
+  const all = projects.flatMap((p) => p.services);
   const { active, busy, failed } = tally(all);
 
   return (
@@ -69,8 +51,8 @@ export const ProjectsList = () => {
       </PageHeader>
 
       <section className="grid grid-cols-auto-md gap-4" aria-label="Projects">
-        {rows.map((r) => (
-          <ProjectCard key={r.project.id} row={r} />
+        {projects.map((project) => (
+          <ProjectCard key={project.id} project={project} />
         ))}
       </section>
     </div>

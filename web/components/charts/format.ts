@@ -1,12 +1,7 @@
-import {
-  clock,
-  clockUtc,
-  SHORT_WEEKDAYS,
-  sameDay,
-  shortDate
-} from "@/lib/time";
+import type { HistoryRange } from "@/lib/api/types";
+import { clock, clockUtc, sameDay, shortDate, weekday } from "@/lib/time";
 
-export type Range = "1h" | "6h" | "24h" | "7d" | "30d";
+export type Range = HistoryRange;
 export const RANGES: Range[] = ["1h", "6h", "24h", "7d", "30d"];
 
 const MINUTE = 60_000;
@@ -256,7 +251,7 @@ export const xLabels = (
     if (range !== "24h") return clock(d);
     const previous = times[i - 1];
     return i === 0 || (previous && !sameDay(previous, d))
-      ? `${SHORT_WEEKDAYS[d.getUTCDay()]} ${clock(d)}`
+      ? `${weekday(d)} ${clock(d)}`
       : clock(d);
   });
 };
@@ -265,7 +260,7 @@ export const readoutTime = (t: number, range: Range): string => {
   const d = new Date(t);
   return long(range)
     ? `${shortDate(d)} ${clockUtc(d)}`
-    : `${SHORT_WEEKDAYS[d.getUTCDay()]} ${clockUtc(d)}`;
+    : `${weekday(d)} ${clockUtc(d)}`;
 };
 
 export type Better = "up" | "down" | "none";

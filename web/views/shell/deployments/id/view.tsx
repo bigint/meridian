@@ -62,7 +62,7 @@ export const DeploymentView = () => {
   }, [logBehind, refetch]);
   const isActive = owner.data?.active != null && owner.data.active.id === id;
   const { logs, containers } = useLiveLogs(serviceId, isActive);
-  const actions = useDeploymentActions(id);
+  const actions = useDeploymentActions();
   const [tab, setTab] = useState<LogTab | null>(null);
 
   useDeploymentCrumbs(id, owner.data);
@@ -118,9 +118,7 @@ export const DeploymentView = () => {
           document.getElementById("logs")?.scrollIntoView();
         }}
       />
-      <div className="grid grid-cols-auto-lg items-start gap-5">
-        <SourceCard d={d} service={service} deployments={deployments} />
-      </div>
+      <SourceCard d={d} service={service} deployments={deployments} />
       <LogsCard
         tab={shownTab}
         onTab={setTab}

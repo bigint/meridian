@@ -2,7 +2,7 @@ import { Icon } from "@/components/icon";
 import { cx } from "@/lib/cx";
 import type { Look } from "@/lib/states";
 import { badgeClass } from "./badge";
-import type { Tone } from "./tone";
+import { dot, type Tone } from "./tone";
 
 export const StatusBadge = ({ tone, icon, label }: Look) => {
   return (
@@ -13,16 +13,8 @@ export const StatusBadge = ({ tone, icon, label }: Look) => {
   );
 };
 
-const dotTone: Record<Tone, string> = {
-  ok: "bg-ok",
-  warn: "bg-warn",
-  bad: "bg-bad",
-  info: "bg-info",
-  mute: "bg-mute"
-};
-
 export const dotClass = (tone: Tone): string => {
-  return cx("inline-block size-2 shrink-0 rounded-full", dotTone[tone]);
+  return cx("inline-block size-2 shrink-0 rounded-full", dot[tone]);
 };
 
 export const StatusDot = ({ tone, label }: Pick<Look, "tone" | "label">) => {

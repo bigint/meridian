@@ -6,15 +6,6 @@ export type Row = {
   tall?: boolean;
 };
 
-export const formOf = (rows: Row[]): FormData => {
-  const form = new FormData();
-  for (const r of rows) {
-    form.append("name", r.name);
-    form.append("value", r.value);
-  }
-  return form;
-};
-
 export const rowsOf = (vars: Record<string, string>): Row[] => {
   const list = Object.entries(vars)
     .sort(([a], [b]) => a.localeCompare(b))

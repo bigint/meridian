@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import type { Filters } from "@/components/explorer/filters";
+import { histogramTotal } from "@/components/explorer/model";
 import { type Level, levelOf } from "@/components/logs/levels";
 import { storedLine } from "@/components/logs/model";
 import type { Deployment } from "@/components/service/deployment";
 import { queries } from "@/lib/api/queries";
-import type { LogView } from "@/lib/api/types";
-import type { Batch } from "@/lib/logs/book";
+import type { LiveBatch, LogView } from "@/lib/api/types";
 import { useTail } from "@/lib/logs/tail";
 import { lineIdentity, stamp } from "@/lib/logs/time";
 
@@ -99,7 +99,7 @@ export const useRuntimeLines = ({
       };
     },
     view: live,
-    parse: (batch: Batch) => {
+    parse: (batch: LiveBatch) => {
       const source = sources.get(batch.source);
       if (!source) return [];
       const replica = source.container_id.slice(0, 12);
@@ -119,12 +119,7 @@ export const useRuntimeLines = ({
   });
   const lines = useMemo(() => tail.rows.toReversed(), [tail.rows]);
 
-  const total = first.data
-    ? first.data.histogram.buckets.reduce(
-        (n, b) => n + Object.values(b.counts).reduce((a, c) => a + c, 0),
-        0
-      )
-    : null;
+  const total = first.data ? histogramTotal(first.data.histogram) : null;
 
   return {
     refresh,

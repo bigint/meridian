@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { Icon, type IconName } from "@/components/icon";
 import { Link } from "@/components/link";
 import { badgeClass } from "@/components/ui/badge";
@@ -173,20 +172,14 @@ const DriftRow = ({
 export const Attention = ({
   board,
   attention,
-  failed = []
+  failed
 }: {
   board: Board;
   attention: AttentionItem[];
-  failed?: FailedDeploy[];
+  failed: FailedDeploy[];
 }) => {
-  const services = useMemo(
-    () => new Map(board.services.map((s) => [s.id, s])),
-    [board]
-  );
-  const servers = useMemo(
-    () => new Map(board.servers.map((s) => [s.id, s])),
-    [board]
-  );
+  const services = new Map(board.services.map((s) => [s.id, s]));
+  const servers = new Map(board.servers.map((s) => [s.id, s]));
   const total = attention.length + failed.length;
   if (total === 0) return null;
   const now = new Date();

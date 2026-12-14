@@ -9,7 +9,8 @@ import { Card } from "@/components/ui/card";
 import { queries } from "@/lib/api/queries";
 import type { AuditKind, AuditRow } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
-import { clock, dayKey, longDate, longTime } from "@/lib/time";
+import { clock, dayKey, longDate, longTime, weekday } from "@/lib/time";
+import { UUID_SOURCE } from "@/lib/uuid";
 
 // What a row says after its actor; `%` is where the target goes.
 const ACTIONS: Record<string, string> = {
@@ -84,17 +85,7 @@ const KINDS: Array<[AuditKind | "", string]> = [
   ["settings", "Servers and settings"]
 ];
 
-const WEEKDAYS = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday"
-] as const;
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UUID = new RegExp(`^${UUID_SOURCE}$`);
 
 const text = (value: unknown): string => {
   if (typeof value === "string") return value;
@@ -253,7 +244,7 @@ const Row = ({ row }: { row: AuditRow }) => {
 const dayLabel = (key: string): string => {
   if (key === dayKey(new Date())) return "Today";
   if (key === dayKey(Date.now() - 86_400_000)) return "Yesterday";
-  return `${WEEKDAYS[new Date(key).getUTCDay()]}, ${longDate(key)}`;
+  return `${weekday(key, "long")}, ${longDate(key)}`;
 };
 
 const byDay = (rows: Array<AuditRow>): Array<[string, Array<AuditRow>]> => {
@@ -267,19 +258,11 @@ const byDay = (rows: Array<AuditRow>): Array<[string, Array<AuditRow>]> => {
   return days;
 };
 
-const Day = ({
-  day,
-  rows,
-  first
-}: {
-  day: string;
-  rows: Array<AuditRow>;
-  first: boolean;
-}) => {
+const Day = ({ day, rows }: { day: string; rows: Array<AuditRow> }) => {
   return (
     <section
       aria-labelledby={`audit-${day}`}
-      className={cx(!first && "border-t border-line/60")}
+      className="border-line/60 not-first:border-t"
     >
       <h2
         id={`audit-${day}`}
@@ -406,8 +389,8 @@ export const AuditView = () => {
             )}
           </div>
         ) : (
-          byDay(rows).map(([day, items], i) => (
-            <Day key={day} day={day} rows={items} first={i === 0} />
+          byDay(rows).map(([day, items]) => (
+            <Day key={day} day={day} rows={items} />
           ))
         )}
         {audit.hasNextPage && (

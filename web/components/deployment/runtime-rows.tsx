@@ -11,15 +11,13 @@ export const RuntimeRows = ({
   long,
   pending,
   live,
-  tail,
-  following
+  tail
 }: {
   shown: readonly Line[];
   long: boolean;
   pending: boolean;
   live: boolean;
   tail: ReturnType<typeof useRuntimeLines>["tail"];
-  following: boolean;
 }) => {
   const scroller = useRef<HTMLDivElement>(null);
   const scrolled = (el: HTMLDivElement) => {
@@ -29,7 +27,7 @@ export const RuntimeRows = ({
 
   return (
     <>
-      {!following && tail.waiting > 0 && (
+      {tail.paused && tail.waiting > 0 && (
         <div className="flex justify-center border-t border-line p-2">
           <Button
             type="button"

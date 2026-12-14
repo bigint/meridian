@@ -55,13 +55,11 @@ export const wentLive = (d: Pick<Deployment, "status">): boolean => {
   return d.status === "active" || d.status === "removed";
 };
 
-// A replaced one's finished_at is when it was itself replaced, so use the one before's.
-export const liveAt = (
+// The newest one before d that went live.
+export const liveBefore = (
   d: Deployment,
   deployments: readonly Deployment[]
-): string | null => {
-  if (d.status === "active") return d.finished_at;
-  if (d.status !== "removed") return null;
+): Deployment | undefined => {
   let before: Deployment | undefined;
   for (const o of deployments) {
     if (
@@ -73,6 +71,17 @@ export const liveAt = (
       before = o;
     }
   }
+  return before;
+};
+
+// A replaced one's finished_at is when it was itself replaced, so use the one before's.
+export const liveAt = (
+  d: Deployment,
+  deployments: readonly Deployment[]
+): string | null => {
+  if (d.status === "active") return d.finished_at;
+  if (d.status !== "removed") return null;
+  const before = liveBefore(d, deployments);
   const at = before?.status === "removed" ? before.finished_at : null;
   return at && Date.parse(at) >= Date.parse(d.created_at) ? at : null;
 };

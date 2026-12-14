@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Segmented, segmentClass } from "@/components/ui/segmented";
+import { Segmented, segment } from "@/components/ui/segmented";
 import { ScopeButton, TermFilters } from "./filter-terms";
 import type { Filters, Source } from "./filters";
 import type { RangeKey } from "./model";
@@ -59,7 +59,7 @@ export const FilterBar = ({
                 s !== source &&
                 onFilters({ source: s, service: filters.service, search })
               }
-              className={segmentClass()}
+              className={segment}
             >
               {SOURCE_LABEL[s]}
             </button>

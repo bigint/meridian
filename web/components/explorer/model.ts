@@ -1,13 +1,13 @@
 import { formatMs } from "@/components/charts/format";
-import type { QueryResult } from "@/lib/api/queries";
+import type { QueryBucket, QueryHistogram, QueryResult } from "@/lib/api/types";
 import {
   clock,
   clockMs,
   clockSeconds,
   dayKey,
-  SHORT_WEEKDAYS,
   sameDay,
-  shortDate
+  shortDate,
+  weekday
 } from "@/lib/time";
 import type { Source } from "./filters";
 
@@ -33,6 +33,12 @@ export const isRangeKey = (v: unknown): v is RangeKey =>
 const FIRST = { key: "15m" as RangeKey, label: "15 min", seconds: 900 };
 export const rangeOf = (key: RangeKey) =>
   RANGES.find((r) => r.key === key) ?? FIRST;
+
+export const bucketTotal = (b: QueryBucket): number =>
+  Object.values(b.counts).reduce((sum, n) => sum + n, 0);
+
+export const histogramTotal = (h: QueryHistogram): number =>
+  h.buckets.reduce((sum, b) => sum + bucketTotal(b), 0);
 
 export const GROUPS: Record<Source, string[]> = {
   logs: ["info", "warn", "error", "debug"],
@@ -173,7 +179,7 @@ export const ticks = (fromS: number, toS: number): string[] => {
   return times.map((d, i) => {
     const prev = times[i - 1];
     if (length > 6 * 3600 && (i === 0 || (prev && !sameDay(prev, d))))
-      return `${SHORT_WEEKDAYS[d.getUTCDay()]} ${clock(d)}`;
+      return `${weekday(d)} ${clock(d)}`;
     return clock(d);
   });
 };

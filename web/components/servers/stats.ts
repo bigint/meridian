@@ -1,13 +1,6 @@
-import {
-  type HistoryLine,
-  type HistorySeries,
-  latest,
-  lineOf
-} from "@/components/charts/history";
+import { latest, lineOf } from "@/components/charts/history";
 import { fleetNow } from "@/components/overview/figures";
-import type { ServerSummary } from "@/lib/api/types";
-
-type Server = ServerSummary;
+import type { HistoryLine, HistorySeries } from "@/lib/api/types";
 
 const valueAt = (line: HistoryLine | undefined, t: number): number | null => {
   return line?.points.find((p) => p[0] === t)?.[1] ?? null;
@@ -50,8 +43,4 @@ export const hostNow = (
 // The newest step often lacks some servers' rows; fleetNow picks a whole one.
 export const fleetHost = (series: HistorySeries | undefined) => {
   return hostNow(series, undefined, fleetNow(series)?.at ?? undefined);
-};
-
-export const shortNames = (servers: Server[]): Map<string, string> => {
-  return new Map(servers.map((s) => [String(s.id), s.short_name]));
 };

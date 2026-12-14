@@ -7,13 +7,11 @@ import {
   took
 } from "@/components/service/deployment";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
-import { Segmented, segmentClass } from "@/components/ui/segmented";
+import { Segmented, segment } from "@/components/ui/segmented";
 import { EmptyRow, Table } from "@/components/ui/table";
 import type { ServiceDetail } from "@/lib/api/types";
 import { usePrefs } from "@/lib/prefs";
 import { DeploymentRow, useRowActions } from "./deployment-row";
-
-type Service = ServiceDetail;
 
 export type Filter = "all" | "failed" | "rollback";
 const filters: [Filter, string][] = [
@@ -32,7 +30,7 @@ export const Deployments = ({
   service,
   deployments
 }: {
-  service: Service;
+  service: ServiceDetail;
   deployments: Deployment[];
 }) => {
   const filter = usePrefs((p) => p.deploymentFilter);
@@ -71,7 +69,7 @@ export const Deployments = ({
                   type="button"
                   aria-pressed={filter === value}
                   onClick={() => setFilter(value)}
-                  className={segmentClass()}
+                  className={segment}
                 >
                   {label}
                 </button>

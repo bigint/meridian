@@ -1,7 +1,5 @@
 import { countryOf } from "@/components/fleet";
-import type { BoardCell, WorldMap } from "@/lib/api/types";
-
-type Cell = BoardCell;
+import type { WorldMap } from "@/lib/api/types";
 
 export type Place = {
   key: string;
@@ -27,27 +25,29 @@ export const placesOf = (
   return out;
 };
 
-export const placedCells = (cells: Cell[]): Cell[] => {
-  return cells.filter((c) => c.state !== "stray");
-};
+const NO_REGION: Place = { key: "", name: "No region", country: "" };
 
+// Servers with no location come last, as "No region".
 export const groupByPlace = (
   ids: string[],
   places: Map<string, Place>
 ): { place: Place; ids: string[] }[] => {
   const by = new Map<string, { place: Place; ids: string[] }>();
+  const unplaced: string[] = [];
   for (const id of ids) {
     const place = places.get(id);
-    if (!place) continue;
+    if (!place) {
+      unplaced.push(id);
+      continue;
+    }
     const group = by.get(place.key) ?? { place, ids: [] };
     group.ids.push(id);
     by.set(place.key, group);
   }
-  return [...by.values()].sort((a, b) =>
+  const groups = [...by.values()].sort((a, b) =>
     a.place.name.localeCompare(b.place.name)
   );
-};
-
-export const troubled = (c: Cell): boolean => {
-  return c.state === "missing" || c.state === "stale";
+  return unplaced.length > 0
+    ? [...groups, { place: NO_REGION, ids: unplaced }]
+    : groups;
 };

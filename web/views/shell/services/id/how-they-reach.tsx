@@ -1,20 +1,12 @@
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { Badge, TimeAgo } from "@/components/page";
-import { Card, CardFooter, CardHeader } from "@/components/ui/card";
+import { Card, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
 import type { ServiceDetail } from "@/lib/api/types";
 import { shortId } from "@/lib/uuid";
 
-type Service = ServiceDetail;
-
-export const HowTheyReach = ({
-  service,
-  changed
-}: {
-  service: Service;
-  changed: boolean;
-}) => {
+export const HowTheyReach = ({ service }: { service: ServiceDetail }) => {
   const steps = [
     <>
       Saved encrypted in Meridian&apos;s database with{" "}
@@ -53,7 +45,9 @@ export const HowTheyReach = ({
           </dd>
           <dt>Staged</dt>
           <dd>
-            {changed ? "Changed since the last deploy" : "Nothing staged"}
+            {service.variables_changed
+              ? "Changed since the last deploy"
+              : "Nothing staged"}
           </dd>
           <dt>Last applied</dt>
           <dd>
@@ -76,17 +70,6 @@ export const HowTheyReach = ({
           </dd>
         </Facts>
       </div>
-      {changed && (
-        <CardFooter>
-          <Link
-            href={`/services/${service.id}`}
-            className="text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
-          >
-            Deploy the staged change
-          </Link>{" "}
-          from the Deployments tab.
-        </CardFooter>
-      )}
     </Card>
   );
 };

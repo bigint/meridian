@@ -9,9 +9,7 @@ import { useCan } from "@/lib/role";
 import { removeRegistry, saveRegistry } from "../../../changes";
 import { Pair } from "../section-form";
 
-type Service = ServiceDetail;
-
-export const Registry = ({ service }: { service: Service }) => {
+export const Registry = ({ service }: { service: ServiceDetail }) => {
   const writes = useCan("member");
   const save = useAction({
     run: (form: FormData) => saveRegistry(service.id, form),

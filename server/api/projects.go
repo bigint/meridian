@@ -55,20 +55,33 @@ func (s *AppState) handleProjectsList(w http.ResponseWriter, r *http.Request) er
 		return err
 	}
 	rows, err = conn.Query(ctx,
-		"SELECT project_id, COUNT(*) AS services FROM services GROUP BY project_id")
+		`SELECT services.project_id, services.id, services.name, services.settings,
+             (SELECT d.status FROM deployments d WHERE d.service_id = services.id
+               ORDER BY d.id DESC LIMIT 1) AS status
+           FROM services ORDER BY services.name, services.id`)
 	if err != nil {
 		return err
 	}
-	counts := map[uuid.UUID]int64{}
-	var projectID uuid.UUID
-	var count int64
-	_, err = pgx.ForEachRow(rows, []any{&projectID, &count}, func() error {
-		counts[projectID] = count
-		return nil
+	type serviceRow struct {
+		project  uuid.UUID
+		service  model.ProjectService
+		settings service.Settings
+	}
+	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (serviceRow, error) {
+		var sr serviceRow
+		err := row.Scan(&sr.project, &sr.service.ID, &sr.service.Name, &sr.settings,
+			&sr.service.Status)
+		return sr, err
 	})
 	if err != nil {
 		return err
 	}
+	services := map[uuid.UUID][]model.ProjectService{}
+	for _, row := range found {
+		row.service.Source = row.settings.Source
+		services[row.project] = append(services[row.project], row.service)
+	}
+	var projectID uuid.UUID
 	// Deployment ids grow, so each project's largest is its newest: each service's newest, then
 	// the project's.
 	rows, err = conn.Query(ctx,
@@ -94,7 +107,10 @@ func (s *AppState) handleProjectsList(w http.ResponseWriter, r *http.Request) er
 		return err
 	}
 	for i := range projects {
-		projects[i].ServicesCount = counts[projects[i].ID]
+		projects[i].Services = services[projects[i].ID]
+		if projects[i].Services == nil {
+			projects[i].Services = []model.ProjectService{}
+		}
 		if last, ok := lasts[projects[i].ID]; ok {
 			projects[i].LastDeploy = &last
 		}

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { formatValue } from "@/components/charts/format";
-import { historyCode } from "@/components/charts/history-state";
+import { historyDown } from "@/components/charts/history-state";
 import { countryOf } from "@/components/fleet";
 import { Section, SectionHeader, SectionTitle } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -101,10 +101,7 @@ const useServerCountry = () => {
       ),
     [servers.data]
   );
-  return useCallback(
-    (server: string) => countries.get(server) ?? "",
-    [countries]
-  );
+  return (server: string) => countries.get(server) ?? "";
 };
 
 export const RequestsView = ({
@@ -135,19 +132,14 @@ export const RequestsView = ({
   const failed = !view && error != null;
   const { tone, said } = liveStatus({ failed, paused, view, n, live, error });
 
-  const code = historyCode(first.error);
+  const down = historyDown(first.error);
   const problem = problemOf(first.error);
 
-  const nameOf = useCallback(
-    (r: Request) => {
-      const name = r.serviceId != null ? names.get(r.serviceId) : undefined;
-      if (name != null) return name;
-      return r.serviceId != null
-        ? `service #${shortId(r.serviceId)}`
-        : r.service;
-    },
-    [names]
-  );
+  const nameOf = (r: Request) => {
+    const name = r.serviceId != null ? names.get(r.serviceId) : undefined;
+    if (name != null) return name;
+    return r.serviceId != null ? `service #${shortId(r.serviceId)}` : r.service;
+  };
 
   const serverCountry = useServerCountry();
 
@@ -183,7 +175,7 @@ export const RequestsView = ({
           send the proxy&apos;s lines.
         </p>
       )}
-      {code && (
+      {down && (
         <p className="text-xs text-ink-faint">
           Stored requests aren&apos;t available: ClickHouse isn&apos;t
           answering. Live requests still show.
@@ -207,7 +199,7 @@ export const RequestsView = ({
           state: tail.olderState,
           load: () => void tail.loadOlder()
         }}
-        failed={first.error != null && code === null && problem === null}
+        failed={first.error != null && !down && problem === null}
         problem={problem}
       />
     </Section>

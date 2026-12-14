@@ -1,7 +1,8 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { Providers } from "@/components/providers";
+import { queryClient } from "@/lib/api/query-client";
 import { applyTheme, usePrefs } from "@/lib/prefs";
 import { router } from "./router";
 import "./styles/app.css";
@@ -14,8 +15,8 @@ if (!root) throw new Error("index.html has no #root");
 
 createRoot(root).render(
   <StrictMode>
-    <Providers>
+    <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
-    </Providers>
+    </QueryClientProvider>
   </StrictMode>
 );

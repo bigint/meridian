@@ -43,17 +43,16 @@ const retry = (failures: number, error: Error): boolean => {
   return failures < 2;
 };
 
-export const makeQueryClient = (): QueryClient => {
-  return new QueryClient({
-    queryCache: new QueryCache({ onError: signInAgain }),
-    mutationCache: new MutationCache({
-      onError: (error, _variables, _context, mutation) => {
-        if (!mutation.meta?.signingIn) signInAgain(error);
-      }
-    }),
-    defaultOptions: {
-      queries: { staleTime: 5_000, retry },
-      mutations: { retry: false }
+// One client for the tab's life, so a reopened page shows its data while it refetches.
+export const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: signInAgain }),
+  mutationCache: new MutationCache({
+    onError: (error, _variables, _context, mutation) => {
+      if (!mutation.meta?.signingIn) signInAgain(error);
     }
-  });
-};
+  }),
+  defaultOptions: {
+    queries: { staleTime: 5_000, retry },
+    mutations: { retry: false }
+  }
+});

@@ -18,7 +18,7 @@ import type {
 } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { useSearchParams, writeSearch } from "@/lib/navigation";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { clearLayout, saveLayout } from "@/views/shell/projects/changes";
 import {
   boundsOf,
@@ -35,7 +35,7 @@ import { CanvasNode, type ServiceRow } from "./canvas-node";
 import { CanvasPanel } from "./canvas-panel";
 import { useProject, useProjectCrumbs } from "./frame";
 import { MAX_ZOOM, MIN_ZOOM, useViewport } from "./use-viewport";
-import { type Place, placedCells, placesOf } from "./where";
+import { type Place, placesOf } from "./where";
 
 const MIN_HEIGHT = 320;
 // A press that moves less than this, in screen pixels, is a click.
@@ -90,7 +90,7 @@ const Canvas = ({
   places: Map<string, Place>;
   servers: Map<string, BoardServer>;
 }) => {
-  const writes = can(useRole(), "member");
+  const writes = useCan("member");
   const [frame, height] = useFillHeight<HTMLElement>();
   const { ref, view, panning, zoomTo, fit } = useViewport();
   const client = useQueryClient();
@@ -406,7 +406,7 @@ const Canvas = ({
 
 export const ProjectCanvas = () => {
   const project = useProject();
-  const writes = can(useRole(), "member");
+  const writes = useCan("member");
   useProjectCrumbs();
   const services = project.services;
   const board = useQuery(queries.board({ project: project.id }));
@@ -440,7 +440,7 @@ export const ProjectCanvas = () => {
   const cells = board.data?.cells ?? [];
   const rows: ServiceRow[] = services.map((s) => ({
     service: s,
-    cells: placedCells(cells.filter((c) => c.service_id === s.id))
+    cells: cells.filter((c) => c.service_id === s.id && c.state !== "stray")
   }));
 
   return (

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createContext, use } from "react";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { useCrumbs } from "@/components/crumbs";
 import { Pending } from "@/components/pending";
 import type { Deployment } from "@/components/service/deployment";
@@ -11,10 +12,8 @@ import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 import { PendingBanner } from "./pending-banner";
 import { ServiceHeader } from "./service-header";
 
-type Service = ServiceDetail;
-
 const ServiceContext = createContext<{
-  service: Service;
+  service: ServiceDetail;
   deployments: Deployment[];
 } | null>(null);
 
@@ -24,7 +23,7 @@ const useFrame = () => {
   return frame;
 };
 
-export const useService = (): Service => useFrame().service;
+export const useService = (): ServiceDetail => useFrame().service;
 
 export const useDeployments = (): Deployment[] => useFrame().deployments;
 
@@ -75,6 +74,7 @@ export const ServiceFrame = ({ children }: { children: React.ReactNode }) => {
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
+      <AutoRefresh topics={[`service:${service.id}`]} />
       <ServiceHeader service={service} deployments={deployments} />
       <PathTabs label="Service" base={`/services/${service.id}`} tabs={tabs} />
       <PendingBanner service={service} deployments={deployments} />

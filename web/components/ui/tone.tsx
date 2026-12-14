@@ -18,6 +18,14 @@ export const ink: Record<Tone, string> = {
   mute: "text-mute"
 };
 
+export const dot: Record<Tone, string> = {
+  ok: "bg-ok",
+  warn: "bg-warn",
+  bad: "bg-bad",
+  info: "bg-info",
+  mute: "bg-mute"
+};
+
 export const stateTone: Record<DriftState, Tone> = {
   in_sync: "ok",
   missing: "bad",

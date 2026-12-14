@@ -5,18 +5,17 @@ import { formatValue, type Range } from "@/components/charts/format";
 import {
   as,
   change,
-  type HistorySeries,
-  type HistoryTile,
   latest,
   lineOf,
   tileOf
 } from "@/components/charts/history";
-import { HistoryState, historyCode } from "@/components/charts/history-state";
+import { HistoryState, historyDown } from "@/components/charts/history-state";
 import { Sparkline } from "@/components/charts/sparkline";
 import { ChartGrid, StatGrid, StatTile } from "@/components/charts/stat-tile";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { NoValue } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
+import type { HistorySeries, HistoryTile } from "@/lib/api/types";
 import { hostNow } from "./stats";
 
 const HOST =
@@ -28,20 +27,19 @@ const useHost = (id: string, range: Range) => {
   );
 };
 
+const useHostSummary = (id: string, range: Range) => {
+  return useQuery(queries.historySummary({ scope: "server", id, range }));
+};
+
 export const useHostReads = (id: string, range: Range) => {
-  return [
-    useHost(id, range),
-    useQuery(queries.historySummary({ scope: "server", id, range }))
-  ];
+  return [useHost(id, range), useHostSummary(id, range)];
 };
 
 export const HostTiles = ({ id, range }: { id: string; range: Range }) => {
   const host = useHost(id, range);
-  const summary = useQuery(
-    queries.historySummary({ scope: "server", id, range })
-  );
+  const summary = useHostSummary(id, range);
   // The charts say when history is unavailable; the tiles stay quiet.
-  if (historyCode(host.error)) return null;
+  if (historyDown(host.error)) return null;
   return (
     <HistoryState query={host}>
       {(series) => {
@@ -199,9 +197,7 @@ const NO_LINES: ChartSeries[] = [];
 
 export const TrafficCard = ({ id, range }: { id: string; range: Range }) => {
   const host = useHost(id, range);
-  const summary = useQuery(
-    queries.historySummary({ scope: "server", id, range })
-  );
+  const summary = useHostSummary(id, range);
   return (
     <Card>
       <CardHeader title="Traffic through this server">

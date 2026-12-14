@@ -11,7 +11,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
 import { dotClass } from "@/components/ui/status";
 import type { ServiceDetail } from "@/lib/api/types";
-import { can, useRole } from "@/lib/role";
+import { useCan } from "@/lib/role";
 import { staged } from "@/lib/staged";
 import { pluralize, toSentence } from "@/lib/text";
 import { clockUtc, timeAgoInWords } from "@/lib/time";
@@ -186,7 +186,7 @@ export const ActiveDeployment = ({
   onRollback: (id: string) => void;
   rollingBack: boolean;
 }) => {
-  const writes = can(useRole(), "member");
+  const writes = useCan("member");
   const branch =
     service.settings.source.kind === "repo"
       ? service.settings.source.branch

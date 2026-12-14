@@ -1,7 +1,7 @@
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { RANGE_NOTE, type Range } from "@/components/charts/format";
 import { tileOf } from "@/components/charts/history";
-import { HistoryState, historyCode } from "@/components/charts/history-state";
+import { HistoryState, historyDown } from "@/components/charts/history-state";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
 import { SummaryTiles } from "@/components/charts/summary-tiles";
 import { useCrumbs } from "@/components/crumbs";
@@ -10,7 +10,6 @@ import { Spinner, settled } from "@/components/pending";
 import { WindowNote, windowOf } from "@/components/service/window";
 import { TrafficCharts } from "@/components/traffic/charts";
 import { RequestsView } from "@/components/traffic/requests-view";
-import type { Series } from "@/components/traffic/series";
 import {
   TopCountries,
   TopServices,
@@ -18,10 +17,11 @@ import {
 } from "@/components/traffic/top-lists";
 import { Tabs } from "@/components/ui/tabs";
 import { queries } from "@/lib/api/queries";
+import type { HistorySeries } from "@/lib/api/types";
 import { useSearchParams } from "@/lib/navigation";
 import { pluralize } from "@/lib/text";
 
-export type TrafficTab = "overview" | "live";
+type TrafficTab = "overview" | "live";
 
 const TrafficTabs = ({ tab }: { tab: TrafficTab }) => {
   const search = useSearchParams().toString();
@@ -107,7 +107,7 @@ const Overview = ({
 }: {
   range: Range;
   setRange: (range: Range) => void;
-  byService: UseQueryResult<Series>;
+  byService: UseQueryResult<HistorySeries>;
 }) => {
   const scope = { scope: "fleet" } as const;
 
@@ -144,7 +144,7 @@ const Overview = ({
       )
     )
   ];
-  const unavailable = historyCode(summary.error) !== null;
+  const unavailable = historyDown(summary.error);
 
   if (unavailable) return <HistoryState query={summary}>{null}</HistoryState>;
   if (

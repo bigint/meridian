@@ -22,7 +22,7 @@ export const VariablesAlerts = ({
           <ul>
             {listed.map(([key, messages]) => (
               <li key={key}>
-                {key.replace(/^vars\./, "")} {toSentence(messages)}
+                {key} {toSentence(messages)}
               </li>
             ))}
           </ul>

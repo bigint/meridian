@@ -4,45 +4,36 @@ import { useTypicalDeploy } from "./usage";
 const steps = {
   repo: [
     [
-      "1",
       "Build",
       "Meridian clones the repository at the branch and builds the image. Logs stream live."
     ],
-    ["2", "Push the image", "It is stored where every node can pull it."],
+    ["Push the image", "It is stored where every node can pull it."],
     [
-      "3",
       "Start on every node",
       "Each node the project uses pulls the image over your private network and starts a copy."
     ],
-    ["4", "Health check", "Traffic switches to it once it is healthy."]
+    ["Health check", "Traffic switches to it once it is healthy."]
   ],
   image: [
     [
-      "1",
       "Check the image",
       "Meridian resolves the tag so every node runs the same bytes."
     ],
     [
-      "2",
       "Pull on every node",
       "Each node the project uses pulls straight from the registry. No build step."
     ],
-    ["3", "Start on every node", "Each of those nodes starts a copy."],
-    ["4", "Health check", "Traffic switches to it once it is healthy."]
+    ["Start on every node", "Each of those nodes starts a copy."],
+    ["Health check", "Traffic switches to it once it is healthy."]
   ],
   empty: [
-    ["1", "Create the project", "It shows up in Projects with no services."],
+    ["Create the project", "It shows up in Projects with no services."],
+    ["Add a service", "From a repository or an image, whenever you are ready."],
     [
-      "2",
-      "Add a service",
-      "From a repository or an image, whenever you are ready."
-    ],
-    [
-      "3",
       "Set variables and domains",
       "Per service, before or after the first deploy."
     ],
-    ["4", "Deploy", "Same build, start and health check as any other service."]
+    ["Deploy", "Same build, start and health check as any other service."]
   ]
 } as const;
 
@@ -68,13 +59,15 @@ export const NextSteps = ({
         </span>
       </div>
       <ol className="flex flex-col">
-        {steps[source].map(([n, title, body], i) => (
-          <li key={n} className="flex gap-3">
+        {steps[source].map(([title, body], i) => (
+          <li key={title} className="flex gap-3">
             <div className="flex flex-col items-center">
               <span className="grid size-6 place-items-center rounded-full border border-line-strong bg-canvas text-xs font-medium">
-                {n}
+                {i + 1}
               </span>
-              {i < 3 && <span className="min-h-3 w-px flex-1 bg-line-strong" />}
+              {i < steps[source].length - 1 && (
+                <span className="min-h-3 w-px flex-1 bg-line-strong" />
+              )}
             </div>
             <div className="flex min-w-0 flex-col gap-0.5 pb-4">
               <span className="flex items-center gap-2 text-sm font-medium">

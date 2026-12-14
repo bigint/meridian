@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { LogView } from "@/lib/api/types";
+import type { LiveBatch, LogView } from "@/lib/api/types";
 import { useLive } from "@/lib/use-live";
-import type { Batch } from "./book";
 
 type Live = Pick<LogView, "stream" | "grant">;
 
@@ -36,7 +35,7 @@ export const useTail = <T>({
   first: Page<T> | undefined;
   older: (before: string) => Promise<Page<T>>;
   view: Live | null;
-  parse: (batch: Batch) => T[];
+  parse: (batch: LiveBatch) => T[];
   keyOf: (row: T) => string;
   atOf: (row: T) => number;
 }) => {
@@ -122,7 +121,7 @@ export const useTail = <T>({
     view && { stream: view.stream, grant: view.grant },
     (data) => {
       const b = buffer.current;
-      b.rows.push(...parse(data as Batch));
+      b.rows.push(...parse(data as LiveBatch));
       b.timer ??= setTimeout(flush, DRAW_EVERY);
     },
     (changed) => {

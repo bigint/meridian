@@ -7,10 +7,11 @@ import { median, took } from "@/components/service/deployment";
 import { CardHeader } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status";
 import { Truncate } from "@/components/ui/text";
+import type { RecentDeployment } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { type DeploymentState, deploymentLook, isBusy } from "@/lib/states";
 import { duration } from "@/lib/time";
-import { ago, ms, type RecentDeployment, span, tag, week } from "./figures";
+import { ago, ms, span, tag, week } from "./figures";
 
 // Removed here means superseded by the next deploy.
 const Status = ({ status }: { status: DeploymentState }) => {

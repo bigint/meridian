@@ -29,7 +29,6 @@ const KeyForm = ({
     done: () => ({ notice: "CLOUDFLARE_API_TOKEN saved." })
   });
   const state = problemsOf(save.error);
-  const invalid = Boolean(state.errors?.value);
   const pending = save.isPending;
   useEffect(() => {
     onBusy(pending);
@@ -64,7 +63,6 @@ const KeyForm = ({
           {...noManager}
           autoComplete="new-password"
           spellCheck={false}
-          aria-invalid={invalid || undefined}
           data-autofocus=""
         />
       </Field>

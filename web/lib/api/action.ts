@@ -6,7 +6,7 @@ import {
 import { toast } from "sonner";
 import { useRouter } from "@/lib/navigation";
 import { truncate } from "@/lib/text";
-import { ApiError } from "./client";
+import { ApiError, isStatus } from "./client";
 
 const tryAgain = "Something went wrong. Try again.";
 
@@ -72,7 +72,6 @@ export const useAction = <TData = void, TVariables = void>(options: {
   run: (variables: TVariables) => Promise<TData>;
   done?: (data: TData, variables: TVariables) => Outcome;
   alert?: boolean;
-  signingIn?: boolean;
 }) => {
   const router = useRouter();
   const client = useQueryClient();
@@ -80,7 +79,6 @@ export const useAction = <TData = void, TVariables = void>(options: {
     mutationFn: options.run,
     // Variables can hold secrets: drop a finished mutation as soon as nothing shows it.
     gcTime: 0,
-    meta: options.signingIn ? { signingIn: true } : undefined,
     onSuccess: async (data, variables) => {
       const { notice, to } = options.done?.(data, variables) ?? {};
       if (notice) toast.success(truncate(notice, toastLength));
@@ -94,7 +92,7 @@ export const useAction = <TData = void, TVariables = void>(options: {
     },
     onError: (error) => {
       if (!options.alert) return;
-      if (error instanceof ApiError && error.status === 401) return;
+      if (isStatus(error, 401)) return;
       const { error: sentence, errors } = problemsOf(error);
       const why = sentence ?? Object.values(errors ?? {}).flat()[0];
       if (why) toast.error(truncate(why, toastLength));

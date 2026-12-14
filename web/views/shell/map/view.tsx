@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { useFilter } from "@/components/board/filters";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
 import { MapLegend } from "@/components/map/legend";
@@ -12,9 +11,8 @@ import { ButtonLink } from "@/components/ui/button";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { queries } from "@/lib/api/queries";
-import { useSearchParams } from "@/lib/navigation";
-import { can, useRole } from "@/lib/role";
-import { driftLook } from "@/lib/states";
+import { useSearchParams, writeSearch } from "@/lib/navigation";
+import { useCan } from "@/lib/role";
 import { pluralize } from "@/lib/text";
 
 const LABEL_KEYS = [
@@ -35,11 +33,11 @@ const Pick = ({
   noun: string;
   all: string;
   value: string | undefined;
-  options: { value: string; label: string }[];
+  options: string[];
   onChange: (value: string | undefined) => void;
 }) => {
   if (options.length < 2 && !value) return null;
-  const known = !value || options.some((o) => o.value === value);
+  const known = !value || options.includes(value);
   return (
     <select
       name={name}
@@ -52,8 +50,8 @@ const Pick = ({
       <option value="">{all}</option>
       {!known && <option value={value}>{`${noun}: ${value}`}</option>}
       {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.value === value ? `${noun}: ${o.label}` : o.label}
+        <option key={o} value={o}>
+          {o === value ? `${noun}: ${o}` : o}
         </option>
       ))}
     </select>
@@ -62,12 +60,11 @@ const Pick = ({
 
 // Servers only: services are never read here.
 export const MapView = () => {
-  const admin = can(useRole(), "admin");
+  const admin = useCan("admin");
   useCrumbs([{ label: "Map", href: "/map" }]);
   const search = useSearchParams();
   const query: Record<string, string | undefined> = {};
   for (const [key] of LABEL_KEYS) query[key] = search.get(key) ?? undefined;
-  const filter = useFilter(query);
   const read = useQuery(
     queries.map({
       region: query.region,
@@ -133,11 +130,10 @@ export const MapView = () => {
               noun={noun}
               all={all}
               value={query[key]}
-              options={(map.label_values[key] ?? []).map((v) => ({
-                value: v,
-                label: v
-              }))}
-              onChange={(value) => filter({ [key]: value })}
+              options={map.label_values[key] ?? []}
+              onChange={(value) =>
+                writeSearch((p) => (value ? p.set(key, value) : p.delete(key)))
+              }
             />
           ))}
           {filtered && (
@@ -160,9 +156,7 @@ export const MapView = () => {
             </Chip>
           )}
           {silentPlaces.length === 0 && map.sites.length > 0 && (
-            <Chip tone={driftLook("in_sync").tone}>
-              Every place is reporting
-            </Chip>
+            <Chip tone="ok">Every place is reporting</Chip>
           )}
         </div>
       </div>

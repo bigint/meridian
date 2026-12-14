@@ -7,7 +7,7 @@ import { Link } from "@/components/link";
 import { Badge, Section, SectionHeader, SectionTitle } from "@/components/page";
 import { WindowNote, windowOf } from "@/components/service/window";
 import { ButtonLink } from "@/components/ui/button";
-import { Segmented, segmentClass } from "@/components/ui/segmented";
+import { Segmented, segment } from "@/components/ui/segmented";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { Truncate } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
@@ -46,7 +46,7 @@ export const HeaviestContainers = ({
                 type="button"
                 aria-pressed={value === by}
                 onClick={() => setBy(value)}
-                className={segmentClass()}
+                className={segment}
               >
                 {label}
               </button>

@@ -1,11 +1,7 @@
 import { averagePerMinute, type Window } from "@/components/service/window";
+import type { HistorySummary, HistoryTile } from "@/lib/api/types";
 import { formatValue } from "./format";
-import {
-  change,
-  type HistorySummary,
-  type HistoryTile,
-  tileOf
-} from "./history";
+import { change, tileOf } from "./history";
 import { StatGrid, StatTile } from "./stat-tile";
 
 type Key = HistoryTile["key"];
@@ -29,11 +25,7 @@ const LABELS: Record<Key, string> = {
 };
 
 // Each tile's figures.
-const summaryRows = (
-  summary: HistorySummary,
-  window: Window,
-  keys: Key[] = KEYS
-) => {
+const summaryRows = (summary: HistorySummary, window: Window, keys: Key[]) => {
   return keys.flatMap((key) => {
     const tile = tileOf(summary, key);
     if (!tile) return [];

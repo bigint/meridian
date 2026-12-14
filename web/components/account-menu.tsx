@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { del } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
 import { startOver } from "@/lib/api/query-client";
+import { versionLabel } from "@/lib/text";
 import { usePopover } from "@/lib/use-popover";
 import { Avatar } from "./avatar";
 import { Icon } from "./icon";
@@ -44,11 +45,7 @@ export const AccountMenu = () => {
     );
   };
 
-  if (!session) {
-    return (
-      <span className="block h-11 rounded-lg bg-raised" aria-hidden="true" />
-    );
-  }
+  if (!session) return null;
   return (
     <div>
       <button
@@ -79,22 +76,20 @@ export const AccountMenu = () => {
         popover="manual"
         className="fixed inset-auto m-0 w-68 origin-bottom-left overflow-hidden rounded-lg border border-line bg-canvas shadow-lg"
       >
-        {session && (
-          <div className="flex items-center gap-2 border-line p-3 not-first:border-t">
-            <Avatar
-              name={session.user.display_name}
-              email={session.user.email_address}
-            />
-            <div className="min-w-0">
-              <p className="truncate font-semibold">
-                {session.user.display_name}
-              </p>
-              <p className="truncate text-xs text-ink-muted">
-                {session.user.email_address}
-              </p>
-            </div>
+        <div className="flex items-center gap-2 border-line p-3 not-first:border-t">
+          <Avatar
+            name={session.user.display_name}
+            email={session.user.email_address}
+          />
+          <div className="min-w-0">
+            <p className="truncate font-semibold">
+              {session.user.display_name}
+            </p>
+            <p className="truncate text-xs text-ink-muted">
+              {session.user.email_address}
+            </p>
           </div>
-        )}
+        </div>
         {/* The switch names its own group "Theme"; the heading is for the eye. */}
         <div className="border-line p-3 not-first:border-t">
           <p
@@ -115,11 +110,9 @@ export const AccountMenu = () => {
             Sign out
           </button>
         </div>
-        {session && (
-          <p className="border-line p-3 text-xs text-ink-muted not-first:border-t">
-            Meridian {session.version}
-          </p>
-        )}
+        <p className="border-line p-3 text-xs text-ink-muted not-first:border-t">
+          Meridian {versionLabel(session.version)}
+        </p>
       </div>
     </div>
   );

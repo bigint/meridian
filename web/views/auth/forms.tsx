@@ -14,12 +14,35 @@ import { useSearchParams } from "@/lib/navigation";
 import { safeReturnTo } from "@/lib/return-to";
 import { firstRun, signIn } from "./changes";
 
-const labels: Record<string, string> = {
+export const labels: Record<string, string> = {
   setup_code: "Setup code",
   name: "Name",
   email_address: "Email address",
   password: "Password"
 };
+
+export const NewPassword = ({
+  errors
+}: {
+  errors?: Record<string, string[]>;
+}) => (
+  <Field
+    label="Password"
+    hint="12–72 characters. A passphrase works well."
+    name="password"
+    errors={errors}
+  >
+    <input
+      type="password"
+      name="password"
+      id="password"
+      required
+      autoComplete="new-password"
+      minLength={12}
+      maxLength={72}
+    />
+  </Field>
+);
 
 export const SignIn = () => {
   const opening = useQuery(queries.firstRun());
@@ -181,22 +204,7 @@ const FirstRunForm = () => {
                 autoComplete="username"
               />
             </Field>
-            <Field
-              label="Password"
-              hint="12–72 characters. A passphrase works well."
-              name="password"
-              errors={errors}
-            >
-              <input
-                type="password"
-                name="password"
-                id="password"
-                required
-                autoComplete="new-password"
-                minLength={12}
-                maxLength={72}
-              />
-            </Field>
+            <NewPassword errors={errors} />
             <Button
               type="submit"
               variant="primary"

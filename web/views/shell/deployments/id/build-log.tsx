@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
 import type { Deployment } from "@/components/service/deployment";
 import { LiveNote } from "@/components/ui/live-note";
@@ -25,42 +25,39 @@ export const BuildLog = ({
   truncated: boolean;
   building: boolean;
 }) => {
-  // Copy and the count read the same text as the view, so they never lag behind it.
-  const [live, setLive] = useState<string | null>(null);
-  const shown = building && live !== null ? live : log;
-  const report = useCallback((text: string) => setLive(text), []);
-  const cut = !building && truncated;
+  if (building) return <LiveLog deploymentId={d.id} log={log} />;
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
-        <span className="text-xs text-ink-muted">
-          {cut ? "Cut to its last 1 MB" : pluralize(lineCount(shown), "line")}
-        </span>
-        <CopyButton
-          text={shown}
-          label="Copy log"
-          variant="plain"
-          className="ms-auto"
-          disabled={!shown}
-        />
-      </div>
+      <LogBar text={log} cut={truncated} />
       <div className="p-4">
-        {building ? (
-          <LiveLog deploymentId={d.id} log={log} onText={report} />
-        ) : (
-          <div className="flex flex-col gap-2">
-            {cut && (
-              <p className="text-xs text-ink-muted">
-                This log was longer than 1 MB: Meridian kept its end, below.
-              </p>
-            )}
-            <Log text={log} />
-          </div>
-        )}
+        <div className="flex flex-col gap-2">
+          {truncated && (
+            <p className="text-xs text-ink-muted">
+              This log was longer than 1 MB: Meridian kept its end, below.
+            </p>
+          )}
+          <Log text={log} />
+        </div>
       </div>
     </>
   );
 };
+
+// Copy and the count read the same text as the view, so they never lag behind it.
+const LogBar = ({ text, cut }: { text: string; cut: boolean }) => (
+  <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+    <span className="text-xs text-ink-muted">
+      {cut ? "Cut to its last 1 MB" : pluralize(lineCount(text), "line")}
+    </span>
+    <CopyButton
+      text={text}
+      label="Copy log"
+      variant="plain"
+      className="ms-auto"
+      disabled={!text}
+    />
+  </div>
+);
 
 const keepEnd = (text: string): { text: string; trimmed: boolean } => {
   if (text.length <= MAX_LIVE) return { text, trimmed: false };
@@ -78,12 +75,10 @@ const overlap = (text: string, chunks: readonly string[]): number => {
 
 const LiveLog = ({
   deploymentId,
-  log,
-  onText
+  log
 }: {
   deploymentId: string;
   log: string;
-  onText: (text: string) => void;
 }) => {
   // The text when the stream opened; a page refresh mustn't add it twice.
   const [start] = useState(log);
@@ -144,22 +139,26 @@ const LiveLog = ({
     }
   );
   const { text, trimmed } = built;
-  useEffect(() => onText(text), [text, onText]);
   return (
-    <div className="flex flex-col gap-2">
-      {status === "rejected" ? (
-        <LiveNote tone="stopped">Stopped: reload to try again</LiveNote>
-      ) : status !== "connected" ? (
-        <LiveNote tone="quiet">Connecting…</LiveNote>
-      ) : null}
-      {trimmed && (
-        <p className="text-xs text-ink-muted">
-          The start of this log was let go: the page keeps its last 1 MB while
-          it builds, as Meridian does.
-        </p>
-      )}
-      <Log text={text} follow />
-    </div>
+    <>
+      <LogBar text={text} cut={false} />
+      <div className="p-4">
+        <div className="flex flex-col gap-2">
+          {status === "rejected" ? (
+            <LiveNote tone="stopped">Stopped: reload to try again</LiveNote>
+          ) : status !== "connected" ? (
+            <LiveNote tone="quiet">Connecting…</LiveNote>
+          ) : null}
+          {trimmed && (
+            <p className="text-xs text-ink-muted">
+              The start of this log was let go: the page keeps its last 1 MB
+              while it builds, as Meridian does.
+            </p>
+          )}
+          <Log text={text} follow />
+        </div>
+      </div>
+    </>
   );
 };
 

@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import { chipClass } from "@/components/ui/chip";
 import { LiveNote, type LiveTone } from "@/components/ui/live-note";
-import { Segmented, segmentClass } from "@/components/ui/segmented";
+import { Segmented, segment } from "@/components/ui/segmented";
 import { formatNumber } from "@/lib/text";
 import type { Filter } from "./model";
 import { ExplorerLink } from "./parts";
+import { PAGE } from "./use-stored-tail";
 
 const WAITING_AFTER = 10_000;
 
@@ -75,7 +76,6 @@ export const Toolbar = ({
   stream,
   onStream,
   history,
-  page,
   explorer,
   wrap,
   onWrap,
@@ -91,7 +91,6 @@ export const Toolbar = ({
   stream: Filter["stream"];
   onStream: (stream: Filter["stream"]) => void;
   history: { keeps: boolean } | null;
-  page: number;
   explorer?: string;
   wrap: boolean;
   onWrap: () => void;
@@ -139,7 +138,7 @@ export const Toolbar = ({
           <button
             key={value}
             type="button"
-            className={segmentClass()}
+            className={segment}
             aria-pressed={stream === value}
             onClick={() => onStream(value)}
           >
@@ -152,7 +151,7 @@ export const Toolbar = ({
           className={chipClass()}
           data-tooltip={
             history.keeps
-              ? `The newest ${page} stored lines, then lines as they arrive`
+              ? `The newest ${PAGE} stored lines, then lines as they arrive`
               : "Lines as they arrive; nothing is stored"
           }
           // biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reads the tooltip

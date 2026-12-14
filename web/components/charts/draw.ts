@@ -42,7 +42,7 @@ type Drawn = {
   bars: string;
 };
 
-export type Mark = {
+type Mark = {
   label: string;
   t: number;
   at: number;
@@ -216,7 +216,7 @@ export const draw = ({
   from,
   to,
   now,
-  cap = 4
+  cap
 }: {
   kind: ChartKind;
   series: readonly ChartSeries[];
@@ -229,7 +229,7 @@ export const draw = ({
   from?: number;
   to?: number;
   now: number;
-  cap?: number;
+  cap: number;
 }) => {
   const shown = series.slice(0, cap);
   const { read, times } = readSeries(shown);

@@ -98,7 +98,7 @@ func (f *follower) look(container docker.Summary, now time.Time, stop context.Co
 	}
 	one, ok := f.Followed[container.ID]
 	if !ok {
-		one = &followed{Source: source, Marks: &sharedMarks{}}
+		one = &followed{Marks: &sharedMarks{}}
 		f.Followed[container.ID] = one
 	}
 	commit(f.Positions, container.ID, one.Marks)
@@ -128,7 +128,7 @@ func (f *follower) look(container docker.Summary, now time.Time, stop context.Co
 		Stop:      stop,
 	}
 	task := &followTask{Done: make(chan struct{})}
-	id, source, marks := container.ID, one.Source, one.Marks
+	id, marks := container.ID, one.Marks
 	streams.Go(func() {
 		defer close(task.Done)
 		task.State = follow(cx, id, source, marks, taken)

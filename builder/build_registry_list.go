@@ -50,13 +50,11 @@ func (r *Registry) Paged(ctx context.Context, path string, limit int) ([]string,
 		// A page holds one or the other.
 		names := append(page.Repositories, page.Tags...)
 		full := len(names) >= listPage
-		before := len(all)
 		all = append(all, names...)
 		if len(all) > limit {
 			all = all[:limit]
 		}
-		// A page that adds nothing would ask for itself again.
-		if !full || len(all) == limit || len(all) == before {
+		if !full || len(all) == limit {
 			return all, nil
 		}
 	}

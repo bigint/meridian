@@ -10,7 +10,8 @@ import (
 
 const ReportsPath = "/agent/reports"
 
-// NodePath tells the installer who a node token belongs to: 401 once its server is deleted.
+// NodePath: `GET` answers 401 once the token's server is deleted; `PUT` takes the server's
+// identity and answers its subnet.
 const NodePath = "/agent/node"
 
 // VolumesPath: the old node `PUT`s the volume archive here (or `POST`s `/failed`); the new node
@@ -147,10 +148,6 @@ const (
 	RestartPolicyAlways    RestartPolicy = "always"
 )
 
-func (p RestartPolicy) String() string {
-	return string(p)
-}
-
 func (p *RestartPolicy) UnmarshalText(text []byte) error {
 	switch word := RestartPolicy(text); word {
 	case RestartPolicyNo, RestartPolicyOnFailure, RestartPolicyAlways:
@@ -254,8 +251,7 @@ func (r JoinResult) String() string {
 	return fmt.Sprintf("%+v", plain(r))
 }
 
-// Placed is what `GET` and `PUT` NodePath answer: who the token belongs to, and where it sits.
+// Placed is what `PUT` NodePath answers: the server's subnet, if it is a node.
 type Placed struct {
-	Server uuid.UUID `json:"server"`
-	Subnet *string   `json:"subnet,omitzero"`
+	Subnet *string `json:"subnet,omitzero"`
 }

@@ -100,7 +100,7 @@ func Run(ctx context.Context, config Config, engine *docker.Engine, latest *link
 		}
 		desired := latest.Get()
 		err := node.Pass(desired)
-		if err == nil || errors.Is(err, errPassCancelled) {
+		if err == nil || errors.Is(err, errCancelled) {
 			continue
 		}
 		slog.Warn("pass: " + err.Error())

@@ -3,7 +3,6 @@ package reconcile
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -89,9 +88,7 @@ func (p proxyHandle) holder(shutdown context.Context) (*docker.Details, error) {
 }
 
 func proxySameHolder(holder *docker.Details, spec docker.Spec) bool {
-	have, ok := holder.Labels[proxyHolderLabel]
-	want, wanted := spec.Labels[proxyHolderLabel]
-	return ok == wanted && have == want
+	return holder.Labels[proxyHolderLabel] == spec.Labels[proxyHolderLabel]
 }
 
 func (p proxyHandle) inspectHolder() (*docker.Details, error) {
@@ -154,7 +151,7 @@ func (p proxyHandle) Upgrade(upgrade *proxyUpgrade, shutdown context.Context) er
 		}
 	} else if err := p.replace(p.Image, shutdown); err != nil {
 		// Shutting down: the new one may yet answer, and the next start looks again.
-		if !errors.Is(err, errProxyCancelled) {
+		if !errors.Is(err, errCancelled) {
 			if back := p.replace(old, shutdown); back != nil {
 				slog.Warn(proto.ProxyName + " back on its previous image: " + back.Error())
 			} else {
@@ -225,7 +222,8 @@ func (p proxyHandle) replace(image string, shutdown context.Context) error {
 }
 
 func (p proxyHandle) create(name string, image string, holder string, shutdown context.Context) error {
-	instance := newInstance()
+	// Tells one container start from another.
+	instance := rand.Text()
 	id, err := p.Engine.Create(context.Background(), name, proxySpec(image, holder, instance))
 	if err != nil {
 		return err
@@ -269,14 +267,11 @@ func (p proxyHandle) waitReady(instance *string, shutdown context.Context) error
 		if time.Now().Add(proxyReadyInterval).After(deadline) {
 			return fmt.Errorf("%s not ready after %s: %w", proto.ProxyName, proxyReadyTimeout, last)
 		}
-		if shutdown.Err() != nil {
-			return errProxyCancelled
-		}
 		timer := time.NewTimer(proxyReadyInterval)
 		select {
 		case <-shutdown.Done():
 			timer.Stop()
-			return errProxyCancelled
+			return errCancelled
 		case <-timer.C:
 		}
 	}
@@ -290,10 +285,10 @@ func (p proxyHandle) readyOnce(instance *string, left time.Duration) error {
 	var err error
 	var have string
 	if instance == nil {
-		_, err = p.Control.List(ctx)
+		_, err = proto.ProxyList(ctx)
 	} else {
 		call = "instance"
-		have, err = p.Control.Instance(ctx)
+		have, err = proto.ProxyInstance(ctx)
 	}
 	if err != nil {
 		return controlError(call, ctx, left, err)
@@ -322,11 +317,4 @@ func proxyJoins(proxy *docker.Details, holder *docker.Details) bool {
 		return false
 	}
 	return !proxyStarted.Before(holderStarted)
-}
-
-// newInstance is 128 random bits in hex, telling one container start from another.
-func newInstance() string {
-	random := make([]byte, 16)
-	rand.Read(random)
-	return hex.EncodeToString(random)
 }

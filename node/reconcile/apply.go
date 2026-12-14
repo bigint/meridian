@@ -48,7 +48,7 @@ func (n *node) Apply(unit *proto.Unit, offline *offlineState) error {
 	serving := n.Serving()
 	var address *string
 	if serving != nil {
-		if served, ok := serving.Get(app); ok {
+		if served, ok := serving.Newest[app]; ok {
 			address = new(served.String())
 		}
 	}
@@ -91,8 +91,7 @@ func (n *node) deployer() *deployer {
 		Firewall: n.Firewall,
 	}
 	if n.Gateway != nil {
-		gateway := *n.Gateway
-		deployer.DNS = &gateway
+		deployer.DNS = n.Gateway
 		deployer.Resolver = n.DNS
 	}
 	return deployer

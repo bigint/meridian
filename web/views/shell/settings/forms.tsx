@@ -6,13 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { field, onSubmit, problemsOf, useAction } from "@/lib/api/action";
+import type { HubLocation } from "@/lib/api/types";
 import { saveLocation, saveUser } from "./changes";
-
-type HubLocation = {
-  location_name: string | null;
-  latitude: number | null;
-  longitude: number | null;
-};
 
 export const GeneralCard = ({ location }: { location: HubLocation }) => {
   const save = useAction({

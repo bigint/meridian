@@ -40,17 +40,13 @@ func RetryAfter(value string) time.Duration {
 	return time.Duration(secs) * time.Second
 }
 
-// ReadAnswer is the start of an answer's body; nil when it cannot be read.
-func ReadAnswer(response *http.Response) []byte {
+// RefusalReason is the errors Meridian listed in an answer, or else the start
+// of its body as text, cut short.
+func RefusalReason(response *http.Response) string {
 	body, err := proto.ReadBody(response, maxAnswer)
 	if err != nil {
-		return nil
+		body = nil
 	}
-	return body
-}
-
-// RefusalReason is the errors Meridian listed, or else the body as text, cut short.
-func RefusalReason(body []byte) string {
 	var answer struct {
 		Errors []string `json:"errors"`
 	}

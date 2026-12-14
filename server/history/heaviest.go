@@ -3,11 +3,11 @@ package history
 import (
 	"context"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/clickhouse"
 	"github.com/bigint/meridian/server/model"
 	"github.com/bigint/meridian/server/store"
@@ -78,8 +78,10 @@ func Heaviest(ctx context.Context, ch *clickhouse.Client, st *store.Store, serve
 		return model.ServerHeaviest{}, storeFailed(err)
 	}
 	replicas := make([]string, 0, len(used))
+	measured := make(map[string]use, len(used))
 	for _, u := range used {
 		replicas = append(replicas, u.Replica)
+		measured[u.Replica] = u
 	}
 	runningList, err := placements(ctx, db, runningSQL, server, replicas)
 	if err != nil {
@@ -90,12 +92,6 @@ func Heaviest(ctx context.Context, ch *clickhouse.Client, st *store.Store, serve
 		running[replica(p.ContainerID)] = p
 	}
 
-	measured := make(map[string]use, len(used))
-	for _, u := range used {
-		if _, ok := measured[u.Replica]; !ok {
-			measured[u.Replica] = u
-		}
-	}
 	row := func(p placement) model.HeavyContainer {
 		heavy := model.HeavyContainer{
 			ID:        p.ID,
@@ -127,7 +123,6 @@ func Heaviest(ctx context.Context, ch *clickhouse.Client, st *store.Store, serve
 		if !ok {
 			continue
 		}
-		delete(running, u.Replica)
 		rows = append(rows, row(p))
 		shown++
 	}
@@ -148,8 +143,5 @@ func placements(ctx context.Context, db store.DB, sql string, args ...any) ([]pl
 
 // replica is a container as container_metrics names it.
 func replica(containerID string) string {
-	if len(containerID) < 12 || len(containerID) > 12 && !utf8.RuneStart(containerID[12]) {
-		return containerID
-	}
-	return containerID[:12]
+	return proto.Cut(containerID, 12)
 }

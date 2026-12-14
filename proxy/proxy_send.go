@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+
+	"github.com/bigint/meridian/proto"
 )
 
 // errClientGone is a request whose client left before its response.
@@ -74,7 +76,7 @@ func (p *Proxy) send(r *http.Request, outgoing *http.Request, route *Route, host
 	again.URL = target
 	again.Body = body
 	var local *Target
-	service := remoteService
+	service := proto.RemoteService
 	if lease != nil {
 		local = lease.Target
 		service = route.ServiceName()

@@ -72,7 +72,7 @@ func (b *logBatcher) Held() bool {
 }
 
 func (b *logBatcher) Wait() time.Duration {
-	return max(batchEvery-b.sinceSent(time.Now()), 0)
+	return batchEvery - b.sinceSent(time.Now())
 }
 
 func (b *logBatcher) sinceSent(now time.Time) time.Duration {

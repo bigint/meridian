@@ -53,7 +53,7 @@ func serveUDP(ctx context.Context, socket *net.UDPConn, clients netip.Prefix, ta
 		query = append([]byte(nil), query...)
 		go func() {
 			defer func() { <-permits }()
-			answer := forwardUDP(query, current.Upstreams)
+			answer := firstAnswer(query, current.Upstreams, askUDP)
 			// Stopping: no answer at all.
 			if ctx.Err() != nil {
 				return
@@ -122,7 +122,7 @@ func serveConnection(conn *net.TCPConn, client netip.Addr, tables *atomic.Pointe
 		current := tables.Load()
 		answer, forward := reply(query, current, client, false)
 		if forward {
-			answer = forwardTCP(query, current.Upstreams)
+			answer = firstAnswer(query, current.Upstreams, askTCP)
 			if answer == nil {
 				answer = servfail(query)
 			}
@@ -140,10 +140,8 @@ func serveConnection(conn *net.TCPConn, client netip.Addr, tables *atomic.Pointe
 }
 
 func pause(ctx context.Context) {
-	timer := time.NewTimer(errorPause)
-	defer timer.Stop()
 	select {
 	case <-ctx.Done():
-	case <-timer.C:
+	case <-time.After(errorPause):
 	}
 }

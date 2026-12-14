@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -25,7 +24,7 @@ import (
 func countStaged(svc service.Service, variablesChanged bool) int {
 	staged := 0
 	if svc.Draft != nil {
-		staged += countChanges(svc.Settings, *svc.Draft)
+		staged += svc.Settings.Changes(*svc.Draft)
 	}
 	if svc.DraftNodes != nil {
 		staged++
@@ -62,12 +61,7 @@ func (s *AppState) handleServiceCreate(w http.ResponseWriter, r *http.Request) e
 	if input.Port != nil {
 		settings.Port = *input.Port
 	}
-	invalid := form.FieldErrors{}
-	if err := settings.Validate(); err != nil {
-		if !errors.As(err, &invalid) {
-			return err
-		}
-	}
+	invalid, _ := settings.Validate().(form.FieldErrors)
 	if !service.ValidName(name) {
 		invalid.Add("name", msgBadName)
 	}
@@ -111,13 +105,13 @@ func (s *AppState) handleServiceCreate(w http.ResponseWriter, r *http.Request) e
 	}
 	if image, ok := settings.Source.ImageRef(); ok && registryAuth != nil {
 		if err := service.SetCredentials(ctx, tx, s.Vault, serviceID, image, *registryAuth, now); err != nil {
-			return httpapi.ErrInternal(err)
+			return err
 		}
 	}
-	request := target.Request(serviceID, deploy.KindManual, user.ID)
+	request := target.Request(serviceID, user.ID)
 	d, err := deploy.QueueTx(ctx, tx, s.Vault, request, now)
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	audited, err := audit.Service(ctx, tx, serviceID)
 	if err != nil {
@@ -146,11 +140,7 @@ func (s *AppState) firstTarget(ctx context.Context, settings service.Settings, a
 	}
 	head, err := s.readHead(ctx, source)
 	if err != nil {
-		args := []any{"error", err.Error()}
-		if source.Repo != nil {
-			args = []any{"repo", *source.Repo, "error", err.Error()}
-		}
-		slog.Warn("read a branch head", args...)
+		slog.Warn("read a branch head", "repo", *source.Repo, "error", err.Error())
 		return deployTarget{}, githubFailure(err)
 	}
 	return deployTarget{Commit: &head}, nil
@@ -177,12 +167,12 @@ func (s *AppState) handleServiceGet(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	var signIn *model.RegistrySignIn
-	account, err := service.RegistryAccount(ctx, db, svc.ID)
+	credentials, err := service.SealedCredentials(ctx, db, []uuid.UUID{svc.ID})
 	if err != nil {
 		return err
 	}
-	if account != nil {
-		signIn = &model.RegistrySignIn{Registry: account.Registry, Username: account.Username}
+	if c, ok := credentials[svc.ID]; ok {
+		signIn = &model.RegistrySignIn{Registry: c.Registry, Username: c.Username}
 	}
 	var variablesCount int64
 	err = db.QueryRow(ctx, "SELECT COUNT(*) FROM variables WHERE service_id = $1", svc.ID).
@@ -192,7 +182,7 @@ func (s *AppState) handleServiceGet(w http.ResponseWriter, r *http.Request) erro
 	}
 	variablesChanged, err := deploy.PendingVariables(ctx, db, s.Vault, svc)
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	pendingChanges := countStaged(*svc, variablesChanged)
 	var active *model.Deployment
@@ -209,7 +199,7 @@ func (s *AppState) handleServiceGet(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	targets, err := placement.LoadServiceTargets(ctx, db, []uuid.UUID{svc.ID})
+	targets, err := placement.LoadTargets(ctx, db, []uuid.UUID{svc.ID})
 	if err != nil {
 		return err
 	}

@@ -4,17 +4,14 @@ import type { MDXComponents } from "mdx/types";
 import { Mermaid } from "@/components/mermaid";
 
 // Every page can use these without importing them.
-export const getMDXComponents = (components?: MDXComponents) =>
+export const useMDXComponents = () =>
   ({
     ...defaultMdxComponents,
     Mermaid,
     Step,
-    Steps,
-    ...components
+    Steps
   }) satisfies MDXComponents;
 
-export const useMDXComponents = getMDXComponents;
-
 declare global {
-  type MDXProvidedComponents = ReturnType<typeof getMDXComponents>;
+  type MDXProvidedComponents = ReturnType<typeof useMDXComponents>;
 }

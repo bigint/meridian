@@ -87,7 +87,7 @@ func spawnScheduler(s *api.AppState, t *tasks.Tasks) {
 	})
 
 	every(group, "email finished deployments", notifyEvery, func(ctx context.Context) {
-		if _, err := notify.Deployments(ctx, s.Store, s.Vault, &s.Config.URL, store.Now()); err != nil {
+		if err := notify.Deployments(ctx, s.Store, s.Vault, &s.Config.URL, store.Now()); err != nil {
 			slog.Warn("email finished deployments", "error", err.Error())
 		}
 	})
@@ -157,8 +157,8 @@ func everyAfter(group *tasks.Group, name string, delay, period time.Duration, jo
 	})
 }
 
-// repeat runs job now and then every period until ctx ends. A slow run delays the next. Each run
-// is its own goroutine, so a panic ends only that run, not the server.
+// repeat runs job now and then every period until ctx ends. A slow run delays the next. A panic
+// ends only that run, not the server.
 func repeat(ctx context.Context, name string, period time.Duration, job func(ctx context.Context)) {
 	next := time.Now()
 	for {
@@ -170,21 +170,13 @@ func repeat(ctx context.Context, name string, period time.Duration, job func(ctx
 		case <-timer.C:
 		}
 		next = time.Now().Add(period)
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
+		func() {
 			defer func() {
 				if recovered := recover(); recovered != nil {
-					slog.Error("panicked", "panic", fmt.Sprintf("%v\n%s", recovered, debug.Stack()))
-					slog.Error("scheduled task panicked", "task", name)
+					slog.Error("scheduled task panicked", "task", name, "panic", fmt.Sprintf("%v\n%s", recovered, debug.Stack()))
 				}
 			}()
 			job(ctx)
 		}()
-		select {
-		case <-ctx.Done():
-			return
-		case <-done:
-		}
 	}
 }

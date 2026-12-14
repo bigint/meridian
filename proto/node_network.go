@@ -4,6 +4,7 @@ package proto
 // NetBird. Each node's containers get a subnet of ContainerRange, routed to that node.
 
 import (
+	"encoding/hex"
 	"net/netip"
 	"strings"
 )
@@ -29,10 +30,8 @@ func Key(text string) (string, bool) {
 	if len(text) != 64 {
 		return "", false
 	}
-	for i := range len(text) {
-		if !isHexDigit(text[i]) {
-			return "", false
-		}
+	if _, err := hex.DecodeString(text); err != nil {
+		return "", false
 	}
 	return strings.ToLower(text), true
 }
@@ -81,10 +80,6 @@ func isHostLabel(label string) bool {
 		}
 	}
 	return true
-}
-
-func isHexDigit(b byte) bool {
-	return isDigit(b) || 'a' <= b && b <= 'f' || 'A' <= b && b <= 'F'
 }
 
 func isDigit(b byte) bool {

@@ -27,7 +27,7 @@ Flags:
 
 // list asks the running proxy for its services over the control socket.
 func list(ctx context.Context) error {
-	services, err := proto.ControlClient{}.List(ctx)
+	services, err := proto.ProxyList(ctx)
 	if err != nil {
 		return err
 	}

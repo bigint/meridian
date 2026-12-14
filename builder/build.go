@@ -1,11 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -103,7 +103,7 @@ loop:
 		for _, id := range ended.take() {
 			delete(running, id)
 		}
-		job, err := api.Claim(shutdown, sortedIDs(running))
+		job, err := api.Claim(shutdown, slices.Collect(maps.Keys(running)))
 		if shutdown.Err() != nil {
 			break
 		}
@@ -113,12 +113,6 @@ loop:
 		case job != nil:
 			running[job.ID] = true
 			builds.Go(func() {
-				// A panic ends this build only; its id stays in the running set.
-				defer func() {
-					if p := recover(); p != nil {
-						slog.Warn(fmt.Sprintf("a build's task ended: panicked: %v", p))
-					}
-				}()
 				if err := runJob(shutdown, api, registry, &config, *job); err != nil {
 					slog.Warn(fmt.Sprintf("build %s: %s", job.ID, err))
 				}
@@ -148,16 +142,4 @@ loop:
 	// Each build stops on shutdown itself.
 	builds.Wait()
 	return nil
-}
-
-// sortedIDs is the running builds' ids in a fixed order.
-func sortedIDs(running map[uuid.UUID]bool) []uuid.UUID {
-	ids := make([]uuid.UUID, 0, len(running))
-	for id := range running {
-		ids = append(ids, id)
-	}
-	slices.SortFunc(ids, func(a, b uuid.UUID) int {
-		return bytes.Compare(a[:], b[:])
-	})
-	return ids
 }

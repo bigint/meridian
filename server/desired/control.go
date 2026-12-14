@@ -25,33 +25,17 @@ const recheckToken = time.Minute
 const lookAgain = 30 * time.Second
 
 func (s *Handler) handleControl(w http.ResponseWriter, r *http.Request) error {
-	bearer, ok := servers.Bearer(r.Header)
-	if !ok {
-		w.WriteHeader(http.StatusUnauthorized)
-		return nil
-	}
-	token, err := agents.Find(r.Context(), s.Store.Read(), bearer)
+	token, node, err := servers.TokenFor(r.Context(), r.Header, s.Store)
 	if err != nil {
 		slog.Error("control: token check failed", "error", err.Error())
 		w.WriteHeader(http.StatusInternalServerError)
 		return nil
 	}
-	if token == nil || token.ServerID == nil {
+	if node == nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		return nil
 	}
-	server := *token.ServerID
-	row, err := servers.Get(r.Context(), s.Store.Read(), server)
-	if err != nil {
-		slog.Error("control: server check failed", "error", err.Error())
-		w.WriteHeader(http.StatusInternalServerError)
-		return nil
-	}
-	if row == nil || row.DeletedAt != nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		return nil
-	}
-	heard := newHeard()
+	heard := &heard{}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		// Nodes are no browsers: there is no origin to check.
 		InsecureSkipVerify: true,
@@ -69,7 +53,7 @@ func (s *Handler) handleControl(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	conn.SetReadLimit(proto.MaxControlBytes)
-	run(context.WithoutCancel(r.Context()), newControl(s, *token, server), conn, heard)
+	run(context.WithoutCancel(r.Context()), &control{handler: s, token: *token, server: node.ID}, conn, heard)
 	return nil
 }
 
@@ -81,10 +65,6 @@ type control struct {
 	sent *proto.Desired
 	// The node asked and hasn't had its state yet: a new server may not be in the world yet.
 	asked bool
-}
-
-func newControl(s *Handler, token agents.Token, server uuid.UUID) *control {
-	return &control{handler: s, token: token, server: server}
 }
 
 // tokenStands: a failed check is no reason to hang up.

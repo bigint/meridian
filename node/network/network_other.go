@@ -7,15 +7,15 @@ import (
 	"net/netip"
 )
 
-var ErrNeedsLinux = errors.New("Meridian's firewall needs Linux")
+var errNeedsLinux = errors.New("Meridian's firewall needs Linux")
 
 // Apply has the same signature as Linux's, which writes iptables rules.
-func (f *Firewall) Apply(dnsBridge *string, isolation Isolation) (bool, error) {
-	return false, ErrNeedsLinux
+func (f *Firewall) Apply(dns bool, isolation Isolation) (bool, error) {
+	return false, errNeedsLinux
 }
 
 func (f *Firewall) cut(addresses []netip.Addr) {}
 
 func (f *Firewall) write(isolation Isolation) error {
-	return ErrNeedsLinux
+	return errNeedsLinux
 }

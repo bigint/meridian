@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/bigint/meridian/server/servers"
 	"github.com/bigint/meridian/server/store"
 )
 
@@ -22,16 +23,16 @@ type Placed struct {
 	HeldNodes  []uuid.UUID
 }
 
-// Targets is the nodes the current deployment runs on; none until there is one.
-func (p Placed) Targets(fleet *Fleet) []uuid.UUID {
+// targets is the nodes the current deployment runs on; none until there is one.
+func (p Placed) targets(fleet *Fleet) []uuid.UUID {
 	if p.Current == nil {
 		return nil
 	}
 	return fleet.Targets(p.ID, p.Nodes, p.Volume != nil)
 }
 
-// Held is the nodes the active deployment still runs on while a new one goes out, but for targets.
-func (p Placed) Held(fleet *Fleet, targets []uuid.UUID) []uuid.UUID {
+// held is the nodes the active deployment still runs on while a new one goes out, but for targets.
+func (p Placed) held(fleet *Fleet, targets []uuid.UUID) []uuid.UUID {
 	if !p.Holding {
 		return nil
 	}
@@ -41,29 +42,22 @@ func (p Placed) Held(fleet *Fleet, targets []uuid.UUID) []uuid.UUID {
 	})
 }
 
-// NeedsPin says whether the service must be pinned to a node again.
-func (p Placed) NeedsPin(fleet *Fleet) bool {
-	return p.Current != nil &&
-		len(fleet.Nodes) > 0 &&
-		mustMove(p.Targets(fleet), p.Volume != nil, fleet.dead, len(fleet.alive()) > 0)
-}
-
-// mustMove says whether a deployed service must be pinned again: it has no node left, or
+// needsPin says whether a deployed service must be pinned again: it has no node left, or
 // every node it has is dead and a live one could take it. One with a volume stays, as its data is
 // on the dead node.
-func mustMove(targets []uuid.UUID, withVolume bool, dead map[uuid.UUID]bool, anyAlive bool) bool {
+func (p Placed) needsPin(fleet *Fleet) bool {
+	if p.Current == nil || len(fleet.Nodes) == 0 {
+		return false
+	}
+	targets := p.targets(fleet)
 	if len(targets) == 0 {
 		return true
 	}
-	if withVolume || !anyAlive {
+	alive := func(n servers.Server) bool { return !fleet.dead[n.ID] }
+	if p.Volume != nil || !slices.ContainsFunc(fleet.Nodes, alive) {
 		return false
 	}
-	for _, node := range targets {
-		if !dead[node] {
-			return false
-		}
-	}
-	return true
+	return !slices.ContainsFunc(targets, func(id uuid.UUID) bool { return !fleet.dead[id] })
 }
 
 // LoadPlaced reads the services given, or all of them when only is nil.
@@ -83,7 +77,7 @@ func LoadPlaced(ctx context.Context, db store.DB, only []uuid.UUID) ([]Placed, e
              ORDER BY x.id DESC LIMIT 1
            ) a ON true
            WHERE ($1::uuid[] IS NULL OR s.id = ANY($1)) ORDER BY s.id`,
-		orNull(only),
+		only,
 	)
 	if err != nil {
 		return nil, err

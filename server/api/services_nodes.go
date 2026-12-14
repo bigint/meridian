@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"slices"
@@ -34,8 +33,8 @@ func (s *AppState) handleServiceNodesPut(w http.ResponseWriter, r *http.Request)
 		return err
 	}
 	ctx := r.Context()
-	ids := slices.Clone(input.NodeIDs)
-	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	ids := input.NodeIDs
+	slices.SortFunc(ids, placement.CompareUUID)
 	ids = slices.Compact(ids)
 	if len(ids) == 0 {
 		return form.Invalid("node_ids", "Pick at least one node.")

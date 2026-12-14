@@ -44,13 +44,14 @@ func newMetrics(engine *docker.Engine, shipper *shipper) *metrics {
 	return &metrics{
 		Docker:  engine,
 		Shipper: shipper,
-		Host:    newHostMetrics(),
+		Host:    &hostMetrics{},
 		Prev:    map[string]docker.Counters{},
 	}
 }
 
 func (m *metrics) Run(ctx context.Context) {
-	m.Host.Reset()
+	// Primes the CPU and network baselines.
+	m.Host.Sample()
 	m.sampleNet()
 	ticker := time.NewTicker(collectEvery)
 	defer ticker.Stop()
@@ -67,18 +68,9 @@ func (m *metrics) Run(ctx context.Context) {
 func (m *metrics) tick(ctx context.Context) {
 	ts := time.Now().UTC()
 	netRx, netTx := m.sampleNet()
-	if host, ok := m.Host.Sample(); ok {
-		m.Shipper.AddMetric(proto.HostRow{
-			Ts:       ts,
-			CPUCores: host.CPUCores,
-			Cores:    host.Cores,
-			MemUsed:  host.MemoryUsed,
-			MemTotal: host.MemoryTotal,
-			Load1:    host.Load1,
-			DiskUsed: host.DiskUsed,
-			NetRx:    netRx,
-			NetTx:    netTx,
-		})
+	if row, ok := m.Host.Sample(); ok {
+		row.Ts, row.NetRx, row.NetTx = ts, netRx, netTx
+		m.Shipper.AddMetric(row)
 	}
 
 	latest, ok := m.sampleContainers(ctx)
@@ -198,9 +190,6 @@ func (m *metrics) sampleNet() (int64, int64) {
 		return 0, 0
 	}
 	seconds := now.Sub(prev.At).Seconds()
-	if seconds <= 0 {
-		return 0, 0
-	}
 	// A counter that went down was reset.
 	rate := func(cur, prev uint64) int64 {
 		if cur < prev {
@@ -212,8 +201,5 @@ func (m *metrics) sampleNet() (int64, int64) {
 }
 
 func perSecond(rate float64) int64 {
-	if rate > 0 && !math.IsInf(rate, 0) {
-		return int64(math.Round(rate))
-	}
-	return 0
+	return int64(math.Round(rate))
 }

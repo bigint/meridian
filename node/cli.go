@@ -28,7 +28,6 @@ const commands = `Commands:
            MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PROXY_IMAGE, MERIDIAN_NODE_IMAGE,
            MERIDIAN_PRIVATE_INTERFACE and MERIDIAN_LABELS
   dns      Run the private DNS, which run starts in a container of its own
-  version  Print the version
 `
 
 // run runs the command line and gives the exit code.
@@ -67,9 +66,7 @@ func run(args []string) int {
 	case "run":
 		err = runNode()
 	case "dns":
-		err = runDNS()
-	case "version":
-		_, err = fmt.Println(proto.Version())
+		runDNS()
 	default:
 		fmt.Fprintf(flags.Output(), "unknown command %q\n", command)
 		flags.Usage()
@@ -78,11 +75,10 @@ func run(args []string) int {
 	return proto.ExitCode(binary, err)
 }
 
-func runDNS() error {
+func runDNS() {
 	proto.InitLogging()
 	slog.Info(fmt.Sprintf("meridian-node dns: %s starting", proto.Version()))
 	dns.Run(proto.ShutdownSignal())
-	return nil
 }
 
 func runNode() error {
@@ -108,7 +104,6 @@ func runAll(ctx context.Context, config reconcile.Config, agentConfig agent.Conf
 	}
 	live, leases := agent.Line()
 	meridian, latest := link.New(config.Meridian, agentConfig.MachineID, live)
-	observer := agent.New(agentConfig, config.Meridian, engine, leases)
 	stop, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -119,7 +114,7 @@ func runAll(ctx context.Context, config reconcile.Config, agentConfig agent.Conf
 	}()
 	observing := make(chan error, 1)
 	go func() {
-		observing <- observer.Run(stop)
+		observing <- agent.Run(stop, agentConfig, config.Meridian, engine, leases)
 	}()
 	deploying := make(chan error, 1)
 	go func() {

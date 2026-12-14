@@ -27,7 +27,7 @@ func (s *AppState) handleServiceLogs(w http.ResponseWriter, r *http.Request) err
 	}
 	view, err := s.Viewers.ServiceLogs(r.Context(), me.User.ID, id)
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	if view == nil {
 		return httpapi.ErrNotFound("service")
@@ -37,16 +37,13 @@ func (s *AppState) handleServiceLogs(w http.ResponseWriter, r *http.Request) err
 
 // handleServiceLogContainers is the containers a service's logs page streams now.
 func (s *AppState) handleServiceLogContainers(w http.ResponseWriter, r *http.Request) error {
-	if _, err := signedIn(r); err != nil {
-		return err
-	}
 	id, err := httpapi.PathUUID(r, "id")
 	if err != nil {
 		return err
 	}
 	containers, err := s.Viewers.ServiceLogContainers(r.Context(), id)
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	if containers == nil {
 		return httpapi.ErrNotFound("service")
@@ -66,7 +63,7 @@ func (s *AppState) handlePlacementLogs(w http.ResponseWriter, r *http.Request) e
 	}
 	view, err := s.Viewers.PlacementLogs(r.Context(), me.User.ID, id)
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	if view == nil {
 		return httpapi.ErrNotFound("container")
@@ -82,7 +79,7 @@ func (s *AppState) handleFleetTraffic(w http.ResponseWriter, r *http.Request) er
 	}
 	view, err := s.Viewers.FleetTraffic(r.Context(), me.User.ID)
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	return httpapi.WriteJSON(w, http.StatusOK, view)
 }

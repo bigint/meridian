@@ -57,6 +57,9 @@ The control plane. The installer passes it `/etc/meridian/meridian.env`.
 | `MERIDIAN_CLICKHOUSE_USER` | Empty: ClickHouse's `default` user | ClickHouse's user. | `meridian` |
 | `MERIDIAN_CLICKHOUSE_PASSWORD` | Empty | ClickHouse's password. | A random password |
 | `MERIDIAN_CLICKHOUSE_DB` | `meridian` | ClickHouse's database. | Not set: the default |
+| `PORT` | `3000` | The port it listens on, on every address. | Not set: the image sets `80` |
+| `MERIDIAN_WEB_DIR` | Unset: no web app is served | The built web app, a folder holding `index.html`. | Not set: the image sets `/meridian/web` |
+| `MERIDIAN_PEER_URL` | `http://$HOSTNAME:$PORT` | Where other copies of meridian on the same Postgres reach this one, an `http://` or `https://` URL. | Not set |
 | `MERIDIAN_VERSION` | Set by the image | The release, shown in the app. Join lines name it, with `--version`, so new servers install the same release. | The image's release tag |
 
 <Callout type="error" title="Keep MERIDIAN_SECRETS_KEY">

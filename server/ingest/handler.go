@@ -52,7 +52,7 @@ func (s *Handler) handleSnapshot(w http.ResponseWriter, r *http.Request) error {
 	}
 	found := snap.problems()
 	if len(found) == 0 {
-		found, err = check(r.Context(), s.Store, snap, *token)
+		found, err = check(r.Context(), s.Store.Read(), snap, *token)
 		if err != nil {
 			slog.Error("snapshot check failed", "error", err.Error())
 			w.WriteHeader(http.StatusInternalServerError)

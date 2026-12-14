@@ -54,8 +54,11 @@ func (c *Client) Stats(ctx context.Context) ([]TableStats, string, error) {
 
 // Truncate empties every history table, keeping the schema.
 func (c *Client) Truncate(ctx context.Context) error {
+	if err := c.active(); err != nil {
+		return err
+	}
 	for _, table := range tables {
-		if err := c.Exec(ctx, "TRUNCATE TABLE "+table, Params{}); err != nil {
+		if err := c.note(c.run(ctx, false, "TRUNCATE TABLE "+table, Params{})); err != nil {
 			return fmt.Errorf("truncate %s: %w", table, err)
 		}
 	}

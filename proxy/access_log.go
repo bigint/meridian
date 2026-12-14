@@ -18,10 +18,7 @@ func newAccessLog(out *Stdout) *AccessLog {
 
 // Write sends line as one line, so it never interleaves with the proxy's own logs.
 func (l *AccessLog) Write(line *proto.AccessLine) {
-	// Strings, integers and a string map: it always encodes.
-	data, err := json.Marshal(line, jsontext.AllowInvalidUTF8(true))
-	if err != nil {
-		return
-	}
+	// Strings and integers, invalid UTF-8 allowed: it always encodes.
+	data, _ := json.Marshal(line, jsontext.AllowInvalidUTF8(true))
 	l.out.Send(append(data, '\n'))
 }

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -19,11 +18,6 @@ import (
 
 	"github.com/bigint/meridian/proto"
 )
-
-const healthInterval = 1 * time.Second
-
-// maxBodyBytes is far more than a deploy or a peering needs.
-const maxBodyBytes = 2 << 20
 
 // errWaitPassed refuses a deploy whose wait ran out before its target could be switched to.
 var errWaitPassed = errors.New("not switched: the wait passed")
@@ -145,26 +139,21 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 // readJSON decodes the request body into value; when it can't, it answers the refusal and is
 // false.
 func readJSON(w http.ResponseWriter, r *http.Request, value any) bool {
-	err := json.UnmarshalRead(http.MaxBytesReader(w, r.Body, maxBodyBytes), value)
-	if err == nil {
-		return true
+	if err := json.UnmarshalRead(r.Body, value); err != nil {
+		writeError(w, http.StatusBadRequest, "read request body: "+err.Error())
+		return false
 	}
-	status := http.StatusBadRequest
-	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		status = http.StatusRequestEntityTooLarge
-	}
-	writeError(w, status, "read request body: "+err.Error())
-	return false
+	return true
 }
 
 // drain waits for old's requests to finish; stopping the old container is the caller's job
 // either way.
-func drain(ctx context.Context, service string, old *Target, timeout time.Duration) {
-	if err := old.Drain(ctx, timeout); err != nil {
+func drain(ctx context.Context, service string, old *Target) {
+	if err := old.Drain(ctx); err != nil {
 		slog.Warn("drain timed out; old target still has requests in flight",
 			"service", service,
 			"old_target", old.Addr,
-			"timeout", timeout.String(),
+			"timeout", proto.DrainTimeout.String(),
 			"error", err,
 		)
 	}
@@ -183,7 +172,7 @@ func (s *ControlState) handleDeploy(w http.ResponseWriter, r *http.Request) {
 	}
 	service := proto.Service{Name: name, Target: req.Target, Hosts: req.Hosts}
 
-	unlockService, err := s.waitReady(r.Context(), name, probe, millis(req.HealthTimeoutMs), millis(req.WaitMs))
+	unlockService, err := s.waitReady(r.Context(), name, probe, time.Duration(req.HealthTimeoutMs)*time.Millisecond, time.Duration(req.WaitMs)*time.Millisecond)
 	if err != nil {
 		status := http.StatusGatewayTimeout
 		if _, ok := errors.AsType[*HealthError](err); ok {
@@ -199,21 +188,13 @@ func (s *ControlState) handleDeploy(w http.ResponseWriter, r *http.Request) {
 
 	// Drain outside the lock, and before answering so a stop right after drops nothing.
 	if old != nil {
-		drain(r.Context(), name, old, proto.DrainTimeout)
+		drain(r.Context(), name, old)
 	}
 	if saved != nil {
 		writeError(w, http.StatusInternalServerError, "service is live but not persisted: "+saved.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// millis is ms milliseconds, at least none and at most the longest duration.
-func millis(ms int64) time.Duration {
-	if ms > math.MaxInt64/int64(time.Millisecond) {
-		return math.MaxInt64
-	}
-	return time.Duration(max(ms, 0)) * time.Millisecond
 }
 
 // healthProbe: no path checks only a connect; a path is asked by the first host, as a visitor
@@ -252,7 +233,7 @@ func (s *ControlState) waitReady(ctx context.Context, name string, probe Probe, 
 	if err != nil {
 		return nil, errWaitPassed
 	}
-	err = waitHealthy(bounded, s.Health, probe, healthInterval, healthTimeout)
+	err = waitHealthy(bounded, s.Health, probe, healthTimeout)
 	if unhealthy, ok := errors.AsType[*HealthError](err); ok {
 		unlockService()
 		return nil, unhealthy
@@ -293,7 +274,7 @@ func (s *ControlState) handleRemove(w http.ResponseWriter, r *http.Request) {
 	saved := s.saveAndUnlock()
 	unlockService()
 
-	drain(r.Context(), name, old, proto.DrainTimeout)
+	drain(r.Context(), name, old)
 	if saved != nil {
 		writeError(w, http.StatusInternalServerError, "service removed but not persisted: "+saved.Error())
 		return
@@ -320,13 +301,7 @@ func (s *ControlState) handleSetPeering(w http.ResponseWriter, r *http.Request) 
 	s.Remote.Set(body.Routes)
 	s.Peers.Set(body.Peers)
 	s.Hop.Set(body.Region, body.Name)
-	peering := proto.Peering{
-		Routes: s.Remote.Routes(),
-		Peers:  s.Peers.Get(),
-		Region: body.Region,
-		Name:   body.Name,
-	}
-	saved := savePeering(peering)
+	saved := savePeering(body)
 	s.Changes.Unlock()
 	if saved != nil {
 		writeError(w, http.StatusInternalServerError, "peering set but not persisted: "+saved.Error())

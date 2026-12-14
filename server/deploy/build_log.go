@@ -80,9 +80,6 @@ func Append(ctx context.Context, db store.DB, ids []uuid.UUID, line string) erro
 
 // Clear is for a build that starts over.
 func Clear(ctx context.Context, db store.DB, ids []uuid.UUID) error {
-	if ids == nil {
-		ids = []uuid.UUID{}
-	}
 	_, err := db.Exec(ctx, "DELETE FROM build_log_chunks WHERE deployment_id = ANY($1)", ids)
 	return err
 }

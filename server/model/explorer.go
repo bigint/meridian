@@ -123,10 +123,6 @@ type QueryError struct {
 	Message string         `json:"message"`
 }
 
-func NewQueryError(code QueryErrorCode, message string) QueryError {
-	return QueryError{Code: code, Message: message}
-}
-
 func (e QueryError) Error() string {
 	return e.Message
 }

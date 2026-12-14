@@ -3,7 +3,6 @@ package reconcile
 import (
 	"encoding/json/v2"
 	"maps"
-	"math"
 	"net/netip"
 	"slices"
 	"time"
@@ -49,10 +48,6 @@ func (t unitTarget) Routed() bool {
 	return len(t.Unit.Domains) > 0
 }
 
-func (t unitTarget) HealthPath() *string {
-	return t.Unit.HealthPath
-}
-
 func (t unitTarget) HealthTimeout() time.Duration {
 	return time.Duration(t.Unit.HealthTimeout) * time.Second
 }
@@ -65,28 +60,10 @@ func (t unitTarget) limits(hostCPUs int64) docker.Limits {
 	pids := deployPidsLimit
 	limits := docker.Limits{Memory: &memory, Pids: &pids}
 	nanoCPUs := int64(unit.CPUMillicores) * 1_000_000
-	if hostCPUs == 0 || nanoCPUs < saturatingMul(hostCPUs, 1_000_000_000) {
+	if hostCPUs == 0 || nanoCPUs < hostCPUs*1_000_000_000 {
 		limits.NanoCPUs = &nanoCPUs
 	}
 	return limits
-}
-
-func saturatingMul(a, b int64) int64 {
-	if a == 0 || b == 0 {
-		return 0
-	}
-	product := a * b
-	if product/b != a {
-		if (a > 0) == (b > 0) {
-			return math.MaxInt64
-		}
-		return math.MinInt64
-	}
-	return product
-}
-
-func (t unitTarget) HasVolume() bool {
-	return t.Unit.Volume != nil
 }
 
 func (t unitTarget) Volume() (string, bool) {
@@ -128,7 +105,7 @@ func (t unitTarget) Spec(dns *netip.Addr, hostCPUs int64) docker.Spec {
 		Network:     network.Network,
 		DNS:         servers,
 		Restart:     deployRestart(unit.Restart),
-		CapDrop:     append([]string(nil), deployCapDrop...),
+		CapDrop:     deployCapDrop,
 		Limits:      t.limits(hostCPUs),
 		Healthcheck: true,
 	}

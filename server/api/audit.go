@@ -32,7 +32,7 @@ func (s *AppState) handleAuditList(w http.ResponseWriter, r *http.Request) error
 		include, exclude = auditPatterns(*params.Kind)
 	}
 	rows, err := s.Store.Read().Query(r.Context(),
-		`SELECT a.id, a.at, a.actor, a.user_id, a.action, a.target_kind, a.target_id,
+		`SELECT a.id, a.at, a.actor, a.action, a.target_kind, a.target_id,
                 CASE a.target_kind
                   WHEN 'service' THEN (SELECT name FROM services WHERE id = a.target_id)
                   WHEN 'deployment' THEN (SELECT ts.name FROM deployments td
@@ -62,7 +62,7 @@ func (s *AppState) handleAuditList(w http.ResponseWriter, r *http.Request) error
 	}
 	page, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (model.AuditRow, error) {
 		var a model.AuditRow
-		err := row.Scan(&a.ID, &a.At, &a.Actor, &a.UserID, &a.Action, &a.TargetKind, &a.TargetID,
+		err := row.Scan(&a.ID, &a.At, &a.Actor, &a.Action, &a.TargetKind, &a.TargetID,
 			&a.TargetName, &a.ProjectID, &a.ProjectName, &a.CommitSHA, &a.CommitMessage, &a.Details)
 		return a, err
 	})

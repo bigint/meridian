@@ -8,16 +8,16 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Listener is a connection that listens on Postgres channels, made again when it drops.
+// Listener is a connection that listens on a Postgres channel, made again when it drops.
 type Listener struct {
-	store    *store.Store
-	channels []string
-	conn     *pgx.Conn
+	store   *store.Store
+	channel string
+	conn    *pgx.Conn
 }
 
-// Listen connects as the read pool does, outside it, and listens on the channels.
-func Listen(ctx context.Context, st *store.Store, channels ...string) (*Listener, error) {
-	listener := &Listener{store: st, channels: channels}
+// Listen connects as the read pool does, outside it, and listens on the channel.
+func Listen(ctx context.Context, st *store.Store, channel string) (*Listener, error) {
+	listener := &Listener{store: st, channel: channel}
 	if err := listener.connect(ctx); err != nil {
 		return nil, err
 	}
@@ -29,11 +29,9 @@ func (l *Listener) connect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, channel := range l.channels {
-		if _, err := conn.Exec(ctx, "LISTEN "+pgx.Identifier{channel}.Sanitize()); err != nil {
-			_ = conn.Close(context.Background())
-			return err
-		}
+	if _, err := conn.Exec(ctx, "LISTEN "+pgx.Identifier{l.channel}.Sanitize()); err != nil {
+		_ = conn.Close(context.Background())
+		return err
 	}
 	l.conn = conn
 	return nil

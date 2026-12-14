@@ -58,7 +58,7 @@ func (s *AppState) handleJoinTokenCreate(w http.ResponseWriter, r *http.Request)
 	defer tx.Rollback(context.Background())
 	token, err := join.CreateToken(ctx, tx, roles, now)
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	err = audit.Record(ctx, tx, me.User.Actor(), "join_token.create", audit.Target{},
 		map[string]any{"roles": roles})
@@ -74,28 +74,17 @@ func (s *AppState) handleJoinTokenCreate(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// releaseVersion is false in development, where installs take the latest release's
-// `install.sh`.
-func releaseVersion() (string, bool) {
-	version := proto.Version()
-	return version, version != "dev"
-}
-
 // joinLine: the token goes in the environment, which only root can read, not in
 // `sh`'s world-readable arguments. The roles go with the token: Meridian gives them to the server
-// as it joins.
+// as it joins. A development build takes the latest release's `install.sh`.
 func joinLine(cfg *config.Config, token string) string {
-	release, released := releaseVersion()
-	url := siteURL(cfg)
 	script := "https://github.com/bigint/meridian/releases/latest/download/install.sh"
-	if released {
+	pin := ""
+	if release := proto.Version(); release != "dev" {
 		script = "https://github.com/bigint/meridian/releases/download/" + release + "/install.sh"
+		pin = " --version " + release
 	}
-	line := "curl -fsSL " + script + " | MERIDIAN_JOIN_TOKEN=" + token + " sh -s -- join " + url
-	if released {
-		line += " --version " + release
-	}
-	return line
+	return "curl -fsSL " + script + " | MERIDIAN_JOIN_TOKEN=" + token + " sh -s -- join " + cfg.Site() + pin
 }
 
 // handleServerDelete removes a server; its tokens stop working and it gives up its node index.
@@ -115,22 +104,20 @@ func (s *AppState) handleServerDelete(w http.ResponseWriter, r *http.Request) er
 		return err
 	}
 	defer tx.Rollback(context.Background())
-	var name *string
-	var found string
-	err = tx.QueryRow(ctx, "SELECT name FROM servers WHERE id = $1", id).Scan(&found)
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-	case err != nil:
+	var name string
+	err = tx.QueryRow(ctx, "SELECT name FROM servers WHERE id = $1", id).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpapi.ErrNotFound("server")
+	}
+	if err != nil {
 		return err
-	default:
-		name = &found
 	}
 	revoked, err := join.Delete(ctx, tx, id, now)
 	if errors.Is(err, join.ErrNotFound) {
 		return httpapi.ErrNotFound("server")
 	}
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	err = audit.Record(ctx, tx, me.User.Actor(), "server.delete",
 		audit.NewTarget("server", id), map[string]any{"name": name})

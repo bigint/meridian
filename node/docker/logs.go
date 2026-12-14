@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -73,7 +72,9 @@ type LogReader struct {
 	endErr error
 }
 
-func openLogs(ctx context.Context, docker *client.Client, id string, follow bool, from LogsFrom) *LogReader {
+// Logs reads the container's logs. Docker is asked only when the first line is wanted; the
+// stream lasts until ctx ends.
+func (e *Engine) Logs(ctx context.Context, id string, follow bool, from LogsFrom) *LogReader {
 	options := client.ContainerLogsOptions{
 		Follow:     follow,
 		ShowStdout: true,
@@ -83,16 +84,12 @@ func openLogs(ctx context.Context, docker *client.Client, id string, follow bool
 	if from.after == nil {
 		options.Tail = strconv.FormatUint(uint64(from.tail), 10)
 	} else {
-		since := from.after.Unix()
-		if since < math.MinInt32 || since > math.MaxInt32 {
-			since = 0
-		}
-		options.Since = strconv.FormatInt(since, 10)
+		options.Since = strconv.FormatInt(from.after.Unix(), 10)
 		options.Tail = "all"
 	}
 	return &LogReader{
 		ctx:     ctx,
-		docker:  docker,
+		docker:  e.docker,
 		id:      id,
 		options: options,
 		out:     splitter{stream: proto.LineStreamOut},
@@ -139,18 +136,6 @@ func (r *LogReader) Next() (Line, error) {
 // opened.
 func (r *LogReader) Opened() bool {
 	return r.started
-}
-
-// Close ends the stream. It is not for a Next that is still waiting: end the Logs ctx to stop
-// that.
-func (r *LogReader) Close() error {
-	r.ended = true
-	r.endErr = io.EOF
-	r.ready = nil
-	if r.body == nil {
-		return nil
-	}
-	return r.body.Close()
 }
 
 func (r *LogReader) readFrame() (bool, []byte, error) {
@@ -266,9 +251,5 @@ func cleanMessage(raw []byte) string {
 	if len(message) <= proto.MaxMessageBytes {
 		return message
 	}
-	cut := proto.MaxMessageBytes - len(proto.Ellipsis)
-	for cut > 0 && !utf8.RuneStart(message[cut]) {
-		cut--
-	}
-	return message[:cut] + proto.Ellipsis
+	return proto.Cut(message, proto.MaxMessageBytes-len(proto.Ellipsis)) + proto.Ellipsis
 }

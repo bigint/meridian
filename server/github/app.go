@@ -125,25 +125,14 @@ func UseApp(ctx context.Context, st *store.Store, v *vault.Vault, git *githost.G
 // lookEvery is how soon a replica takes up an App saved or forgotten on another.
 const lookEvery = 15 * time.Second
 
-// savedAt is when the App was last saved, nil while there is none.
-func savedAt(ctx context.Context, st *store.Store) (*time.Time, error) {
+// savedAt is when the App was last saved, the zero time while there is none.
+func savedAt(ctx context.Context, st *store.Store) (time.Time, error) {
 	var at time.Time
 	err := st.Read().QueryRow(ctx, "SELECT updated_at FROM github_app WHERE id = 1").Scan(&at)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+		return time.Time{}, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	return &at, nil
-}
-
-// sameTime says whether two saves are the same: both none, or both at one time.
-func sameTime(a, b *time.Time) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return a.Equal(*b)
+	return at, err
 }
 
 // Spawn: every replica holds the App's key in memory; this loads it again once another replica
@@ -165,7 +154,7 @@ func Spawn(s *Handler, t *tasks.Tasks) {
 				slog.Warn("look for a changed GitHub App", "error", err.Error())
 				continue
 			}
-			if !known || !sameTime(seen, at) {
+			if !known || !at.Equal(seen) {
 				UseApp(ctx, s.Store, s.Vault, s.Git)
 				seen, known = at, true
 			}

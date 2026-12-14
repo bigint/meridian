@@ -13,7 +13,7 @@ import (
 func (e *Engine) Inspect(ctx context.Context, name string) (*Details, error) {
 	inspected, err := e.docker.ContainerInspect(ctx, name, client.ContainerInspectOptions{})
 	if err != nil {
-		if notFound(err) {
+		if IsNotFound(err) {
 			return nil, nil
 		}
 		return nil, api("inspect "+name, err)
@@ -45,11 +45,6 @@ func (e *Engine) Inspect(ctx context.Context, name string) (*Details, error) {
 	}
 	if found.NetworkSettings != nil {
 		details.Addresses = addresses(found.NetworkSettings.Networks)
-	} else {
-		details.Addresses = map[string]string{}
-	}
-	if details.Labels == nil {
-		details.Labels = map[string]string{}
 	}
 	return details, nil
 }
@@ -74,18 +69,9 @@ func (e *Engine) ListAll(ctx context.Context) ([]Summary, error) {
 	return e.listFiltered(ctx, client.Filters{})
 }
 
-// List is every container with all of these labels, each a key and its value.
-func (e *Engine) List(ctx context.Context, labels [][2]string) ([]Summary, error) {
-	filters := make(client.Filters)
-	for _, label := range labels {
-		filters.Add("label", label[0]+"="+label[1])
-	}
-	return e.listFiltered(ctx, filters)
-}
-
-// ListLabelled is every container that has the label, whatever its value.
-func (e *Engine) ListLabelled(ctx context.Context, key string) ([]Summary, error) {
-	return e.listFiltered(ctx, make(client.Filters).Add("label", key))
+// ListLabelled is every container that has the label: a key, whatever its value, or key=value.
+func (e *Engine) ListLabelled(ctx context.Context, label string) ([]Summary, error) {
+	return e.listFiltered(ctx, make(client.Filters).Add("label", label))
 }
 
 // ListMounting is every container that mounts the volume, running or not.
@@ -101,18 +87,14 @@ func (e *Engine) listFiltered(ctx context.Context, filters client.Filters) ([]Su
 	summaries := make([]Summary, 0, len(found.Items))
 	for _, listed := range found.Items {
 		summary := Summary{
-			ID:        listed.ID,
-			ImageID:   listed.ImageID,
-			State:     stateParse(string(listed.State)),
-			Labels:    listed.Labels,
-			Created:   listed.Created,
-			Addresses: map[string]string{},
+			ID:      listed.ID,
+			ImageID: listed.ImageID,
+			State:   stateParse(string(listed.State)),
+			Labels:  listed.Labels,
+			Created: listed.Created,
 		}
 		if len(listed.Names) > 0 {
 			summary.Name = strings.TrimLeft(listed.Names[0], "/")
-		}
-		if summary.Labels == nil {
-			summary.Labels = map[string]string{}
 		}
 		if listed.NetworkSettings != nil {
 			summary.Addresses = addresses(listed.NetworkSettings.Networks)

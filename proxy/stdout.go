@@ -14,6 +14,8 @@ import (
 const (
 	stdoutCapacity    = 8192
 	stdoutReportEvery = 10 * time.Second
+	// flushTimeout bounds how long the last log lines may take to reach stdout at exit.
+	flushTimeout = 2 * time.Second
 )
 
 // stdoutMessage is a line, or (when Flush is set) a request to flush and say so.
@@ -50,9 +52,9 @@ func (s *Stdout) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Flush waits, up to timeout, for every line sent so far to be written.
-func (s *Stdout) Flush(timeout time.Duration) {
-	wait := time.NewTimer(timeout)
+// Flush waits, up to flushTimeout, for every line sent so far to be written.
+func (s *Stdout) Flush() {
+	wait := time.NewTimer(flushTimeout)
 	defer wait.Stop()
 	done := make(chan struct{}, 1)
 	select {

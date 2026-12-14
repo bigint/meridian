@@ -24,12 +24,10 @@ GROUP BY t, m, is_top, g, e)
 GROUP BY t, is_top, g, m)
 GROUP BY t, is_top, g ORDER BY t`
 
-const requestSeries = `SELECT t, is_top, g, CAST($outer AS Nullable(Float64)) AS v FROM (
-SELECT {from:Int64} + intDiv(toInt64(toUnixTimestamp(ts)) - {from:Int64}, {step:Int64}) * {step:Int64} AS t,
-  $is_top AS is_top, if(is_top = 1, $group, '') AS g, $entity AS e, $inner
+const requestSeries = `SELECT {from:Int64} + intDiv(toInt64(toUnixTimestamp(ts)) - {from:Int64}, {step:Int64}) * {step:Int64} AS t,
+  $is_top AS is_top, if(is_top = 1, $group, '') AS g, CAST($inner AS Nullable(Float64)) AS v
 FROM $table
 WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
-GROUP BY t, is_top, g, e)
 GROUP BY t, is_top, g ORDER BY t`
 
 const topMinuteGroups = `$group IN (SELECT tg FROM (
@@ -52,50 +50,36 @@ GROUP BY server_id)`
 // dropping a server.
 const reporting = 120
 
-type SeriesQuery struct {
-	Scope   Scope
-	Metrics []string
-	Range   model.HistoryRange
-	By      *model.SeriesBy
-}
-
-type plan struct {
-	Metric metric
-	Table  string
-}
-
-func Series(ctx context.Context, ch *clickhouse.Client, st *store.Store, query SeriesQuery) (model.HistorySeries, error) {
-	if len(query.Metrics) == 0 {
-		return model.HistorySeries{}, paramFailed("metrics is required")
+func Series(ctx context.Context, ch *clickhouse.Client, st *store.Store, scope Scope, names []string, r model.HistoryRange, by *model.SeriesBy) (model.HistorySeries, error) {
+	if len(names) == 0 {
+		return model.HistorySeries{}, ParamError{Message: "metrics is required"}
 	}
-	metrics := make([]metric, 0, len(query.Metrics))
-	for _, name := range query.Metrics {
+	metrics := make([]metric, 0, len(names))
+	for _, name := range names {
 		metric, ok := parseMetric(name)
 		if !ok {
-			return model.HistorySeries{}, paramFailed("unknown metric " + strconv.Quote(name))
+			return model.HistorySeries{}, ParamError{Message: "unknown metric " + strconv.Quote(name)}
 		}
 		metrics = append(metrics, metric)
 	}
 	now := time.Now().Unix()
-	window := newWindow(query.Range, now)
+	window := newWindow(r, now)
 	warnings := []model.HistoryWarning{}
-	var plans []plan
+	var reads []read
+	var tables []string
 	seen := map[metric]bool{}
 	for _, metric := range metrics {
 		if seen[metric] {
 			continue
 		}
 		seen[metric] = true
-		table, warning := metric.Table(query.Scope, query.By, window.Rollup)
+		table, warning := metric.Table(scope, by, window.Step >= rollupStep)
 		if warning != nil {
 			warnings = append(warnings, *warning)
 			continue
 		}
-		plans = append(plans, plan{Metric: metric, Table: table})
-	}
-	tables := make([]string, 0, len(plans))
-	for _, plan := range plans {
-		tables = append(tables, plan.Table)
+		reads = append(reads, read{Scope: scope, Metric: metric, Table: table, By: by})
+		tables = append(tables, table)
 	}
 	retention, err := clickhouse.SavedRetention(ctx, st)
 	if err != nil {
@@ -105,17 +89,16 @@ func Series(ctx context.Context, ch *clickhouse.Client, st *store.Store, query S
 	warnings = append(warnings, shortened...)
 	window.From = from
 
-	names := NewLabeler(st)
+	labeler := NewLabeler(st)
 	series := []model.HistoryLine{}
-	for _, plan := range plans {
-		read := read{Scope: query.Scope, Metric: plan.Metric, Table: plan.Table, By: query.By}
-		lines, err := read.Lines(ctx, ch, names, window, now)
+	for _, each := range reads {
+		lines, err := each.Lines(ctx, ch, labeler, window, now)
 		if err != nil {
 			return model.HistorySeries{}, err
 		}
 		series = append(series, lines...)
 	}
-	deploys, err := deploys(ctx, st, query.Scope, window.From, window.To)
+	deploys, err := deploys(ctx, st, scope, window.From, window.To)
 	if err != nil {
 		return model.HistorySeries{}, storeFailed(err)
 	}
@@ -211,7 +194,7 @@ func (r read) Lines(ctx context.Context, ch *clickhouse.Client, names *Labeler, 
 				group = key.Group
 			}
 			line.Key = name + ":" + group
-			label, err := names.Label(ctx, byName(*r.By), group)
+			label, err := names.label(ctx, byName(*r.By), group)
 			if err != nil {
 				return nil, storeFailed(err)
 			}
@@ -228,7 +211,7 @@ func (r read) Lines(ctx context.Context, ch *clickhouse.Client, names *Labeler, 
 func (r read) Cells(ctx context.Context, ch *clickhouse.Client, window window) ([]cell, error) {
 	agg := r.Metric.Agg(r.Table)
 	family := familyOf(r.Table)
-	filter := r.Scope.Filter()
+	filter := r.Scope.filter()
 	groupExpr, grouped := "", false
 	if r.By != nil {
 		groupExpr, grouped = group(r.Table, *r.By)
@@ -277,7 +260,7 @@ func (r read) Cells(ctx context.Context, ch *clickhouse.Client, window window) (
 		"step": window.Step,
 		"sub":  subStep(r.Table, window.Step),
 	}
-	r.Scope.Bind(params)
+	r.Scope.bind(params)
 	var cells []cell
 	if err := ch.Query(ctx, sql, params, &cells); err != nil {
 		return nil, clickHouseFailed(err)
@@ -295,9 +278,9 @@ func (r read) settled(ctx context.Context, ch *clickhouse.Client, step int64, no
 	if r.Table == clickhouse.TableHostMetrics || r.Table == clickhouse.TableHostMetrics1m {
 		raw = clickhouse.TableHostMetrics
 	}
-	sql := fillIn(settledSQL, map[string]string{"table": raw, "filter": r.Scope.Filter()})
+	sql := fillIn(settledSQL, map[string]string{"table": raw, "filter": r.Scope.filter()})
 	params := clickhouse.Params{"since": now - reporting}
-	r.Scope.Bind(params)
+	r.Scope.bind(params)
 	var rows []newest
 	if err := ch.Query(ctx, sql, params, &rows); err != nil {
 		return 0, clickHouseFailed(err)
@@ -326,9 +309,8 @@ func partial(v float64, t int64, now int64, step int64) float64 {
 }
 
 func fill(values map[int64]*float64, window window, counter bool) []model.HistoryPoint {
-	step := max(window.Step, 1)
 	points := []model.HistoryPoint{}
-	for t := window.From; t < window.To; t += step {
+	for t := window.From; t < window.To; t += window.Step {
 		v := values[t]
 		if counter && v == nil {
 			zero := 0.0

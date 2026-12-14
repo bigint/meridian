@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/bigint/meridian/proto"
@@ -40,27 +39,27 @@ type projectMembers struct {
 // The forwarding chain goes in `mangle` too: Tailscale and NetBird accept their interface's
 // traffic at the top of `filter` FORWARD, before Docker's chain.
 func (i Isolation) rules(stale []string) string {
-	private := i.Interface
 	var others []string
 	for _, subnet := range slices.Sorted(maps.Keys(i.Others)) {
 		if ranged, ok := rangeOf(subnet); ok {
 			others = append(others, ranged)
 		}
 	}
-	forward := i.forwardRules(stale, private, others)
+	forward := i.forwardRules(stale, others)
 	lines := []string{"*mangle"}
-	lines = append(lines, i.serversRules(private)...)
+	lines = append(lines, i.serversRules()...)
 	lines = append(lines, forward...)
 	lines = append(lines, "COMMIT")
-	lines = append(lines, keepRules(private, others)...)
+	lines = append(lines, keepRules(i.Interface, others)...)
 	lines = append(lines, "*filter")
 	lines = append(lines, forward...)
 	lines = append(lines, "COMMIT")
 	return strings.Join(lines, "\n") + "\n"
 }
 
-func (i Isolation) forwardRules(stale []string, private *string, others []string) []string {
-	all := ContainerRange
+func (i Isolation) forwardRules(stale []string, others []string) []string {
+	all := proto.ContainerRange
+	private := i.Interface
 	projects := i.projects()
 	names := slices.Sorted(maps.Keys(projects))
 	declared := []string{forwardChain, projectsChain, arrivalsChain, claimedChain}
@@ -105,7 +104,7 @@ func (i Isolation) forwardRules(stale []string, private *string, others []string
 	// Past its project and the proxy, an app opens nothing private: not the LAN, the private
 	// network or cloud metadata. Replies to who reached it still go. By bridge, not source, which
 	// can be forged.
-	for _, privateRange := range PrivateRanges {
+	for _, privateRange := range privateRanges {
 		lines = append(lines, fmt.Sprintf("-A %s -i %s -d %s -m conntrack ! --ctstate RELATED,ESTABLISHED -j DROP", forwardChain, Network, privateRange))
 	}
 
@@ -146,8 +145,9 @@ func (i Isolation) forwardRules(stale []string, private *string, others []string
 
 // serversRules lets only servers reach the registry, and containers reach no server's address.
 // Before Docker's DNAT, so a published port is caught too.
-func (i Isolation) serversRules(private *string) []string {
-	all := ContainerRange
+func (i Isolation) serversRules() []string {
+	all := proto.ContainerRange
+	private := i.Interface
 	lines := []string{fmt.Sprintf(":%s - [0:0]", serversChain)}
 	servers := sortedAddrs(i.Servers)
 	if private != nil {
@@ -202,8 +202,7 @@ func chainName(name string) bool {
 // projects is each project with a container here, by chain.
 func (i Isolation) projects() map[string]projectMembers {
 	projects := map[string]projectMembers{}
-	for _, address := range slices.SortedFunc(maps.Keys(i.Local), netip.Addr.Compare) {
-		project := i.Local[address]
+	for address, project := range i.Local {
 		name := chain(project)
 		members, ok := projects[name]
 		if !ok {
@@ -235,7 +234,7 @@ func arrival(project string) string {
 // keepRules keeps a container's own address to other nodes' containers, which check the sender's
 // own address: no masquerade.
 func keepRules(private *string, others []string) []string {
-	all := ContainerRange
+	all := proto.ContainerRange
 	lines := []string{"*nat", fmt.Sprintf(":%s - [0:0]", keepChain)}
 	if private != nil {
 		for _, subnet := range others {
@@ -248,19 +247,11 @@ func keepRules(private *string, others []string) []string {
 
 // rangeOf writes the subnet out again from its parts, so nothing but a range reaches a rule.
 func rangeOf(subnet string) (string, bool) {
-	address, lengthText, found := strings.Cut(subnet, "/")
-	if !found {
+	prefix, err := netip.ParsePrefix(subnet)
+	if err != nil || !prefix.Addr().Is4() {
 		return "", false
 	}
-	network, err := netip.ParseAddr(address)
-	if err != nil || !network.Is4() {
-		return "", false
-	}
-	length, err := strconv.ParseUint(lengthText, 10, 8)
-	if err != nil || length > 32 {
-		return "", false
-	}
-	return fmt.Sprintf("%s/%d", network, length), true
+	return prefix.String(), true
 }
 
 // sortedAddrs is the set in order, so the rules come out the same each time.

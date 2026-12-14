@@ -6,11 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +19,6 @@ import (
 	"github.com/bigint/meridian/server/config"
 	"github.com/bigint/meridian/server/form"
 	"github.com/bigint/meridian/server/join"
-	"github.com/bigint/meridian/server/migrations"
 	"github.com/bigint/meridian/server/model"
 	"github.com/bigint/meridian/server/servers"
 	"github.com/bigint/meridian/server/store"
@@ -28,12 +26,12 @@ import (
 
 const healthcheckTimeout = 5 * time.Second
 
-// healthcheck speaks plain HTTP/1.1 over a socket, as the image has no HTTP client.
+// healthcheck asks the server's /up whether it is up.
 func healthcheck() int {
-	// A bad PORT is the server's to report: this tries the default.
 	port, err := config.PortFromEnv()
 	if err != nil {
-		port = 3000
+		fmt.Fprintf(os.Stderr, "meridian: healthcheck: %v\n", err)
+		return 1
 	}
 	up, err := isUp(port)
 	if err != nil {
@@ -47,23 +45,13 @@ func healthcheck() int {
 }
 
 func isUp(port uint16) (bool, error) {
-	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port)))
-	conn, err := net.DialTimeout("tcp", addr, healthcheckTimeout)
+	client := http.Client{Timeout: healthcheckTimeout}
+	resp, err := client.Get("http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))) + "/up")
 	if err != nil {
 		return false, err
 	}
-	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(healthcheckTimeout)); err != nil {
-		return false, err
-	}
-	if _, err := io.WriteString(conn, "GET /up HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"); err != nil {
-		return false, err
-	}
-	status, err := bufio.NewReader(conn).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return false, err
-	}
-	return strings.HasPrefix(status, "HTTP/1.1 200 "), nil
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK, nil
 }
 
 func setupCode() int {
@@ -95,7 +83,7 @@ func makeJoinToken(roles []servers.Role) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	st, err := store.Open(ctx, url, migrations.Files)
+	st, err := store.Open(ctx, url)
 	if err != nil {
 		return "", err
 	}
@@ -128,7 +116,7 @@ func resetPassword(email string) int {
 		fmt.Fprintf(os.Stderr, "meridian: %v\n", err)
 		return 1
 	}
-	st, err := store.Open(ctx, url, migrations.Files)
+	st, err := store.Open(ctx, url)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "meridian: %v\n", err)
 		return 1
@@ -140,11 +128,7 @@ func resetPassword(email string) int {
 	case err == nil:
 		return printLine(fmt.Sprintf("Set a new password for %s; their sessions are signed out.", user.EmailAddress))
 	case errors.As(err, &invalid):
-		for _, name := range slices.Sorted(maps.Keys(invalid)) {
-			for _, problem := range invalid[name] {
-				fmt.Fprintf(os.Stderr, "meridian: the password %s\n", problem)
-			}
-		}
+		fmt.Fprintf(os.Stderr, "meridian: the password %s\n", invalid["password"][0])
 		return exitUsage
 	case errors.Is(err, auth.ErrNoUser):
 		fmt.Fprintln(os.Stderr, "meridian: no user has that email address")
@@ -158,7 +142,7 @@ func resetPassword(email string) int {
 // it.
 func readNewPassword() (string, error) {
 	stdin := bufio.NewReader(os.Stdin)
-	if !isTerminal(os.Stdin) {
+	if !proto.IsTerminal(os.Stdin) {
 		password, err := readSecretLine(stdin)
 		if errors.Is(err, io.EOF) {
 			return "", errors.New("no password on stdin: pipe one in, or run with docker exec -it")
@@ -207,11 +191,6 @@ func readSecretLine(stdin *bufio.Reader) (string, error) {
 		line = strings.TrimSuffix(trimmed, "\r")
 	}
 	return line, nil
-}
-
-func isTerminal(file *os.File) bool {
-	info, err := file.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // stty changes the terminal's settings, and is whether it could.

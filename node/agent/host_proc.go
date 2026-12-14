@@ -2,7 +2,6 @@ package agent
 
 import (
 	"errors"
-	"math"
 	"strconv"
 	"strings"
 )
@@ -12,30 +11,11 @@ type cpuTimes struct {
 	Total uint64
 }
 
-// splitLines are text's lines, without their `\n` or `\r\n` ends.
-func splitLines(text string) []string {
-	lines := strings.Split(text, "\n")
-	if len(lines) > 0 && lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
-	}
-	for i, line := range lines {
-		lines[i] = strings.TrimSuffix(line, "\r")
-	}
-	return lines
-}
-
-func satAdd(a, b uint64) uint64 {
-	if a > math.MaxUint64-b {
-		return math.MaxUint64
-	}
-	return a + b
-}
-
 // parseStat: guest time is already inside user.
 func parseStat(text string) (cpuTimes, uint32, error) {
 	var times *cpuTimes
 	var cores uint32
-	for _, line := range splitLines(text) {
+	for line := range strings.Lines(text) {
 		fields := strings.Fields(line)
 		if len(fields) == 0 || !strings.HasPrefix(fields[0], "cpu") {
 			continue
@@ -53,16 +33,12 @@ func parseStat(text string) (cpuTimes, uint32, error) {
 			if err != nil {
 				return cpuTimes{}, 0, errors.New("stat: a cpu time is not a number")
 			}
-			total = satAdd(total, value)
+			total += value
 			if i == 3 || i == 4 {
-				idle = satAdd(idle, value)
+				idle += value
 			}
 		}
-		busy := uint64(0)
-		if total > idle {
-			busy = total - idle
-		}
-		times = &cpuTimes{Busy: busy, Total: total}
+		times = &cpuTimes{Busy: total - idle, Total: total}
 	}
 	if times == nil || cores == 0 {
 		return cpuTimes{}, 0, errors.New("stat: no cpu lines")
@@ -73,7 +49,7 @@ func parseStat(text string) (cpuTimes, uint32, error) {
 // parseMeminfo is `MemTotal - MemAvailable` and `MemTotal`, in bytes.
 func parseMeminfo(text string) (uint64, uint64, error) {
 	var total, available *uint64
-	for _, line := range splitLines(text) {
+	for line := range strings.Lines(text) {
 		name, rest, found := strings.Cut(line, ":")
 		if !found {
 			continue
@@ -95,10 +71,7 @@ func parseMeminfo(text string) (uint64, uint64, error) {
 		if err != nil {
 			return 0, 0, errors.New("meminfo: a size is not a number")
 		}
-		bytes := uint64(math.MaxUint64)
-		if kb <= math.MaxUint64/1024 {
-			bytes = kb * 1024
-		}
+		bytes := kb * 1024
 		*slot = &bytes
 	}
 	if total == nil || available == nil || *available > *total {
@@ -113,8 +86,7 @@ func parseLoadavg(text string) (float64, error) {
 		return 0, errors.New("loadavg: bad value")
 	}
 	load, err := strconv.ParseFloat(fields[0], 64)
-	// Also rejects NaN, which JSON can't carry.
-	if err != nil || !(load >= 0) || math.IsInf(load, 0) {
+	if err != nil {
 		return 0, errors.New("loadavg: bad value")
 	}
 	return load, nil
@@ -127,7 +99,7 @@ var skippedInterfaces = [4]string{"docker", "veth", "br-", "wg"}
 func parseNetDev(text string) (uint64, uint64, error) {
 	var rx, tx uint64
 	found := false
-	for _, line := range splitLines(text) {
+	for line := range strings.Lines(text) {
 		name, rest, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
@@ -148,8 +120,8 @@ func parseNetDev(text string) (uint64, uint64, error) {
 		if err != nil {
 			return 0, 0, errors.New("net/dev: a counter is not a number")
 		}
-		rx = satAdd(rx, received)
-		tx = satAdd(tx, sent)
+		rx += received
+		tx += sent
 		found = true
 	}
 	if !found {

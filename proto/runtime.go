@@ -1,28 +1,22 @@
 package proto
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
-	"sync"
 	"syscall"
 )
 
 // version is read at run time, not compiled in, so a release build reuses main's compile.
-var version = sync.OnceValue(func() string {
-	text := strings.TrimSpace(os.Getenv("MERIDIAN_VERSION"))
-	if text == "" {
-		return "dev"
-	}
-	return text
-})
+var version = cmp.Or(strings.TrimSpace(os.Getenv("MERIDIAN_VERSION")), "dev")
 
 // Version is MERIDIAN_VERSION, or `dev` when it is not set.
 func Version() string {
-	return version()
+	return version
 }
 
 // EnvSet is an environment variable that is set and not empty.
@@ -38,10 +32,7 @@ const ExitInterrupted = 130
 const ExitConfig = 78
 
 // Set once by InitLoggingTo, first thing, before anything logs.
-var (
-	loggingSet bool
-	announcer  *slog.Logger
-)
+var announcer *slog.Logger
 
 // InitLogging sets up logging to stdout. Call it once, first thing.
 func InitLogging() {
@@ -55,15 +46,10 @@ func InitLoggingTo(w io.Writer) {
 	level := logLevel(os.Getenv("MERIDIAN_LOG"))
 	slog.SetDefault(slog.New(logHandler(w, level)))
 	announcer = slog.New(logHandler(w, slog.LevelInfo))
-	loggingSet = true
 }
 
 // Announce logs at info whatever MERIDIAN_LOG says: what a person must see to get in.
 func Announce(msg string, args ...any) {
-	if announcer == nil {
-		slog.Info(msg, args...)
-		return
-	}
 	announcer.Info(msg, args...)
 }
 
@@ -80,7 +66,7 @@ func logLevel(text string) slog.Level {
 }
 
 func logHandler(w io.Writer, level slog.Level) slog.Handler {
-	if isTerminal(os.Stdout) {
+	if IsTerminal(os.Stdout) {
 		return slog.NewTextHandler(w, &slog.HandlerOptions{Level: level})
 	}
 	return slog.NewJSONHandler(w, &slog.HandlerOptions{Level: level, ReplaceAttr: jsonLogKeys})
@@ -100,12 +86,10 @@ func jsonLogKeys(groups []string, attr slog.Attr) slog.Attr {
 	return attr
 }
 
-func isTerminal(file *os.File) bool {
+// IsTerminal is whether a file is a terminal.
+func IsTerminal(file *os.File) bool {
 	info, err := file.Stat()
-	if err != nil {
-		return false
-	}
-	return info.Mode()&os.ModeCharDevice != 0
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // ShutdownSignal is a context cancelled on the first SIGINT or SIGTERM. A second signal exits at

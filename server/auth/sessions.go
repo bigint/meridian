@@ -32,7 +32,7 @@ type Session struct {
 	LastUsedAt time.Time
 }
 
-func (s Session) ExpiresAt() time.Time {
+func (s Session) expiresAt() time.Time {
 	idle := s.LastUsedAt.Add(idleTimeout)
 	oldest := s.CreatedAt.Add(maxAge)
 	if idle.Before(oldest) {
@@ -108,7 +108,7 @@ func (a *Auth) ResumeSession(ctx context.Context, token string) (*Session, *User
 	}
 
 	now := store.Now()
-	if now.After(session.ExpiresAt()) {
+	if now.After(session.expiresAt()) {
 		return nil, nil, nil
 	}
 	if now.Sub(session.LastUsedAt) > touchEvery {
@@ -175,18 +175,24 @@ func (a *Auth) DeleteExpiredSessions(ctx context.Context) (int64, error) {
 
 // SessionCookie is never renewed: the server alone decides whether the session is still good.
 func (a *Auth) SessionCookie(session Session, token Token) string {
-	expires := session.CreatedAt.Add(maxAge).UTC().Format(http.TimeFormat)
-	secure := ""
-	if a.https {
-		secure = "; Secure"
-	}
-	return cookie + "=" + token.value + "; Path=/; Expires=" + expires + "; HttpOnly" + secure + "; SameSite=Lax"
+	return (&http.Cookie{
+		Name:     cookie,
+		Value:    token.value,
+		Path:     "/",
+		Expires:  session.CreatedAt.Add(maxAge),
+		HttpOnly: true,
+		Secure:   a.https,
+		SameSite: http.SameSiteLaxMode,
+	}).String()
 }
 
 func (a *Auth) ClearedCookie() string {
-	secure := ""
-	if a.https {
-		secure = "; Secure"
-	}
-	return cookie + "=; Path=/; Max-Age=0; HttpOnly" + secure + "; SameSite=Lax"
+	return (&http.Cookie{
+		Name:     cookie,
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   a.https,
+		SameSite: http.SameSiteLaxMode,
+	}).String()
 }

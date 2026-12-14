@@ -8,7 +8,6 @@ package hub
 import (
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"log/slog"
 	"time"
 	"unicode/utf8"
@@ -26,11 +25,11 @@ const maxBuildText = 1000
 
 const retry = time.Second
 
-// signal is one hint. On the wire it is the string "kick", or an object whose one member names
-// the hint: {"topics":[…]}, {"build":{…}}, {"end_session":{…}} or {"token":{…}}.
+// signal is one hint. On the wire it is an object whose one member names the hint:
+// {"kick":true}, {"topics":[…]}, {"build":{…}}, {"end_session":{…}} or {"token":{…}}.
 type signal struct {
 	// Kick: the leader's Cloudflare pass should run.
-	Kick       bool           `json:"-"`
+	Kick       bool           `json:"kick,omitzero"`
 	Topics     []string       `json:"topics,omitempty"`
 	Build      *buildSignal   `json:"build,omitempty"`
 	EndSession *sessionSignal `json:"end_session,omitempty"`
@@ -51,28 +50,6 @@ type sessionSignal struct {
 type tokenSignal struct {
 	From  uuid.UUID `json:"from"`
 	Token uuid.UUID `json:"token"`
-}
-
-// signalFields is a signal without its methods, for its object form.
-type signalFields signal
-
-func (s signal) MarshalJSON() ([]byte, error) {
-	if s.Kick {
-		return []byte(`"kick"`), nil
-	}
-	return json.Marshal(signalFields(s))
-}
-
-func (s *signal) UnmarshalJSON(data []byte) error {
-	var word string
-	if json.Unmarshal(data, &word) == nil {
-		if word != "kick" {
-			return errors.New("unknown signal")
-		}
-		*s = signal{Kick: true}
-		return nil
-	}
-	return json.Unmarshal(data, (*signalFields)(s))
 }
 
 // say queues the signal; sendSignals sends them in order.
@@ -105,12 +82,8 @@ func (h *Hub) sayBuild(deployment uuid.UUID, text string) {
 	rest := text
 	for rest != "" {
 		cut := min(len(rest), maxBuildText)
-		for cut < len(rest) && cut > 0 && !utf8.RuneStart(rest[cut]) {
+		for cut < len(rest) && !utf8.RuneStart(rest[cut]) {
 			cut--
-		}
-		if cut == 0 {
-			// Not UTF-8: cut anywhere rather than never.
-			cut = min(len(rest), maxBuildText)
 		}
 		h.say(signal{Build: &buildSignal{From: h.Replica(), Deployment: deployment, Text: rest[:cut]}})
 		rest = rest[cut:]

@@ -6,8 +6,10 @@ package cloudflare
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -72,7 +74,7 @@ func (r *Reconciler) setLast(ctx context.Context, status Status) {
 	}
 	var fresh []notify.DomainProblem
 	if savedErr == nil {
-		for _, name := range sortedKeys(status.Domains) {
+		for _, name := range slices.Sorted(maps.Keys(status.Domains)) {
 			message := status.Domains[name]
 			if old, ok := saved.Domains[name]; ok && old == message {
 				continue
@@ -157,11 +159,6 @@ func (r *Reconciler) pass(ctx context.Context) (moved bool, err error) {
 		return false, storeError(err)
 	}
 	defer release()
-	return r.passHeld(ctx)
-}
-
-// passHeld runs while the turn is held.
-func (r *Reconciler) passHeld(ctx context.Context) (bool, error) {
 	settings, err := load(ctx, r.store, r.vault)
 	if err != nil {
 		return false, err
@@ -170,13 +167,13 @@ func (r *Reconciler) passHeld(ctx context.Context) (bool, error) {
 		r.setLast(ctx, Status{})
 		return false, nil
 	}
-	p := newPass(r.store, r.vault, r.world.Now(), *settings, newClient(settings.Token, r.http), r.unreported)
+	p := newPass(r.store, r.vault, r.world.Now(), settings.AccountID, newClient(settings.Token, r.http), r.unreported)
 	err = p.run(ctx)
 	r.setLast(ctx, Status{
 		Problems: p.problems,
 		Domains:  p.domains,
 		Targets:  p.targets,
-		Outside:  sortedKeys(p.outside),
+		Outside:  slices.Sorted(maps.Keys(p.outside)),
 	})
 	return p.moved, err
 }
@@ -197,10 +194,6 @@ func (r *Reconciler) Disconnect(ctx context.Context) ([]string, error) {
 		return nil, storeError(err)
 	}
 	defer release()
-	return r.disconnectHeld(ctx)
-}
-
-func (r *Reconciler) disconnectHeld(ctx context.Context) ([]string, error) {
 	records, err := DNSRecords(ctx, r.store.Read())
 	if err != nil {
 		return nil, storeError(err)
@@ -215,14 +208,8 @@ func (r *Reconciler) disconnectHeld(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if token == "" {
-		for _, record := range records {
-			left = append(left, "DNS record "+record.Name)
-		}
-		if made {
-			left = append(left, "tunnel "+tunnel.Name)
-		}
-	} else {
+	// With no token there are no records or tunnel: they are kept only while one is saved.
+	if token != "" {
 		cf := newClient(token, r.http)
 		for _, record := range records {
 			if err := cf.deleteRecord(ctx, record.ZoneID, record.RecordID); err != nil {

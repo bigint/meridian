@@ -28,7 +28,6 @@ type streamContext struct {
 }
 
 func follow(cx streamContext, id string, source source, marks *sharedMarks, state streamState) streamState {
-	state.Drained = false
 	after, ok := startAfter(cx, id, source, &state)
 	if !ok {
 		return state
@@ -38,6 +37,9 @@ func follow(cx streamContext, id string, source source, marks *sharedMarks, stat
 	defer stopReading()
 	reader := cx.Docker.Logs(reading, id, true, docker.LogsFromAfter(after))
 	var rows *requests
+	if source.HTTP {
+		rows = newRequests(cx.Docker, cx.Targets)
+	}
 	opened := time.Now()
 	var broke error
 	for {
@@ -64,7 +66,7 @@ func follow(cx streamContext, id string, source source, marks *sharedMarks, stat
 		if state.Last == nil || at.After(*state.Last) {
 			state.Last = &at
 		}
-		if !shipLine(cx, id, source, marks, &rows, line, at) {
+		if !shipLine(cx, id, source, marks, rows, line, at) {
 			return state
 		}
 	}
@@ -91,21 +93,17 @@ func startAfter(cx streamContext, id string, source source, state *streamState) 
 	if inspected == nil {
 		return time.Time{}, false
 	}
-	var after *time.Time
-	if state.Last != nil {
-		last := *state.Last
-		after = &last
+	after, ok := cx.Positions.Get(id)
+	if state.Last != nil && (!ok || state.Last.After(after)) {
+		after, ok = *state.Last, true
 	}
-	if position, ok := cx.Positions.Get(id); ok && (after == nil || position.After(*after)) {
-		after = &position
-	}
-	if after == nil {
+	if !ok {
 		return startPoint(inspected), true
 	}
-	return *after, true
+	return after, true
 }
 
-func shipLine(cx streamContext, id string, source source, marks *sharedMarks, rows **requests, line docker.Line, at time.Time) bool {
+func shipLine(cx streamContext, id string, source source, marks *sharedMarks, rows *requests, line docker.Line, at time.Time) bool {
 	ts := at.UTC()
 	if !source.HTTP {
 		stream := proto.LogStreamStdout
@@ -121,10 +119,7 @@ func shipLine(cx streamContext, id string, source source, marks *sharedMarks, ro
 		}
 		return ship(cx, id, marks, source.Table(), row, verdictShip, at)
 	}
-	if *rows == nil {
-		*rows = newRequests(cx.Docker, cx.Targets)
-	}
-	row, verdict := (*rows).Row(ts, line.Message)
+	row, verdict := rows.Row(ts, line.Message)
 	return ship(cx, id, marks, source.Table(), row, verdict, at)
 }
 

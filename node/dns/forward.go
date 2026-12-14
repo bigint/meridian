@@ -18,20 +18,10 @@ const (
 	headerSize      = 12
 )
 
-// forwardUDP is the first upstream's answer; nil when none answered.
-func forwardUDP(query []byte, upstreams []netip.AddrPort) []byte {
+// firstAnswer is the first upstream's answer, asked with ask; nil when none answered.
+func firstAnswer(query []byte, upstreams []netip.AddrPort, ask func([]byte, netip.AddrPort) ([]byte, error)) []byte {
 	for _, upstream := range upstreams {
-		if answer, err := askUDP(query, upstream); err == nil {
-			return answer
-		}
-	}
-	return nil
-}
-
-// forwardTCP is the first upstream's answer; nil when none answered.
-func forwardTCP(query []byte, upstreams []netip.AddrPort) []byte {
-	for _, upstream := range upstreams {
-		if answer, err := askTCP(query, upstream); err == nil {
+		if answer, err := ask(query, upstream); err == nil {
 			return answer
 		}
 	}

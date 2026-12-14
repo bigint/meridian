@@ -50,7 +50,7 @@ func (n *Notifier) AlertOwners(ctx context.Context) error {
 	for _, key := range keys {
 		open[key] = true
 	}
-	site := base(&n.Config.URL)
+	site := n.Config.Site()
 	var now []problem
 	// Open alerts that can't be judged this time, such as GitHub out of reach, stay as they are.
 	keep := map[string]bool{}
@@ -116,9 +116,7 @@ func openAlert(ctx context.Context, s *store.Store, problem problem) (bool, erro
 	}
 	defer tx.Rollback(context.Background())
 	done, err := tx.Exec(ctx,
-		`INSERT INTO alerts (key, message, opened_at) VALUES ($1, $2, $3)
-             ON CONFLICT (key) DO NOTHING`,
-		problem.Key, problem.Subject, store.Now())
+		"INSERT INTO alerts (key) VALUES ($1) ON CONFLICT (key) DO NOTHING", problem.Key)
 	if err != nil {
 		return false, err
 	}

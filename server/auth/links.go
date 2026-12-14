@@ -19,8 +19,9 @@ import (
 
 const linkTTL = 7 * 24 * time.Hour
 
-// MakerAllows is the makerStillAllows rule as a condition on a `user_links` row, for
-// queries that list, look up or replace links without a transaction of their own.
+// MakerAllows is a condition on a `user_links` row: the maker's say counts when the link is used,
+// not only when it was made, so they must still be an Admin, and an Owner if the link is for an
+// Owner.
 const MakerAllows = `EXISTS (
             SELECT 1 FROM users maker
             WHERE maker.id = user_links.created_by AND maker.role IN ('owner', 'admin')
@@ -31,18 +32,11 @@ const MakerAllows = `EXISTS (
 
 // adminRole is the actor as they are now; Admin or Owner, or refused.
 func adminRole(ctx context.Context, tx store.Tx, userID uuid.UUID) (Role, error) {
-	var role Role
-	err := tx.QueryRow(ctx, "SELECT role FROM users WHERE id = $1", userID).Scan(&role)
-	if errors.Is(err, pgx.ErrNoRows) {
+	role, err := userRole(ctx, tx, userID)
+	if errors.Is(err, ErrNoUser) || (err == nil && role < RoleAdmin) {
 		return 0, &Refused{Message: NotAllowed}
 	}
-	if err != nil {
-		return 0, storeError("find user", err)
-	}
-	if role < RoleAdmin {
-		return 0, &Refused{Message: NotAllowed}
-	}
-	return role, nil
+	return role, err
 }
 
 func userRole(ctx context.Context, tx store.Tx, userID uuid.UUID) (Role, error) {
@@ -55,34 +49,6 @@ func userRole(ctx context.Context, tx store.Tx, userID uuid.UUID) (Role, error) 
 		return 0, storeError("find user", err)
 	}
 	return role, nil
-}
-
-// makerStillAllows: the maker's say counts when the link is used, not only when it was made:
-// they must still be an Admin, and an Owner if the link is for an Owner.
-func makerStillAllows(ctx context.Context, tx store.Tx, kind string, role *Role, target *uuid.UUID, createdBy *uuid.UUID) error {
-	var maker *Role
-	if createdBy != nil {
-		var found Role
-		err := tx.QueryRow(ctx, "SELECT role FROM users WHERE id = $1", *createdBy).Scan(&found)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return storeError("find maker", err)
-		}
-		if err == nil {
-			maker = &found
-		}
-	}
-	forOwner := false
-	switch {
-	case kind == "invite" && role != nil:
-		forOwner = *role == RoleOwner
-	case target != nil:
-		targetRole, err := userRole(ctx, tx, *target)
-		forOwner = err == nil && targetRole == RoleOwner
-	}
-	if maker != nil && *maker >= RoleAdmin && (!forOwner || *maker == RoleOwner) {
-		return nil
-	}
-	return ErrNoLink
 }
 
 func recordAccept(ctx context.Context, tx store.Tx, user User, kind string, email string) error {
@@ -107,34 +73,35 @@ func ownerCount(ctx context.Context, tx store.Tx) (int64, error) {
 	return count, nil
 }
 
-// CreateInvite returns the token, shown once.
-func (a *Auth) CreateInvite(ctx context.Context, by User, email string, role Role) (string, error) {
+// CreateInvite returns the token, shown once, and the email address it is for as Meridian keeps
+// it.
+func (a *Auth) CreateInvite(ctx context.Context, by User, email string, role Role) (string, string, error) {
 	invalid := form.FieldErrors{}
 	email = checkLogin(&invalid, email, "", true)
 	if len(invalid) > 0 {
-		return "", invalid
+		return "", "", invalid
 	}
 	token := newToken()
 	now := store.Now()
 	tx, err := a.store.Write(ctx)
 	if err != nil {
-		return "", storeError("create invite", err)
+		return "", "", storeError("create invite", err)
 	}
 	defer tx.Rollback(context.Background())
 	actor, err := adminRole(ctx, tx, by.ID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if role == RoleOwner && actor != RoleOwner {
-		return "", &Refused{Message: NotAllowed}
+		return "", "", &Refused{Message: NotAllowed}
 	}
 	var hasUser bool
 	err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE email_address = $1)", email).Scan(&hasUser)
 	if err != nil {
-		return "", storeError("find user", err)
+		return "", "", storeError("find user", err)
 	}
 	if hasUser {
-		return "", &Conflict{Message: "That email already has an account."}
+		return "", "", &Conflict{Message: "That email already has an account."}
 	}
 	// An expired invite, or one whose maker may no longer make it, makes way for a new one.
 	_, err = tx.Exec(ctx,
@@ -142,17 +109,17 @@ func (a *Auth) CreateInvite(ctx context.Context, by User, email string, role Rol
              AND (expires_at <= $2 OR NOT `+MakerAllows+`)`,
 		email, now)
 	if err != nil {
-		return "", storeError("delete old invite", err)
+		return "", "", storeError("delete old invite", err)
 	}
 	var hasInvite bool
 	err = tx.QueryRow(ctx,
 		"SELECT EXISTS (SELECT 1 FROM user_links WHERE kind = 'invite' AND email_address = $1)",
 		email).Scan(&hasInvite)
 	if err != nil {
-		return "", storeError("find invite", err)
+		return "", "", storeError("find invite", err)
 	}
 	if hasInvite {
-		return "", &Conflict{Message: "That email already has an invite."}
+		return "", "", &Conflict{Message: "That email already has an invite."}
 	}
 	var id uuid.UUID
 	err = tx.QueryRow(ctx,
@@ -160,17 +127,17 @@ func (a *Auth) CreateInvite(ctx context.Context, by User, email string, role Rol
              VALUES ('invite', $1, $2, $3, $4, $5, $6) RETURNING id`,
 		agents.Digest(token.value), email, role, by.ID, now, now.Add(linkTTL)).Scan(&id)
 	if err != nil {
-		return "", storeError("create invite", err)
+		return "", "", storeError("create invite", err)
 	}
 	err = audit.Record(ctx, tx, by.Actor(), "invite.create", audit.NewTarget("invite", id),
 		map[string]any{"email": email, "role": role})
 	if err != nil {
-		return "", storeError("record invite", err)
+		return "", "", storeError("record invite", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return "", storeError("create invite", err)
+		return "", "", storeError("create invite", err)
 	}
-	return token.value, nil
+	return token.value, email, nil
 }
 
 func (a *Auth) RevokeInvite(ctx context.Context, by User, id uuid.UUID) error {
@@ -270,57 +237,54 @@ func (a *Auth) FindLink(ctx context.Context, token string) (*Link, error) {
 	return &link, nil
 }
 
-// AcceptLink returns the user, and the sessions a reset ended (none for an invite). The link is
-// deleted with the change.
-func (a *Auth) AcceptLink(ctx context.Context, token string, name string, password string) (User, []uuid.UUID, error) {
+// AcceptLink returns the user, the link's kind ("invite" or "reset"), and the sessions a reset
+// ended (none for an invite). The link is deleted with the change.
+func (a *Auth) AcceptLink(ctx context.Context, token string, name string, password string) (User, string, []uuid.UUID, error) {
 	if err := checkPassword(password); err != nil {
-		return User{}, nil, err
+		return User{}, "", nil, err
 	}
 	hash, err := hashPassword(ctx, password)
 	if err != nil {
-		return User{}, nil, passwordError(err)
+		return User{}, "", nil, passwordError(err)
 	}
 	now := store.Now()
 	tx, err := a.store.Write(ctx)
 	if err != nil {
-		return User{}, nil, storeError("accept link", err)
+		return User{}, "", nil, storeError("accept link", err)
 	}
 	defer tx.Rollback(context.Background())
 	var id uuid.UUID
 	var kind, email string
 	var role *Role
-	var userID, createdBy *uuid.UUID
+	var userID *uuid.UUID
 	err = tx.QueryRow(ctx,
-		`SELECT id, kind, email_address, role, user_id, created_by FROM user_links
-             WHERE token_digest = $1 AND expires_at > $2`,
-		agents.Digest(token), now).Scan(&id, &kind, &email, &role, &userID, &createdBy)
+		`SELECT id, kind, email_address, role, user_id FROM user_links
+             WHERE token_digest = $1 AND expires_at > $2 AND `+MakerAllows,
+		agents.Digest(token), now).Scan(&id, &kind, &email, &role, &userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, nil, ErrNoLink
+		return User{}, "", nil, ErrNoLink
 	}
 	if err != nil {
-		return User{}, nil, storeError("find link", err)
-	}
-	if err := makerStillAllows(ctx, tx, kind, role, userID, createdBy); err != nil {
-		return User{}, nil, err
+		return User{}, "", nil, storeError("find link", err)
 	}
 	var user User
-	ended := []uuid.UUID{}
+	var ended []uuid.UUID
 	switch {
 	case kind == "invite" && role != nil:
 		var hasUser bool
 		err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE email_address = $1)", email).Scan(&hasUser)
 		if err != nil {
-			return User{}, nil, storeError("find user", err)
+			return User{}, "", nil, storeError("find user", err)
 		}
 		if hasUser {
-			return User{}, nil, &Conflict{Message: "That email already has an account."}
+			return User{}, "", nil, &Conflict{Message: "That email already has an account."}
 		}
 		user, err = scanUser(tx.QueryRow(ctx,
 			`INSERT INTO users (name, email_address, password_hash, role, created_at, updated_at)
                      VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, email_address, role`,
 			givenName(name), email, hash, *role, now, now))
 		if err != nil {
-			return User{}, nil, storeError("create user", err)
+			return User{}, "", nil, storeError("create user", err)
 		}
 	case kind == "reset" && userID != nil:
 		user, err = scanUser(tx.QueryRow(ctx,
@@ -328,25 +292,25 @@ func (a *Auth) AcceptLink(ctx context.Context, token string, name string, passwo
                      RETURNING id, name, email_address, role`,
 			hash, now, *userID))
 		if err != nil {
-			return User{}, nil, storeError("reset password", err)
+			return User{}, "", nil, storeError("reset password", err)
 		}
 		ended, err = scanIDs(tx.Query(ctx, "DELETE FROM sessions WHERE user_id = $1 RETURNING id", *userID))
 		if err != nil {
-			return User{}, nil, storeError("end sessions", err)
+			return User{}, "", nil, storeError("end sessions", err)
 		}
 	default:
-		return User{}, nil, ErrNoLink
+		return User{}, "", nil, ErrNoLink
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM user_links WHERE id = $1", id); err != nil {
-		return User{}, nil, storeError("delete link", err)
+		return User{}, "", nil, storeError("delete link", err)
 	}
 	if err := recordAccept(ctx, tx, user, kind, email); err != nil {
-		return User{}, nil, err
+		return User{}, "", nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return User{}, nil, storeError("accept link", err)
+		return User{}, "", nil, storeError("accept link", err)
 	}
-	return user, ended, nil
+	return user, kind, ended, nil
 }
 
 // SetRole returns the role the user had before.

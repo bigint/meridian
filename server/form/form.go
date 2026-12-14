@@ -2,14 +2,13 @@
 package form
 
 import (
-	"encoding/json/v2"
 	"maps"
 	"slices"
 	"strings"
 )
 
-// FieldErrors is each field's messages. The zero value is empty and ready to use. It writes as a
-// JSON object sorted by field, so the body is stable.
+// FieldErrors is each field's messages. The zero value is empty and ready to use.
+// httpapi.WriteJSON writes it sorted by field, so the body is stable.
 type FieldErrors map[string][]string
 
 // Invalid is one message for one field.
@@ -49,9 +48,4 @@ func (e FieldErrors) Error() string {
 		}
 	}
 	return out.String()
-}
-
-// MarshalJSON writes the fields sorted by name.
-func (e FieldErrors) MarshalJSON() ([]byte, error) {
-	return json.Marshal(map[string][]string(e), json.Deterministic(true))
 }

@@ -6,6 +6,7 @@ package fleet
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -22,28 +23,9 @@ import (
 // Labels are the labels the board filters by.
 var Labels = []string{"region", "provider", "role"}
 
-// readError is a board query that failed.
-type readError struct {
-	What   string
-	Source error
-}
-
-func (e *readError) Error() string {
-	return "board: read " + e.What + ": " + e.Source.Error()
-}
-
-func (e *readError) Unwrap() error {
-	return e.Source
-}
-
+// read is a board query that failed.
 func read(what string, err error) error {
-	return &readError{What: what, Source: err}
-}
-
-// App is a service on the board.
-type App struct {
-	ID      uuid.UUID
-	Service string
+	return fmt.Errorf("board: read %s: %w", what, err)
 }
 
 // Host is a server on the board.
@@ -100,15 +82,15 @@ type Filters struct {
 
 // Board is the services, the servers and the cells where they meet.
 type Board struct {
-	Apps    map[uuid.UUID]App
+	// Each service's name by its id.
+	Apps    map[uuid.UUID]string
 	Servers map[uuid.UUID]Host
-	Tagged  map[uuid.UUID]bool
 	All     []Cell
 }
 
 // LoadBoard reads the board the filters keep.
-func LoadBoard(ctx context.Context, db store.DB, p *presence.Presence, targets *placement.Targets, filters Filters, now time.Time) (Board, error) {
-	every, err := alive(ctx, db, p)
+func LoadBoard(ctx context.Context, db store.DB, targets *placement.Targets, filters Filters, now time.Time) (Board, error) {
+	every, err := alive(ctx, db)
 	if err != nil {
 		return Board{}, err
 	}
@@ -129,7 +111,6 @@ func LoadBoard(ctx context.Context, db store.DB, p *presence.Presence, targets *
 	board := Board{
 		Apps:    apps,
 		Servers: hosts,
-		Tagged:  tagged,
 	}
 	pairs := map[[2]uuid.UUID]bool{}
 	for pair := range assigned {
@@ -138,17 +119,14 @@ func LoadBoard(ctx context.Context, db store.DB, p *presence.Presence, targets *
 	for pair := range running {
 		pairs[pair] = true
 	}
-	sorted := slices.SortedFunc(maps.Keys(pairs), func(a, b [2]uuid.UUID) int {
-		return cmp.Or(placement.CompareUUID(a[0], b[0]), placement.CompareUUID(a[1], b[1]))
-	})
-	for _, pair := range sorted {
-		if cell, ok := board.cell(pair, assigned[pair], running[pair]); ok {
+	for pair := range pairs {
+		if cell, ok := board.cell(pair, assigned[pair], running[pair], tagged[pair[0]]); ok {
 			board.All = append(board.All, cell)
 		}
 	}
-	slices.SortStableFunc(board.All, func(a, b Cell) int {
+	slices.SortFunc(board.All, func(a, b Cell) int {
 		return cmp.Or(
-			strings.Compare(apps[a.AppID].Service, apps[b.AppID].Service),
+			strings.Compare(apps[a.AppID], apps[b.AppID]),
 			strings.Compare(hosts[a.ServerID].Name(), hosts[b.ServerID].Name()),
 			placement.CompareUUID(a.AppID, b.AppID),
 			placement.CompareUUID(a.ServerID, b.ServerID),
@@ -157,7 +135,7 @@ func LoadBoard(ctx context.Context, db store.DB, p *presence.Presence, targets *
 	return board, nil
 }
 
-func (b Board) cell(pair [2]uuid.UUID, assigned bool, containers []string) (Cell, bool) {
+func (b Board) cell(pair [2]uuid.UUID, assigned bool, containers []string, tagged bool) (Cell, bool) {
 	appID, serverID := pair[0], pair[1]
 	host, ok := b.Servers[serverID]
 	if !ok {
@@ -167,7 +145,7 @@ func (b Board) cell(pair [2]uuid.UUID, assigned bool, containers []string) (Cell
 	for _, version := range containers {
 		versions = pushUnique(versions, version)
 	}
-	state, ok := decide(assigned, versions, b.Tagged[appID], host)
+	state, ok := decide(assigned, versions, tagged, host)
 	if !ok {
 		return Cell{}, false
 	}
@@ -179,13 +157,13 @@ func (b Board) cell(pair [2]uuid.UUID, assigned bool, containers []string) (Cell
 	}, true
 }
 
-func loadApps(ctx context.Context, db store.DB, targets *placement.Targets, filters Filters, hosts map[uuid.UUID]Host) (map[uuid.UUID]App, map[[2]uuid.UUID]bool, error) {
+func loadApps(ctx context.Context, db store.DB, targets *placement.Targets, filters Filters, hosts map[uuid.UUID]Host) (map[uuid.UUID]string, map[[2]uuid.UUID]bool, error) {
 	rows, err := db.Query(ctx, "SELECT id, project_id, name FROM services")
 	if err != nil {
 		return nil, nil, read("services", err)
 	}
 	defer rows.Close()
-	apps := map[uuid.UUID]App{}
+	apps := map[uuid.UUID]string{}
 	for rows.Next() {
 		var id, projectID uuid.UUID
 		var name string
@@ -195,7 +173,7 @@ func loadApps(ctx context.Context, db store.DB, targets *placement.Targets, filt
 		if filters.Project != nil && *filters.Project != projectID {
 			continue
 		}
-		apps[id] = App{ID: id, Service: name}
+		apps[id] = name
 	}
 	if err := rows.Err(); err != nil {
 		return nil, nil, read("services", err)
@@ -211,7 +189,7 @@ func loadApps(ctx context.Context, db store.DB, targets *placement.Targets, filt
 	return apps, assigned, nil
 }
 
-func loadTagged(ctx context.Context, db store.DB, apps map[uuid.UUID]App) (map[uuid.UUID]bool, error) {
+func loadTagged(ctx context.Context, db store.DB, apps map[uuid.UUID]string) (map[uuid.UUID]bool, error) {
 	rows, err := db.Query(ctx,
 		`SELECT DISTINCT ON (d.service_id) d.service_id, d.image FROM deployments d
          WHERE d.status = 'active' ORDER BY d.service_id, d.id DESC`,
@@ -237,7 +215,7 @@ func loadTagged(ctx context.Context, db store.DB, apps map[uuid.UUID]App) (map[u
 	return tagged, nil
 }
 
-func loadRunning(ctx context.Context, db store.DB, apps map[uuid.UUID]App, hosts map[uuid.UUID]Host) (map[[2]uuid.UUID][]string, error) {
+func loadRunning(ctx context.Context, db store.DB, apps map[uuid.UUID]string, hosts map[uuid.UUID]Host) (map[[2]uuid.UUID][]string, error) {
 	rows, err := db.Query(ctx,
 		`SELECT service_id, server_id, version
            FROM placements WHERE state = 'running' AND service_id IS NOT NULL
@@ -273,20 +251,20 @@ func loadRunning(ctx context.Context, db store.DB, apps map[uuid.UUID]App, hosts
 }
 
 // Hosts is the servers the filters keep, and every value of each filter label.
-func Hosts(ctx context.Context, db store.DB, p *presence.Presence, filters Filters, now time.Time) (map[uuid.UUID]Host, map[string][]string, error) {
-	every, err := alive(ctx, db, p)
+func Hosts(ctx context.Context, db store.DB, filters Filters, now time.Time) (map[uuid.UUID]Host, map[string][]string, error) {
+	every, err := alive(ctx, db)
 	if err != nil {
 		return nil, nil, err
 	}
 	return filtered(every, filters, now), labelValues(every), nil
 }
 
-func alive(ctx context.Context, db store.DB, p *presence.Presence) ([]servers.Server, error) {
+func alive(ctx context.Context, db store.DB) ([]servers.Server, error) {
 	every, err := servers.AliveIn(ctx, db, nil)
 	if err != nil {
 		return nil, read("servers", err)
 	}
-	p.OverlayAll(every)
+	presence.Default.OverlayAll(every)
 	return every, nil
 }
 

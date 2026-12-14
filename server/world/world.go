@@ -5,6 +5,7 @@ package world
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -45,8 +46,8 @@ type Service struct {
 	// The first is its public one.
 	Domains     []string
 	Credentials *service.Sealed
-	Placed      placement.Placed
-	Pins        []uuid.UUID
+	placed      placement.Placed
+	pins        []uuid.UUID
 }
 
 // dropped is a volume nodes delete once nothing mounts it.
@@ -57,10 +58,9 @@ type dropped struct {
 
 // Reported is a unit as its node last reported it.
 type Reported struct {
-	ServerID uuid.UUID
-	UnitKey  string
-	Status   proto.UnitStatus
-	Address  *string
+	UnitKey string
+	Status  proto.UnitStatus
+	Address *string
 }
 
 // Server is the server, if it is not deleted.
@@ -71,11 +71,7 @@ func (w *World) Server(id uuid.UUID) (*servers.Server, bool) {
 
 // Servers is every server not deleted, in no order.
 func (w *World) Servers() []*servers.Server {
-	out := make([]*servers.Server, 0, len(w.servers))
-	for _, server := range w.servers {
-		out = append(out, server)
-	}
-	return out
+	return slices.Collect(maps.Values(w.servers))
 }
 
 // Service is the service, if it is still here.
@@ -132,10 +128,10 @@ func buildTargets(all map[uuid.UUID]*servers.Server, services map[uuid.UUID]*Ser
 	pins := [][2]uuid.UUID{}
 	placed := []placement.Placed{}
 	for _, svc := range services {
-		for _, node := range svc.Pins {
+		for _, node := range svc.pins {
 			pins = append(pins, [2]uuid.UUID{svc.Named.ID, node})
 		}
-		placed = append(placed, svc.Placed)
+		placed = append(placed, svc.placed)
 	}
 	return placement.NewTargets(placement.NewFleet(nodes, pins), placed)
 }

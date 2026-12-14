@@ -34,7 +34,7 @@ type tailContext struct {
 }
 
 func (cx tailContext) Send(batch proto.LogBatch) {
-	cx.Outbox.Send(proto.AgentFrame{Logs: &proto.LogsFrame{Batch: &batch}})
+	cx.Outbox.Send(proto.FromNode{Type: proto.FromNodeLogs, Logs: &proto.LogsFrame{Batch: &batch}})
 }
 
 // Sleep waits, unless the tail is stopped first.
@@ -51,7 +51,7 @@ func (cx tailContext) Sleep(wait time.Duration) bool {
 
 func refuse(outbox *outbox, container, why string) {
 	reply := proto.LogReply{Container: container, Refused: why}
-	outbox.Send(proto.AgentFrame{Logs: &proto.LogsFrame{Reply: &reply}})
+	outbox.Send(proto.FromNode{Type: proto.FromNodeLogs, Logs: &proto.LogsFrame{Reply: &reply}})
 }
 
 // errTailStopped is a tail stopped while it read.
@@ -70,9 +70,9 @@ func (e *unopenedError) Unwrap() error {
 	return e.err
 }
 
-// followTail follows the container's logs until stopped; admitted is called once the container is
+// followTail follows the container's logs until stopped; admitted is closed once the container is
 // let in.
-func followTail(cx tailContext, backlog uint32, admitted func()) {
+func followTail(cx tailContext, backlog uint32, admitted chan<- struct{}) {
 	inspected, why := admit(cx)
 	if cx.Stop.Err() != nil {
 		return
@@ -81,7 +81,7 @@ func followTail(cx tailContext, backlog uint32, admitted func()) {
 		refuse(cx.Outbox, cx.ID, why)
 		return
 	}
-	admitted()
+	close(admitted)
 	if inspected.State != docker.StateRunning && backlog == 0 {
 		// Nothing to replay and nothing new to come; a later lease follows it once it runs again.
 		return
@@ -255,10 +255,6 @@ func pump(cx tailContext, from docker.LogsFrom, since time.Time, hasBacklog bool
 	err := <-ended
 	if cx.Stop.Err() != nil {
 		return nil, errTailStopped
-	}
-	var unopened *unopenedError
-	if errors.As(err, &unopened) {
-		return nil, err
 	}
 	return last, err
 }

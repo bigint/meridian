@@ -54,7 +54,7 @@ func newReporter(config Config, server proto.Config, engine *docker.Engine, ship
 }
 
 func (r *reporter) Run(ctx context.Context) {
-	var failures uint32
+	var failures int
 	for {
 		tick, cancel := context.WithTimeout(ctx, tickTimeout)
 		err := r.Tick(tick)
@@ -71,9 +71,7 @@ func (r *reporter) Run(ctx context.Context) {
 			}
 			failures = 0
 		} else {
-			if failures < ^uint32(0) {
-				failures++
-			}
+			failures++
 			slog.Warn("snapshot failed", "error", err.Error(), "consecutive_failures", failures)
 		}
 		wait := time.NewTimer(delayAfter(err, failures))
@@ -88,7 +86,7 @@ func (r *reporter) Run(ctx context.Context) {
 
 func (r *reporter) Tick(ctx context.Context) error {
 	health := r.Shipper.Health()
-	body, err := takeSnapshot(ctx, r.Docker, r.Config, proto.Version(), health)
+	body, err := takeSnapshot(ctx, r.Docker, r.Config, health)
 	if err != nil {
 		return fmt.Errorf("snapshot: %w", err)
 	}
@@ -112,7 +110,7 @@ func (r *reporter) Post(ctx context.Context, body []byte) error {
 		return &busyError{After: after}
 	}
 	if status < 200 || status > 299 {
-		reason := client.RefusalReason(client.ReadAnswer(response))
+		reason := client.RefusalReason(response)
 		if reason != "" {
 			return fmt.Errorf("post snapshot: Meridian answered %s: %s", client.Status(status), reason)
 		}
@@ -124,8 +122,8 @@ func (r *reporter) Post(ctx context.Context, body []byte) error {
 
 // delayAfter backs off; after a 429, waits `Retry-After` plus up to 20%, so a fleet told the same wait
 // doesn't return at once.
-func delayAfter(err error, failures uint32) time.Duration {
-	delay := proto.Backoff(proto.Interval, client.MaxBackoff, int(failures))
+func delayAfter(err error, failures int) time.Duration {
+	delay := proto.Backoff(proto.Interval, client.MaxBackoff, failures)
 	var busy *busyError
 	if errors.As(err, &busy) {
 		after := time.Duration(float64(busy.After) * (1 + 0.2*rand.Float64()))

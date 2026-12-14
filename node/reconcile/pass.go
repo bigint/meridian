@@ -25,17 +25,10 @@ const reconcileRequestTimeout = 30 * time.Second
 
 // A pass's own failures; others come wrapped by what failed.
 var (
-	errPassUnlisted  = errors.New("the firewall waits until Docker lists this server's containers")
-	errPassCancelled = errors.New("interrupted")
+	errPassUnlisted = errors.New("the firewall waits until Docker lists this server's containers")
+	// errCancelled is a pass, or a wait in it, that shutdown ended.
+	errCancelled = errors.New("interrupted")
 )
-
-func passFirewall(err error) error {
-	return fmt.Errorf("firewall: %w", err)
-}
-
-func passNetwork(err error) error {
-	return fmt.Errorf("network %s: %w", network.Network, err)
-}
 
 func passProxyUpgrade(err error) error {
 	if err == nil {
@@ -50,8 +43,8 @@ type connectorsSent struct {
 }
 
 type firewallApplied struct {
-	Bridge *string
-	At     time.Time
+	DNS bool
+	At  time.Time
 }
 
 type volumesMeasured struct {
@@ -61,15 +54,14 @@ type volumesMeasured struct {
 }
 
 type node struct {
-	API          *meridianAPI
-	Engine       *docker.Engine
-	Firewall     *network.Firewall
-	ProxyImage   string
-	ProxyControl proto.ControlClient
-	Shutdown     context.Context
-	Store        *stateStore
-	State        savedState
-	Last         *proto.Desired
+	API        *meridianAPI
+	Engine     *docker.Engine
+	Firewall   *network.Firewall
+	ProxyImage string
+	Shutdown   context.Context
+	Store      *stateStore
+	State      savedState
+	Last       *proto.Desired
 	// The revision the last whole pass applied.
 	Applied         *string
 	Offline         *offlineState
@@ -95,14 +87,14 @@ type node struct {
 func openNode(config Config, engine *docker.Engine, shutdown context.Context) (*node, error) {
 	meridian := proto.NewMeridian(config.Meridian, client.UserAgent(), reconcileRequestTimeout)
 	transfer := proto.NewMeridian(config.Meridian, client.UserAgent(), 0)
-	offlineStore, offline := storeLoadDisposable[*offlineState](stateBeside(stateFile, ".offline"))
+	offlineStore, offline := storeLoadDisposable[*offlineState](stateFile + ".offline")
 	store, state, err := storeLoad[savedState](stateFile)
 	if err != nil {
 		return nil, err
 	}
 	state.ensure()
 	return &node{
-		API:              newMeridianAPI(meridian, transfer),
+		API:              &meridianAPI{Meridian: meridian, Transfer: transfer},
 		Engine:           engine,
 		Firewall:         network.NewFirewall(shutdown),
 		DNS:              dns.NewResolver(config.NodeImage, shutdown),
@@ -120,18 +112,24 @@ func openNode(config Config, engine *docker.Engine, shutdown context.Context) (*
 }
 
 func (n *node) Proxy() proxyHandle {
-	proxy := proxyHandle{
+	return proxyHandle{
 		Engine:  n.Engine,
 		Image:   n.ProxyImage,
-		Control: n.ProxyControl,
 		Offline: n.Offline,
+		Address: proxyAddress(n.Offline),
 	}
-	if n.Offline != nil && n.Offline.Subnet != nil {
-		if address, ok := docker.LastHost(*n.Offline.Subnet); ok {
-			proxy.Address = &address
-		}
+}
+
+// proxyAddress is where the proxy goes on the private network; nil before its subnet is known.
+func proxyAddress(o *offlineState) *netip.Addr {
+	if o == nil || o.Subnet == nil {
+		return nil
 	}
-	return proxy
+	address, ok := docker.LastHost(*o.Subnet)
+	if !ok {
+		return nil
+	}
+	return &address
 }
 
 // Start serves the saved state before the control socket brings any, which may take a while if
@@ -162,9 +160,6 @@ func (n *node) Pass(latest *proto.Desired) error {
 		return err
 	}
 	desired, offline := n.Last, n.Offline
-	if desired == nil || offline == nil {
-		return nil
-	}
 	// Only a state not yet applied whole looks for orphans.
 	fresh := n.Applied == nil || *n.Applied != desired.Revision
 
@@ -240,13 +235,7 @@ func (n *node) take(desired *proto.Desired) (bool, error) {
 	slog.Info("desired state", "revision", desired.Revision, "units", len(desired.Units))
 	n.JoinedAs(desired.Server)
 	offline := offlineFrom(desired)
-	var want *netip.Addr
-	if offline.Subnet != nil {
-		if address, ok := docker.LastHost(*offline.Subnet); ok {
-			want = &address
-		}
-	}
-	proxyMoved := !sameAddr(n.Proxy().Address, want)
+	proxyMoved := !proto.SamePtr(proxyAddress(n.Offline), proxyAddress(offline))
 	if err := n.OfflineStore.Save(offline); err != nil {
 		return false, err
 	}
@@ -257,14 +246,7 @@ func (n *node) take(desired *proto.Desired) (bool, error) {
 
 func (n *node) CheckCancelled() error {
 	if n.Shutdown.Err() != nil {
-		return errPassCancelled
+		return errCancelled
 	}
 	return nil
-}
-
-func sameAddr(a, b *netip.Addr) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
 }

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/placement"
@@ -27,17 +28,10 @@ type shown struct {
 
 func (s shown) equal(o shown) bool {
 	return s.Name == o.Name && s.Kind == o.Kind &&
-		same(s.Service, o.Service) && same(s.Image, o.Image) &&
-		same(s.Version, o.Version) && same(s.State, o.State) &&
-		same(s.Health, o.Health) && same(s.ServiceID, o.ServiceID) &&
-		same(s.DeploymentID, o.DeploymentID) && same(s.StartedAt, o.StartedAt)
-}
-
-func same[T comparable](a, b *T) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
+		proto.SamePtr(s.Service, o.Service) && proto.SamePtr(s.Image, o.Image) &&
+		proto.SamePtr(s.Version, o.Version) && proto.SamePtr(s.State, o.State) &&
+		proto.SamePtr(s.Health, o.Health) && proto.SamePtr(s.ServiceID, o.ServiceID) &&
+		proto.SamePtr(s.DeploymentID, o.DeploymentID) && proto.SamePtr(s.StartedAt, o.StartedAt)
 }
 
 // plan is what a snapshot changes in a server's placements.
@@ -186,7 +180,7 @@ func upsertPlacement(ctx context.Context, db store.DB, server uuid.UUID, contain
 	// Whole seconds, as the comparison in newPlan reads them.
 	var startedAt *time.Time
 	if container.StartedAt != nil {
-		whole := time.Unix(container.StartedAt.Unix(), 0).In(container.StartedAt.Location())
+		whole := container.StartedAt.Truncate(time.Second)
 		startedAt = &whole
 	}
 	_, err := db.Exec(ctx,
@@ -228,7 +222,7 @@ func serviceIDs(ctx context.Context, db store.DB, snap snapshot, server uuid.UUI
 	if err != nil {
 		return nil, err
 	}
-	existing, err := placement.ScanIDs(rows)
+	existing, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
 		return nil, err
 	}

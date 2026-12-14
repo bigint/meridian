@@ -13,9 +13,6 @@ import (
 	"time"
 )
 
-// remoteService is the service logged for a request that went on to another node's proxy.
-const remoteService = "remote"
-
 const connectTimeout = 10 * time.Second
 
 // idleTimeout: under Node's 5s and Meridian's 10s keep-alive, so no request goes out on a closing
@@ -61,13 +58,7 @@ func newProxy(table *Table, hop *Hop, transport *http.Transport, log *AccessLog,
 	}
 }
 
-// Admits is whether this listener serves peer at all: the connector on the tunnel's, other
-// nodes' proxies on the peer listener.
-func (p *Proxy) Admits(peer netip.Addr) bool {
-	return p.Gate.Admits(peer)
-}
-
-// ServeHTTP is only for a peer this listener Admits, whose forwarding headers so count.
+// ServeHTTP is only for a peer this listener's Gate admits, whose forwarding headers so count.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.Handlers.Add(1)
 	defer p.Handlers.Done()
@@ -78,7 +69,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host := r.Host
 	route, ok := p.route(host)
 	if !ok {
-		notFound(w, trace)
+		// Not logged: never proxied.
+		if trace != "" {
+			w.Header().Set(xMeridianTrace, trace)
+		}
+		http.NotFound(w, r)
 		return
 	}
 	peer := peerAddr(r.RemoteAddr)

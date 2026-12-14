@@ -20,7 +20,7 @@ func (d *deployer) switchTo(id string, name string, target unitTarget, fresh boo
 		Service:       service,
 		Target:        to,
 		Hosts:         target.Unit.Domains,
-		HealthPath:    target.HealthPath(),
+		HealthPath:    target.Unit.HealthPath,
 		HealthTimeout: target.HealthTimeout(),
 	}
 	stopped := false

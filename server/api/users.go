@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -54,13 +53,8 @@ func userFailure(err error) error {
 	return authFailure(err)
 }
 
-// siteURL is Meridian's own address, without a trailing slash.
-func siteURL(cfg *config.Config) string {
-	return strings.TrimRight(cfg.URL.String(), "/")
-}
-
 func linkURL(cfg *config.Config, path string, token string) string {
-	return fmt.Sprintf("%s/%s/%s", siteURL(cfg), path, token)
+	return fmt.Sprintf("%s/%s/%s", cfg.Site(), path, token)
 }
 
 // handleUsersList lists the users and open invites.
@@ -138,12 +132,11 @@ func (s *AppState) handleInviteCreate(w http.ResponseWriter, r *http.Request) er
 		return err
 	}
 	user := me.User
-	token, err := s.Auth.CreateInvite(r.Context(), user, input.EmailAddress, input.Role)
+	token, to, err := s.Auth.CreateInvite(r.Context(), user, input.EmailAddress, input.Role)
 	if err != nil {
 		return userFailure(err)
 	}
 	url := linkURL(s.Config, "join", token)
-	to := strings.ToLower(strings.TrimSpace(input.EmailAddress))
 	emailed, emailError := s.emailLink(r.Context(), to,
 		fmt.Sprintf("%s invited you to Meridian", user.DisplayName()),
 		inviteEmail(s.Config, user, input.Role, url))
@@ -169,7 +162,7 @@ func inviteEmail(cfg *config.Config, by auth.User, role auth.Role, url string) s
 	return fmt.Sprintf("%s invited you to Meridian at %s as %s.\n\n"+
 		"Open this link to choose your password and sign in:\n\n%s\n\n"+
 		"The link works once and lasts 7 days.\n",
-		by.DisplayName(), siteURL(cfg), named, url)
+		by.DisplayName(), cfg.Site(), named, url)
 }
 
 // handleInviteRevoke takes an invite back.
@@ -261,7 +254,7 @@ func (s *AppState) handleResetLinkCreate(w http.ResponseWriter, r *http.Request)
 	body := fmt.Sprintf("%s made you a link to set a new password for Meridian at %s.\n\n"+
 		"Open it to choose your new password:\n\n%s\n\n"+
 		"The link works once and lasts 7 days. Setting a password signs you out everywhere.\n",
-		me.User.DisplayName(), siteURL(s.Config), url)
+		me.User.DisplayName(), s.Config.Site(), url)
 	emailed, emailError := s.emailLink(r.Context(), to, "Set a new password for Meridian", body)
 	return httpapi.WriteJSON(w, http.StatusCreated, model.LinkSent{
 		URL:        url,
@@ -289,17 +282,12 @@ func (s *AppState) handleLinkAccept(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	link, err := s.Auth.FindLink(r.Context(), token)
-	if err != nil {
-		return userFailure(err)
-	}
-	reset := link != nil && link.Kind == "reset"
-	user, ended, err := s.Auth.AcceptLink(r.Context(), token, input.Name, input.Password)
+	user, kind, ended, err := s.Auth.AcceptLink(r.Context(), token, input.Name, input.Password)
 	if err != nil {
 		return userFailure(err)
 	}
 	s.hangUp(ended)
-	if reset {
+	if kind == "reset" {
 		s.Notifier().PasswordChanged(user.EmailAddress)
 	}
 	cookie, err := s.startSession(r.Context(), user.ID)

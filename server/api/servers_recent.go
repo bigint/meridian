@@ -17,14 +17,6 @@ import (
 
 const recentLimit int64 = 20
 
-// recentRow is a deployment with its service and project.
-type recentRow struct {
-	Deployment  deploymentRow
-	ServiceName string
-	ProjectID   uuid.UUID
-	ProjectName string
-}
-
 // handleRecentDeploymentsList answers the newest deployments fleet-wide, with their service and
 // project.
 func (s *AppState) handleRecentDeploymentsList(w http.ResponseWriter, r *http.Request) error {
@@ -63,12 +55,14 @@ func (s *AppState) handleRecentDeploymentsList(w http.ResponseWriter, r *http.Re
 		return err
 	}
 	deployments, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (model.RecentDeployment, error) {
-		var read recentRow
-		fields := append(read.Deployment.Fields(), &read.ServiceName, &read.ProjectID, &read.ProjectName)
-		if err := row.Scan(fields...); err != nil {
+		var (
+			serviceName, projectName string
+			projectID                uuid.UUID
+		)
+		d, err := scanDeployment(row, &serviceName, &projectID, &projectName)
+		if err != nil {
 			return model.RecentDeployment{}, err
 		}
-		d := read.Deployment.Deployment()
 		return model.RecentDeployment{
 			ID:            d.ID,
 			Kind:          d.Kind,
@@ -82,8 +76,8 @@ func (s *AppState) handleRecentDeploymentsList(w http.ResponseWriter, r *http.Re
 			CreatedAt:     d.CreatedAt,
 			StartedAt:     d.StartedAt,
 			FinishedAt:    d.FinishedAt,
-			Service:       model.NamedRef{ID: d.ServiceID, Name: read.ServiceName},
-			Project:       model.NamedRef{ID: read.ProjectID, Name: read.ProjectName},
+			Service:       model.NamedRef{ID: d.ServiceID, Name: serviceName},
+			Project:       model.NamedRef{ID: projectID, Name: projectName},
 		}, nil
 	})
 	if err != nil {

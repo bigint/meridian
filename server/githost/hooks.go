@@ -38,7 +38,7 @@ func (d Delivery) Delivered() bool {
 
 // AppInfo asks GitHub about the App the key belongs to.
 func (g *GitHub) AppInfo(ctx context.Context, key AppKey) (AppInfo, error) {
-	jwt, err := key.JWT()
+	jwt, err := key.jwt()
 	if err != nil {
 		return AppInfo{}, err
 	}
@@ -54,11 +54,10 @@ func (g *GitHub) AppInfo(ctx context.Context, key AppKey) (AppInfo, error) {
 
 // SetWebhook points the App's webhook at url, signed with secret.
 func (g *GitHub) SetWebhook(ctx context.Context, key AppKey, url string, secret string) error {
-	jwt, err := key.JWT()
+	jwt, err := key.jwt()
 	if err != nil {
 		return err
 	}
-	// The fields are in this order so the body is written as it always has been.
 	body := struct {
 		ContentType string `json:"content_type"`
 		InsecureSSL string `json:"insecure_ssl"`
@@ -92,11 +91,7 @@ func (g *GitHub) Deliveries(ctx context.Context, since time.Time) ([]Delivery, e
 // Redeliver asks GitHub to send a delivery again.
 func (g *GitHub) Redeliver(ctx context.Context, deliveryID int64) error {
 	u := endpoint("app", "hook", "deliveries", strconv.FormatInt(deliveryID, 10), "attempts")
-	key, err := g.appKey()
-	if err != nil {
-		return err
-	}
-	jwt, err := key.JWT()
+	jwt, err := g.bearer(ctx, asApp())
 	if err != nil {
 		return err
 	}

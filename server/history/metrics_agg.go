@@ -2,7 +2,7 @@ package history
 
 import "github.com/bigint/meridian/server/clickhouse"
 
-// Agg is how the metric is read from table, the one Metric.Table picked, so it holds the metric.
+// Agg is how the metric is read from table, the one metric.Table picked, so it holds the metric.
 func (m metric) Agg(table string) agg {
 	if familyOf(table) == familyHTTP {
 		return m.httpAgg(table)
@@ -105,5 +105,5 @@ func (m metric) httpAgg(table string) agg {
 	case clickhouse.TableHTTPSplit1m:
 		pair = split
 	}
-	return agg{Inner: pair[0] + " AS x", Outer: "any(x)", Rank: pair[1]}
+	return agg{Inner: pair[0], Outer: "", Rank: pair[1]}
 }

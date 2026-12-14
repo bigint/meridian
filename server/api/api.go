@@ -39,11 +39,9 @@ func (s *AppState) routes() httpapi.Routes {
 // Router is the API's routes and the others given, behind the auth gate. The caller wraps it in
 // the site's middleware.
 func (s *AppState) Router(others httpapi.Routes) http.Handler {
-	mux := httpapi.NewMux()
+	mux := httpapi.NewMux(s.unrouted, s.wrongMethod)
 	mux.Add(s.routes())
 	mux.Add(others)
-	mux.WrongMethod = s.wrongMethod
-	mux.NotFound = s.unrouted
 	return s.authenticate(mux)
 }
 
@@ -62,5 +60,5 @@ func (s *AppState) unrouted(w http.ResponseWriter, r *http.Request) {
 		httpapi.ErrRouteNotFound.Respond(w)
 		return
 	}
-	s.Web.ServeHTTP(w, r)
+	s.web.ServeHTTP(w, r)
 }

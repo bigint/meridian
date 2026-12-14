@@ -9,10 +9,10 @@ package store
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io/fs"
 	"strings"
 	"time"
 
@@ -21,6 +21,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/bigint/meridian/server/migrations"
 )
 
 // Snapshot runners check on readers before they write.
@@ -51,12 +53,6 @@ var readerLimits = [][2]string{
 	{"default_transaction_read_only", "on"},
 	{"statement_timeout", "30s"},
 }
-
-// How long the pools keep a connection, and an idle one.
-const (
-	connLifetime = 30 * time.Minute
-	connIdleTime = 10 * time.Minute
-)
 
 // LockNotAvailable is Postgres's lock_not_available.
 const LockNotAvailable = "55P03"
@@ -89,23 +85,13 @@ func ScopeBuild(id uuid.UUID) Scope {
 
 // Two ids folding to one key only wait on each other.
 func (s Scope) key() (int32, int32) {
-	high := uint64(0)
-	low := uint64(0)
-	for i := range 8 {
-		high = high<<8 | uint64(s.id[i])
-		low = low<<8 | uint64(s.id[8+i])
-	}
-	folded := high ^ low
+	folded := binary.BigEndian.Uint64(s.id[:8]) ^ binary.BigEndian.Uint64(s.id[8:])
 	key := uint32(folded) ^ uint32(folded>>32)
 	return s.class, int32(key)
 }
 
-// ErrURL, ErrOpen and ErrMigrate say which step of Open failed; check them with errors.Is.
-var (
-	ErrURL     = errors.New("MERIDIAN_DATABASE_URL isn't a Postgres URL")
-	ErrOpen    = errors.New("connect to Postgres")
-	ErrMigrate = errors.New("migrate the database")
-)
+// ErrURL says the URL is bad; check it with errors.Is.
+var ErrURL = errors.New("MERIDIAN_DATABASE_URL isn't a Postgres URL")
 
 // For the lead's connection only: a held turn waits on Cloudflare, idle far longer.
 var leadSettings = []string{
@@ -145,21 +131,17 @@ type About struct {
 	Bytes   int64
 }
 
-// Open connects the write pool, runs the migrations in migrations (the files of
-// server/migrations), then makes the read pool, which connects when first used.
-func Open(ctx context.Context, url string, migrations fs.FS) (*Store, error) {
+// Open connects the write pool, runs server/migrations, then makes the read pool, which connects
+// when first used.
+func Open(ctx context.Context, url string) (*Store, error) {
 	base, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrURL, err)
 	}
-	// Every session reads dates in ISO form and UTC, text in UTF-8, and floats in full.
-	base.ConnConfig.RuntimeParams["DateStyle"] = "ISO, MDY"
+	// Every session reads times in UTC and text in UTF-8.
 	base.ConnConfig.RuntimeParams["client_encoding"] = "UTF8"
 	base.ConnConfig.RuntimeParams["TimeZone"] = "UTC"
-	base.ConnConfig.RuntimeParams["extra_float_digits"] = "2"
 	base.ConnConfig.RuntimeParams["application_name"] = "meridian"
-	base.MaxConnLifetime = connLifetime
-	base.MaxConnIdleTime = connIdleTime
 	base.AfterConnect = useTypes
 
 	writeConfig := base.Copy()
@@ -167,18 +149,18 @@ func Open(ctx context.Context, url string, migrations fs.FS) (*Store, error) {
 	addOptions(writeConfig, writerLimits)
 	write, err := pgxpool.NewWithConfig(ctx, writeConfig)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrOpen, err)
+		return nil, fmt.Errorf("connect to Postgres: %w", err)
 	}
 	pingCtx, cancel := context.WithTimeout(ctx, writerAcquireTimeout)
 	err = write.Ping(pingCtx)
 	cancel()
 	if err != nil {
 		write.Close()
-		return nil, fmt.Errorf("%w: %w", ErrOpen, err)
+		return nil, fmt.Errorf("connect to Postgres: %w", err)
 	}
-	if err := migrate(ctx, write, migrations); err != nil {
+	if err := migrate(ctx, write, migrations.Files); err != nil {
 		write.Close()
-		return nil, fmt.Errorf("%w: %w", ErrMigrate, err)
+		return nil, fmt.Errorf("migrate the database: %w", err)
 	}
 
 	readConfig := base.Copy()
@@ -187,7 +169,7 @@ func Open(ctx context.Context, url string, migrations fs.FS) (*Store, error) {
 	read, err := pgxpool.NewWithConfig(ctx, readConfig)
 	if err != nil {
 		write.Close()
-		return nil, fmt.Errorf("%w: %w", ErrOpen, err)
+		return nil, fmt.Errorf("connect to Postgres: %w", err)
 	}
 	return &Store{read: read, write: write}, nil
 }
@@ -204,41 +186,18 @@ func addOptions(config *pgxpool.Config, settings [][2]string) {
 	config.ConnConfig.RuntimeParams["options"] = options
 }
 
-// JSON and JSONB columns read and write with encoding/json/v2, and times read in UTC.
+// JSONB columns read and write with encoding/json/v2, and times read in UTC.
 func useTypes(_ context.Context, conn *pgx.Conn) error {
 	types := conn.TypeMap()
-	timeType := &pgtype.Type{
+	types.RegisterType(&pgtype.Type{
 		Name:  "timestamptz",
 		OID:   pgtype.TimestamptzOID,
 		Codec: &pgtype.TimestamptzCodec{ScanLocation: time.UTC},
-	}
-	types.RegisterType(timeType)
-	types.RegisterType(&pgtype.Type{
-		Name:  "_timestamptz",
-		OID:   pgtype.TimestamptzArrayOID,
-		Codec: &pgtype.ArrayCodec{ElementType: timeType},
 	})
-	jsonType := &pgtype.Type{
-		Name:  "json",
-		OID:   pgtype.JSONOID,
-		Codec: &pgtype.JSONCodec{Marshal: marshalJSON, Unmarshal: unmarshalJSON},
-	}
-	jsonbType := &pgtype.Type{
+	types.RegisterType(&pgtype.Type{
 		Name:  "jsonb",
 		OID:   pgtype.JSONBOID,
 		Codec: &pgtype.JSONBCodec{Marshal: marshalJSON, Unmarshal: unmarshalJSON},
-	}
-	types.RegisterType(jsonType)
-	types.RegisterType(jsonbType)
-	types.RegisterType(&pgtype.Type{
-		Name:  "_json",
-		OID:   pgtype.JSONArrayOID,
-		Codec: &pgtype.ArrayCodec{ElementType: jsonType},
-	})
-	types.RegisterType(&pgtype.Type{
-		Name:  "_jsonb",
-		OID:   pgtype.JSONBArrayOID,
-		Codec: &pgtype.ArrayCodec{ElementType: jsonbType},
 	})
 	return nil
 }
@@ -401,11 +360,7 @@ func (s *Store) About(ctx context.Context) (About, error) {
 		return About{}, err
 	}
 	// Packagers add their own build after a space: "18.1 (Debian …)".
-	fields := strings.Fields(version)
-	version = ""
-	if len(fields) > 0 {
-		version = fields[0]
-	}
+	version, _, _ = strings.Cut(version, " ")
 	return About{Version: version, Bytes: bytes}, nil
 }
 

@@ -11,7 +11,6 @@ import (
 	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/audit"
 	"github.com/bigint/meridian/server/auth"
-	"github.com/bigint/meridian/server/form"
 	"github.com/bigint/meridian/server/httpapi"
 	"github.com/bigint/meridian/server/model"
 )
@@ -40,14 +39,10 @@ func userJSON(user auth.User) model.User {
 
 // authFailure is the answer for an auth error no route looks at more closely.
 func authFailure(err error) error {
-	var fields form.FieldErrors
-	if errors.As(err, &fields) {
-		return fields
-	}
 	if errors.Is(err, auth.ErrPasswordBusy) {
 		return httpapi.ErrBusy
 	}
-	return httpapi.ErrInternal(err)
+	return err
 }
 
 // handleSessionGet is the signed-in user.
@@ -115,7 +110,7 @@ func (s *AppState) signInFailed(email string) {
 func (s *AppState) handleSessionSignOut(w http.ResponseWriter, r *http.Request) error {
 	if me := callerOf(r); me != nil {
 		if err := s.Auth.EndSession(r.Context(), me.Session.ID); err != nil {
-			return httpapi.ErrInternal(err)
+			return err
 		}
 		// Its open streams close too, not at their next reconnect.
 		s.Live.EndSession(me.Session.ID)
@@ -133,7 +128,7 @@ func (s *AppState) handleSessionSignOut(w http.ResponseWriter, r *http.Request) 
 func (s *AppState) handleSetupGet(w http.ResponseWriter, r *http.Request) error {
 	hasUser, err := s.Auth.HasUser(r.Context())
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	return httpapi.WriteJSON(w, http.StatusOK, model.FirstRunState{
 		Open:    !hasUser,
@@ -171,7 +166,7 @@ func (s *AppState) handleSetupCreateFirstUser(w http.ResponseWriter, r *http.Req
 func (s *AppState) startSession(ctx context.Context, userID uuid.UUID) (string, error) {
 	session, token, err := s.Auth.StartSession(ctx, userID)
 	if err != nil {
-		return "", httpapi.ErrInternal(err)
+		return "", err
 	}
 	return s.Auth.SessionCookie(session, token), nil
 }

@@ -322,7 +322,7 @@ func (a *Auth) UpdateUser(ctx context.Context, userID uuid.UUID, keepSession uui
 	if err != nil {
 		return User{}, nil, storeError("update user", err)
 	}
-	ended := []uuid.UUID{}
+	var ended []uuid.UUID
 	if hash != nil {
 		_, err := tx.Exec(ctx, "UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3",
 			*hash, now, userID)
@@ -346,14 +346,7 @@ func scanIDs(rows pgx.Rows, err error) ([]uuid.UUID, error) {
 	if err != nil {
 		return nil, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	if err != nil {
-		return nil, err
-	}
-	if ids == nil {
-		ids = []uuid.UUID{}
-	}
-	return ids, nil
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
 // Actor is the user as the audit log names who did something.

@@ -20,30 +20,22 @@ func Variables(ctx context.Context, db store.DB, v *vault.Vault, serviceID uuid.
 	if err != nil {
 		return nil, wrap(err)
 	}
-	type sealedRow struct {
-		name   string
-		sealed []byte
-	}
-	var sealed []sealedRow
+	defer rows.Close()
+	vars := map[string]string{}
 	for rows.Next() {
-		var row sealedRow
-		if err := rows.Scan(&row.name, &row.sealed); err != nil {
-			rows.Close()
+		var name string
+		var sealed []byte
+		if err := rows.Scan(&name, &sealed); err != nil {
 			return nil, wrap(err)
 		}
-		sealed = append(sealed, row)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, wrap(err)
-	}
-	vars := map[string]string{}
-	for _, row := range sealed {
-		value, err := service.OpenVariable(v, serviceID, row.name, row.sealed)
+		value, err := service.OpenVariable(v, serviceID, name, sealed)
 		if err != nil {
 			return nil, wrap(err)
 		}
-		vars[row.name] = value
+		vars[name] = value
+	}
+	if err := rows.Err(); err != nil {
+		return nil, wrap(err)
 	}
 	return vars, nil
 }

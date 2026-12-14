@@ -22,22 +22,16 @@ const proxyWaitMargin = 15 * time.Second
 func (p proxyHandle) Deploy(shutdown context.Context, request proxySwitch) error {
 	bound := request.HealthTimeout + proto.DrainTimeout + proxyCallSlack
 	wait := bound - (proto.DrainTimeout + proxyWaitMargin)
-	if wait < 0 {
-		wait = 0
-	}
 	deploy := proto.DeployRequest{
 		Target:          request.Target,
-		Hosts:           append([]string{}, request.Hosts...),
-		HealthPath:      copyString(request.HealthPath),
+		Hosts:           request.Hosts,
+		HealthPath:      request.HealthPath,
 		HealthTimeoutMs: request.HealthTimeout.Milliseconds(),
 		WaitMs:          wait.Milliseconds(),
 	}
-	if shutdown.Err() != nil {
-		return fmt.Errorf("%s deploy %s: interrupted", proto.ProxyName, request.Service)
-	}
 	call, cancel := context.WithTimeout(shutdown, bound)
 	defer cancel()
-	err := p.Control.Deploy(call, request.Service, deploy)
+	err := proto.ProxyDeploy(call, request.Service, deploy)
 	if err == nil {
 		return nil
 	}
@@ -53,12 +47,7 @@ func (p proxyHandle) Deploy(shutdown context.Context, request proxySwitch) error
 // Target is where the proxy sends a service now; "" when nowhere. Not cancellable: it runs after a
 // deploy was interrupted.
 func (p proxyHandle) Target(service string) (string, error) {
-	var services []proto.Service
-	err := p.control("list", proxyControlTimeout, func(ctx context.Context) error {
-		listed, err := p.Control.List(ctx)
-		services = listed
-		return err
-	})
+	services, err := p.list()
 	if err != nil {
 		return "", err
 	}
@@ -72,7 +61,7 @@ func (p proxyHandle) Target(service string) (string, error) {
 
 func (p proxyHandle) Remove(service string) error {
 	err := p.control("remove", proxyControlTimeout+proto.DrainTimeout, func(ctx context.Context) error {
-		return p.Control.Remove(ctx, service)
+		return proto.ProxyRemove(ctx, service)
 	})
 	var refused *proto.ControlServerError
 	if errors.As(err, &refused) && refused.Status == http.StatusNotFound {
@@ -87,12 +76,7 @@ func (p proxyHandle) Unroute(ids []string) error {
 	for _, id := range ids {
 		hosts[docker.Short(id)] = struct{}{}
 	}
-	var services []proto.Service
-	err := p.control("list", proxyControlTimeout, func(ctx context.Context) error {
-		listed, err := p.Control.List(ctx)
-		services = listed
-		return err
-	})
+	services, err := p.list()
 	if err != nil {
 		return err
 	}
@@ -112,8 +96,18 @@ func (p proxyHandle) Unroute(ids []string) error {
 
 func (p proxyHandle) SetPeering(peering proto.Peering) error {
 	return p.control("peering", proxyControlTimeout, func(ctx context.Context) error {
-		return p.Control.SetPeering(ctx, peering)
+		return proto.ProxySetPeering(ctx, peering)
 	})
+}
+
+func (p proxyHandle) list() ([]proto.Service, error) {
+	var services []proto.Service
+	err := p.control("list", proxyControlTimeout, func(ctx context.Context) error {
+		listed, err := proto.ProxyList(ctx)
+		services = listed
+		return err
+	})
+	return services, err
 }
 
 // control makes one call to the control socket, waiting at most after for its answer.

@@ -46,7 +46,7 @@ func (c *Client) keep(ctx context.Context, st *store.Store) {
 		if pinged != nil {
 			if c.sayDown() {
 				slog.Warn("ClickHouse isn't answering; history is unavailable",
-					"error", firstLine(pinged, conn.Password))
+					"error", firstLine(pinged))
 			}
 			continue
 		}
@@ -58,7 +58,7 @@ func (c *Client) keep(ctx context.Context, st *store.Store) {
 			if prepared != nil {
 				if !saidUnprepared {
 					saidUnprepared = true
-					slog.Warn("ClickHouse: prepare history", "error", scrub(prepared.Error(), conn.Password))
+					slog.Warn("ClickHouse: prepare history", "error", prepared.Error())
 				}
 				continue
 			}
@@ -90,7 +90,7 @@ func (c *Client) ApplySavedRetention(ctx context.Context, st *store.Store) {
 		applied = c.note(c.retain(ctx, retention))
 	}
 	if applied != nil {
-		slog.Warn("ClickHouse: apply the saved retention", "error", scrub(applied.Error(), c.config.Password))
+		slog.Warn("ClickHouse: apply the saved retention", "error", applied.Error())
 	}
 }
 

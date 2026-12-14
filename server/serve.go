@@ -7,9 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/bigint/meridian/proto"
@@ -24,7 +22,6 @@ import (
 	"github.com/bigint/meridian/server/ingest"
 	"github.com/bigint/meridian/server/join"
 	"github.com/bigint/meridian/server/listen"
-	"github.com/bigint/meridian/server/migrations"
 	"github.com/bigint/meridian/server/presence"
 	"github.com/bigint/meridian/server/store"
 	"github.com/bigint/meridian/server/tasks"
@@ -58,7 +55,7 @@ func runServe() int {
 }
 
 func serve(cfg config.Config) error {
-	st, err := store.Open(context.Background(), cfg.DatabaseURL, migrations.Files)
+	st, err := store.Open(context.Background(), cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
@@ -110,10 +107,9 @@ func serveStore(cfg config.Config, st *store.Store) error {
 	// Last, so it stops first and no job starts while requests drain.
 	spawnLeader(state, t)
 
-	signals := make(chan os.Signal, 2)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	signalled := proto.ShutdownSignal()
 
-	listener, err := listenTCP(port)
+	listener, err := net.Listen("tcp", ":"+strconv.Itoa(int(port)))
 	if err != nil {
 		t.Shutdown(time.Now().Add(shutdownTimeout))
 		return fmt.Errorf("listen: %w", err)
@@ -134,15 +130,13 @@ func serveStore(cfg config.Config, st *store.Store) error {
 		stoppedServing = true
 	case <-t.Failed():
 		outcome = errors.New("a background task panicked")
-	case <-signals:
+	case <-signalled.Done():
 	}
-	exitOnSecondSignal(signals)
 	deadline := time.Now().Add(shutdownTimeout)
 	if stoppedServing {
 		t.Shutdown(deadline)
 		return errors.New("the server stopped")
 	}
-	slog.Info("shutting down")
 	// Stop the background work first so no job starts while requests drain.
 	t.Cancel("leader")
 	stopServing()
@@ -183,28 +177,9 @@ func githubHandler(s *api.AppState) *github.Handler {
 
 // announceSetup shows a terminal the code; a shared log gets only the command that prints it.
 func announceSetup(state *api.AppState) {
-	info, err := os.Stdout.Stat()
-	if err == nil && info.Mode()&os.ModeCharDevice != 0 {
+	if proto.IsTerminal(os.Stdout) {
 		proto.Announce(fmt.Sprintf("Meridian setup code: %s", state.Auth.SetupCode()))
 		return
 	}
 	proto.Announce("No account yet: print the setup code with docker exec meridian meridian setup-code")
-}
-
-func exitOnSecondSignal(signals chan os.Signal) {
-	go func() {
-		<-signals
-		slog.Warn("signalled again; exiting now")
-		os.Exit(proto.ExitInterrupted)
-	}()
-}
-
-// listenTCP takes IPv6 and IPv4 where the host has IPv6, else IPv4 alone.
-func listenTCP(port uint16) (net.Listener, error) {
-	text := strconv.Itoa(int(port))
-	listener, err := net.Listen("tcp", "[::]:"+text)
-	if err == nil {
-		return listener, nil
-	}
-	return net.Listen("tcp4", "0.0.0.0:"+text)
 }

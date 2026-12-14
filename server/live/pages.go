@@ -63,7 +63,7 @@ func (v *Viewers) ServiceLogs(ctx context.Context, user uuid.UUID, service uuid.
 	}
 	hidden := 0
 	if len(rows) > 0 {
-		hidden = max(int(rows[0].Total)-len(rows), 0)
+		hidden = int(rows[0].Total) - len(rows)
 	}
 	return &model.LogView{
 		Stream:  model.LogStreamLogs,
@@ -153,8 +153,8 @@ func (v *Viewers) ServiceLogContainers(ctx context.Context, service uuid.UUID) (
 func (v *Viewers) FleetTraffic(ctx context.Context, user uuid.UUID) (model.TrafficView, error) {
 	db := v.hub.Store().Read()
 	query, err := db.Query(ctx,
-		`SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-                 p.deployment_id, p.service_id, sv.name AS service_name, s.name AS server_name
+		`SELECT p.id, p.server_id, p.container_id, p.name, p.kind,
+                 sv.name AS service_name, s.name AS server_name
                FROM placements p JOIN servers s ON s.id = p.server_id
                LEFT JOIN services sv ON sv.id = p.service_id
                WHERE p.kind = 'proxy' ORDER BY p.server_id, p.id LIMIT $1`, hub.MaxPlacements)
@@ -175,7 +175,7 @@ func (v *Viewers) FleetTraffic(ctx context.Context, user uuid.UUID) (model.Traff
 		Stream:       model.LogStreamTraffic,
 		Grant:        v.auth.Grants().Grant(user, []string{"traffic"}, store.Now()),
 		Sources:      sources(rows),
-		ProxyServers: int(max(proxyServers, 0)),
+		ProxyServers: int(proxyServers),
 	}, nil
 }
 
@@ -204,9 +204,8 @@ func found(ctx context.Context, db store.DB, query string, id uuid.UUID) (bool, 
 // there runs.
 func serviceRows(ctx context.Context, db store.DB, service uuid.UUID) ([]placementRow, error) {
 	rows, err := db.Query(ctx,
-		`SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-             p.deployment_id, p.service_id, sv.name AS service_name, s.name AS server_name,
-             COUNT(*) OVER () AS total
+		`SELECT p.id, p.server_id, p.container_id, p.name, p.kind,
+             sv.name AS service_name, s.name AS server_name, COUNT(*) OVER () AS total
            FROM placements p JOIN servers s ON s.id = p.server_id
                LEFT JOIN services sv ON sv.id = p.service_id
            WHERE p.service_id = $1 AND (p.state = 'running' OR NOT EXISTS (
@@ -233,8 +232,7 @@ func scanRows(rows pgx.Rows, counted bool) ([]placementRow, error) {
 		var row placementRow
 		var kind string
 		dest := []any{
-			&row.ID, &row.ServerID, &row.ContainerID, &row.Name, &kind, &row.State,
-			&row.DeploymentID, &row.ServiceID, &row.ServiceName, &row.ServerName,
+			&row.ID, &row.ServerID, &row.ContainerID, &row.Name, &kind, &row.ServiceName, &row.ServerName,
 		}
 		if counted {
 			dest = append(dest, &row.Total)

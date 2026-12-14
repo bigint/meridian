@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/deploy"
@@ -28,7 +29,7 @@ type reported struct {
 // settle ends a deployment its nodes finished, or that failed. since is when its nodes
 // could start it, from the sweep; a report settles with none, and never fails a deployment for
 // the time it took.
-func settle(ctx context.Context, db store.DB, targets *placement.Targets, heard *presence.Presence, id uuid.UUID, now time.Time, started presence.Started, since *time.Time) (bool, error) {
+func settle(ctx context.Context, db store.DB, targets *placement.Targets, id uuid.UUID, now time.Time, started presence.Started, since *time.Time) (bool, error) {
 	fleet := &targets.Fleet
 	d, err := deploy.Get(ctx, db, id)
 	if err != nil || d == nil {
@@ -93,7 +94,7 @@ func settle(ctx context.Context, db store.DB, targets *placement.Targets, heard 
 				idle = append(idle, id)
 			}
 		}
-		if node, ok := stalled(targets, heard, d.ID, idle, *since, now); ok {
+		if node, ok := stalled(targets, d.ID, idle, *since, now); ok {
 			name := "a node"
 			if n, ok := fleet.Node(node); ok {
 				name = n.Name
@@ -128,13 +129,13 @@ func settle(ctx context.Context, db store.DB, targets *placement.Targets, heard 
 // startTimeout to start the deployment and said nothing of it: it can't apply anything, and
 // can't say so either. None while a volume moves: the deployment that moves one reaches its new
 // server only once the data arrived, and the server sending one gets to its other units after.
-func stalled(targets *placement.Targets, heard *presence.Presence, deployment uuid.UUID, idle []uuid.UUID, since time.Time, now time.Time) (uuid.UUID, bool) {
+func stalled(targets *placement.Targets, deployment uuid.UUID, idle []uuid.UUID, since time.Time, now time.Time) (uuid.UUID, bool) {
 	if _, _, moving := targets.MoveOf(deployment); moving {
 		return uuid.UUID{}, false
 	}
 	for _, id := range idle {
 		from := since
-		if back, ok := heard.Back(id); ok && back.After(since) {
+		if back, ok := presence.Default.Back(id); ok && back.After(since) {
 			from = back
 		}
 		if len(targets.MovingFrom(id)) == 0 && !from.After(now.Add(-startTimeout)) {
@@ -174,9 +175,6 @@ func unitReports(ctx context.Context, db store.DB, serviceID uuid.UUID, deployme
 // busyNodes: nodes apply units one at a time, so a busy one gets here later; a start older
 // than UnitTimeout means it died.
 func busyNodes(ctx context.Context, db store.DB, targets []uuid.UUID, now time.Time, started presence.Started) (map[uuid.UUID]bool, error) {
-	if targets == nil {
-		targets = []uuid.UUID{}
-	}
 	rows, err := db.Query(ctx,
 		`SELECT DISTINCT server_id FROM unit_reports
          WHERE status = 'applying' AND server_id = ANY($1)
@@ -186,7 +184,7 @@ func busyNodes(ctx context.Context, db store.DB, targets []uuid.UUID, now time.T
 	if err != nil {
 		return nil, err
 	}
-	ids, err := placement.ScanIDs(rows)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
 		return nil, err
 	}

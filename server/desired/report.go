@@ -2,6 +2,7 @@ package desired
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -57,14 +58,6 @@ func noteVolumes(ctx context.Context, st *store.Store, serverID uuid.UUID, volum
 // reported: a serving unit routes traffic there. A report that changes nothing, such as the node's
 // connector heartbeat, writes nothing.
 func record(ctx context.Context, st *store.Store, server servers.Server, report proto.Report, now time.Time, started presence.Started) (bool, error) {
-	moved, err := recordIn(ctx, st, server, report, now, started)
-	if err != nil {
-		return false, wrap(err)
-	}
-	return moved, nil
-}
-
-func recordIn(ctx context.Context, st *store.Store, server servers.Server, report proto.Report, now time.Time, started presence.Started) (bool, error) {
 	serverID := server.ID
 	proxy := proxyAddress(server, report.Proxy)
 	// Before the fleet loads, so settle counts this node as heard.
@@ -96,7 +89,7 @@ func recordIn(ctx context.Context, st *store.Store, server servers.Server, repor
 		return false, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	targets, err := placement.LoadTargets(ctx, tx)
+	targets, err := placement.LoadTargets(ctx, tx, nil)
 	if err != nil {
 		return false, err
 	}
@@ -151,8 +144,8 @@ func recordIn(ctx context.Context, st *store.Store, server servers.Server, repor
 			settling[unit.Deployment] = true
 		}
 	}
-	for _, id := range sortedIDs(settling) {
-		settled, err := settle(ctx, tx, targets, presence.Default, id, now, started, nil)
+	for _, id := range slices.SortedFunc(maps.Keys(settling), placement.CompareUUID) {
+		settled, err := settle(ctx, tx, targets, id, now, started, nil)
 		if err != nil {
 			return false, err
 		}
@@ -162,15 +155,6 @@ func recordIn(ctx context.Context, st *store.Store, server servers.Server, repor
 		return false, err
 	}
 	return moved, nil
-}
-
-func sortedIDs(set map[uuid.UUID]bool) []uuid.UUID {
-	ids := make([]uuid.UUID, 0, len(set))
-	for id := range set {
-		ids = append(ids, id)
-	}
-	slices.SortFunc(ids, placement.CompareUUID)
-	return ids
 }
 
 // Sweep settles the deployments going out. Waits count from process start: nodes that
@@ -185,7 +169,7 @@ func Sweep(ctx context.Context, st *store.Store, now time.Time, started presence
 	if err != nil {
 		return false, wrap(err)
 	}
-	return repinned > 0 || moved, nil
+	return repinned || moved, nil
 }
 
 func sweepDeploying(ctx context.Context, st *store.Store, now time.Time, started presence.Started) (bool, error) {
@@ -223,7 +207,7 @@ func sweepDeploying(ctx context.Context, st *store.Store, now time.Time, started
 		return false, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	targets, err := placement.LoadTargets(ctx, tx)
+	targets, err := placement.LoadTargets(ctx, tx, nil)
 	if err != nil {
 		return false, err
 	}
@@ -231,7 +215,7 @@ func sweepDeploying(ctx context.Context, st *store.Store, now time.Time, started
 	moved := false
 	for _, d := range going {
 		since := d.since
-		settled, err := settle(ctx, tx, targets, presence.Default, d.id, now, started, &since)
+		settled, err := settle(ctx, tx, targets, d.id, now, started, &since)
 		if err != nil {
 			return false, err
 		}

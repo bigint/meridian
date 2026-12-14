@@ -92,7 +92,7 @@ func (r *Registry) Do(ctx context.Context, method string, target *url.URL, timeo
 		cancel()
 		return nil, fmt.Errorf("%s %s: %w", method, target, err)
 	}
-	response.Body = &cancelOnClose{ReadCloser: response.Body, cancel: cancel}
+	response.Body = &proto.CancelOnClose{ReadCloser: response.Body, Cancel: cancel}
 	return response, nil
 }
 

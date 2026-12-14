@@ -130,9 +130,9 @@ func (s *sender) post(ctx context.Context, table proto.Table, id string, body []
 		After:  client.RetryAfter(response.Header.Get("Retry-After")),
 	}
 	if succeeded(answer.Status) {
-		skipped, err := strconv.ParseUint(strings.TrimSpace(response.Header.Get(proto.SkippedHeader)), 10, 64)
+		skipped, err := strconv.ParseInt(strings.TrimSpace(response.Header.Get(proto.SkippedHeader)), 10, 64)
 		if err == nil {
-			answer.Skipped = wireInt64(skipped)
+			answer.Skipped = skipped
 		}
 	}
 	return answer, nil

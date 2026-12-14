@@ -30,6 +30,29 @@ func Write(ws *websocket.Conn, message string) bool {
 	return ws.Write(ctx, websocket.MessageText, []byte(message)) == nil
 }
 
+// Read hands on each text message until reading fails or ctx ends; then the channel closes.
+func Read(ctx context.Context, ws *websocket.Conn) <-chan string {
+	received := make(chan string)
+	go func() {
+		defer close(received)
+		for {
+			kind, data, err := ws.Read(ctx)
+			if err != nil {
+				return
+			}
+			if kind != websocket.MessageText {
+				continue
+			}
+			select {
+			case received <- string(data):
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return received
+}
+
 // Ping sends a ping without waiting for its pong: the pong counts as a read.
 func Ping(ws *websocket.Conn) {
 	go func() {

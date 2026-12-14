@@ -26,9 +26,6 @@ func (s *AppState) cloudflareRoutes() httpapi.Routes {
 
 // handleCloudflareGet is the token, the tunnel, and every service's domain with its DNS record.
 func (s *AppState) handleCloudflareGet(w http.ResponseWriter, r *http.Request) error {
-	if _, err := signedIn(r); err != nil {
-		return err
-	}
 	ctx := r.Context()
 	db := s.Store.Read()
 	tunnel, err := cloudflare.SavedTunnel(ctx, db)
@@ -37,7 +34,7 @@ func (s *AppState) handleCloudflareGet(w http.ResponseWriter, r *http.Request) e
 	}
 	tokenSet, err := cloudflare.HasToken(ctx, db)
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	last, err := s.Cloudflare.Last(ctx)
 	if err != nil {
@@ -79,7 +76,7 @@ func (s *AppState) handleCloudflareGet(w http.ResponseWriter, r *http.Request) e
 		shown = &model.CloudflareTunnel{
 			Name:        tunnel.Name,
 			Status:      tunnel.Status,
-			Connections: max(int(tunnel.Connections), 0),
+			Connections: int(tunnel.Connections),
 			Error:       tunnel.Error,
 			CheckedAt:   tunnel.CheckedAt,
 		}
@@ -95,20 +92,19 @@ func (s *AppState) handleCloudflareGet(w http.ResponseWriter, r *http.Request) e
 }
 
 func dnsState(tokenSet bool, last cloudflare.Status, target *string, made map[string]string, name string) (*model.DnsState, *string) {
-	state := func(s model.DnsState) *model.DnsState { return &s }
 	if !tokenSet {
 		return nil, nil
 	}
 	if problem, ok := last.Domains[name]; ok {
-		return state(model.DnsStateProblem), &problem
+		return new(model.DnsStateProblem), &problem
 	}
 	if slices.Contains(last.Outside, name) {
-		return state(model.DnsStateOutside), nil
+		return new(model.DnsStateOutside), nil
 	}
 	if content, ok := made[name]; ok && target != nil && content == *target {
-		return state(model.DnsStateOk), nil
+		return new(model.DnsStateOk), nil
 	}
-	return state(model.DnsStatePending), nil
+	return new(model.DnsStatePending), nil
 }
 
 func cloudflareOverall(tokenSet bool, tunnel *cloudflare.Tunnel, lastProblems []string) (*string, *model.Tone, []string) {
@@ -118,11 +114,9 @@ func cloudflareOverall(tokenSet bool, tunnel *cloudflare.Tunnel, lastProblems []
 	if !tokenSet {
 		return status, tone, problems
 	}
-	setTone := func(t model.Tone) { tone = &t }
 	if tunnel == nil || tunnel.TunnelID == nil {
-		making := "Making the tunnel"
-		status = &making
-		setTone(model.ToneWarn)
+		status = new("Making the tunnel")
+		tone = new(model.ToneWarn)
 	} else {
 		word := "connections"
 		if tunnel.Connections == 1 {
@@ -132,12 +126,11 @@ func cloudflareOverall(tokenSet bool, tunnel *cloudflare.Tunnel, lastProblems []
 		if tunnel.Status != nil {
 			checked = *tunnel.Status
 		}
-		said := fmt.Sprintf("Tunnel %s, %d %s", checked, tunnel.Connections, word)
-		status = &said
+		status = new(fmt.Sprintf("Tunnel %s, %d %s", checked, tunnel.Connections, word))
 		if tunnel.Status != nil && *tunnel.Status == "healthy" {
-			setTone(model.ToneOk)
+			tone = new(model.ToneOk)
 		} else {
-			setTone(model.ToneWarn)
+			tone = new(model.ToneWarn)
 		}
 	}
 	if tunnel != nil && tunnel.Error != nil {
@@ -145,7 +138,7 @@ func cloudflareOverall(tokenSet bool, tunnel *cloudflare.Tunnel, lastProblems []
 	}
 	problems = append(problems, lastProblems...)
 	if len(problems) > 0 {
-		setTone(model.ToneBad)
+		tone = new(model.ToneBad)
 	}
 	return status, tone, problems
 }
@@ -183,26 +176,19 @@ func (s *AppState) handleCloudflareTokenSet(w http.ResponseWriter, r *http.Reque
 }
 
 func cloudflareRefused(err error) error {
-	if message, ok := cloudflareRefusal(err); ok {
-		return cloudflareValueError(message)
-	}
-	slog.Warn("save the Cloudflare token", "error", err.Error())
-	return cloudflareValueError("Cloudflare didn't answer; try again in a minute")
-}
-
-func cloudflareRefusal(err error) (string, bool) {
 	var refusal *cloudflare.Error
 	if !errors.As(err, &refusal) {
-		return "", false
+		slog.Warn("save the Cloudflare token", "error", err.Error())
+		return cloudflareValueError("Cloudflare didn't answer; try again in a minute")
 	}
 	message := strings.Join(refusal.Messages, "; ")
-	if refusal.Status == 404 || refusal.Status == 422 {
-		return message, true
+	switch {
+	case refusal.Status == 404 || refusal.Status == 422:
+		return cloudflareValueError(message)
+	case message == "":
+		return cloudflareValueError(fmt.Sprintf("Cloudflare refused it: it answered %d", refusal.Status))
 	}
-	if message == "" {
-		return fmt.Sprintf("Cloudflare refused it: it answered %d", refusal.Status), true
-	}
-	return "Cloudflare refused it: " + message, true
+	return cloudflareValueError("Cloudflare refused it: " + message)
 }
 
 // handleCloudflareTokenDelete forgets the token, after deleting the tunnel and records Meridian
@@ -215,7 +201,7 @@ func (s *AppState) handleCloudflareTokenDelete(w http.ResponseWriter, r *http.Re
 	ctx := r.Context()
 	left, err := s.Cloudflare.Disconnect(ctx)
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	err = audit.RecordAlone(ctx, s.Store, me.User.Actor(), "cloudflare.token_delete",
 		audit.Target{}, map[string]any{})

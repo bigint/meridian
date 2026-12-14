@@ -16,18 +16,17 @@ type settings struct {
 	AccountID string
 }
 
-// load is the saved token and its account; nil until both are saved.
+// load is the saved token and its account; nil until a token is saved. The token and the account
+// are saved together and deleted together.
 func load(ctx context.Context, s *store.Store, v *vault.Vault) (*settings, error) {
 	token, err := token(ctx, s, v)
 	if err != nil || token == "" {
 		return nil, err
 	}
-	account, err := account(ctx, s.Read())
+	var account string
+	err = s.Read().QueryRow(ctx, "SELECT account_id FROM cloudflare WHERE id = 1").Scan(&account)
 	if err != nil {
 		return nil, storeError(err)
-	}
-	if account == "" {
-		return nil, nil
 	}
 	return &settings{Token: token, AccountID: account}, nil
 }

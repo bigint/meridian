@@ -74,9 +74,6 @@ func (d *deployer) admit(id string, target unitTarget) {
 }
 
 func (d *deployer) sleep(duration time.Duration, name string) error {
-	if d.Shutdown.Err() != nil {
-		return errors.New(name + ": interrupted")
-	}
 	timer := time.NewTimer(duration)
 	defer timer.Stop()
 	select {

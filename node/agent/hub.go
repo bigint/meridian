@@ -5,7 +5,6 @@ package agent
 import (
 	"context"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
@@ -17,47 +16,34 @@ const (
 	reconcileEvery = 5 * time.Second
 	// So a stalled container never shows frozen numbers.
 	staleAfter = 5 * time.Second
-	// Containers streamed at once.
-	maxLiveContainers = 500
 )
 
 // statsStreams are the samples of each container streamed, by id. A published map is never changed.
 type statsStreams map[string]*liveSamples
 
-// statsHub streams the running containers' stats while it has users.
+// statsHub streams the running containers' stats while it is open.
 type statsHub struct {
 	Docker *docker.Engine
 	// Never held across a call to Docker.
-	Mu    sync.Mutex
-	Count int
+	Mu sync.Mutex
 	// Ends the open window, and every stats stream with it; nil when the hub is closed.
-	Window context.CancelFunc
-	// The window Streams was published for.
-	WindowCtx context.Context
-	Streams   statsStreams
-}
-
-// hubLease keeps the hub open until Release.
-type hubLease struct {
-	Hub      *statsHub
-	Released bool
+	Window  context.CancelFunc
+	Streams statsStreams
 }
 
 func newStatsHub(engine *docker.Engine) *statsHub {
 	return &statsHub{Docker: engine, Streams: statsStreams{}}
 }
 
-func (h *statsHub) Acquire() *hubLease {
+// Open starts streaming, unless the hub is open already.
+func (h *statsHub) Open() {
 	h.Mu.Lock()
 	defer h.Mu.Unlock()
-	h.Count++
 	if h.Window == nil {
 		window, cancel := context.WithCancel(context.Background())
 		h.Window = cancel
-		h.WindowCtx = window
 		go reconcileLoop(window, h)
 	}
-	return &hubLease{Hub: h}
 }
 
 func (h *statsHub) CurrentStreams() statsStreams {
@@ -75,23 +61,13 @@ func (h *statsHub) Publish(window context.Context, streams statsStreams) {
 	}
 }
 
-// Release is the user leaving; the last one closes the hub.
-func (l *hubLease) Release() {
-	if l.Released {
-		return
-	}
-	l.Released = true
-	h := l.Hub
+// Close ends the window, and every stats stream with it.
+func (h *statsHub) Close() {
 	h.Mu.Lock()
 	defer h.Mu.Unlock()
-	if h.Count > 0 {
-		h.Count--
-	}
-	if h.Count == 0 && h.Window != nil {
-		// And every stats stream with it.
+	if h.Window != nil {
 		h.Window()
 		h.Window = nil
-		h.WindowCtx = nil
 		h.Streams = statsStreams{}
 	}
 }
@@ -130,7 +106,7 @@ func (s *liveSamples) Frame(id string, now time.Time) (proto.ContainerStats, boo
 }
 
 func (s samples) Fresh(now time.Time) bool {
-	return !s.Arrived.IsZero() && max(now.Sub(s.Arrived), 0) <= staleAfter
+	return now.Sub(s.Arrived) <= staleAfter
 }
 
 // Rates are the rates between the last two readings, while fresh.
@@ -222,22 +198,14 @@ func reconcileStreams(window context.Context, engine *docker.Engine, streams map
 }
 
 func liveIDs(listed []docker.Summary) map[string]struct{} {
-	var ids []string
+	want := map[string]struct{}{}
 	for _, container := range listed {
 		if container.State != docker.StateRunning {
 			continue
 		}
 		if _, ok := classify(container.Labels); ok {
-			ids = append(ids, container.ID)
+			want[container.ID] = struct{}{}
 		}
-	}
-	slices.Sort(ids)
-	if len(ids) > maxLiveContainers {
-		ids = ids[:maxLiveContainers]
-	}
-	want := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		want[id] = struct{}{}
 	}
 	return want
 }

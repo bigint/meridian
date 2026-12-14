@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"sync"
 
 	"github.com/bigint/meridian/server/audit"
 	"github.com/bigint/meridian/server/clickhouse"
@@ -89,19 +88,11 @@ func (s *AppState) handleDatabaseGet(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	ctx := r.Context()
-	var (
-		postgres model.PostgresHealth
-		ch       model.ClickHouseHealth
-		chErr    error
-		wait     sync.WaitGroup
-	)
-	wait.Go(func() { postgres = s.postgresHealth(ctx) })
-	wait.Go(func() { ch, chErr = s.clickhouseHealth(ctx) })
-	wait.Wait()
-	if chErr != nil {
-		return chErr
+	ch, err := s.clickhouseHealth(ctx)
+	if err != nil {
+		return err
 	}
-	return httpapi.WriteJSON(w, http.StatusOK, model.Database{Postgres: postgres, Clickhouse: ch})
+	return httpapi.WriteJSON(w, http.StatusOK, model.Database{Postgres: s.postgresHealth(ctx), Clickhouse: ch})
 }
 
 // handleDatabaseRetention saves how long history keeps data; applied at once while ClickHouse
@@ -162,12 +153,12 @@ func (s *AppState) handleDatabaseHistoryDelete(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		return err
 	}
-	if err := historyCheck(s.Clickhouse); err != nil {
+	if err := s.historyCheck(); err != nil {
 		return err
 	}
 	ctx := r.Context()
 	if err := s.Clickhouse.Truncate(ctx); err != nil {
-		return historyFailed(s.Clickhouse, err)
+		return s.historyFailed(err)
 	}
 	err = audit.RecordAlone(ctx, s.Store, me.User.Actor(), "database.history_delete",
 		audit.Target{}, map[string]any{})

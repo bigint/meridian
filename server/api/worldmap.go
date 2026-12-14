@@ -2,17 +2,13 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/bigint/meridian/server/fleet"
 	"github.com/bigint/meridian/server/httpapi"
 	"github.com/bigint/meridian/server/model"
-	"github.com/bigint/meridian/server/presence"
 	"github.com/bigint/meridian/server/store"
 )
 
@@ -26,43 +22,36 @@ func (s *AppState) worldmapRoutes() httpapi.Routes {
 
 // handleMapGet is the servers on a world map, from what Meridian already knows.
 func (s *AppState) handleMapGet(w http.ResponseWriter, r *http.Request) error {
+	// The query's names are the labels' own: a blank or missing one is no filter.
 	values := r.URL.Query()
-	params := model.GetMapParams{
-		Region:   values.Get("region"),
-		Provider: values.Get("provider"),
-		Role:     values.Get("role"),
+	labels := map[string]string{}
+	for _, key := range fleet.Labels {
+		labels[key] = values.Get(key)
 	}
-	filters := fleet.Filters{Labels: labelFilters(params.Region, params.Provider, params.Role)}
+	filters := fleet.Filters{Labels: labels}
 	ctx := r.Context()
 	db, err := s.Store.Read().Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer db.Rollback(context.Background())
-	servers, labelValues, err := fleet.Hosts(ctx, db, presence.Default, filters, store.Now())
+	servers, labelValues, err := fleet.Hosts(ctx, db, filters, store.Now())
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
-	var (
-		locationName        *string
-		latitude, longitude *float64
-	)
-	err = db.QueryRow(ctx, "SELECT location_name, latitude, longitude FROM account WHERE id = 1").
-		Scan(&locationName, &latitude, &longitude)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	loc, err := loadHubLocation(ctx, db)
+	if err != nil {
 		return err
 	}
 	_ = db.Rollback(context.Background())
 
 	var hub *model.MapHub
-	if latitude != nil && longitude != nil {
+	if loc.Latitude != nil && loc.Longitude != nil {
 		name := defaultHubName
-		if locationName != nil {
-			if trimmed := strings.TrimSpace(*locationName); trimmed != "" {
-				name = trimmed
-			}
+		if loc.LocationName != nil {
+			name = *loc.LocationName
 		}
-		hub = &model.MapHub{Lat: *latitude, Lng: *longitude, Name: name}
+		hub = &model.MapHub{Lat: *loc.Latitude, Lng: *loc.Longitude, Name: name}
 	}
 
 	world := fleet.NewWorldMap(servers)

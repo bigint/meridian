@@ -28,10 +28,6 @@ type meridianAPI struct {
 	Transfer *proto.Meridian
 }
 
-func newMeridianAPI(meridian *proto.Meridian, transfer *proto.Meridian) *meridianAPI {
-	return &meridianAPI{Meridian: meridian, Transfer: transfer}
-}
-
 func (a *meridianAPI) SendVolume(ctx context.Context, deployment uuid.UUID, archive io.Reader) error {
 	path := proto.VolumesPath + "/" + deployment.String()
 	request, err := a.Transfer.Request(ctx, http.MethodPut, path, archive)
@@ -102,7 +98,7 @@ func (a *meridianAPI) Report(ctx context.Context, report proto.Report) error {
 		return err
 	}
 	if response.StatusCode == http.StatusBadRequest {
-		return &invalidReportError{Message: client.RefusalReason(client.ReadAnswer(response))}
+		return &invalidReportError{Message: client.RefusalReason(response)}
 	}
 	response.Body.Close()
 	return apiSuccess(response, http.MethodPost, path)

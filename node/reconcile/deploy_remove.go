@@ -11,7 +11,7 @@ import (
 // removeApp stops and removes an app's containers. An app with no containers asks
 // nothing of the proxy, which a server that never ran a unit doesn't have.
 func removeApp(engine *docker.Engine, proxy proxyHandle, app string) error {
-	removed, err := engine.List(context.Background(), [][2]string{{proto.AppLabel, app}})
+	removed, err := engine.ListLabelled(context.Background(), proto.AppLabel+"="+app)
 	if err != nil {
 		return err
 	}

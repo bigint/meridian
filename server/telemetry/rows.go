@@ -106,7 +106,7 @@ func (c *convert) ids(ctx context.Context, ids proto.IDs) (uuid.UUID, uuid.UUID,
 	return project, deployment, nil
 }
 
-func (c *convert) Hosts(body []byte) (converted, error) {
+func (c *convert) Hosts(body []byte) converted {
 	var out converted
 	for _, line := range lines(body) {
 		var r proto.HostRow
@@ -137,7 +137,7 @@ func (c *convert) Hosts(body []byte) (converted, error) {
 			NetTx:    r.NetTx,
 		})
 	}
-	return out, nil
+	return out
 }
 
 func (c *convert) Containers(ctx context.Context, body []byte) (converted, error) {
@@ -212,9 +212,6 @@ func (c *convert) log(ctx context.Context, r proto.LogRow) (logOut, error) {
 		stream = "stderr"
 	}
 	level, attributes := level(message, stream)
-	if attributes == nil {
-		attributes = Attributes{}
-	}
 	return logOut{
 		Ts:           ts.Format(nanos),
 		ServerID:     c.Server,
@@ -341,16 +338,16 @@ type containerOut struct {
 }
 
 type logOut struct {
-	Ts           string     `json:"ts"`
-	ServerID     uuid.UUID  `json:"server_id"`
-	ProjectID    uuid.UUID  `json:"project_id"`
-	ServiceID    uuid.UUID  `json:"service_id"`
-	DeploymentID uuid.UUID  `json:"deployment_id"`
-	Replica      string     `json:"replica"`
-	Stream       string     `json:"stream"`
-	Level        string     `json:"level"`
-	Message      string     `json:"message"`
-	Attributes   Attributes `json:"attributes"`
+	Ts           string            `json:"ts"`
+	ServerID     uuid.UUID         `json:"server_id"`
+	ProjectID    uuid.UUID         `json:"project_id"`
+	ServiceID    uuid.UUID         `json:"service_id"`
+	DeploymentID uuid.UUID         `json:"deployment_id"`
+	Replica      string            `json:"replica"`
+	Stream       string            `json:"stream"`
+	Level        string            `json:"level"`
+	Message      string            `json:"message"`
+	Attributes   map[string]string `json:"attributes"`
 }
 
 type httpOut struct {

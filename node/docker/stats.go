@@ -6,32 +6,8 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/proto"
+	"github.com/moby/moby/api/types/container"
 )
-
-// statsSample is the part of one of Docker's stats samples that is read.
-type statsSample struct {
-	Read     string `json:"read"`
-	CPUStats struct {
-		CPUUsage struct {
-			TotalUsage uint64 `json:"total_usage"`
-		} `json:"cpu_usage"`
-	} `json:"cpu_stats"`
-	MemoryStats struct {
-		Usage uint64            `json:"usage"`
-		Limit uint64            `json:"limit"`
-		Stats map[string]uint64 `json:"stats"`
-	} `json:"memory_stats"`
-	Networks map[string]struct {
-		RxBytes uint64 `json:"rx_bytes"`
-		TxBytes uint64 `json:"tx_bytes"`
-	} `json:"networks"`
-	BlkioStats struct {
-		IOServiceBytesRecursive []struct {
-			Op    string `json:"op"`
-			Value uint64 `json:"value"`
-		} `json:"io_service_bytes_recursive"`
-	} `json:"blkio_stats"`
-}
 
 type Counters struct {
 	At        time.Time
@@ -45,9 +21,8 @@ type Counters struct {
 }
 
 // countersOf is none for a sample without a time, which a stopped container sends last.
-func countersOf(sample statsSample) (Counters, bool) {
-	at, err := time.Parse(time.RFC3339, sample.Read)
-	if err != nil || at.Year() <= 1 {
+func countersOf(sample container.StatsResponse) (Counters, bool) {
+	if sample.Read.Year() <= 1 {
 		return Counters{}, false
 	}
 	memory := sample.MemoryStats
@@ -63,20 +38,20 @@ func countersOf(sample statsSample) (Counters, bool) {
 	}
 	var netRx, netTx uint64
 	for _, net := range sample.Networks {
-		netRx = saturatingAdd(netRx, net.RxBytes)
-		netTx = saturatingAdd(netTx, net.TxBytes)
+		netRx += net.RxBytes
+		netTx += net.TxBytes
 	}
 	var diskRead, diskWrite uint64
-	for _, entry := range sample.BlkioStats.IOServiceBytesRecursive {
+	for _, entry := range sample.BlkioStats.IoServiceBytesRecursive {
 		switch {
 		case strings.EqualFold(entry.Op, "read"):
-			diskRead = saturatingAdd(diskRead, entry.Value)
+			diskRead += entry.Value
 		case strings.EqualFold(entry.Op, "write"):
-			diskWrite = saturatingAdd(diskWrite, entry.Value)
+			diskWrite += entry.Value
 		}
 	}
 	return Counters{
-		At:        at,
+		At:        sample.Read,
 		CPUNs:     signed(sample.CPUStats.CPUUsage.TotalUsage),
 		MemUsed:   signed(memUsed),
 		MemLimit:  signed(memory.Limit),
@@ -85,13 +60,6 @@ func countersOf(sample statsSample) (Counters, bool) {
 		DiskRead:  signed(diskRead),
 		DiskWrite: signed(diskWrite),
 	}, true
-}
-
-func saturatingAdd(a, b uint64) uint64 {
-	if a > math.MaxUint64-b {
-		return math.MaxUint64
-	}
-	return a + b
 }
 
 // signed holds a counter past int64's range at its largest.

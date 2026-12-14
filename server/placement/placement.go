@@ -1,8 +1,6 @@
 // Package placement decides which nodes each service runs on.
 package placement
 
-// Place, Repin and SetNodes are the only writers of service_nodes.
-
 import (
 	"bytes"
 	"context"
@@ -16,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/bigint/meridian/server/presence"
+	"github.com/bigint/meridian/server/servers"
 	"github.com/bigint/meridian/server/store"
 )
 
@@ -33,147 +32,126 @@ func CompareUUID(a, b uuid.UUID) int {
 	return bytes.Compare(a[:], b[:])
 }
 
-// Place is the nodes the service runs on, pinning it to one first when it has none it can use.
-func Place(ctx context.Context, st *store.Store, serviceID uuid.UUID) ([]uuid.UUID, error) {
-	targets, _, _, err := settled(ctx, st.Read(), serviceID)
+// Place pins the service to a node when it has none it can use.
+func Place(ctx context.Context, st *store.Store, serviceID uuid.UUID) error {
+	needsPin, _, _, err := settled(ctx, st.Read(), serviceID)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if targets != nil {
-		return targets, nil
+	if !needsPin {
+		return nil
 	}
 	tx, err := st.Write(ctx)
 	if err != nil {
-		return nil, storeError(err)
+		return storeError(err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	// Read again under the lock: another writer may have pinned it since.
-	targets, fleet, svc, err := settled(ctx, tx, serviceID)
+	needsPin, fleet, svc, err := settled(ctx, tx, serviceID)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if targets != nil {
-		return targets, nil
+	if !needsPin {
+		return nil
 	}
 	presence.Default.OverlayAll(fleet.Nodes)
-	node, err := pin(ctx, tx, &fleet, svc, store.Now())
-	if err != nil {
-		return nil, err
+	if _, err := pin(ctx, tx, &fleet, svc, store.Now()); err != nil {
+		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return nil, storeError(err)
+		return storeError(err)
 	}
-	return []uuid.UUID{node}, nil
+	return nil
 }
 
-// settled is the service's targets when it needs no pin (never nil then); otherwise nil
-// targets, and what was read to choose one.
-func settled(ctx context.Context, db store.DB, serviceID uuid.UUID) ([]uuid.UUID, Fleet, Placed, error) {
+// settled is whether the service needs a pin, and what was read to choose one.
+func settled(ctx context.Context, db store.DB, serviceID uuid.UUID) (bool, Fleet, Placed, error) {
 	fleet, err := loadFleet(ctx, db)
 	if err != nil {
-		return nil, Fleet{}, Placed{}, storeError(err)
+		return false, Fleet{}, Placed{}, storeError(err)
 	}
 	placed, err := LoadPlaced(ctx, db, []uuid.UUID{serviceID})
 	if err != nil {
-		return nil, Fleet{}, Placed{}, storeError(err)
+		return false, Fleet{}, Placed{}, storeError(err)
 	}
 	if len(placed) == 0 {
-		return nil, Fleet{}, Placed{}, errNoService
+		return false, Fleet{}, Placed{}, errNoService
 	}
 	svc := placed[len(placed)-1]
 	if len(fleet.Nodes) == 0 {
-		return nil, Fleet{}, Placed{}, errNoNode
+		return false, Fleet{}, Placed{}, errNoNode
 	}
-	if svc.NeedsPin(&fleet) {
-		return nil, fleet, svc, nil
-	}
-	targets := svc.Targets(&fleet)
-	if targets == nil {
-		targets = []uuid.UUID{}
-	}
-	return targets, fleet, svc, nil
+	return svc.needsPin(&fleet), fleet, svc, nil
 }
 
-// Repin pins again the services with no node left, or whose every node is dead.
-func Repin(ctx context.Context, st *store.Store, now time.Time, started presence.Started) (int64, error) {
-	fleet, err := loadFleet(ctx, st.Read())
+// Repin pins again the services with no node left, or whose every node is dead; true when it
+// pinned one.
+func Repin(ctx context.Context, st *store.Store, now time.Time, started presence.Started) (bool, error) {
+	fleet, placed, err := judged(ctx, st.Read(), now, started)
 	if err != nil {
-		return 0, storeError(err)
+		return false, err
 	}
-	presence.Default.OverlayAll(fleet.Nodes)
-	fleet.markDead(now, started)
-	placed, err := LoadPlaced(ctx, st.Read(), nil)
-	if err != nil {
-		return 0, storeError(err)
-	}
-	needed := slices.ContainsFunc(placed, func(s Placed) bool { return s.NeedsPin(&fleet) })
-	if !needed {
-		return 0, nil
+	if !slices.ContainsFunc(placed, func(s Placed) bool { return s.needsPin(&fleet) }) {
+		return false, nil
 	}
 	tx, err := st.Write(ctx)
 	if err != nil {
-		return 0, storeError(err)
+		return false, storeError(err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	moved, err := repinTx(ctx, tx, presence.Default, now, started)
+	// Read again under the lock: another writer may have pinned them since.
+	fleet, placed, err = judged(ctx, tx, now, started)
 	if err != nil {
-		return 0, err
+		return false, err
+	}
+	moved := false
+	for _, svc := range placed {
+		if !svc.needsPin(&fleet) {
+			continue
+		}
+		to, err := pin(ctx, tx, &fleet, svc, now)
+		if err != nil {
+			return false, err
+		}
+		slog.Info("placement: moved a service off nodes that are gone", "service_id", svc.ID, "server_id", to)
+		moved = true
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return 0, storeError(err)
+		return false, storeError(err)
 	}
 	return moved, nil
 }
 
-func repinTx(ctx context.Context, db store.DB, p *presence.Presence, now time.Time, started presence.Started) (int64, error) {
+// judged is the fleet with its dead nodes marked, and every service as placement reads it.
+func judged(ctx context.Context, db store.DB, now time.Time, started presence.Started) (Fleet, []Placed, error) {
 	fleet, err := loadFleet(ctx, db)
 	if err != nil {
-		return 0, storeError(err)
+		return Fleet{}, nil, storeError(err)
 	}
-	p.OverlayAll(fleet.Nodes)
+	presence.Default.OverlayAll(fleet.Nodes)
 	fleet.markDead(now, started)
 	placed, err := LoadPlaced(ctx, db, nil)
 	if err != nil {
-		return 0, storeError(err)
+		return Fleet{}, nil, storeError(err)
 	}
-	var moved int64
-	for _, svc := range placed {
-		if !svc.NeedsPin(&fleet) {
-			continue
-		}
-		to, err := pin(ctx, db, &fleet, svc, now)
-		if err != nil {
-			return 0, err
-		}
-		slog.Info("placement: moved a service off nodes that are gone", "service_id", svc.ID, "server_id", to)
-		moved++
-	}
-	return moved, nil
+	return fleet, placed, nil
 }
 
-// pin: a volume's data stays on the old node; it starts empty on the new one.
+// pin: a volume's data stays on the old node; it starts empty on the new one. The fleet has
+// a node.
 func pin(ctx context.Context, db store.DB, fleet *Fleet, svc Placed, now time.Time) (uuid.UUID, error) {
-	// Of equals, the lowest id.
-	best := -1
-	var bestKey [3]int64
-	for i, n := range fleet.Nodes {
-		key := [3]int64{
-			flag(!fleet.dead[n.ID]),
-			flag(!presence.Stale(n, now)),
-			0,
-		}
+	key := func(n servers.Server) [3]int64 {
+		var free int64
 		if n.MemoryFree != nil {
-			key[2] = *n.MemoryFree
+			free = *n.MemoryFree
 		}
-		if best < 0 || greater(key, bestKey) {
-			best = i
-			bestKey = key
-		}
+		return [3]int64{flag(!fleet.dead[n.ID]), flag(!presence.Stale(n, now)), free}
 	}
-	if best < 0 {
-		return uuid.UUID{}, errNoNode
-	}
-	node := fleet.Nodes[best].ID
+	// Of equals, the lowest id.
+	node := slices.MaxFunc(fleet.Nodes, func(a, b servers.Server) int {
+		ka, kb := key(a), key(b)
+		return slices.Compare(ka[:], kb[:])
+	}).ID
 	if _, err := db.Exec(ctx, "DELETE FROM service_nodes WHERE service_id = $1", svc.ID); err != nil {
 		return uuid.UUID{}, storeError(err)
 	}
@@ -201,20 +179,8 @@ func flag(b bool) int64 {
 	return 0
 }
 
-func greater(a, b [3]int64) bool {
-	for i := range a {
-		if a[i] != b[i] {
-			return a[i] > b[i]
-		}
-	}
-	return false
-}
-
 // SetNodes pins the service to the nodes given that are not deleted; none leaves the pins as they are.
 func SetNodes(ctx context.Context, db store.DB, service uuid.UUID, nodes []uuid.UUID) error {
-	if nodes == nil {
-		nodes = []uuid.UUID{}
-	}
 	rows, err := db.Query(ctx,
 		"SELECT id FROM servers WHERE id = ANY($1) AND deleted_at IS NULL ORDER BY id",
 		nodes,
@@ -222,7 +188,7 @@ func SetNodes(ctx context.Context, db store.DB, service uuid.UUID, nodes []uuid.
 	if err != nil {
 		return err
 	}
-	kept, err := ScanIDs(rows)
+	kept, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
 		return err
 	}
@@ -255,19 +221,5 @@ func Named(ctx context.Context, db store.DB, service uuid.UUID) ([]uuid.UUID, er
 	if err != nil {
 		return nil, err
 	}
-	return ScanIDs(rows)
-}
-
-// ScanIDs reads a column of ids, never nil.
-func ScanIDs(rows pgx.Rows) ([]uuid.UUID, error) {
-	defer rows.Close()
-	ids := []uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }

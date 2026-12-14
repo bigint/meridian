@@ -13,11 +13,11 @@ type lease struct {
 
 func (l *lease) Watch(seconds uint32) {
 	until := time.Now().Add(min(time.Duration(seconds)*time.Second, maxLease))
-	if l.Until.IsZero() || until.After(l.Until) {
+	if until.After(l.Until) {
 		l.Until = until
 	}
 }
 
 func (l *lease) Live() bool {
-	return !l.Until.IsZero() && time.Now().Before(l.Until)
+	return time.Now().Before(l.Until)
 }

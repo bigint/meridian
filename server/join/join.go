@@ -65,24 +65,25 @@ func Subnet(k int64) string {
 	return fmt.Sprintf("10.%d.%d.0/22", k>>6, (k&63)<<2)
 }
 
-// ValidRoles parses the words as roles: at least one, and none twice; it stops at the first
-// error.
+// SubnetOf is the subnet of a node index, or nil without one.
+func SubnetOf(nodeIndex *int64) *string {
+	if nodeIndex == nil {
+		return nil
+	}
+	return new(Subnet(*nodeIndex))
+}
+
+// ValidRoles parses the words as roles, then checks them as DistinctRoles does.
 func ValidRoles(words []string) ([]servers.Role, error) {
-	var distinct []servers.Role
+	roles := make([]servers.Role, 0, len(words))
 	for _, word := range words {
 		role, ok := servers.ParseRole(word)
 		if !ok {
 			return nil, fmt.Errorf("%q isn't a role: use control, builder or node", word)
 		}
-		if slices.Contains(distinct, role) {
-			return nil, fmt.Errorf("%s is listed twice", role.String())
-		}
-		distinct = append(distinct, role)
+		roles = append(roles, role)
 	}
-	if len(distinct) == 0 {
-		return nil, errors.New("pick at least one role")
-	}
-	return distinct, nil
+	return DistinctRoles(roles)
 }
 
 // DistinctRoles: at least one role, and none twice.
@@ -107,9 +108,6 @@ func CreateToken(ctx context.Context, db store.DB, roles []servers.Role, now tim
 	}
 	token := agents.Generate(tokenPrefix)
 	digest := agents.Digest(token)
-	if roles == nil {
-		roles = []servers.Role{}
-	}
 	expires := now.Add(TokenTTL)
 	_, err := db.Exec(ctx,
 		"INSERT INTO join_tokens (digest, roles, expires_at, created_at) VALUES ($1, $2, $3, $4)",

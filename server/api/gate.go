@@ -1,7 +1,6 @@
 package api
 
 import (
-	"log/slog"
 	"net/http"
 	"strings"
 
@@ -33,11 +32,6 @@ func isLink(path string) bool {
 	return ok && token != "" && !strings.Contains(token, "/")
 }
 
-// isProjectQuery: `/api/projects/{id}/query`, with exactly one segment for the id.
-func isProjectQuery(path string) bool {
-	return isProjectPath(path, "/query")
-}
-
 // isProjectPath: `/api/projects/{id}` and then `tail`, with exactly one segment for the id.
 func isProjectPath(path string, tail string) bool {
 	rest, ok := strings.CutPrefix(path, "/api/projects/")
@@ -52,7 +46,7 @@ func isProjectPath(path string, tail string) bool {
 func isAnyRole(method string, path string) bool {
 	switch method {
 	case http.MethodPost:
-		return path == "/api/query" || isProjectQuery(path)
+		return path == "/api/query" || isProjectPath(path, "/query")
 	case http.MethodPut:
 		return path == "/api/settings/user" || isProjectPath(path, "/notifications")
 	}
@@ -73,18 +67,12 @@ func (s *AppState) authenticate(next http.Handler) http.Handler {
 			user    *auth.User
 			err     error
 		)
-		if token, ok := auth.SessionToken(r.Header); ok {
+		if token, ok := auth.SessionToken(r); ok {
 			session, user, err = s.Auth.ResumeSession(r.Context(), token)
 		}
 		switch {
 		case err != nil:
-			slog.Error("resume session failed",
-				"request_id", r.Header.Get(httpapi.RequestIDHeader),
-				"method", r.Method,
-				"path", path,
-				"error", err.Error(),
-			)
-			httpapi.ErrInternal(err).Respond(w)
+			httpapi.WriteError(w, r, err)
 			return
 		case session != nil:
 			reads := r.Method == http.MethodGet || r.Method == http.MethodHead

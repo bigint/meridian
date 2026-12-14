@@ -13,9 +13,6 @@ import (
 	"github.com/bigint/meridian/proto"
 )
 
-// remoteService is a request forwarded to another node's proxy, which logs it there.
-const remoteService = "remote"
-
 type requestTarget struct {
 	ID  string
 	IDs proto.IDs
@@ -58,7 +55,7 @@ func (r *requests) Row(ts time.Time, message string) (proto.Row, verdict) {
 		}
 		return nil, verdictSkip
 	}
-	if line.Msg != proto.AccessMsg || line.Service == remoteService {
+	if line.Msg != proto.AccessMsg || line.Service == proto.RemoteService {
 		return nil, verdictSkip
 	}
 	target, verdict := r.target(line.Target)

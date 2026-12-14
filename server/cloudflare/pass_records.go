@@ -3,6 +3,8 @@ package cloudflare
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/google/uuid"
 )
@@ -28,7 +30,7 @@ func (p *pass) records(ctx context.Context, zones []zone, target string) error {
 		return err
 	}
 
-	for _, name := range sortedKeys(wanted) {
+	for _, name := range slices.Sorted(maps.Keys(wanted)) {
 		want := wanted[name]
 		p.targets[name] = target
 		kept, isKept := have[name]
@@ -123,7 +125,7 @@ func (p *pass) kept(ctx context.Context, zones []zone, wanted map[string]want) (
 
 func (p *pass) wanted(ctx context.Context, zones []zone) (map[string]want, error) {
 	wanted := map[string]want{}
-	domains, err := serviceDomains(ctx, p.store.Read())
+	domains, err := OwnedDomains(ctx, p.store.Read())
 	if err != nil {
 		return nil, storeError(err)
 	}
@@ -133,7 +135,7 @@ func (p *pass) wanted(ctx context.Context, zones []zone) (map[string]want, error
 		switch {
 		case !ok:
 			p.outside[name] = true
-		case zone.Account.ID != p.settings.AccountID:
+		case zone.Account.ID != p.account:
 			p.domainProblem(name, fmt.Sprintf(
 				"%s is in another Cloudflare account than the tunnel; save CLOUDFLARE_API_TOKEN again", name))
 		default:
@@ -171,8 +173,8 @@ func (p *pass) drifted(ctx context.Context, have map[string]DNSRecord, target st
 		zoneSet[r.ZoneID] = true
 	}
 	drifted := map[string]bool{}
-	var missing []string
-	for _, zone := range sortedKeys(zoneSet) {
+	var missing []DNSRecord
+	for _, zone := range slices.Sorted(maps.Keys(zoneSet)) {
 		records, err := p.cf.listRecords(ctx, zone)
 		if err != nil {
 			p.problem(fmt.Sprintf("The records in zone %s couldn't be read: %s", zone, err.Error()))
@@ -189,18 +191,14 @@ func (p *pass) drifted(ctx context.Context, have map[string]DNSRecord, target st
 			r, ok := listed[row.RecordID]
 			switch {
 			case !ok:
-				missing = append(missing, row.Name)
+				missing = append(missing, row)
 			case r.Kind != "CNAME" || r.Content != target || !r.Proxied:
 				drifted[row.RecordID] = true
 			}
 		}
 	}
-	for _, name := range missing {
-		row, ok := have[name]
-		if !ok {
-			continue
-		}
-		delete(have, name)
+	for _, row := range missing {
+		delete(have, row.Name)
 		if err := p.forget(ctx, row); err != nil {
 			return nil, err
 		}

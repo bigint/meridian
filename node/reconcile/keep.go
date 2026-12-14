@@ -2,7 +2,6 @@ package reconcile
 
 import (
 	"log/slog"
-	"net/netip"
 	"slices"
 
 	"github.com/bigint/meridian/node/docker"
@@ -175,12 +174,7 @@ func (n *node) Tunnel(desired *proto.Desired, offline *offlineState, serves *boo
 			return err
 		}
 	}
-	var dns *netip.Addr
-	if n.Gateway != nil {
-		gateway := *n.Gateway
-		dns = &gateway
-	}
-	if err := tunnelApply(n.Engine, desired.Tunnel, dns, &n.TunnelUnwanted, n.Shutdown); err != nil {
+	if err := tunnelApply(n.Engine, desired.Tunnel, n.Gateway, &n.TunnelUnwanted, n.Shutdown); err != nil {
 		if err := n.CheckCancelled(); err != nil {
 			return err
 		}
@@ -197,7 +191,7 @@ func (n *node) Serves(serving *servingContainers) *bool {
 	}
 	serves := len(n.State.Units) == 0
 	for _, record := range n.State.Units {
-		if _, ok := serving.Get(record.App); ok {
+		if _, ok := serving.Newest[record.App]; ok {
 			serves = true
 			break
 		}

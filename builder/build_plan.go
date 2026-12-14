@@ -36,12 +36,8 @@ func imageDir(work string) string {
 type Step struct {
 	Program string
 	Args    []string
-	Env     []StepEnv
-}
-
-type StepEnv struct {
-	Name  string
-	Value string
+	// Env is the step's own variables, as `NAME=value`.
+	Env []string
 }
 
 // addSecrets mounts each build arg as a secret, under names of its own, so no variable can replace
@@ -50,15 +46,12 @@ func (s *Step) addSecrets(job proto.BuildJob) {
 	for _, name := range argNames(job) {
 		env := secretEnvPrefix + name
 		s.Args = append(s.Args, "--secret", fmt.Sprintf("id=%s,env=%s", name, env))
-		s.Env = append(s.Env, StepEnv{Name: env, Value: job.BuildArgs[name]})
+		s.Env = append(s.Env, env+"="+job.BuildArgs[name])
 	}
 }
 
 // Name is the program and its first argument, such as `buildctl build`.
 func (s *Step) Name() string {
-	if len(s.Args) == 0 {
-		return s.Program
-	}
 	return s.Program + " " + s.Args[0]
 }
 
@@ -164,9 +157,9 @@ func secretsHash(job proto.BuildJob) string {
 }
 
 // dockerfile is the Dockerfile to build with, "" for none: the one at relative under root, or
-// root's `Dockerfile` when relative is empty.
+// root's `Dockerfile` when relative is nil.
 func dockerfile(root string, relative *string) (string, error) {
-	if relative == nil || strings.Trim(*relative, "/") == "" {
+	if relative == nil {
 		file := filepath.Join(root, "Dockerfile")
 		info, err := os.Stat(file)
 		if err != nil || !info.Mode().IsRegular() {
@@ -184,9 +177,9 @@ func dockerfile(root string, relative *string) (string, error) {
 	return file, nil
 }
 
-// rootDir is the directory to build in: relative under src, or src when relative is empty.
+// rootDir is the directory to build in: relative under src, or src when relative is nil.
 func rootDir(src string, relative *string) (string, error) {
-	if relative == nil || strings.Trim(*relative, "/") == "" {
+	if relative == nil {
 		return src, nil
 	}
 	root, info, err := within(src, *relative)
@@ -202,11 +195,7 @@ func rootDir(src string, relative *string) (string, error) {
 // within is relative under base, and what is there once links are followed: a nil FileInfo when
 // nothing is, or when it climbs above base or a link leads out of it.
 func within(base, relative string) (string, os.FileInfo, error) {
-	clean := strings.Trim(relative, "/")
-	if !filepath.IsLocal(clean) {
-		return "", nil, nil
-	}
-	path := filepath.Join(base, clean)
+	path := filepath.Join(base, relative)
 	resolved, err := realPath(path)
 	if err != nil {
 		return "", nil, nil

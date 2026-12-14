@@ -10,65 +10,11 @@ import (
 	"github.com/google/uuid"
 )
 
-// Host is a host's figures.
-type Host struct {
-	// Cores the host has
-	Cores float64 `json:"cores"`
-}
-
-// ContainerStats is one container's figures; rates are bytes a second.
-type ContainerStats struct {
-	// Cores busy
-	CPUCores float64 `json:"cpu_cores"`
-	// The container's full id
-	ID string `json:"id"`
-	// Bytes
-	MemoryLimit float64 `json:"memory_limit"`
-	// Bytes
-	MemoryUsed float64 `json:"memory_used"`
-	NetRx      float64 `json:"net_rx"`
-	NetTx      float64 `json:"net_tx"`
-}
-
-// Stats is a server's host and running containers, as its agent last sampled them.
-type Stats struct {
-	Containers []ContainerStats `json:"containers"`
-	// Left out when the agent cannot read the host
-	Host *Host `json:"host,omitzero"`
-}
-
-func parseStats(frame proto.StatsFrame) Stats {
-	containers := make([]ContainerStats, 0, len(frame.Containers))
-	for _, container := range frame.Containers {
-		containers = append(containers, ContainerStats{
-			CPUCores:    container.CPUCores,
-			ID:          container.ID,
-			MemoryLimit: float64(container.MemoryLimit),
-			MemoryUsed:  float64(container.MemoryUsed),
-			NetRx:       container.NetRx,
-			NetTx:       container.NetTx,
-		})
-	}
-	stats := Stats{Containers: containers}
-	if frame.Host != nil {
-		stats.Host = &Host{Cores: float64(frame.Host.Cores)}
-	}
-	return stats
-}
-
-// Line is one log line.
-type Line struct {
-	// Docker's RFC 3339 timestamp, as Docker wrote it
-	T string           `json:"t"`
-	S proto.LineStream `json:"s"`
-	M string           `json:"m"`
-}
-
 // Batch is a batch of one container's log lines, with what its tail says.
 type Batch struct {
 	// The container's full id; not sent to the page, which knows it by its placement
-	Container string `json:"-"`
-	Lines     []Line `json:"lines,omitempty"`
+	Container string          `json:"-"`
+	Lines     []proto.LogLine `json:"lines,omitempty"`
 	// The lines are from before the page asked: what the agent kept; not sent to the page
 	Backlog bool `json:"-"`
 	// Lines the agent dropped since the last batch
@@ -96,12 +42,8 @@ func parseLogs(frame proto.LogsFrame) (Batch, bool) {
 	switch {
 	case frame.Batch != nil:
 		sent := frame.Batch
-		lines := make([]Line, 0, len(sent.Lines))
-		for _, line := range sent.Lines {
-			lines = append(lines, Line{T: line.T, S: line.S, M: line.M})
-		}
 		batch = Batch{
-			Lines:     lines,
+			Lines:     sent.Lines,
 			Container: sent.Container,
 			Backlog:   sent.Backlog,
 			Dropped:   sent.Dropped,
@@ -130,15 +72,7 @@ func pageMessage(kind string, data any) string {
 }
 
 // confirmMessage tells a page its line is open.
-func confirmMessage() string {
-	return encode(struct {
-		Type string `json:"type"`
-	}{Type: "confirm"})
-}
-
-func agentMessage(message proto.ToNode) string {
-	return encode(message)
-}
+const confirmMessage = `{"type":"confirm"}`
 
 func encode(value any) string {
 	text, err := json.Marshal(value)

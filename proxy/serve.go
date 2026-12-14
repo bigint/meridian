@@ -14,8 +14,8 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -38,8 +38,6 @@ const (
 	keepAliveInterval = 15 * time.Second
 	// acceptBackoff: after an accept fails for want of fds, so the loop doesn't spin.
 	acceptBackoff = 100 * time.Millisecond
-	// listenBacklog is how many connections may wait to be accepted.
-	listenBacklog = 1024
 )
 
 var errControlStopped = errors.New("the control socket stopped serving")
@@ -52,7 +50,6 @@ func serve(ctx context.Context, log *AccessLog) error {
 		return fmt.Errorf("load state: %w", err)
 	}
 
-	raiseNofile()
 	tunnel, err := listen(tunnelListen)
 	if err != nil {
 		return err
@@ -63,7 +60,7 @@ func serve(ctx context.Context, log *AccessLog) error {
 		return err
 	}
 	// Last: once it answers here, it takes connections.
-	control, socket, err := listenSocket(proto.Socket)
+	control, socket, err := listenSocket()
 	if err != nil {
 		tunnel.Close()
 		peer.Close()
@@ -109,7 +106,7 @@ func serve(ctx context.Context, log *AccessLog) error {
 			slog.Error("control socket failed", "error", controlErr)
 		}
 	}
-	removeSocket(proto.Socket, socket)
+	removeSocket(socket)
 	if controlFailed {
 		return errControlStopped
 	}
@@ -202,39 +199,19 @@ func debugLog() *log.Logger {
 
 // listen binds addr with SO_REUSEPORT, so a new proxy can listen beside the old one.
 func listen(addr netip.AddrPort) (net.Listener, error) {
-	listener, err := listenReusePort(addr)
-	if err != nil {
-		return nil, fmt.Errorf("listen on %s: %w", addr, err)
-	}
-	return listener, nil
+	config := net.ListenConfig{Control: reusePort}
+	return config.Listen(context.Background(), "tcp4", addr.String())
 }
 
-func listenReusePort(addr netip.AddrPort) (net.Listener, error) {
-	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, 0)
+func reusePort(network, address string, raw syscall.RawConn) error {
+	var set error
+	err := raw.Control(func(fd uintptr) {
+		set = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_REUSEPORT, 1)
+	})
 	if err != nil {
-		return nil, os.NewSyscallError("socket", err)
+		return err
 	}
-	unix.CloseOnExec(fd)
-	// The listener gets its own copy of the descriptor; this one is closed either way.
-	file := os.NewFile(uintptr(fd), addr.String())
-	defer file.Close()
-	if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEADDR, 1); err != nil {
-		return nil, os.NewSyscallError("setsockopt", err)
-	}
-	if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEPORT, 1); err != nil {
-		return nil, os.NewSyscallError("setsockopt", err)
-	}
-	if err := unix.SetNonblock(fd, true); err != nil {
-		return nil, os.NewSyscallError("setnonblock", err)
-	}
-	sockaddr := &unix.SockaddrInet4{Port: int(addr.Port()), Addr: addr.Addr().As4()}
-	if err := unix.Bind(fd, sockaddr); err != nil {
-		return nil, os.NewSyscallError("bind", err)
-	}
-	if err := unix.Listen(fd, listenBacklog); err != nil {
-		return nil, os.NewSyscallError("listen", err)
-	}
-	return net.FileListener(file)
+	return set
 }
 
 // SocketID tells our socket from one bound in its place, should that reuse the inode number.
@@ -245,10 +222,10 @@ type SocketID struct {
 	CtimeNsec int64
 }
 
-func socketID(path string) (SocketID, error) {
+func socketID() (SocketID, error) {
 	var stat unix.Stat_t
-	if err := unix.Stat(path, &stat); err != nil {
-		return SocketID{}, &fs.PathError{Op: "stat", Path: path, Err: err}
+	if err := unix.Stat(proto.Socket, &stat); err != nil {
+		return SocketID{}, &fs.PathError{Op: "stat", Path: proto.Socket, Err: err}
 	}
 	return SocketID{
 		Dev:       uint64(stat.Dev),
@@ -258,35 +235,31 @@ func socketID(path string) (SocketID, error) {
 	}, nil
 }
 
-// listenSocket binds the control socket at path, in place of any there, and is its SocketID.
-func listenSocket(path string) (*net.UnixListener, SocketID, error) {
-	listener, id, err := bindSocket(path)
+// listenSocket binds the control socket at proto.Socket, in place of any there, and is its
+// SocketID.
+func listenSocket() (*net.UnixListener, SocketID, error) {
+	listener, id, err := bindSocket()
 	if err != nil {
-		return nil, SocketID{}, fmt.Errorf("control socket %s: %w", path, err)
+		return nil, SocketID{}, fmt.Errorf("control socket %s: %w", proto.Socket, err)
 	}
 	return listener, id, nil
 }
 
-func bindSocket(path string) (*net.UnixListener, SocketID, error) {
-	if dir := filepath.Dir(path); dir != "" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return nil, SocketID{}, err
-		}
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+func bindSocket() (*net.UnixListener, SocketID, error) {
+	if err := os.Remove(proto.Socket); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, SocketID{}, err
 	}
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: proto.Socket, Net: "unix"})
 	if err != nil {
 		return nil, SocketID{}, err
 	}
 	// Removing it is removeSocket's call: a proxy that took over has its own there.
 	listener.SetUnlinkOnClose(false)
-	if err := os.Chmod(path, 0o600); err != nil {
+	if err := os.Chmod(proto.Socket, 0o600); err != nil {
 		listener.Close()
 		return nil, SocketID{}, err
 	}
-	id, err := socketID(path)
+	id, err := socketID()
 	if err != nil {
 		listener.Close()
 		return nil, SocketID{}, err
@@ -295,12 +268,12 @@ func bindSocket(path string) (*net.UnixListener, SocketID, error) {
 }
 
 // removeSocket leaves the socket when a proxy that took over has bound its own there.
-func removeSocket(path string, ours SocketID) {
-	id, err := socketID(path)
+func removeSocket(ours SocketID) {
+	id, err := socketID()
 	if err != nil || id != ours {
 		return
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(proto.Socket); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		slog.Warn("remove control socket", "error", err)
 	}
 }
@@ -320,7 +293,7 @@ func newListening(tunnel net.Listener, tunnelProxy *Proxy, peer net.Listener, pe
 	}{{tunnel, tunnelProxy}, {peer, peerProxy}} {
 		listening.Servers = append(listening.Servers, newServer(pair.proxy))
 		listening.Proxies = append(listening.Proxies, pair.proxy)
-		listening.listeners = append(listening.listeners, newGatedListener(pair.listener, pair.proxy))
+		listening.listeners = append(listening.listeners, newGatedListener(pair.listener, pair.proxy.Gate))
 	}
 	return listening
 }
@@ -345,21 +318,23 @@ func newServer(proxy *Proxy) *http.Server {
 	}
 }
 
-// GatedListener hands its server only connections from peers its proxy admits. A peer its
+// GatedListener hands its server only connections from peers its gate admits. A peer its
 // listener doesn't admit, such as another project's container, is closed on unanswered: it must
 // not reach a service by its Host, past Cloudflare and with headers of its own making.
 type GatedListener struct {
-	inner   net.Listener
-	proxy   *Proxy
+	inner net.Listener
+	// Who this listener serves at all: the connector on the tunnel's, other nodes' proxies on the
+	// peer listener.
+	gate    Gate
 	conns   chan net.Conn
 	done    chan struct{}
 	closing sync.Once
 }
 
-func newGatedListener(inner net.Listener, proxy *Proxy) *GatedListener {
+func newGatedListener(inner net.Listener, gate Gate) *GatedListener {
 	return &GatedListener{
 		inner: inner,
-		proxy: proxy,
+		gate:  gate,
 		conns: make(chan net.Conn),
 		done:  make(chan struct{}),
 	}
@@ -403,7 +378,7 @@ func (l *GatedListener) accept() {
 
 func (l *GatedListener) admit(conn net.Conn) {
 	peer := peerAddr(conn.RemoteAddr().String())
-	if !l.proxy.Admits(peer) {
+	if !l.gate.Admits(peer) {
 		slog.Debug("closed a connection from a peer this listener doesn't serve", "peer", conn.RemoteAddr().String())
 		conn.Close()
 		return

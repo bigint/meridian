@@ -7,7 +7,6 @@ import (
 	"crypto/sha512"
 	"fmt"
 	"io/fs"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,10 +17,6 @@ import (
 
 // Migrations are the files `NNNN_name.sql`, run once each in version order and recorded in
 // schema_migrations with a checksum, so an applied file that changes later is refused.
-
-// migrationLock is the advisory lock that keeps two replicas from migrating at once. Advisory
-// locks are per database, so one constant is enough.
-const migrationLock int64 = 0x6d6572696469616e // "meridian"
 
 const createMigrationsTable = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -40,20 +35,20 @@ type migration struct {
 
 // readMigrations returns every `NNNN_name.sql` file in files, by version.
 func readMigrations(files fs.FS) ([]migration, error) {
+	names, err := fs.Glob(files, "*.sql")
+	if err != nil {
+		return nil, err
+	}
 	var migrations []migration
-	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || !entry.Type().IsRegular() || !strings.HasSuffix(name, ".sql") {
-			return err
-		}
-		base := path.Base(name)
-		version, rest, found := strings.Cut(strings.TrimSuffix(base, ".sql"), "_")
+	for _, name := range names {
+		version, rest, found := strings.Cut(strings.TrimSuffix(name, ".sql"), "_")
 		number, parseErr := strconv.ParseInt(version, 10, 64)
 		if !found || parseErr != nil {
-			return fmt.Errorf("migration %s: want a name like 0001_name.sql", base)
+			return nil, fmt.Errorf("migration %s: want a name like 0001_name.sql", name)
 		}
 		content, err := fs.ReadFile(files, name)
 		if err != nil {
-			return fmt.Errorf("migration %s: %w", base, err)
+			return nil, fmt.Errorf("migration %s: %w", name, err)
 		}
 		sum := sha512.Sum384(content)
 		migrations = append(migrations, migration{
@@ -62,10 +57,6 @@ func readMigrations(files fs.FS) ([]migration, error) {
 			sql:      string(content),
 			checksum: sum[:],
 		})
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
 	slices.SortFunc(migrations, func(a, b migration) int { return cmp.Compare(a.version, b.version) })
 	for i := 1; i < len(migrations); i++ {
@@ -92,11 +83,12 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, files fs.FS) error {
 	defer pooled.Release()
 	conn := pooled.Conn()
 
-	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", migrationLock); err != nil {
+	// Migrating holds the write lock, so no other replica writes or migrates meanwhile.
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", writeLock); err != nil {
 		return fmt.Errorf("migrations: %w", err)
 	}
 	defer func() {
-		_, _ = conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", migrationLock)
+		_, _ = conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", writeLock)
 	}()
 	if _, err := conn.Exec(ctx, createMigrationsTable); err != nil {
 		return fmt.Errorf("migrations: %w", err)

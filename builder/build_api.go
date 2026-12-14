@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -48,7 +47,7 @@ func (a *API) Claim(ctx context.Context, running []uuid.UUID) (*proto.BuildJob, 
 	if err != nil {
 		return nil, fmt.Errorf("encoding a claim: %w", err)
 	}
-	status, answer, err := a.Call(ctx, http.MethodPost, proto.ClaimPath, body, "application/json")
+	status, answer, err := a.post(ctx, proto.ClaimPath, body, "application/json")
 	if err != nil {
 		return nil, err
 	}
@@ -85,15 +84,15 @@ func (a *API) Source(ctx context.Context, id uuid.UUID) (*http.Response, error) 
 		cancel()
 		return nil, proto.NewStatusError(http.MethodGet, path, response.StatusCode)
 	}
-	response.Body = &cancelOnClose{ReadCloser: response.Body, cancel: cancel}
+	response.Body = &proto.CancelOnClose{ReadCloser: response.Body, Cancel: cancel}
 	return response, nil
 }
 
 // AppendLog adds text to the build's log; errStopped when Meridian stopped the build. An empty
 // post is the builder's heartbeat.
-func (a *API) AppendLog(ctx context.Context, id uuid.UUID, text []byte) error {
+func (a *API) AppendLog(id uuid.UUID, text []byte) error {
 	path := proto.LogPath(id)
-	status, _, err := a.Call(ctx, http.MethodPost, path, text, proto.LogContentType)
+	status, _, err := a.post(context.Background(), path, text, proto.LogContentType)
 	if err != nil {
 		return err
 	}
@@ -118,7 +117,7 @@ func (a *API) Finish(stop context.Context, id uuid.UUID, result proto.BuildResul
 	giveUp := time.Now().Add(within)
 	for failures := 0; ; failures++ {
 		// Not stop: a result already on its way should still arrive.
-		status, _, err := a.Call(context.Background(), http.MethodPost, path, body, "application/json")
+		status, _, err := a.post(context.Background(), path, body, "application/json")
 		if err == nil {
 			switch {
 			case status == http.StatusConflict || status == http.StatusNotFound:
@@ -135,7 +134,7 @@ func (a *API) Finish(stop context.Context, id uuid.UUID, result proto.BuildResul
 		}
 		// A heartbeat, so the build isn't failed as quiet; its 409 can't tell a done build from a
 		// cancelled one.
-		a.AppendLog(context.Background(), id, nil)
+		a.AppendLog(id, nil)
 		wait := proto.Backoff(finishBackoff, finishBackoffCeiling, failures)
 		if time.Now().Add(wait).After(giveUp) {
 			return err
@@ -154,7 +153,7 @@ func (a *API) Prune(ctx context.Context, request proto.PruneRequest) (proto.Prun
 	if err != nil {
 		return proto.PruneList{}, fmt.Errorf("encoding a prune request: %w", err)
 	}
-	status, answer, err := a.Call(ctx, http.MethodPost, proto.PrunePath, body, "application/json")
+	status, answer, err := a.post(ctx, proto.PrunePath, body, "application/json")
 	if err != nil {
 		return proto.PruneList{}, err
 	}
@@ -174,7 +173,7 @@ func (a *API) Pruned(ctx context.Context, pruned proto.Pruned) error {
 	if err != nil {
 		return fmt.Errorf("encoding a prune request: %w", err)
 	}
-	status, _, err := a.Call(ctx, http.MethodPost, proto.PrunedPath, body, "application/json")
+	status, _, err := a.post(ctx, proto.PrunedPath, body, "application/json")
 	if err != nil {
 		return err
 	}
@@ -184,38 +183,26 @@ func (a *API) Pruned(ctx context.Context, pruned proto.Pruned) error {
 	return nil
 }
 
-// Call sends body to path and reads the answer, all within apiRequestTimeout: its status and body.
-func (a *API) Call(ctx context.Context, method, path string, body []byte, contentType string) (int, []byte, error) {
+// post sends body to path and reads the answer, all within apiRequestTimeout: its status and body.
+func (a *API) post(ctx context.Context, path string, body []byte, contentType string) (int, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, apiRequestTimeout)
 	defer cancel()
-	request, err := a.Meridian.Request(ctx, method, path, bytes.NewReader(body))
+	request, err := a.Meridian.Request(ctx, http.MethodPost, path, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, err
 	}
 	request.Header.Set("Content-Type", contentType)
 	response, err := a.Meridian.Do(request)
 	if err != nil {
-		return 0, nil, proto.NewSendError(method, path, err)
+		return 0, nil, proto.NewSendError(http.MethodPost, path, err)
 	}
 	answer, err := proto.ReadBody(response, apiMaxAnswerBytes)
 	if err != nil {
-		return 0, nil, fmt.Errorf("%s %s: reading the answer: %w", method, path, err)
+		return 0, nil, fmt.Errorf("POST %s: reading the answer: %w", path, err)
 	}
 	return response.StatusCode, answer, nil
 }
 
 func success(status int) bool {
 	return status >= 200 && status < 300
-}
-
-// cancelOnClose is a response body whose request's timeout ends when it is closed.
-type cancelOnClose struct {
-	io.ReadCloser
-	cancel context.CancelFunc
-}
-
-func (b *cancelOnClose) Close() error {
-	err := b.ReadCloser.Close()
-	b.cancel()
-	return err
 }

@@ -78,11 +78,11 @@ func (s *Handler) handleFinish(w http.ResponseWriter, r *http.Request, builder b
 			imageRef(builder.Address, svc.ProjectID, svc.ID, current.ID),
 			strings.TrimSpace(result.Pushed.Digest))
 	case result.Pushed != nil:
-		l.Error = withoutNul("The build finished without an image digest.")
+		l.Error = "The build finished without an image digest."
 	case result.Failed != nil:
 		l.Error = withoutNul(result.Failed.Error)
 	default:
-		return errUnreadable
+		return httpapi.ErrUnreadable
 	}
 	done, err := settle(ctx, tx, *current, l, now)
 	if err != nil {
@@ -129,7 +129,7 @@ func (s *Handler) tell(ctx context.Context, d deploy.Deployment, done outcome) {
 		s.Live.BuildLog(d.ID, replacedLine)
 		s.Live.Publish(s.World.DeploymentTopics(d.ID, d.ServiceID))
 	case deploying:
-		if _, err := placement.Place(ctx, s.Store, d.ServiceID); err != nil {
+		if err := placement.Place(ctx, s.Store, d.ServiceID); err != nil {
 			slog.Warn("place a service", "service", d.ServiceID, "error", err.Error())
 		}
 		s.Live.Changed(s.World.DeploymentTopics(d.ID, d.ServiceID))

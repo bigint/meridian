@@ -39,7 +39,7 @@ func (s *Handler) handleJoin(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// read reads the request: the private address IPv4, and the token not empty.
+// read reads the request, with a token.
 func read(r *http.Request) (proto.JoinRequest, bool) {
 	body, err := httpapi.ReadBody(r, maxBody)
 	if err != nil {
@@ -47,10 +47,6 @@ func read(r *http.Request) (proto.JoinRequest, bool) {
 	}
 	var request proto.JoinRequest
 	if json.Unmarshal(body, &request) != nil {
-		return proto.JoinRequest{}, false
-	}
-	address := request.Identity.PrivateAddress
-	if address != nil && !address.Is4() {
 		return proto.JoinRequest{}, false
 	}
 	if request.Token == "" {

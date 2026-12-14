@@ -3,8 +3,5 @@
 # The build.
 /dist/
 
-.DS_Store
-*.pem
 .pnpm-debug.log*
-.env*
 *.tsbuildinfo

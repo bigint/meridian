@@ -23,11 +23,6 @@ func (w *World) ServerTopics(id uuid.UUID) []hub.Topic {
 	return topics
 }
 
-// DeploymentTopics is a deployment's topic and its service's.
-func (w *World) DeploymentTopics(id, service uuid.UUID) []hub.Topic {
-	return append(w.ServiceTopics(service), hub.TopicDeployment(id))
-}
-
 // ServiceTopics are the topics a change to the service touches, in the world as it is now.
 func (w *Worlds) ServiceTopics(id uuid.UUID) []hub.Topic {
 	return w.Now().ServiceTopics(id)
@@ -40,5 +35,5 @@ func (w *Worlds) ServerTopics(id uuid.UUID) []hub.Topic {
 
 // DeploymentTopics are the topics a change to the deployment touches, in the world as it is now.
 func (w *Worlds) DeploymentTopics(id, service uuid.UUID) []hub.Topic {
-	return w.Now().DeploymentTopics(id, service)
+	return append(w.Now().ServiceTopics(service), hub.TopicDeployment(id))
 }

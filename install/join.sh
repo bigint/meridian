@@ -39,7 +39,7 @@ enter_network() {
   case "$en_status" in
     2??) ;;
     400 | 409)
-      reason="$(printf '%s' "$answer" | jq -r '.error // empty' 2>/dev/null || true)"
+      reason="$(printf '%s' "$answer" | jq -r '(.errors // []) | join("; ")' 2>/dev/null || true)"
       die "Meridian at $(setting MERIDIAN_URL) didn't take this server: ${reason:-HTTP $en_status}"
       ;;
     *)

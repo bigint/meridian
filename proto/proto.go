@@ -26,6 +26,14 @@ func Cut(text string, limit int) string {
 	return text[:limit]
 }
 
+// SamePtr is true when both are nil, or both are set and equal.
+func SamePtr[T comparable](a, b *T) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
 // UnknownWord is a word that names none of an enum's values.
 type UnknownWord struct {
 	Kind string

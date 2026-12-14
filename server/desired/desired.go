@@ -58,39 +58,34 @@ func (s *Handler) Routes() httpapi.Routes {
 	return append(routes, s.volumeRoutes()...)
 }
 
-func (s *Handler) handleNode(w http.ResponseWriter, r *http.Request) error {
+// node is the server whose token the request carries; nil once it was answered.
+func (s *Handler) node(w http.ResponseWriter, r *http.Request, what string) *servers.Server {
 	server, err := servers.ServerFor(r.Context(), r.Header, s.Store)
 	if err != nil {
-		failed(w, "node: token check failed", err)
+		failed(w, what+": token check failed", err)
 		return nil
 	}
 	if server == nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		return nil
 	}
-	return httpapi.WriteJSON(w, http.StatusOK, proto.Placed{
-		Server: server.ID,
-		Subnet: subnetOf(server.NodeIndex),
-	})
+	return server
 }
 
-func subnetOf(nodeIndex *int64) *string {
-	if nodeIndex == nil {
+// handleNode tells the installer whether the token's server is still there: 401 once it is deleted.
+func (s *Handler) handleNode(w http.ResponseWriter, r *http.Request) error {
+	server := s.node(w, r, "node")
+	if server == nil {
 		return nil
 	}
-	subnet := join.Subnet(*nodeIndex)
-	return &subnet
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // handleEnter: the installer sends the server's key and private address, and gets its subnet.
 func (s *Handler) handleEnter(w http.ResponseWriter, r *http.Request) error {
-	server, err := servers.ServerFor(r.Context(), r.Header, s.Store)
-	if err != nil {
-		failed(w, "node: token check failed", err)
-		return nil
-	}
+	server := s.node(w, r, "node")
 	if server == nil {
-		w.WriteHeader(http.StatusUnauthorized)
 		return nil
 	}
 	identity, err := readIdentity(r)
@@ -115,13 +110,8 @@ func (s *Handler) handleEnter(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Handler) handleReports(w http.ResponseWriter, r *http.Request) error {
-	server, err := servers.ServerFor(r.Context(), r.Header, s.Store)
-	if err != nil {
-		failed(w, "reports: token check failed", err)
-		return nil
-	}
+	server := s.node(w, r, "reports")
 	if server == nil {
-		w.WriteHeader(http.StatusUnauthorized)
 		return nil
 	}
 	report, err := readReport(r)
@@ -131,7 +121,7 @@ func (s *Handler) handleReports(w http.ResponseWriter, r *http.Request) error {
 	}
 	moved, err := record(r.Context(), s.Store, *server, report, store.Now(), *s.Started)
 	if err != nil {
-		failed(w, "reports: record", err)
+		failed(w, "reports: record", wrap(err))
 		return nil
 	}
 	// Units are in the feed; this is the server's own row and its connectors.
@@ -144,7 +134,7 @@ func (s *Handler) handleReports(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// readIdentity reads an identity; a private address is IPv4.
+// readIdentity reads an identity.
 func readIdentity(r *http.Request) (proto.Identity, error) {
 	var identity proto.Identity
 	body, err := httpapi.ReadBody(r, proto.MaxReportBytes)
@@ -153,9 +143,6 @@ func readIdentity(r *http.Request) (proto.Identity, error) {
 	}
 	if err := json.Unmarshal(body, &identity); err != nil {
 		return identity, err
-	}
-	if identity.PrivateAddress != nil && !identity.PrivateAddress.Is4() {
-		return identity, errUnreadable
 	}
 	return identity, nil
 }

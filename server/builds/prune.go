@@ -201,14 +201,12 @@ func unkept(ctx context.Context, db store.DB, builderID uuid.UUID, limit int64) 
 
 // deadRepositories is those of the names whose service is gone.
 func deadRepositories(ctx context.Context, db store.DB, names []string) ([]string, error) {
-	seen := map[[2]uuid.UUID]bool{}
 	var projects, services []uuid.UUID
 	for _, name := range names {
 		project, service, ok := parseRepository(name)
-		if !ok || seen[[2]uuid.UUID{project, service}] {
+		if !ok {
 			continue
 		}
-		seen[[2]uuid.UUID{project, service}] = true
 		projects = append(projects, project)
 		services = append(services, service)
 	}

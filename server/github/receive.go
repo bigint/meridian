@@ -107,8 +107,7 @@ func (s *Handler) handleReceive(w http.ResponseWriter, r *http.Request) error {
 			After:  parsed.After,
 		}
 		if parsed.HeadCommit != nil {
-			message := parsed.HeadCommit.Message
-			push.Message = &message
+			push.Message = parsed.HeadCommit.Message
 		}
 		slog.Info("GitHub sent a push", "repo", push.Repo, "branch", push.Branch, "sha", push.After)
 		// The push is answered on its own, past this request.
@@ -126,11 +125,7 @@ func (s *Handler) handleReceive(w http.ResponseWriter, r *http.Request) error {
 
 // signature is the HMAC-SHA256 in the X-Hub-Signature-256 header, false when there is none.
 func signature(headers http.Header) ([]byte, bool) {
-	values := headers.Values("X-Hub-Signature-256")
-	if len(values) == 0 {
-		return nil, false
-	}
-	value, ok := strings.CutPrefix(values[0], "sha256=")
+	value, ok := strings.CutPrefix(headers.Get("X-Hub-Signature-256"), "sha256=")
 	if !ok {
 		return nil, false
 	}

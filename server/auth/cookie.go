@@ -1,38 +1,12 @@
 package auth
 
-import (
-	"net/http"
-	"strings"
-)
+import "net/http"
 
-// SessionToken is the session cookie's value, from the first `Cookie` header that has one.
-func SessionToken(headers http.Header) (string, bool) {
-	return cookieValue(headers, cookie)
-}
-
-// cookieValue is the first cookie called name.
-func cookieValue(headers http.Header, name string) (string, bool) {
-	for _, header := range headers.Values("Cookie") {
-		if !visibleASCII(header) {
-			continue
-		}
-		for pair := range strings.SplitSeq(header, ";") {
-			n, value, ok := strings.Cut(strings.TrimSpace(pair), "=")
-			if ok && n == name {
-				return strings.Trim(value, `"`), true
-			}
-		}
+// SessionToken is the session cookie's value, from the first cookie that has its name.
+func SessionToken(r *http.Request) (string, bool) {
+	c, err := r.Cookie(cookie)
+	if err != nil {
+		return "", false
 	}
-	return "", false
-}
-
-// visibleASCII says whether a header value reads as text: visible ASCII, spaces and tabs.
-func visibleASCII(value string) bool {
-	for i := 0; i < len(value); i++ {
-		b := value[i]
-		if b != '\t' && (b < 0x20 || b > 0x7e) {
-			return false
-		}
-	}
-	return true
+	return c.Value, true
 }

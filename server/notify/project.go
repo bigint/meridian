@@ -12,11 +12,11 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/deploy"
 	"github.com/bigint/meridian/server/store"
 	"github.com/bigint/meridian/server/vault"
@@ -163,12 +163,11 @@ type finished struct {
 const batch = 100
 
 // Deployments marks the deployments that went live or failed since the last turn as told,
-// then emails them: each is told once, and an email that doesn't go isn't tried again. It returns
-// how many it marked.
-func Deployments(ctx context.Context, s *store.Store, v *vault.Vault, site *url.URL, now time.Time) (int, error) {
+// then emails them: each is told once, and an email that doesn't go isn't tried again.
+func Deployments(ctx context.Context, s *store.Store, v *vault.Vault, site *url.URL, now time.Time) error {
 	finished, err := markFinished(ctx, s, now)
 	if err != nil {
-		return 0, storeError(err)
+		return storeError(err)
 	}
 	for _, d := range finished {
 		failed := d.Status == deploy.StatusFailed
@@ -182,11 +181,7 @@ func Deployments(ctx context.Context, s *store.Store, v *vault.Vault, site *url.
 		}
 		commit := ""
 		if d.CommitSHA != nil {
-			sha := *d.CommitSHA
-			short := sha
-			if len(sha) >= 7 && (len(sha) == 7 || utf8.RuneStart(sha[7])) {
-				short = sha[:7]
-			}
+			short := proto.Cut(*d.CommitSHA, 7)
 			message := ""
 			if d.CommitMessage != nil && *d.CommitMessage != "" {
 				first, _, _ := strings.Cut(*d.CommitMessage, "\n")
@@ -201,10 +196,10 @@ func Deployments(ctx context.Context, s *store.Store, v *vault.Vault, site *url.
 		body := fmt.Sprintf("%s in %s %s.\n%s%s\n%s/deployments/%s",
 			d.ServiceName, d.ProjectName, said, commit, errorText, base(site), d.ID)
 		if err := tell(ctx, s, v, site, d.ProjectID, d.ProjectName, event, subject, body); err != nil {
-			return 0, err
+			return err
 		}
 	}
-	return len(finished), nil
+	return nil
 }
 
 func markFinished(ctx context.Context, s *store.Store, now time.Time) ([]finished, error) {

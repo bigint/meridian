@@ -1,6 +1,6 @@
 import { Icon } from "@/components/icon";
 import { StatusBadge } from "@/components/ui/status";
-import type { BoardCell, BoardService, DriftState } from "@/lib/api/types";
+import type { BoardCell, DriftState, NamedRef } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { LABELS } from "@/lib/drift";
 import { driftLook } from "@/lib/states";
@@ -47,7 +47,7 @@ export const VersionCell = ({
   server
 }: {
   cell: BoardCell;
-  service?: BoardService;
+  service?: NamedRef;
   server?: { name: string };
 }) => {
   const word = LABELS[cell.state].toLowerCase();

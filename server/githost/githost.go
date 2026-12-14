@@ -11,8 +11,6 @@ import (
 	"sync"
 )
 
-const apiURL = "https://api.github.com/"
-
 const notConnected = "GitHub isn't connected: create the GitHub App in Settings → GitHub"
 
 // GitHub is the App and its installations' tokens, shared by every caller.
@@ -61,9 +59,9 @@ func newError(message string) *Error {
 
 // Repo is a repository the App can read.
 type Repo struct {
-	FullName      string
-	DefaultBranch string
-	Private       bool
+	FullName      string `json:"full_name"`
+	DefaultBranch string `json:"default_branch"`
+	Private       bool   `json:"private"`
 }
 
 // Commit is a branch's head.
@@ -141,7 +139,7 @@ func (g *GitHub) ChangedFiles(ctx context.Context, repo string, base string, hea
 	}
 	u := endpoint("repos", owner, name, "compare", base+"..."+head)
 	// The files are on the first page whatever its size; one commit a page keeps it small.
-	appendQuery(u, "per_page", "1")
+	u.RawQuery = "per_page=1"
 	compared, _, err := getJSON[comparison](ctx, g, u, asOwner(owner))
 	if err != nil {
 		return nil, err
@@ -161,13 +159,8 @@ func (g *GitHub) ChangedFiles(ctx context.Context, repo string, base string, hea
 
 // Repos lists every repository the App's installations can read, by name.
 func (g *GitHub) Repos(ctx context.Context) ([]Repo, error) {
-	type listed struct {
-		FullName      string `json:"full_name"`
-		DefaultBranch string `json:"default_branch"`
-		Private       bool   `json:"private"`
-	}
 	type page struct {
-		Repositories []listed `json:"repositories"`
+		Repositories []Repo `json:"repositories"`
 	}
 	installations, err := g.Installations(ctx)
 	if err != nil {
@@ -176,19 +169,13 @@ func (g *GitHub) Repos(ctx context.Context) ([]Repo, error) {
 	repos := []Repo{}
 	for _, install := range installations {
 		u := endpoint("installation", "repositories")
-		found, err := getPages(ctx, g, u, asInstallation(install.ID), func(p page) []listed {
+		found, err := getPages(ctx, g, u, asInstallation(install.ID), func(p page) []Repo {
 			return p.Repositories
 		})
 		if err != nil {
 			return nil, err
 		}
-		for _, r := range found {
-			repos = append(repos, Repo{
-				FullName:      r.FullName,
-				DefaultBranch: r.DefaultBranch,
-				Private:       r.Private,
-			})
-		}
+		repos = append(repos, found...)
 	}
 	slices.SortStableFunc(repos, func(a, b Repo) int {
 		return strings.Compare(a.FullName, b.FullName)
@@ -221,33 +208,22 @@ func (g *GitHub) Branches(ctx context.Context, repo string) ([]string, error) {
 
 // An API URL with each segment escaped as one path segment.
 func endpoint(segments ...string) *url.URL {
-	u, err := url.Parse(apiURL)
-	if err != nil {
-		panic("apiURL is a URL")
-	}
 	escaped := make([]string, len(segments))
 	for i, segment := range segments {
 		escaped[i] = url.PathEscape(segment)
 	}
-	u.Path = "/" + strings.Join(segments, "/")
-	u.RawPath = "/" + strings.Join(escaped, "/")
-	return u
-}
-
-// Adds name=value to a URL's query, after what it already has.
-func appendQuery(u *url.URL, name string, value string) {
-	pair := url.QueryEscape(name) + "=" + url.QueryEscape(value)
-	if u.RawQuery == "" {
-		u.RawQuery = pair
-		return
+	return &url.URL{
+		Scheme:  "https",
+		Host:    "api.github.com",
+		Path:    "/" + strings.Join(segments, "/"),
+		RawPath: "/" + strings.Join(escaped, "/"),
 	}
-	u.RawQuery += "&" + pair
 }
 
 // Every entry of every page, following GitHub's next links on the same origin, until a page has
 // none.
 func getPages[P any, T any](ctx context.Context, g *GitHub, u *url.URL, who sender, unwrap func(P) []T) ([]T, error) {
-	appendQuery(u, "per_page", "100")
+	u.RawQuery = "per_page=100"
 	var out []T
 	next := u
 	for next != nil {
@@ -281,19 +257,5 @@ func splitRepo(repo string) (string, string, error) {
 }
 
 func sameOrigin(a *url.URL, b *url.URL) bool {
-	return a.Scheme == b.Scheme && strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
-}
-
-// A URL's port, or its scheme's when it names none.
-func port(u *url.URL) string {
-	if p := u.Port(); p != "" {
-		return p
-	}
-	switch u.Scheme {
-	case "https":
-		return "443"
-	case "http":
-		return "80"
-	}
-	return ""
+	return a.Scheme == b.Scheme && strings.EqualFold(a.Host, b.Host)
 }

@@ -94,7 +94,6 @@ func Apply(ctx context.Context, st *store.Store, v *vault.Vault, serviceID uuid.
 	}
 	if svc.Draft != nil {
 		draft := *svc.Draft
-		svc.Draft = nil
 		if err := service.SetSettings(ctx, tx, svc.ID, draft, now); err != nil {
 			return Deployment{}, wrap(err)
 		}
@@ -103,7 +102,6 @@ func Apply(ctx context.Context, st *store.Store, v *vault.Vault, serviceID uuid.
 	var nodes []uuid.UUID
 	if svc.DraftNodes != nil {
 		staging := svc.DraftNodes
-		svc.DraftNodes = nil
 		if _, err := tx.Exec(ctx, "UPDATE services SET draft_nodes = NULL WHERE id = $1", svc.ID); err != nil {
 			return Deployment{}, wrap(err)
 		}
@@ -410,7 +408,7 @@ func unbuiltAsSet(ctx context.Context, db store.DB, v *vault.Vault, svc *service
 		return false, nil
 	}
 	sameCommit := sha == nil || (d.CommitSHA != nil && *d.CommitSHA == *sha)
-	if sameCommit && d.Settings.Equal(svc.Settings) {
+	if sameCommit && d.Settings.Changes(svc.Settings) == 0 {
 		same, err := sealedAsNow(ctx, db, v, svc.ID, d.Variables)
 		if err != nil {
 			return false, err

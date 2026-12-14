@@ -15,7 +15,7 @@ import (
 func (e *Engine) MountOf(ctx context.Context, id string, volume string) (string, error) {
 	inspected, err := e.docker.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	if err != nil {
-		if notFound(err) {
+		if IsNotFound(err) {
 			return "", nil
 		}
 		return "", api("inspect "+Short(id), err)

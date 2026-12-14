@@ -12,42 +12,36 @@ import (
 
 // ServerFor is the live server whose agent token the request carries; nil when there is none.
 func ServerFor(ctx context.Context, headers http.Header, st *store.Store) (*Server, error) {
-	token, ok := Bearer(headers)
+	_, server, err := TokenFor(ctx, headers, st)
+	return server, err
+}
+
+// TokenFor is the agent token the request carries and its live server; nil when there is none.
+func TokenFor(ctx context.Context, headers http.Header, st *store.Store) (*agents.Token, *Server, error) {
+	bearer, ok := Bearer(headers)
 	if !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
-	found, err := agents.Find(ctx, st.Read(), token)
+	token, err := agents.Find(ctx, st.Read(), bearer)
 	if err != nil {
-		return nil, fmt.Errorf("join: %w", err)
+		return nil, nil, fmt.Errorf("servers: find token: %w", err)
 	}
-	if found == nil || found.ServerID == nil {
-		return nil, nil
+	if token == nil || token.ServerID == nil {
+		return nil, nil, nil
 	}
-	server, err := Get(ctx, st.Read(), *found.ServerID)
+	server, err := Get(ctx, st.Read(), *token.ServerID)
 	if err != nil {
-		return nil, fmt.Errorf("join: %w", err)
+		return nil, nil, fmt.Errorf("servers: find server: %w", err)
 	}
 	if server == nil || server.DeletedAt != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return server, nil
+	return token, server, nil
 }
 
 // Bearer is the token of an `Authorization: Bearer` header.
 func Bearer(headers http.Header) (string, bool) {
-	values := headers.Values("Authorization")
-	if len(values) == 0 {
-		return "", false
-	}
-	value := values[0]
-	// Only visible ASCII reads as text.
-	for i := range len(value) {
-		c := value[i]
-		if c != '\t' && (c < 32 || c > 126) {
-			return "", false
-		}
-	}
-	scheme, token, ok := strings.Cut(value, " ")
+	scheme, token, ok := strings.Cut(headers.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "bearer") {
 		return "", false
 	}

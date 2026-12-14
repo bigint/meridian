@@ -22,7 +22,7 @@ func watchUnsupported(pattern string) (string, bool) {
 // context; empty when every push deploys.
 func (s Settings) WatchPatterns() []string {
 	if len(s.WatchPaths) > 0 {
-		return append([]string(nil), s.WatchPaths...)
+		return s.WatchPaths
 	}
 	var dir []string
 	if s.Source.RootDir != nil {

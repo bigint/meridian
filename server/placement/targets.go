@@ -26,20 +26,8 @@ type Move struct {
 	Volume     uuid.UUID
 }
 
-// LoadTargets reads every service's targets.
-func LoadTargets(ctx context.Context, db store.DB) (*Targets, error) {
-	return loadTargets(ctx, db, nil)
-}
-
-// LoadServiceTargets reads the targets of the services given.
-func LoadServiceTargets(ctx context.Context, db store.DB, services []uuid.UUID) (*Targets, error) {
-	if services == nil {
-		services = []uuid.UUID{}
-	}
-	return loadTargets(ctx, db, services)
-}
-
-func loadTargets(ctx context.Context, db store.DB, only []uuid.UUID) (*Targets, error) {
+// LoadTargets reads the targets of the services given; nil reads every service's.
+func LoadTargets(ctx context.Context, db store.DB, only []uuid.UUID) (*Targets, error) {
 	fleet, err := loadFleet(ctx, db)
 	if err != nil {
 		return nil, err
@@ -64,8 +52,8 @@ func NewTargets(fleet Fleet, placed []Placed) *Targets {
 		if s.Volume != nil {
 			t.withVolume[s.ID] = true
 		}
-		targets := s.Targets(&t.Fleet)
-		on := s.Held(&t.Fleet, targets)
+		targets := s.targets(&t.Fleet)
+		on := s.held(&t.Fleet, targets)
 		// Only the same volume moves; a new one starts empty where it lands.
 		if s.Current != nil && len(on) > 0 && s.Volume != nil &&
 			s.HeldVolume != nil && *s.HeldVolume == *s.Volume {

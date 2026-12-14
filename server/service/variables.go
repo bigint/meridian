@@ -12,17 +12,8 @@ import (
 )
 
 // variablesError is a service's variables that would not seal, open or read.
-type variablesError struct {
-	Service uuid.UUID
-	Err     error
-}
-
-func (e *variablesError) Error() string {
-	return fmt.Sprintf("service %s: variables: %s", e.Service, e.Err)
-}
-
-func (e *variablesError) Unwrap() error {
-	return e.Err
+func variablesError(service uuid.UUID, err error) error {
+	return fmt.Errorf("service %s: variables: %w", service, err)
 }
 
 // Names is what Env tells a container about where it runs.
@@ -38,9 +29,6 @@ type Names struct {
 // Env: Meridian's own names win over any the user set.
 func Env(settings Settings, vars map[string]string, names Names) map[string]string {
 	env := maps.Clone(vars)
-	if env == nil {
-		env = map[string]string{}
-	}
 	env["PORT"] = strconv.FormatInt(settings.Port, 10)
 	env["MERIDIAN_SERVICE_NAME"] = names.Service
 	env["MERIDIAN_PRIVATE_DOMAIN"] = names.PrivateDomain
@@ -59,29 +47,22 @@ func Env(settings Settings, vars map[string]string, names Names) map[string]stri
 
 // SealDeploymentVariables binds them to the service: they open for no other.
 func SealDeploymentVariables(v *vault.Vault, service uuid.UUID, vars map[string]string) ([]byte, error) {
-	if vars == nil {
-		vars = map[string]string{}
-	}
 	plain, err := json.Marshal(vars, json.Deterministic(true))
 	if err != nil {
-		return nil, &variablesError{Service: service, Err: err}
+		return nil, variablesError(service, err)
 	}
-	sealed, err := v.Seal(vault.BindingDeployment(service), plain)
-	if err != nil {
-		return nil, &variablesError{Service: service, Err: err}
-	}
-	return sealed, nil
+	return v.Seal(vault.BindingDeployment(service), plain), nil
 }
 
 // OpenDeploymentVariables opens what SealDeploymentVariables sealed.
 func OpenDeploymentVariables(v *vault.Vault, service uuid.UUID, sealed []byte) (map[string]string, error) {
 	plain, err := v.Open(vault.BindingDeployment(service), sealed)
 	if err != nil {
-		return nil, &variablesError{Service: service, Err: err}
+		return nil, variablesError(service, err)
 	}
 	var vars map[string]string
 	if err := json.Unmarshal(plain, &vars); err != nil {
-		return nil, &variablesError{Service: service, Err: err}
+		return nil, variablesError(service, err)
 	}
 	if vars == nil {
 		vars = map[string]string{}
@@ -91,18 +72,14 @@ func OpenDeploymentVariables(v *vault.Vault, service uuid.UUID, sealed []byte) (
 
 // SealVariable seals one variable, bound to its service and name.
 func SealVariable(v *vault.Vault, service uuid.UUID, name string, value string) ([]byte, error) {
-	sealed, err := v.SealString(vault.BindingVariable(service, name), value)
-	if err != nil {
-		return nil, &variablesError{Service: service, Err: err}
-	}
-	return sealed, nil
+	return v.SealString(vault.BindingVariable(service, name), value), nil
 }
 
 // OpenVariable opens what SealVariable sealed.
 func OpenVariable(v *vault.Vault, service uuid.UUID, name string, sealed []byte) (string, error) {
 	value, err := v.OpenString(vault.BindingVariable(service, name), sealed)
 	if err != nil {
-		return "", &variablesError{Service: service, Err: err}
+		return "", variablesError(service, err)
 	}
 	return value, nil
 }

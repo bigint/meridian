@@ -4,12 +4,10 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/registry"
@@ -18,17 +16,8 @@ import (
 )
 
 // credentialsError is a service's registry password that would not seal or open.
-type credentialsError struct {
-	Service uuid.UUID
-	Err     error
-}
-
-func (e *credentialsError) Error() string {
-	return fmt.Sprintf("service %s: registry credentials: %s", e.Service, e.Err)
-}
-
-func (e *credentialsError) Unwrap() error {
-	return e.Err
+func credentialsError(service uuid.UUID, err error) error {
+	return fmt.Errorf("service %s: registry credentials: %w", service, err)
 }
 
 func credentialsStoreError(err error) error {
@@ -63,7 +52,7 @@ func (s Sealed) Open(v *vault.Vault, image string) (*proto.RegistryAuth, error) 
 	}
 	password, err := v.OpenString(vault.BindingRegistry(s.ServiceID), s.Password)
 	if err != nil {
-		return nil, &credentialsError{Service: s.ServiceID, Err: err}
+		return nil, credentialsError(s.ServiceID, err)
 	}
 	return &proto.RegistryAuth{Username: s.Username, Password: password}, nil
 }
@@ -91,33 +80,9 @@ func SealedCredentials(ctx context.Context, db store.DB, services []uuid.UUID) (
 	return out, nil
 }
 
-// Account is the registry and user name a service signs in with.
-type Account struct {
-	Registry string
-	Username string
-}
-
-// RegistryAccount is the account a service signs in with, nil when it has none.
-func RegistryAccount(ctx context.Context, db store.DB, service uuid.UUID) (*Account, error) {
-	var a Account
-	err := db.QueryRow(ctx,
-		"SELECT registry, username FROM registry_credentials WHERE service_id = $1", service).
-		Scan(&a.Registry, &a.Username)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &a, nil
-}
-
 func SetCredentials(ctx context.Context, db store.DB, v *vault.Vault, service uuid.UUID, image string, auth proto.RegistryAuth, now time.Time) error {
-	sealed, err := v.SealString(vault.BindingRegistry(service), auth.Password)
-	if err != nil {
-		return &credentialsError{Service: service, Err: err}
-	}
-	_, err = db.Exec(ctx,
+	sealed := v.SealString(vault.BindingRegistry(service), auth.Password)
+	_, err := db.Exec(ctx,
 		`INSERT INTO registry_credentials (service_id, registry, username, password, updated_at)
            VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (service_id) DO UPDATE SET registry = excluded.registry,

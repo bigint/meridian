@@ -22,9 +22,8 @@ const sendEvery = time.Second
 type BuildLog struct {
 	mu sync.Mutex
 	// text is what was written and not yet taken: only the end, as that is all Meridian keeps.
-	text   []byte
-	closed bool
-	done   chan struct{}
+	text []byte
+	done chan struct{}
 }
 
 func (l *BuildLog) Line(line string) {
@@ -34,22 +33,13 @@ func (l *BuildLog) Line(line string) {
 // Write adds p to the log. It never fails.
 func (l *BuildLog) Write(p []byte) (int, error) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	// After Close nobody reads the log.
-	if !l.closed {
-		l.text = keepEnd(l.text, p)
-	}
+	l.text = keepEnd(l.text, p)
+	l.mu.Unlock()
 	return len(p), nil
 }
 
 // Close sends what is left and ends the log.
 func (l *BuildLog) Close() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.closed {
-		return
-	}
-	l.closed = true
 	close(l.done)
 }
 
@@ -162,7 +152,7 @@ func postAll(api *API, id uuid.UUID, text []byte) (int, error) {
 				end = whole
 			}
 		}
-		if err := api.AppendLog(context.Background(), id, text[sent:end]); err != nil {
+		if err := api.AppendLog(id, text[sent:end]); err != nil {
 			return sent, err
 		}
 		sent = end

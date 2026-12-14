@@ -134,7 +134,7 @@ func (s *AppState) handleProjectCreate(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	err = audit.Record(ctx, tx, me.User.Actor(), "project.create",
-		audit.TargetInProject("project", id, id), map[string]any{"name": name})
+		audit.Project(id), map[string]any{"name": name})
 	if err != nil {
 		return err
 	}
@@ -213,7 +213,7 @@ func (s *AppState) handleProjectGet(w http.ResponseWriter, r *http.Request) erro
 	for _, svc := range services {
 		variables, err := deploy.PendingVariables(ctx, conn, s.Vault, &svc)
 		if err != nil {
-			return httpapi.ErrInternal(err)
+			return err
 		}
 		staged[svc.ID] = countStaged(svc, variables)
 	}
@@ -278,7 +278,7 @@ func (s *AppState) handleProjectLinks(w http.ResponseWriter, r *http.Request) er
 	}
 	hosts := make([]model.NamedRef, 0, len(services))
 	for _, svc := range services {
-		hosts = append(hosts, model.NamedRef{ID: svc.ID, Name: strings.ToLower(proto.PrivateDomain(svc.Name))})
+		hosts = append(hosts, model.NamedRef{ID: svc.ID, Name: proto.PrivateDomain(svc.Name)})
 	}
 	rows, err = conn.Query(ctx,
 		`SELECT v.service_id, v.name, v.value FROM variables v
@@ -305,7 +305,7 @@ func (s *AppState) handleProjectLinks(w http.ResponseWriter, r *http.Request) er
 	for _, v := range sealed {
 		value, err := service.OpenVariable(s.Vault, v.service, v.name, v.value)
 		if err != nil {
-			return httpapi.ErrInternal(err)
+			return err
 		}
 		opened[v.service] = append(opened[v.service], strings.ToLower(value))
 	}
@@ -328,16 +328,10 @@ func (s *AppState) handleProjectLinks(w http.ResponseWriter, r *http.Request) er
 }
 
 // namesHost says whether value names host as a whole name: `my-api.meridian.internal` doesn't
-// name `api.meridian.internal`.
+// name `api.meridian.internal`. Both are lower case.
 func namesHost(value string, host string) bool {
-	if host == "" {
-		return false
-	}
-	part := func(c byte) bool {
-		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.'
-	}
-	after := func(c byte) bool {
-		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-'
+	hostByte := func(c byte) bool {
+		return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-'
 	}
 	for start := 0; start <= len(value)-len(host); {
 		at := strings.Index(value[start:], host)
@@ -347,8 +341,8 @@ func namesHost(value string, host string) bool {
 		at += start
 		end := at + len(host)
 		// A byte outside ASCII is never part of a host name.
-		beforeOK := at == 0 || !part(value[at-1])
-		afterOK := end == len(value) || !after(value[end])
+		beforeOK := at == 0 || !(hostByte(value[at-1]) || value[at-1] == '.')
+		afterOK := end == len(value) || !hostByte(value[end])
 		if beforeOK && afterOK {
 			return true
 		}
@@ -403,7 +397,7 @@ func (s *AppState) handleProjectLayoutPut(w http.ResponseWriter, r *http.Request
 		return err
 	}
 	err = audit.Record(ctx, tx, me.User.Actor(), "project.layout",
-		audit.TargetInProject("project", id, id), map[string]any{})
+		audit.Project(id), map[string]any{})
 	if err != nil {
 		return err
 	}
@@ -452,7 +446,7 @@ func (s *AppState) handleProjectLayoutDelete(w http.ResponseWriter, r *http.Requ
 		return err
 	}
 	err = audit.Record(ctx, tx, me.User.Actor(), "project.layout",
-		audit.TargetInProject("project", id, id), map[string]any{"reset": true})
+		audit.Project(id), map[string]any{"reset": true})
 	if err != nil {
 		return err
 	}
@@ -500,7 +494,7 @@ func (s *AppState) handleProjectUpdate(w http.ResponseWriter, r *http.Request) e
 		return httpapi.ErrNotFound("project")
 	}
 	err = audit.Record(ctx, tx, me.User.Actor(), "project.update",
-		audit.TargetInProject("project", id, id), map[string]any{"name": name})
+		audit.Project(id), map[string]any{"name": name})
 	if err != nil {
 		return err
 	}
@@ -550,7 +544,7 @@ func (s *AppState) handleProjectDelete(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	err = audit.Record(ctx, tx, me.User.Actor(), "project.delete",
-		audit.TargetInProject("project", id, id), map[string]any{"name": name})
+		audit.Project(id), map[string]any{"name": name})
 	if err != nil {
 		return err
 	}

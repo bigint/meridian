@@ -3,8 +3,8 @@ package reconcile
 import (
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -23,8 +23,8 @@ func (n *node) Record(key string, deployment uuid.UUID, status proto.UnitStatus,
 		Key:        key,
 		Deployment: deployment,
 		Status:     status,
-		Error:      copyString(message),
-		Address:    copyString(address),
+		Error:      message,
+		Address:    address,
 	}
 }
 
@@ -50,16 +50,7 @@ func (n *node) Flush() error {
 		return n.Store.Save(&n.State)
 	}
 
-	keys := make([]string, 0, len(n.State.Unsent))
-	for key := range n.State.Unsent {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	var batches [][]string
-	for start := 0; start < len(keys); start += reportsMaxUnits {
-		end := min(start+reportsMaxUnits, len(keys))
-		batches = append(batches, keys[start:end])
-	}
+	batches := slices.Collect(slices.Chunk(slices.Sorted(maps.Keys(n.State.Unsent)), reportsMaxUnits))
 	if len(batches) == 0 {
 		// An empty post still carries the proxy's listener and the connectors.
 		batches = append(batches, nil)
@@ -74,14 +65,12 @@ func (n *node) Flush() error {
 		}
 		units := []proto.UnitReport{}
 		for _, key := range batch {
-			if unit, ok := n.State.Unsent[key]; ok {
-				units = append(units, unit)
-			}
+			units = append(units, n.State.Unsent[key])
 		}
 		sent := proto.Report{
 			Units:      units,
-			Proxy:      copyString(n.State.Proxy),
-			Connectors: copyConnectors(connectors),
+			Proxy:      n.State.Proxy,
+			Connectors: connectors,
 			Volumes:    volumes,
 		}
 		volumes = nil
@@ -125,7 +114,7 @@ func (n *node) sent(sent proto.Report, took bool) {
 			delete(n.State.Unsent, unit.Key)
 		}
 	}
-	if sameString(sent.Proxy, n.State.Proxy) {
+	if proto.SamePtr(sent.Proxy, n.State.Proxy) {
 		n.State.ProxySent = true
 	}
 	if took && sent.Connectors != nil {
@@ -148,36 +137,6 @@ func sameUnitReport(a, b proto.UnitReport) bool {
 	return a.Key == b.Key &&
 		a.Deployment == b.Deployment &&
 		a.Status == b.Status &&
-		sameString(a.Error, b.Error) &&
-		sameString(a.Address, b.Address)
-}
-
-func sameString(a, b *string) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
-}
-
-func copyString(s *string) *string {
-	if s == nil {
-		return nil
-	}
-	copied := *s
-	return &copied
-}
-
-func copyConnectors(connectors *[]proto.Connector) *[]proto.Connector {
-	if connectors == nil {
-		return nil
-	}
-	copied := slices.Clone(*connectors)
-	if copied == nil {
-		copied = []proto.Connector{}
-	}
-	return &copied
-}
-
-func new(s string) *string {
-	return &s
+		proto.SamePtr(a.Error, b.Error) &&
+		proto.SamePtr(a.Address, b.Address)
 }

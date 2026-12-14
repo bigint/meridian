@@ -18,6 +18,7 @@ import (
 	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/agents"
 	"github.com/bigint/meridian/server/clickhouse"
+	"github.com/bigint/meridian/server/httpapi"
 	"github.com/bigint/meridian/server/servers"
 )
 
@@ -26,23 +27,18 @@ const (
 	retryUnknown = 15
 )
 
-// refusal is a status, and the seconds to wait before a retry.
+// refusal is a status, and the seconds to wait before a retry (0 for none).
 type refusal struct {
 	Status     int
-	RetryAfter *int64
+	RetryAfter int64
 }
 
 func refused(status int) *refusal {
 	return &refusal{Status: status}
 }
 
-func badBody() *refusal {
-	return refused(http.StatusBadRequest)
-}
-
-func unavailable() *refusal {
-	secs := int64(retryDown)
-	return &refusal{Status: http.StatusServiceUnavailable, RetryAfter: &secs}
+func retryIn(secs int64) *refusal {
+	return &refusal{Status: http.StatusServiceUnavailable, RetryAfter: secs}
 }
 
 func failed(what string, err error) *refusal {
@@ -51,15 +47,15 @@ func failed(what string, err error) *refusal {
 }
 
 func (r *refusal) write(w http.ResponseWriter) {
-	if r.RetryAfter != nil {
-		w.Header().Set("Retry-After", strconv.FormatInt(*r.RetryAfter, 10))
+	if r.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.FormatInt(r.RetryAfter, 10))
 	}
 	w.WriteHeader(r.Status)
 }
 
 // receive takes one batch of an agent's rows for one table.
 func receive(s *Handler, resolver *resolver, w http.ResponseWriter, r *http.Request) error {
-	skipped, refusal := take(r.Context(), s, resolver, r)
+	skipped, refusal := take(s, resolver, r)
 	if refusal != nil {
 		refusal.write(w)
 		return nil
@@ -71,7 +67,8 @@ func receive(s *Handler, resolver *resolver, w http.ResponseWriter, r *http.Requ
 	return nil
 }
 
-func take(ctx context.Context, s *Handler, resolver *resolver, r *http.Request) (int, *refusal) {
+func take(s *Handler, resolver *resolver, r *http.Request) (int, *refusal) {
+	ctx := r.Context()
 	bearer, ok := servers.Bearer(r.Header)
 	if !ok {
 		return 0, refused(http.StatusUnauthorized)
@@ -83,7 +80,7 @@ func take(ctx context.Context, s *Handler, resolver *resolver, r *http.Request) 
 	if token == nil {
 		return 0, refused(http.StatusUnauthorized)
 	}
-	machine := strings.TrimSpace(header(r.Header, proto.MachineHeader))
+	machine := strings.TrimSpace(r.Header.Get(proto.MachineHeader))
 	server, refusal, err := serverFor(ctx, s, token, machine)
 	if err != nil {
 		return 0, failed("telemetry server lookup failed", err)
@@ -93,18 +90,18 @@ func take(ctx context.Context, s *Handler, resolver *resolver, r *http.Request) 
 	}
 
 	if !s.Clickhouse.Ready() {
-		return 0, unavailable()
+		return 0, retryIn(retryDown)
 	}
 	table, err := proto.ParseTable(r.URL.Query().Get("table"))
 	if err != nil {
 		return 0, refused(http.StatusBadRequest)
 	}
-	batch := header(r.Header, proto.BatchHeader)
+	batch := r.Header.Get(proto.BatchHeader)
 	if !batchID(batch) {
 		return 0, refused(http.StatusBadRequest)
 	}
 
-	body, refusal := readBody(r.Body)
+	body, refusal := readBody(r)
 	if refusal != nil {
 		return 0, refusal
 	}
@@ -118,7 +115,7 @@ func take(ctx context.Context, s *Handler, resolver *resolver, r *http.Request) 
 	var converted converted
 	switch table {
 	case proto.TableHostMetrics:
-		converted, err = convert.Hosts(body)
+		converted = convert.Hosts(body)
 	case proto.TableContainerMetrics:
 		converted, err = convert.Containers(ctx, body)
 	case proto.TableLogs:
@@ -143,19 +140,15 @@ func take(ctx context.Context, s *Handler, resolver *resolver, r *http.Request) 
 
 // serverFor is the server the token belongs to, or a refusal when it has none here.
 func serverFor(ctx context.Context, s *Handler, token *agents.Token, machine string) (uuid.UUID, *refusal, error) {
-	unknown := func() *refusal {
-		secs := int64(retryUnknown)
-		return &refusal{Status: http.StatusServiceUnavailable, RetryAfter: &secs}
-	}
 	if token.ServerID == nil {
-		return uuid.Nil, unknown(), nil
+		return uuid.Nil, retryIn(retryUnknown), nil
 	}
 	server, err := servers.Get(ctx, s.Store.Read(), *token.ServerID)
 	if err != nil {
 		return uuid.Nil, nil, err
 	}
 	if server == nil {
-		return uuid.Nil, unknown(), nil
+		return uuid.Nil, retryIn(retryUnknown), nil
 	}
 	// Not retried: the token's server is gone or is another machine.
 	otherMachine := server.MachineID != nil && *server.MachineID != machine
@@ -167,56 +160,40 @@ func serverFor(ctx context.Context, s *Handler, token *agents.Token, machine str
 
 func insertFailed(table proto.Table, err error) *refusal {
 	if errors.Is(err, clickhouse.ErrUnavailable) {
-		return unavailable()
+		return retryIn(retryDown)
 	}
 	if clickhouse.IsRefused(err) {
 		// ClickHouse refused the rows: retrying can't help, so the agent drops the batch.
 		slog.Warn("telemetry rows refused", "table", table.String(), "error", err.Error())
-		return badBody()
+		return refused(http.StatusBadRequest)
 	}
 	slog.Warn("telemetry insert failed", "table", table.String(), "error", err.Error())
-	return unavailable()
+	return retryIn(retryDown)
 }
 
-func readBody(body io.Reader) ([]byte, *refusal) {
+func readBody(r *http.Request) ([]byte, *refusal) {
 	tooLarge := refused(http.StatusRequestEntityTooLarge)
-	raw, err := io.ReadAll(io.LimitReader(body, proto.MaxTelemetryBytes+1))
-	if err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			return nil, tooLarge
-		}
-		return nil, badBody()
-	}
-	if len(raw) > proto.MaxTelemetryBytes {
+	raw, err := httpapi.ReadBody(r, proto.MaxTelemetryBytes)
+	if errors.Is(err, httpapi.ErrTooLarge) {
 		return nil, tooLarge
+	}
+	if err != nil {
+		return nil, refused(http.StatusBadRequest)
 	}
 	unpacker, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
-		return nil, badBody()
+		return nil, refused(http.StatusBadRequest)
 	}
 	// One gzip member, as the agents send.
 	unpacker.Multistream(false)
 	unpacked, err := io.ReadAll(io.LimitReader(unpacker, proto.MaxTelemetryBytes+1))
 	if err != nil {
-		return nil, badBody()
+		return nil, refused(http.StatusBadRequest)
 	}
 	if len(unpacked) > proto.MaxTelemetryBytes {
 		return nil, tooLarge
 	}
 	return unpacked, nil
-}
-
-// header is a header's text; one with other than visible ASCII is none.
-func header(headers http.Header, name string) string {
-	value := headers.Get(name)
-	for i := 0; i < len(value); i++ {
-		c := value[i]
-		if c != '\t' && (c < 0x20 || c > 0x7e) {
-			return ""
-		}
-	}
-	return value
 }
 
 func batchID(id string) bool {

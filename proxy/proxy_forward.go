@@ -3,7 +3,6 @@ package main
 import (
 	"net/http"
 	"net/netip"
-	"strconv"
 	"strings"
 
 	"github.com/bigint/meridian/proto"
@@ -25,9 +24,6 @@ func outgoingRequest(r *http.Request, to Upstream, peer netip.Addr, upgrade stri
 		return nil, err
 	}
 	headers := r.Header.Clone()
-	if headers == nil {
-		headers = http.Header{}
-	}
 	trailers := listHas(headers, "Te", "trailers")
 	removeHopByHop(headers)
 	if trailers {
@@ -101,10 +97,6 @@ func accessLine(r *http.Request, host string, peer netip.Addr, route *Route) pro
 		country = ""
 	}
 	path, query, _ := strings.Cut(requestPathAndQuery(r), "?")
-	reqContentLength, err := strconv.ParseInt(firstHeader(headers, "Content-Length"), 10, 64)
-	if err != nil || reqContentLength < 0 {
-		reqContentLength = 0
-	}
 	return proto.AccessLine{
 		Level:            proto.AccessLevel,
 		Msg:              proto.AccessMsg,
@@ -117,7 +109,7 @@ func accessLine(r *http.Request, host string, peer netip.Addr, route *Route) pro
 		RemoteAddr:       peerIP,
 		ClientIP:         clientIP,
 		Country:          country,
-		ReqContentLength: reqContentLength,
+		ReqContentLength: max(r.ContentLength, 0),
 		UserAgent:        firstHeader(headers, "User-Agent"),
 		Proto:            protoVersion(r),
 		CfRay:            firstHeader(headers, cfRay),

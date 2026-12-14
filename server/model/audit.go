@@ -7,23 +7,22 @@ import (
 )
 
 type AuditRow struct {
-	ID         uuid.UUID  `json:"id" db:"id"`
-	At         time.Time  `json:"at" db:"at"`
-	Actor      string     `json:"actor" db:"actor"`
-	UserID     *uuid.UUID `json:"user_id" db:"user_id"`
-	Action     string     `json:"action" db:"action"`
-	TargetKind *string    `json:"target_kind" db:"target_kind"`
-	TargetID   *uuid.UUID `json:"target_id" db:"target_id"`
+	ID         uuid.UUID  `json:"id"`
+	At         time.Time  `json:"at"`
+	Actor      string     `json:"actor"`
+	Action     string     `json:"action"`
+	TargetKind *string    `json:"target_kind"`
+	TargetID   *uuid.UUID `json:"target_id"`
 	// The target's name now: a service's or server's name, a user's display name, a deployment's
 	// service. Nil once it is gone.
-	TargetName *string    `json:"target_name" db:"target_name"`
-	ProjectID  *uuid.UUID `json:"project_id" db:"project_id"`
+	TargetName *string    `json:"target_name"`
+	ProjectID  *uuid.UUID `json:"project_id"`
 	// Nil once the project is deleted.
-	ProjectName *string `json:"project_name" db:"project_name"`
+	ProjectName *string `json:"project_name"`
 	// The commit of the deployment the row made or acted on.
-	CommitSHA     *string `json:"commit_sha" db:"commit_sha"`
-	CommitMessage *string `json:"commit_message" db:"commit_message"`
-	Details       any     `json:"details" db:"details"`
+	CommitSHA     *string `json:"commit_sha"`
+	CommitMessage *string `json:"commit_message"`
+	Details       any     `json:"details"`
 }
 
 // AuditPage is 50 rows, newest first; Next is the `before` of the page after this one.
@@ -46,9 +45,10 @@ func (k *AuditKind) UnmarshalText(text []byte) error {
 	return setWord(k, text, "audit kind", AuditKindDeploys, AuditKindServices, AuditKindPeople, auditKindSettings)
 }
 
+// ListAuditParams is the audit list's query string.
 type ListAuditParams struct {
-	User    *uuid.UUID `json:"user" ts:"nullable"`
-	Project *uuid.UUID `json:"project" ts:"nullable"`
-	Kind    *AuditKind `json:"kind" ts:"nullable"`
-	Before  *uuid.UUID `json:"before" ts:"nullable"`
+	User    *uuid.UUID
+	Project *uuid.UUID
+	Kind    *AuditKind
+	Before  *uuid.UUID
 }

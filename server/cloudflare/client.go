@@ -36,8 +36,8 @@ type apiTunnel struct {
 	ID          string       `json:"id"`
 	Status      string       `json:"status"`
 	Connections []connection `json:"connections"`
-	// Set, to anything but null, once the tunnel is deleted.
-	DeletedAt jsontext.Value `json:"deleted_at"`
+	// Set once the tunnel is deleted.
+	DeletedAt *string `json:"deleted_at"`
 }
 
 type connection struct {
@@ -59,10 +59,6 @@ func (t *apiTunnel) connectors() map[string]bool {
 	return connectors
 }
 
-func (t *apiTunnel) deleted() bool {
-	return len(t.DeletedAt) > 0 && string(t.DeletedAt) != "null"
-}
-
 type record struct {
 	ID      string `json:"id"`
 	Kind    string `json:"type"`
@@ -82,31 +78,24 @@ type envelopeError struct {
 }
 
 // apiURL is the API's address with these path segments under it, each escaped.
-func apiURL(segments []string, query [][2]string) string {
+func apiURL(segments []string, query url.Values) string {
 	var out strings.Builder
 	out.WriteString(apiBase)
 	for _, segment := range segments {
 		out.WriteString("/")
 		out.WriteString(url.PathEscape(segment))
 	}
-	for i, pair := range query {
-		if i == 0 {
-			out.WriteString("?")
-		} else {
-			out.WriteString("&")
-		}
-		out.WriteString(url.QueryEscape(pair[0]))
-		out.WriteString("=")
-		out.WriteString(url.QueryEscape(pair[1]))
+	if len(query) > 0 {
+		out.WriteString("?" + query.Encode())
 	}
 	return out.String()
 }
 
-func tunnelsURL(account string, rest []string, query [][2]string) string {
+func tunnelsURL(account string, rest []string, query url.Values) string {
 	return apiURL(append([]string{"accounts", account, "cfd_tunnel"}, rest...), query)
 }
 
-func recordsURL(zone string, rest []string, query [][2]string) string {
+func recordsURL(zone string, rest []string, query url.Values) string {
 	return apiURL(append([]string{"zones", zone, "dns_records"}, rest...), query)
 }
 
@@ -173,9 +162,9 @@ func fetch[T any](ctx context.Context, c *client, method string, address string,
 func (c *client) listZones(ctx context.Context) ([]zone, error) {
 	all := []zone{}
 	for page := 1; ; page++ {
-		address := apiURL([]string{"zones"}, [][2]string{
-			{"page", strconv.Itoa(page)},
-			{"per_page", strconv.Itoa(zonesPage)},
+		address := apiURL([]string{"zones"}, url.Values{
+			"page":     {strconv.Itoa(page)},
+			"per_page": {strconv.Itoa(zonesPage)},
 		})
 		zones, err := fetch[[]zone](ctx, c, http.MethodGet, address, nil)
 		if err != nil {
@@ -200,7 +189,7 @@ func (c *client) createTunnel(ctx context.Context, account string, name string) 
 
 // findTunnel is the account's undeleted tunnel by that name; nil when there is none.
 func (c *client) findTunnel(ctx context.Context, account string, name string) (*apiTunnel, error) {
-	address := tunnelsURL(account, nil, [][2]string{{"is_deleted", "false"}, {"name", name}})
+	address := tunnelsURL(account, nil, url.Values{"is_deleted": {"false"}, "name": {name}})
 	tunnels, err := fetch[[]apiTunnel](ctx, c, http.MethodGet, address, nil)
 	if err != nil || len(tunnels) == 0 {
 		return nil, err
@@ -225,7 +214,7 @@ func (c *client) setTunnelSecret(ctx context.Context, account string, id string,
 
 // dropConnector: it reconnects only if its token still works.
 func (c *client) dropConnector(ctx context.Context, account string, id string, clientID string) error {
-	address := tunnelsURL(account, []string{id, "connections"}, [][2]string{{"client_id", clientID}})
+	address := tunnelsURL(account, []string{id, "connections"}, url.Values{"client_id": {clientID}})
 	_, err := c.call(ctx, http.MethodDelete, address, nil)
 	if err != nil && !notFound(err) {
 		return err
@@ -262,16 +251,16 @@ func (c *client) deleteTunnel(ctx context.Context, account string, id string) er
 }
 
 func (c *client) listRecords(ctx context.Context, zone string) ([]record, error) {
-	address := recordsURL(zone, nil, [][2]string{
-		{"comment.exact", recordComment},
-		{"per_page", strconv.Itoa(recordsPage)},
+	address := recordsURL(zone, nil, url.Values{
+		"comment.exact": {recordComment},
+		"per_page":      {strconv.Itoa(recordsPage)},
 	})
 	return fetch[[]record](ctx, c, http.MethodGet, address, nil)
 }
 
 // findRecord is the name's record that can't sit beside a CNAME; nil when there is none.
 func (c *client) findRecord(ctx context.Context, zone string, name string) (*record, error) {
-	address := recordsURL(zone, nil, [][2]string{{"name", name}})
+	address := recordsURL(zone, nil, url.Values{"name": {name}})
 	records, err := fetch[[]record](ctx, c, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err

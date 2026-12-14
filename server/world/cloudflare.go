@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -115,15 +116,7 @@ func SameConnectors(ctx context.Context, db store.DB, serverID uuid.UUID, connec
 	for _, c := range connectors {
 		reported[[2]string{c.ID, c.TokenHash}] = true
 	}
-	if len(stored) != len(reported) {
-		return false, nil
-	}
-	for pair := range stored {
-		if !reported[pair] {
-			return false, nil
-		}
-	}
-	return true, nil
+	return maps.Equal(stored, reported), nil
 }
 
 // PutConnectors stores the server's connectors; one another node reported becomes this one's.

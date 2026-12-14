@@ -62,15 +62,14 @@ func (c *Client) dropExpired(ctx context.Context, table string, days int64) {
 		ID string `json:"id"`
 	}
 	params := Params{"table": table, "days": days}
-	password := c.config.Password
 	var expired []day
-	err := c.read(ctx, false, `SELECT partition_id AS id FROM system.parts
+	err := c.read(ctx, `SELECT partition_id AS id FROM system.parts
                  WHERE database = currentDatabase() AND table = {table:String} AND active
                  GROUP BY partition_id
                  HAVING min(max_time) > toDateTime(0)
                     AND max(max_time) < now() - INTERVAL {days:UInt32} DAY`, params, &expired)
 	if err != nil {
-		slog.Warn("ClickHouse: find expired days", "table", table, "error", scrub(err.Error(), password))
+		slog.Warn("ClickHouse: find expired days", "table", table, "error", err.Error())
 		return
 	}
 	for _, d := range expired {
@@ -78,7 +77,7 @@ func (c *Client) dropExpired(ctx context.Context, table string, days int64) {
 		drop := "ALTER TABLE " + table + " DROP PARTITION ID {id:String}"
 		if err := c.run(ctx, false, drop, id); err != nil {
 			slog.Warn("ClickHouse: drop an expired day; it goes when its old TTL runs out",
-				"table", table, "partition", d.ID, "error", scrub(err.Error(), password))
+				"table", table, "partition", d.ID, "error", err.Error())
 		}
 	}
 }

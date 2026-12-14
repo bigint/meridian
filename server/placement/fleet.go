@@ -74,8 +74,8 @@ func (f *Fleet) alive() []*servers.Server {
 }
 
 // Judge marks the dead nodes by what this replica last heard, the way placement does.
-func (f *Fleet) Judge(p *presence.Presence, started presence.Started) {
-	p.OverlayAll(f.Nodes)
+func (f *Fleet) Judge(started presence.Started) {
+	presence.Default.OverlayAll(f.Nodes)
 	f.markDead(store.Now(), started)
 }
 
@@ -137,7 +137,7 @@ func Pins(ctx context.Context, db store.DB, only []uuid.UUID) ([][2]uuid.UUID, e
 	rows, err := db.Query(ctx,
 		`SELECT service_id, server_id FROM service_nodes
            WHERE ($1::uuid[] IS NULL OR service_id = ANY($1))`,
-		orNull(only),
+		only,
 	)
 	if err != nil {
 		return nil, err
@@ -152,12 +152,4 @@ func Pins(ctx context.Context, db store.DB, only []uuid.UUID) ([][2]uuid.UUID, e
 		pins = append(pins, pin)
 	}
 	return pins, rows.Err()
-}
-
-// orNull is SQL NULL for nil, meaning every one, and the ids otherwise.
-func orNull(only []uuid.UUID) any {
-	if only == nil {
-		return nil
-	}
-	return only
 }

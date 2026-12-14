@@ -37,10 +37,7 @@ func CheckKey(ctx context.Context, s *store.Store, v *Vault) error {
 		}
 		return nil
 	}
-	sealed, err = v.Seal(bindingKeyCheck, check)
-	if err != nil {
-		return ErrWrongKey
-	}
+	sealed = v.Seal(bindingKeyCheck, check)
 	tx, err := s.Write(ctx)
 	if err != nil {
 		return keyCheckError(err)

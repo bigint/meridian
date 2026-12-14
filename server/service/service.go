@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -91,72 +90,55 @@ const (
 	SourceKindImage SourceKind = "image"
 )
 
-func (k SourceKind) String() string {
-	return string(k)
-}
-
-// UnmarshalText refuses any kind but repo and image.
-func (k *SourceKind) UnmarshalText(text []byte) error {
-	switch word := SourceKind(text); word {
-	case SourceKindRepo, SourceKindImage:
-		*k = word
-		return nil
-	}
-	return fmt.Errorf("source kind %q is not repo or image", text)
-}
-
 // Restart is what Docker does when the service's container exits.
 type Restart struct {
 	Policy     proto.RestartPolicy `json:"policy"`
 	MaxRetries int64               `json:"max_retries"`
 }
 
-// SameText is true when both are nil, or both are set and equal.
-func SameText(a, b *string) bool {
-	return same(a, b)
-}
-
-// SameVolume is true when both are nil, or both are set and equal.
-func SameVolume(a, b *Volume) bool {
-	return same(a, b)
-}
-
-func same[T comparable](a, b *T) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
-}
-
 // Equal is true when every part is the same.
 func (s Source) Equal(other Source) bool {
 	return s.Kind == other.Kind &&
-		SameText(s.Repo, other.Repo) &&
-		SameText(s.Branch, other.Branch) &&
-		SameText(s.RootDir, other.RootDir) &&
-		SameText(s.DockerfilePath, other.DockerfilePath) &&
-		SameText(s.Image, other.Image)
+		proto.SamePtr(s.Repo, other.Repo) &&
+		proto.SamePtr(s.Branch, other.Branch) &&
+		proto.SamePtr(s.RootDir, other.RootDir) &&
+		proto.SamePtr(s.DockerfilePath, other.DockerfilePath) &&
+		proto.SamePtr(s.Image, other.Image)
 }
 
-// Equal is true when every setting is the same.
-func (s Settings) Equal(other Settings) bool {
-	return s.Source.Equal(other.Source) &&
-		SameText(s.BuildCommand, other.BuildCommand) &&
-		SameText(s.StartCommand, other.StartCommand) &&
-		s.Port == other.Port &&
-		SameText(s.HealthPath, other.HealthPath) &&
-		s.HealthTimeout == other.HealthTimeout &&
-		s.Restart == other.Restart &&
-		s.AutoDeploy == other.AutoDeploy &&
-		SameVolume(s.Volume, other.Volume) &&
-		s.MemoryMib == other.MemoryMib &&
-		s.CPUMillicores == other.CPUMillicores &&
-		slices.Equal(s.WatchPaths, other.WatchPaths)
+// Changes counts the settings that differ. Each part of the source counts on its own.
+func (s Settings) Changes(next Settings) int {
+	o, n := s.Source, next.Source
+	count := 0
+	for _, differ := range []bool{
+		o.Kind != n.Kind,
+		!proto.SamePtr(o.Repo, n.Repo),
+		!proto.SamePtr(o.Branch, n.Branch),
+		!proto.SamePtr(o.RootDir, n.RootDir),
+		!proto.SamePtr(o.DockerfilePath, n.DockerfilePath),
+		!proto.SamePtr(o.Image, n.Image),
+		!proto.SamePtr(s.BuildCommand, next.BuildCommand),
+		!proto.SamePtr(s.StartCommand, next.StartCommand),
+		s.Port != next.Port,
+		!proto.SamePtr(s.HealthPath, next.HealthPath),
+		s.HealthTimeout != next.HealthTimeout,
+		s.Restart != next.Restart,
+		s.AutoDeploy != next.AutoDeploy,
+		!proto.SamePtr(s.Volume, next.Volume),
+		s.MemoryMib != next.MemoryMib,
+		s.CPUMillicores != next.CPUMillicores,
+		!slices.Equal(s.WatchPaths, next.WatchPaths),
+	} {
+		if differ {
+			count++
+		}
+	}
+	return count
 }
 
 // SameBranch is true when both build the same branch of the same repository.
 func (s Source) SameBranch(other Source) bool {
-	return SameText(s.Repo, other.Repo) && SameText(s.Branch, other.Branch)
+	return proto.SamePtr(s.Repo, other.Repo) && proto.SamePtr(s.Branch, other.Branch)
 }
 
 // ImageRef is the image an image service runs.
@@ -341,8 +323,8 @@ func (s Settings) Validate() error {
 // NeedsBuild is true when next builds a different image.
 func (s Settings) NeedsBuild(next Settings) bool {
 	return !s.Source.Equal(next.Source) ||
-		!SameText(s.BuildCommand, next.BuildCommand) ||
-		!SameText(s.StartCommand, next.StartCommand)
+		!proto.SamePtr(s.BuildCommand, next.BuildCommand) ||
+		!proto.SamePtr(s.StartCommand, next.StartCommand)
 }
 
 func (s Settings) HasVolume() bool {

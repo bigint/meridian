@@ -43,7 +43,6 @@ const (
 var (
 	errTunnelInTheWay      = errors.New("a container named " + proto.ConnectorName + " that meridian-node didn't make is in the way")
 	errTunnelNotRegistered = errors.New("the new connector hasn't connected to Cloudflare yet, so the old one keeps serving")
-	errTunnelCancelled     = errors.New("interrupted")
 )
 
 // runningConnector is a connector container as it runs now. Each container start, Docker's restarts
@@ -68,7 +67,7 @@ func tunnelApply(engine *docker.Engine, tunnel *proto.Tunnel, dns *netip.Addr, u
 			*unwanted = time.Time{}
 			return nil
 		}
-		if !tunnelUnwantedLongEnough(unwanted, time.Now()) {
+		if !tunnelUnwantedLongEnough(unwanted) {
 			return nil
 		}
 		for _, container := range ours {
@@ -141,7 +140,7 @@ func tunnelApply(engine *docker.Engine, tunnel *proto.Tunnel, dns *netip.Addr, u
 		return err
 	}
 	if details != nil {
-		if started, ok := details.Started(); ok && !tunnelDrained(started, time.Now()) {
+		if started, ok := details.Started(); ok && time.Since(started) < tunnelDrain {
 			return nil
 		}
 	}
@@ -162,11 +161,7 @@ func tunnelCreate(engine *docker.Engine, tunnel proto.Tunnel, dns *netip.Addr, w
 	if err := engine.Pull(shutdown, tunnelImage, nil); err != nil {
 		return "", err
 	}
-	short := want
-	if len(short) > 12 {
-		short = short[:12]
-	}
-	name := proto.ConnectorName + "-" + short
+	name := proto.ConnectorName + "-" + want[:12]
 	stopTimeout := tunnelStopTimeout
 	var servers []netip.Addr
 	if dns != nil {
@@ -174,7 +169,7 @@ func tunnelCreate(engine *docker.Engine, tunnel proto.Tunnel, dns *netip.Addr, w
 	}
 	spec := docker.Spec{
 		Image: proto.ParseImageRef(tunnelImage).Pinned(),
-		Cmd:   append([]string(nil), tunnelCommand...),
+		Cmd:   tunnelCommand,
 		Env:   []string{"TUNNEL_TOKEN=" + tunnel.Token},
 		Labels: map[string]string{
 			tunnelHashLabel:  want,
@@ -184,7 +179,6 @@ func tunnelCreate(engine *docker.Engine, tunnel proto.Tunnel, dns *netip.Addr, w
 		Aliases:     []string{proto.ConnectorName},
 		DNS:         servers,
 		Restart:     docker.Restart{Policy: docker.RestartAlways},
-		Sysctls:     map[string]string{},
 		StopTimeout: &stopTimeout,
 		Healthcheck: true,
 	}
@@ -212,14 +206,11 @@ func tunnelRegistered(engine *docker.Engine, id string, since int64, wait time.D
 		if !time.Now().Before(deadline) {
 			return false, nil
 		}
-		if shutdown.Err() != nil {
-			return false, errTunnelCancelled
-		}
 		timer := time.NewTimer(tunnelRegisterInterval)
 		select {
 		case <-shutdown.Done():
 			timer.Stop()
-			return false, errTunnelCancelled
+			return false, errCancelled
 		case <-timer.C:
 		}
 	}
@@ -335,19 +326,13 @@ func tunnelDropConnector(engine *docker.Engine, container docker.Summary) error 
 	return nil
 }
 
-// tunnelDrained is whether a connector that started at started has served long enough for the
-// one it replaces to go.
-func tunnelDrained(started time.Time, now time.Time) bool {
-	return now.Sub(started) >= tunnelDrain
-}
-
 // tunnelUnwantedLongEnough notes when a connector first became unwanted; true once that was
 // tunnelDrain ago.
-func tunnelUnwantedLongEnough(since *time.Time, now time.Time) bool {
+func tunnelUnwantedLongEnough(since *time.Time) bool {
 	if since.IsZero() {
-		*since = now
+		*since = time.Now()
 	}
-	return now.Sub(*since) >= tunnelDrain
+	return time.Since(*since) >= tunnelDrain
 }
 
 // tunnelHash tells whether a connector runs what is wanted now. It is hashed so the token never

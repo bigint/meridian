@@ -5,6 +5,3 @@
 /.nitro/
 /.source/
 /.tanstack/
-
-.DS_Store
-.env*

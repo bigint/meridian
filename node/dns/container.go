@@ -41,6 +41,9 @@ func keep(engine *docker.Engine, image string, shutdown context.Context) error {
 		return err
 	}
 	if container == nil {
+		if err := engine.Pull(shutdown, image, nil); err != nil {
+			return err
+		}
 		return create(engine, containerName, image, shutdown)
 	}
 	if container.State == docker.StateRunning {
@@ -108,12 +111,9 @@ func remove(engine *docker.Engine) (bool, error) {
 	return true, nil
 }
 
-// create starts a resolver and waits until it listens.
+// create starts a resolver from the pulled image and waits until it listens.
 func create(engine *docker.Engine, name string, image string, shutdown context.Context) error {
 	ctx := context.Background()
-	if err := engine.Pull(shutdown, image, nil); err != nil {
-		return err
-	}
 	instance := rand.Text()
 	id, err := engine.Create(ctx, name, spec(image, instance))
 	if err != nil {
@@ -134,31 +134,23 @@ func create(engine *docker.Engine, name string, image string, shutdown context.C
 		if !time.Now().Before(deadline) {
 			return errNotReady
 		}
-		if shutdown.Err() != nil {
-			return errCancelled
-		}
-		timer := time.NewTimer(readyInterval)
 		select {
 		case <-shutdown.Done():
-			timer.Stop()
 			return errCancelled
-		case <-timer.C:
+		case <-time.After(readyInterval):
 		}
 	}
 }
 
 func spec(image string, instance string) docker.Spec {
-	timeout := stopTimeout
 	return docker.Spec{
 		Image:       image,
 		Cmd:         []string{"dns"},
 		Env:         []string{instanceEnv + "=" + instance},
-		Labels:      map[string]string{},
 		Binds:       []string{dir + ":" + dir},
 		Network:     "host",
 		Restart:     docker.Restart{Policy: docker.RestartUnlessStopped},
-		Sysctls:     map[string]string{},
-		StopTimeout: &timeout,
+		StopTimeout: new(stopTimeout),
 		Healthcheck: true,
 	}
 }

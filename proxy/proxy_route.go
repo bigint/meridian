@@ -60,12 +60,12 @@ func (r *Route) LoggedService() string {
 	if r.LocalAt(r.Target) != nil {
 		return r.ServiceName()
 	}
-	return remoteService
+	return proto.RemoteService
 }
 
 func (r *Route) ServiceName() string {
 	if r.Service == nil {
-		return remoteService
+		return proto.RemoteService
 	}
 	return r.Service.Name
 }

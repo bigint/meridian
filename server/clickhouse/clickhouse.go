@@ -100,17 +100,17 @@ func IsRefused(err error) bool {
 	return says(err, "CANNOT_PARSE", "INCORRECT_DATA", "TYPE_MISMATCH", "OUT_OF_RANGE")
 }
 
-// LimitOf is the read limit err hit, if it hit one.
-func LimitOf(err error) (Limit, bool) {
+// LimitOf says which read limit err hit, as a sentence for the user, if it hit one.
+func LimitOf(err error) (string, bool) {
 	switch {
 	case says(err, "TIMEOUT_EXCEEDED"):
-		return LimitTime, true
+		return "The read ran past 15 seconds.", true
 	case says(err, "MEMORY_LIMIT_EXCEEDED"):
-		return LimitMemory, true
+		return "The read needed more than 1 GiB of memory.", true
 	case says(err, "TOO_MANY_ROWS", "TOO_MANY_BYTES", "QUERY_IS_TOO_LARGE", "TOO_DEEP", "TOO_BIG_AST", "TOO_LARGE"):
-		return LimitSize, true
+		return "The read is too large.", true
 	}
-	return 0, false
+	return "", false
 }
 
 // says is whether err is an exception naming one of codes, such as `(TIMEOUT_EXCEEDED)`.
@@ -136,27 +136,6 @@ func badResponse(message string) error {
 	return &unreachableError{cause: errors.New("bad response: " + message)}
 }
 
-// Limit is a read limit a query ran into.
-type Limit int
-
-const (
-	LimitTime Limit = iota
-	LimitMemory
-	LimitSize
-)
-
-// String says which limit, as a sentence for the user.
-func (l Limit) String() string {
-	switch l {
-	case LimitTime:
-		return "The read ran past 15 seconds."
-	case LimitMemory:
-		return "The read needed more than 1 GiB of memory."
-	default:
-		return "The read is too large."
-	}
-}
-
 // Retention is how many days history keeps events (logs, requests) and metrics.
 type Retention struct {
 	EventDays   int64
@@ -177,7 +156,6 @@ type Client struct {
 	retentionMu sync.Mutex
 }
 
-// NewClient: Meridian sends times without a zone, so they are read and written as UTC.
 func NewClient(conn config.ClickHouse) *Client {
 	// Straight to ClickHouse, never through a proxy the environment names.
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -200,14 +178,7 @@ func (c *Client) Query(ctx context.Context, sql string, params Params, out any) 
 	if err := c.active(); err != nil {
 		return err
 	}
-	return c.note(c.read(ctx, false, sql, params, out))
-}
-
-func (c *Client) Exec(ctx context.Context, sql string, params Params) error {
-	if err := c.active(); err != nil {
-		return err
-	}
-	return c.note(c.run(ctx, false, sql, params))
+	return c.note(c.read(ctx, sql, params, out))
 }
 
 // Insert puts rows into a raw table; token makes a retry of the same batch a no-op.
@@ -263,15 +234,15 @@ func (c *Client) sayDown() bool {
 	return !said
 }
 
-// read runs a query and decodes its rows into out; bare names no database.
-func (c *Client) read(ctx context.Context, bare bool, sql string, params Params, out any) error {
+// read runs a query and decodes its rows into out.
+func (c *Client) read(ctx context.Context, sql string, params Params, out any) error {
 	query := values(params)
 	for _, setting := range readSettings {
 		query.Set(setting[0], setting[1])
 	}
 	query.Set("default_format", "JSONEachRow")
 	query.Set("output_format_json_quote_64bit_integers", "0")
-	body, err := c.request(ctx, bare, query, []byte(sql))
+	body, err := c.request(ctx, false, query, []byte(sql))
 	if err != nil {
 		return err
 	}
@@ -290,6 +261,7 @@ func (c *Client) request(ctx context.Context, bare bool, query url.Values, body 
 	if err != nil {
 		return nil, fmt.Errorf("clickhouse: invalid params: %w", err)
 	}
+	// Meridian sends times without a zone, so they are read and written as UTC.
 	query.Set("session_timezone", "UTC")
 	if !bare {
 		query.Set("database", c.config.Database)
@@ -464,17 +436,10 @@ func escape(text string) string {
 	return out.String()
 }
 
-// firstLine is err's first line with the password hidden, for a log line.
-func firstLine(err error, password string) string {
+// firstLine is err's first line, for a log line.
+func firstLine(err error) string {
 	line, _, _ := strings.Cut(err.Error(), "\n")
-	return scrub(line, password)
-}
-
-func scrub(text string, password string) string {
-	if password == "" {
-		return text
-	}
-	return strings.ReplaceAll(text, password, "***")
+	return line
 }
 
 // SavedRetention is the retention saved in Postgres.

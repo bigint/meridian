@@ -49,20 +49,19 @@ func (s *AppState) handleServiceDraftUpdate(w http.ResponseWriter, r *http.Reque
 		return err
 	}
 	// A volume lives on one node: a service on more must drop to one first.
-	on := len(svc.DraftNodes)
-	if svc.DraftNodes == nil {
-		named, err := placement.Named(ctx, tx, id)
+	on := svc.DraftNodes
+	if on == nil {
+		on, err = placement.Named(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		on = len(named)
 	}
-	if next.HasVolume() && on > 1 {
+	if next.HasVolume() && len(on) > 1 {
 		return form.Invalid("volume", msgVolumeOneNode)
 	}
 	// A draft equal to the settings is no draft.
 	var draft *service.Settings
-	if countChanges(svc.Settings, next) > 0 {
+	if svc.Settings.Changes(next) > 0 {
 		draft = &next
 	}
 	if err := setDraft(ctx, tx, svc.ID, draft); err != nil {

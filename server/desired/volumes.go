@@ -102,13 +102,8 @@ type call struct {
 
 // caller is the calling server and the move it asks about; nil once it was answered.
 func (s *Handler) caller(w http.ResponseWriter, r *http.Request) *call {
-	server, err := servers.ServerFor(r.Context(), r.Header, s.Store)
-	if err != nil {
-		failed(w, "volumes: token check failed", err)
-		return nil
-	}
+	server := s.node(w, r, "volumes")
 	if server == nil {
-		w.WriteHeader(http.StatusUnauthorized)
 		return nil
 	}
 	id, err := uuid.Parse(r.PathValue("id"))
@@ -215,10 +210,8 @@ func (s *Handler) fromPeer(w http.ResponseWriter, r *http.Request, id uuid.UUID)
 		notYet()
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), peerTimeout)
-	defer cancel()
 	target := held.url + peerVolumes + "/" + id.String()
-	fetched, err := s.fetch(ctx, target)
+	fetched, err := s.fetch(r.Context(), target)
 	if err != nil {
 		slog.Warn("volumes: fetch from the replica that keeps it", "deployment", id, "error", err.Error())
 		notYet()
@@ -378,7 +371,7 @@ func sweepVolumes(ctx context.Context, st *store.Store) {
 		slog.Warn("volumes: look for moves that are over", "error", err.Error())
 		return
 	}
-	deploying, err := placement.ScanIDs(rows)
+	deploying, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
 		slog.Warn("volumes: look for moves that are over", "error", err.Error())
 		return

@@ -106,16 +106,6 @@ func (p *KnownPeers) Set(peers proto.Peers) {
 	p.addrs.Store(&addrs)
 }
 
-func (p *KnownPeers) Get() proto.Peers {
-	addrs := *p.addrs.Load()
-	peers := make(proto.Peers, 0, len(addrs))
-	for addr := range addrs {
-		peers = append(peers, addr)
-	}
-	slices.SortFunc(peers, func(a, b netip.Addr) int { return a.Compare(b) })
-	return peers
-}
-
 func (p *KnownPeers) Admits(peer netip.Addr) bool {
 	_, ok := (*p.addrs.Load())[peer.Unmap()]
 	return ok

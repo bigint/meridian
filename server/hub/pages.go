@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"github.com/bigint/meridian/proto"
 	"github.com/google/uuid"
 )
 
@@ -26,7 +27,7 @@ type Stream struct {
 
 // Page is one page's line, open from Join until Leave.
 type Page struct {
-	id     ConnID
+	id     connID
 	stream Stream
 	// Outbox is what the page is sent; its writer reads Outgoing.
 	Outbox   Outbox
@@ -35,8 +36,8 @@ type Page struct {
 
 // Join opens a page's line for the stream, confirms it, and asks the agents for what it reads,
 // backlog included.
-func (h *Hub) Join(stream Stream, session uuid.UUID, backlog uint32) *Page {
-	outbox, outgoing := newOutbox(h.shutdown)
+func (h *Hub) Join(stream Stream, session uuid.UUID) *Page {
+	outbox, outgoing := h.newOutbox()
 	page := &Page{id: h.nextID(), stream: stream, Outbox: outbox, Outgoing: outgoing}
 	h.mu.Lock()
 	registry := &h.registry
@@ -58,8 +59,8 @@ func (h *Hub) Join(stream Stream, session uuid.UUID, backlog uint32) *Page {
 	}
 	registry.readers[page.id] = reader{session: session, outbox: outbox}
 	h.mu.Unlock()
-	outbox.Send(confirmMessage())
-	h.Renew(page, backlog)
+	outbox.Send(confirmMessage)
+	h.Renew(page, proto.Backlog)
 	return page
 }
 

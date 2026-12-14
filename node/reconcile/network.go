@@ -26,47 +26,44 @@ func (n *node) ApplyNetwork(subnet *string) error {
 }
 
 func (n *node) Guard() error {
-	var bridge *string
-	if n.Gateway != nil {
-		bridge = new(network.Network)
-	}
+	dns := n.Gateway != nil
 	applied := n.FirewallApplied
-	if applied != nil && sameString(applied.Bridge, bridge) {
+	if applied != nil && applied.DNS == dns {
 		if time.Since(applied.At) >= reconcileFirewallReapply {
-			if err := n.writeFirewall(bridge); err != nil {
+			if err := n.writeFirewall(dns); err != nil {
 				if err := n.CheckCancelled(); err != nil {
 					return err
 				}
 				slog.Warn("firewall: " + err.Error())
 			} else {
-				n.FirewallApplied = &firewallApplied{Bridge: bridge, At: time.Now()}
+				n.FirewallApplied = &firewallApplied{DNS: dns, At: time.Now()}
 			}
 		}
 		return nil
 	}
-	if err := n.writeFirewall(bridge); err != nil {
+	if err := n.writeFirewall(dns); err != nil {
 		return err
 	}
-	if bridge != nil {
-		slog.Info("firewall applied, private DNS on " + *bridge)
+	if dns {
+		slog.Info("firewall applied, private DNS on " + network.Network)
 	} else {
 		slog.Info("firewall applied")
 	}
-	n.FirewallApplied = &firewallApplied{Bridge: bridge, At: time.Now()}
+	n.FirewallApplied = &firewallApplied{DNS: dns, At: time.Now()}
 	return nil
 }
 
 // writeFirewall needs this server's containers: rules written without them would cut each off from
 // its project.
-func (n *node) writeFirewall(bridge *string) error {
+func (n *node) writeFirewall(dns bool) error {
 	serving := n.Serving()
 	if serving == nil {
 		return errPassUnlisted
 	}
 	isolation := n.Isolation(serving)
-	filtered, err := n.Firewall.Apply(bridge, isolation)
+	filtered, err := n.Firewall.Apply(dns, isolation)
 	if err != nil {
-		return passFirewall(err)
+		return fmt.Errorf("firewall: %w", err)
 	}
 	if !filtered {
 		slog.Warn("projects are kept apart between servers only: this server's kernel doesn't show iptables what passes between its own containers; load br_netfilter and set net.bridge.bridge-nf-call-iptables=1, which running the installer again does")
@@ -82,7 +79,7 @@ func (n *node) ServeNetwork(subnet *string) error {
 	}
 	gateway, err := n.Engine.EnsureNetwork(context.Background(), network.Network, *subnet)
 	if err != nil {
-		return passNetwork(err)
+		return fmt.Errorf("network %s: %w", network.Network, err)
 	}
 	if !gateway.IsValid() {
 		n.Gateway = nil
@@ -133,6 +130,6 @@ func (n *node) applyRoutes(peering proto.Peering) error {
 func samePeering(a, b proto.Peering) bool {
 	return maps.EqualFunc(a.Routes, b.Routes, slices.Equal) &&
 		slices.Equal(a.Peers, b.Peers) &&
-		sameString(a.Region, b.Region) &&
+		proto.SamePtr(a.Region, b.Region) &&
 		a.Name == b.Name
 }

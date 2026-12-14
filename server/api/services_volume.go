@@ -27,7 +27,7 @@ func (s *AppState) volumeChanged(ctx context.Context, w http.ResponseWriter, id 
 		return nil
 	}
 	s.deployed(ctx, *d)
-	return httpapi.WriteJSON(w, http.StatusCreated, model.Created{ID: d.ID})
+	return writeDeployment(w, *d)
 }
 
 // handleServiceVolumePut attaches a volume, or mounts it at a new path; deploys it alone, or saves
@@ -165,10 +165,8 @@ func loadMeasured(ctx context.Context, db store.DB, services []uuid.UUID) (map[u
 	names := make([]string, 0, len(services))
 	for _, id := range services {
 		key := service.Key(id)
-		if _, seen := keys[key]; !seen {
-			names = append(names, key)
-		}
 		keys[key] = id
+		names = append(names, key)
 	}
 	rows, err := db.Query(ctx,
 		`SELECT DISTINCT ON (unit_key) unit_key, volume_bytes, volume_measured_at
@@ -187,9 +185,7 @@ func loadMeasured(ctx context.Context, db store.DB, services []uuid.UUID) (map[u
 		if err := rows.Scan(&key, &m.Bytes, &m.At); err != nil {
 			return nil, err
 		}
-		if id, ok := keys[key]; ok {
-			measured[id] = m
-		}
+		measured[keys[key]] = m
 	}
 	return measured, rows.Err()
 }

@@ -47,14 +47,6 @@ const (
 	FromNodeLogs  FromNodeType = "logs"
 )
 
-// FromNode is how a live frame goes on the wire.
-func (f AgentFrame) FromNode() FromNode {
-	if f.Stats != nil {
-		return FromNode{Type: FromNodeStats, Stats: f.Stats}
-	}
-	return FromNode{Type: FromNodeLogs, Logs: f.Logs}
-}
-
 // MarshalJSONTo writes the type in "type", next to the fields of what it carries.
 func (m FromNode) MarshalJSONTo(enc *jsontext.Encoder) error {
 	switch m.Type {

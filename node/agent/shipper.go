@@ -78,10 +78,8 @@ func (s *shipper) AddMetric(row proto.Row) {
 		return
 	}
 	s.Mu.Lock()
-	if queue, ok := s.Queues[row.Table()]; ok {
-		queue.Push(queued)
-		s.trimMetrics(row.Table())
-	}
+	s.Queues[row.Table()].Push(queued)
+	s.trimMetrics(row.Table())
 	s.Mu.Unlock()
 	s.wake()
 }
@@ -108,9 +106,7 @@ func (s *shipper) AddEvent(ctx context.Context, row proto.Row, position queuedPo
 func (s *shipper) Dropped(table proto.Table, rows int64) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	if queue, ok := s.Queues[table]; ok {
-		queue.Drops.Count(rows)
-	}
+	s.Queues[table].Drops.Count(rows)
 }
 
 func (s *shipper) Health() map[proto.Table]proto.SourceHealth {
@@ -130,10 +126,9 @@ func (s *shipper) Health() map[proto.Table]proto.SourceHealth {
 // retrying takes word that a batch failed and is tried again.
 func (s *shipper) retrying(table proto.Table, reason string) {
 	s.Mu.Lock()
-	if queue, ok := s.Queues[table]; ok {
-		queue.LastError = &reason
-		queue.Retrying = true
-	}
+	queue := s.Queues[table]
+	queue.LastError = &reason
+	queue.Retrying = true
 	s.Mu.Unlock()
 	s.wake()
 }
@@ -141,21 +136,20 @@ func (s *shipper) retrying(table proto.Table, reason string) {
 // done takes word that a batch has ended, as Send ended it.
 func (s *shipper) done(table proto.Table, skipped int64, err error) {
 	s.Mu.Lock()
-	if queue, ok := s.Queues[table]; ok {
-		queue.InFlight = false
-		queue.Retrying = false
-		var refused *refusedError
-		switch {
-		case err == nil:
-			queue.Drops.Count(skipped)
-			now := time.Now().UTC()
-			queue.LastBatchAt = &now
-			queue.LastError = nil
-		case errors.As(err, &refused):
-			text := refused.Error()
-			queue.LastError = &text
-			queue.Drops.Count(refused.rows)
-		}
+	queue := s.Queues[table]
+	queue.InFlight = false
+	queue.Retrying = false
+	var refused *refusedError
+	switch {
+	case err == nil:
+		queue.Drops.Count(skipped)
+		now := time.Now().UTC()
+		queue.LastBatchAt = &now
+		queue.LastError = nil
+	case errors.As(err, &refused):
+		text := refused.Error()
+		queue.LastError = &text
+		queue.Drops.Count(refused.rows)
 	}
 	s.Mu.Unlock()
 	s.wake()
@@ -286,16 +280,14 @@ func (s *shipper) nextDue() (time.Time, bool) {
 }
 
 func (s *shipper) takes(table proto.Table) bool {
-	queue, ok := s.Queues[table]
-	return ok && !queue.Retrying && queue.Bytes < maxEventsPending
+	queue := s.Queues[table]
+	return !queue.Retrying && queue.Bytes < maxEventsPending
 }
 
 func (s *shipper) add(table proto.Table, row queued) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	if queue, ok := s.Queues[table]; ok {
-		queue.Push(row)
-	}
+	s.Queues[table].Push(row)
 }
 
 // trimMetrics drops added's oldest rows first, then the other's, never added's newest row.
@@ -304,20 +296,12 @@ func (s *shipper) trimMetrics(added proto.Table) {
 	if added == proto.TableHostMetrics {
 		other = proto.TableContainerMetrics
 	}
-	total := 0
-	for _, table := range []proto.Table{added, other} {
-		if queue, ok := s.Queues[table]; ok {
-			total += queue.Bytes
-		}
-	}
+	total := s.Queues[added].Bytes + s.Queues[other].Bytes
 	for _, step := range []struct {
 		table proto.Table
 		keep  int
 	}{{added, 1}, {other, 0}} {
-		queue, ok := s.Queues[step.table]
-		if !ok {
-			continue
-		}
+		queue := s.Queues[step.table]
 		var dropped int64
 		for total > maxMetricsBuffer && len(queue.Rows) > step.keep {
 			row := queue.PopFront()

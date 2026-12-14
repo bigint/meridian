@@ -37,9 +37,7 @@ func (s *AppState) handleServiceDeploymentsList(w http.ResponseWriter, r *http.R
 		return err
 	}
 	deployments, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (model.Deployment, error) {
-		var d deploymentRow
-		err := row.Scan(d.Fields()...)
-		return d.Deployment(), err
+		return scanDeployment(row)
 	})
 	if err != nil {
 		return err

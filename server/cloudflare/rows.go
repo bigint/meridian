@@ -48,11 +48,6 @@ type DNSRecord struct {
 	ServiceID *uuid.UUID
 }
 
-type serviceDomain struct {
-	ServiceID uuid.UUID
-	Name      string
-}
-
 // OwnedDomain is a domain with its service and project.
 type OwnedDomain struct {
 	Name        string
@@ -73,16 +68,6 @@ func scanTunnel(row pgx.Row) (*Tunnel, error) {
 		return nil, err
 	}
 	return &t, nil
-}
-
-// account is the tunnel's account; "" before a token is kept.
-func account(ctx context.Context, db store.DB) (string, error) {
-	var account string
-	err := db.QueryRow(ctx, "SELECT account_id FROM cloudflare WHERE id = 1").Scan(&account)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	return account, err
 }
 
 func putAccount(ctx context.Context, db store.DB, accountID string, now time.Time) error {
@@ -106,8 +91,7 @@ func insertTunnel(ctx context.Context, db store.DB, accountID string, name strin
 	return scanTunnel(db.QueryRow(ctx,
 		`INSERT INTO tunnel (account_id, name, created_at, updated_at)
          VALUES ($1, $2, $3, $3)
-         RETURNING account_id, name, tunnel_id, status, connections, error, checked_at,
-           updated_at, token`,
+         RETURNING `+tunnelColumns,
 		accountID, name, now))
 }
 
@@ -236,23 +220,6 @@ func putDNSRecord(ctx context.Context, db store.DB, record madeRecord) error {
 func deleteDNSRecord(ctx context.Context, db store.DB, id uuid.UUID) error {
 	_, err := db.Exec(ctx, "DELETE FROM dns_records WHERE id = $1", id)
 	return err
-}
-
-func serviceDomains(ctx context.Context, db store.DB) ([]serviceDomain, error) {
-	rows, err := db.Query(ctx, "SELECT service_id, name FROM service_domains ORDER BY service_id, id")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []serviceDomain{}
-	for rows.Next() {
-		var d serviceDomain
-		if err := rows.Scan(&d.ServiceID, &d.Name); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
 }
 
 // OwnedDomains is every service's domain, by name.

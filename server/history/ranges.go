@@ -11,10 +11,9 @@ const rollupStep = 60
 
 // window is a range of whole steps. To is past now, so the current step is in it.
 type window struct {
-	From   int64
-	To     int64
-	Step   int64
-	Rollup bool
+	From int64
+	To   int64
+	Step int64
 }
 
 func newWindow(r model.HistoryRange, now int64) window {
@@ -33,12 +32,7 @@ func newWindow(r model.HistoryRange, now int64) window {
 		span, step = 3600, 30
 	}
 	to := truncate(now, step) + step
-	return window{
-		From:   to - span,
-		To:     to,
-		Step:   step,
-		Rollup: step >= rollupStep,
-	}
+	return window{From: to - span, To: to, Step: step}
 }
 
 // wholeMinutes: the `_1m` rollups hold whole minutes, so a range read from them starts
@@ -78,16 +72,16 @@ func scopeName(scope model.HistoryScope) string {
 	}
 }
 
-func (s Scope) Name() string {
+func (s Scope) name() string {
 	return scopeName(s.Kind)
 }
 
-func (s Scope) PerHost() bool {
+func (s Scope) perHost() bool {
 	return s.Kind == model.ScopeFleet || s.Kind == model.ScopeServer
 }
 
-// Filter is the SQL condition that keeps the scope's rows.
-func (s Scope) Filter() string {
+// filter is the SQL condition that keeps the scope's rows.
+func (s Scope) filter() string {
 	switch s.Kind {
 	case model.ScopeServer:
 		return "server_id = {id:UUID}"
@@ -100,8 +94,8 @@ func (s Scope) Filter() string {
 	}
 }
 
-// Bind puts the scope's id in params, for Filter's `{id:UUID}`.
-func (s Scope) Bind(params clickhouse.Params) {
+// bind puts the scope's id in params, for filter's `{id:UUID}`.
+func (s Scope) bind(params clickhouse.Params) {
 	if s.Kind == model.ScopeFleet {
 		return
 	}

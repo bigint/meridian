@@ -6,12 +6,16 @@ const AccessMsg = "Request"
 
 const AccessLevel = "INFO"
 
+// RemoteService is the service logged for a request that went on to another node's proxy, which
+// logs it there too.
+const RemoteService = "remote"
+
 // AccessLine is one request line the proxy writes.
 type AccessLine struct {
 	Time  string `json:"time"`
 	Level string `json:"level"`
 	Msg   string `json:"msg"`
-	// `remote` when it went on to another node's proxy.
+	// RemoteService when it went on to another node's proxy.
 	Service string `json:"service"`
 	Target  string `json:"target"`
 	Host    string `json:"host"`

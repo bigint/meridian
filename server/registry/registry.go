@@ -32,27 +32,16 @@ const maxManifest = 4 << 20
 const maxToken = 64 << 10
 const readTimeout = 15 * time.Second
 
-// ErrNotFound and ErrDenied say why the registry didn't pin an image: it has no such image, or it
-// refused the credentials or their lack. Check them with errors.Is.
-var (
-	ErrNotFound = errors.New("registry: no such image")
-	ErrDenied   = errors.New("registry: access denied")
-)
-
 // Error is why an image couldn't be pinned. Its message never carries a credential: the service's
 // pages show it as it is.
 type Error struct {
 	Message string
-	// ErrNotFound, ErrDenied, or nil for any other failure.
-	reason error
+	// Refused: the registry has no such image, or refused the credentials or their lack.
+	Refused bool
 }
 
 func (e *Error) Error() string {
 	return e.Message
-}
-
-func (e *Error) Unwrap() error {
-	return e.reason
 }
 
 type reference struct {
@@ -243,11 +232,7 @@ func (r read) send(ctx context.Context, method string, sign signIn) (*http.Respo
 
 func (r read) signIn(ctx context.Context, headers http.Header, auth *proto.RegistryAuth) (signIn, error) {
 	challenge := headers.Get("WWW-Authenticate")
-	scheme, params, found := strings.Cut(challenge, " ")
-	if !found {
-		scheme = challenge
-		params = ""
-	}
+	scheme, params, _ := strings.Cut(challenge, " ")
 	if strings.EqualFold(scheme, "basic") {
 		if auth == nil {
 			return signIn{}, r.denied(nil)
@@ -262,15 +247,16 @@ func (r read) signIn(ctx context.Context, headers http.Header, auth *proto.Regis
 	if !ok {
 		return signIn{}, r.other("its sign-in names no realm")
 	}
-	query := realm.RawQuery
-	if service, ok := values["service"]; ok {
-		query = appendPair(query, "service", service)
-	}
 	scope, ok := values["scope"]
 	if !ok {
 		scope = fmt.Sprintf("repository:%s:pull", r.ref.repository)
 	}
-	realm.RawQuery = appendPair(query, "scope", scope)
+	query := realm.Query()
+	if service, ok := values["service"]; ok {
+		query.Add("service", service)
+	}
+	query.Add("scope", scope)
+	realm.RawQuery = query.Encode()
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, realm.String(), nil)
 	if err != nil {
@@ -322,15 +308,6 @@ func realmURL(raw string) (*url.URL, bool) {
 	return realm, true
 }
 
-// Adds name=value to a query, after what it already has.
-func appendPair(query string, name string, value string) string {
-	pair := url.QueryEscape(name) + "=" + url.QueryEscape(value)
-	if query == "" {
-		return pair
-	}
-	return query + "&" + pair
-}
-
 func (r read) check(status int, auth *proto.RegistryAuth) error {
 	switch {
 	case status >= 200 && status <= 299:
@@ -338,7 +315,7 @@ func (r read) check(status int, auth *proto.RegistryAuth) error {
 	case status == http.StatusNotFound:
 		return &Error{
 			Message: fmt.Sprintf("%s has no %s: check the image's name and tag", r.ref.host, r.image),
-			reason:  ErrNotFound,
+			Refused: true,
 		}
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return r.denied(auth)
@@ -354,7 +331,7 @@ func (r read) denied(auth *proto.RegistryAuth) error {
 	if auth != nil {
 		message = fmt.Sprintf("%s refused %s to %q: check the registry credentials", host, r.image, auth.Username)
 	}
-	return &Error{Message: message, reason: ErrDenied}
+	return &Error{Message: message, Refused: true}
 }
 
 func (r read) other(why string) error {

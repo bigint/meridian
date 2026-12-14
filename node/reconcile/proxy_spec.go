@@ -9,11 +9,6 @@ import (
 	"github.com/bigint/meridian/proto"
 )
 
-// The proxy's network, which it shares. Under load a pooled connection to a backend or another
-// node's proxy can idle out while new ones open, and each close holds its port in TIME_WAIT for
-// 60 s: without reuse the ports run out and every request to that backend fails.
-var proxySysctls = [][2]string{{"net.ipv4.tcp_tw_reuse", "1"}}
-
 var proxyBinds = []string{
 	"meridian_proxy_state:/var/lib/meridian-proxy",
 	"meridian_proxy_run:/run/meridian-proxy",
@@ -27,7 +22,7 @@ func proxySpec(image string, holder string, instance string) docker.Spec {
 		Env:   []string{proto.InstanceEnv + "=" + instance},
 		// The agent tells the proxy apart by this label.
 		Labels:      map[string]string{proto.ProxyLabel: "1"},
-		Binds:       append([]string(nil), proxyBinds...),
+		Binds:       proxyBinds,
 		Network:     "container:" + holder,
 		Restart:     docker.Restart{Policy: docker.RestartUnlessStopped},
 		StopTimeout: &stopTimeout,
@@ -38,10 +33,6 @@ func proxySpec(image string, holder string, instance string) docker.Spec {
 // proxyHolderSpec leaves the image out of the hash: the holder never needs another.
 func proxyHolderSpec(image string, address *netip.Addr) docker.Spec {
 	stopTimeout := proxyHolderStopTimeout
-	sysctls := map[string]string{}
-	for _, sysctl := range proxySysctls {
-		sysctls[sysctl[0]] = sysctl[1]
-	}
 	spec := docker.Spec{
 		Image:   image,
 		Cmd:     []string{"hold"},
@@ -49,7 +40,10 @@ func proxyHolderSpec(image string, address *netip.Addr) docker.Spec {
 		Address: address,
 		Aliases: []string{proto.ProxyName},
 		Restart: docker.Restart{Policy: docker.RestartUnlessStopped},
-		Sysctls: sysctls,
+		// The proxy's network, which it shares. Under load a pooled connection to a backend or
+		// another node's proxy can idle out while new ones open, and each close holds its port in
+		// TIME_WAIT for 60 s: without reuse the ports run out and every request to that backend fails.
+		Sysctls: map[string]string{"net.ipv4.tcp_tw_reuse": "1"},
 		// The image's health check is the proxy's, which the holder doesn't run.
 		StopTimeout: &stopTimeout,
 		Healthcheck: false,

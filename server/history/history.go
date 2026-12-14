@@ -21,10 +21,6 @@ func (e ParamError) Error() string {
 	return e.Message
 }
 
-func paramFailed(message string) error {
-	return ParamError{Message: message}
-}
-
 func clickHouseFailed(err error) error {
 	return fmt.Errorf("history: %w", err)
 }
@@ -59,13 +55,9 @@ func Shorten(tables []string, from int64, now int64, step int64, retention click
 	return from, warnings
 }
 
-// truncate rounds secs down to a whole step, also below zero.
+// truncate rounds secs down to a whole step.
 func truncate(secs int64, step int64) int64 {
-	rem := secs % step
-	if rem < 0 {
-		rem += step
-	}
-	return secs - rem
+	return secs - secs%step
 }
 
 // fillIn puts values in for `$name`s in one pass, so a value is never read as a template. No

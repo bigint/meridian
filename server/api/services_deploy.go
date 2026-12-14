@@ -353,7 +353,7 @@ func (s *AppState) catchUp(ctx context.Context, id uuid.UUID, to deployTarget, a
 	if active != nil && to.Runs(*active) {
 		return nil
 	}
-	request := to.Request(id, deploy.KindManual, actor)
+	request := to.Request(id, actor)
 	_, err = deploy.Queue(ctx, s.Store, s.Vault, request, store.Now())
 	if err == nil {
 		return nil
@@ -362,5 +362,5 @@ func (s *AppState) catchUp(ctx context.Context, id uuid.UUID, to deployTarget, a
 		slog.Warn("deploy on turning auto-deploy back on", "service", id, "error", err.Error())
 		return nil
 	}
-	return httpapi.ErrInternal(err)
+	return err
 }

@@ -57,9 +57,9 @@ First run asks for a setup code, so nobody who finds the page before you can tak
 
 ## How servers authenticate
 
-1. **Servers → Add server** makes a join line. Its token is `meridian_join_` and 40 random characters. It names the server's roles, works once, and expires after an hour. Meridian keeps only its SHA-256. The line passes the token to the installer in the environment, not as an argument.
+1. **Servers → Add server** makes a join line. Its token is `meridian_join_` and 26 random characters (128 bits). It names the server's roles, works once, and expires after an hour. Meridian keeps only its SHA-256. The line passes the token to the installer in the environment, not as an argument.
 2. The installer sends the token with the server's hostname, machine ID and identity: the SHA-256 of a secret the server made and keeps in `/etc/meridian/server.key`, and its private address. No two servers may share a key, and a machine that joins again keeps its old subnet only with the same key.
-3. Meridian answers with the server's own token, `meridian_` and 40 random characters (about 234 bits), and keeps only its SHA-256. The server keeps the token in `/etc/meridian`, which only root can read, and sends it as `Authorization: Bearer` on every request and on its socket to Meridian. Build endpoints also check that the server has the `builder` role.
+3. Meridian answers with the server's own token, `meridian_` and 26 random characters (128 bits), and keeps only its SHA-256. The server keeps the token in `/etc/meridian`, which only root can read, and sends it as `Authorization: Bearer` on every request and on its socket to Meridian. Build endpoints also check that the server has the `builder` role.
 
 The control server joins its own Meridian the same way, with a token from `meridian join-token`.
 

@@ -21,11 +21,11 @@ func newOutbox(ready *atomic.Bool, frames chan<- string) *outbox {
 	return &outbox{Ready: ready, Frames: frames}
 }
 
-func (o *outbox) Send(frame proto.AgentFrame) {
+func (o *outbox) Send(frame proto.FromNode) {
 	if !o.Ready.Load() {
 		return
 	}
-	text, err := json.Marshal(frame.FromNode())
+	text, err := json.Marshal(frame)
 	if err != nil {
 		slog.Error("live line: cannot encode a frame", "error", err.Error())
 		return

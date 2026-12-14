@@ -18,7 +18,7 @@ type push struct {
 	Branch  string
 	Before  string
 	After   string
-	Message *string
+	Message string
 }
 
 // onPush answers a push for each service that deploys the branch on push.
@@ -44,10 +44,7 @@ func (s *Handler) onPush(ctx context.Context, push push) {
 func (s *Handler) answer(ctx context.Context, svc service.Service, push push) error {
 	var sha, message string
 	if svc.LastHead != nil && *svc.LastHead == push.Before {
-		sha = push.After
-		if push.Message != nil {
-			message = *push.Message
-		}
+		sha, message = push.After, push.Message
 	} else {
 		latest, err := s.Git.Head(ctx, push.Repo, push.Branch)
 		if err != nil {
@@ -79,10 +76,7 @@ func (s *Handler) watched(ctx context.Context, svc service.Service, sha string) 
 	if len(patterns) == 0 || svc.AutoDeployPausedAt != nil {
 		return true
 	}
-	repo, _, ok := svc.Settings.Source.RepoBranch()
-	if !ok {
-		return true
-	}
+	repo, _, _ := svc.Settings.Source.RepoBranch()
 	files, err := s.Git.ChangedFiles(ctx, repo, last, sha)
 	if errors.Is(err, githost.ErrTooManyFiles) {
 		return true

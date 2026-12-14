@@ -38,7 +38,7 @@ type AppState struct {
 	Clickhouse *clickhouse.Client
 	Git        *githost.GitHub
 	// Nil when Meridian serves no web pages.
-	Web     *web.Files
+	web     *web.Files
 	Started *presence.Started
 	World   *world.Worlds
 }
@@ -48,7 +48,6 @@ type AppState struct {
 func NewAppState(cfg config.Config, st *store.Store, started presence.Started, worlds *world.Worlds) *AppState {
 	v := vault.New(cfg.SecretsKey)
 	a := auth.New(st, cfg.SecretKey, cfg.HTTPS)
-	// GitHub refuses requests without a User-Agent.
 	client := &http.Client{
 		Timeout: httpTimeout,
 		Transport: &userAgent{
@@ -61,7 +60,7 @@ func NewAppState(cfg config.Config, st *store.Store, started presence.Started, w
 	h := hub.New(st, &cfg, kick)
 	var files *web.Files
 	if cfg.WebDir != "" {
-		files = web.NewFiles(cfg.WebDir)
+		files = &web.Files{Dir: cfg.WebDir}
 	}
 	return &AppState{
 		Config:     &cfg,
@@ -75,7 +74,7 @@ func NewAppState(cfg config.Config, st *store.Store, started presence.Started, w
 		Cloudflare: cloudflare.NewReconciler(st, v, client, worlds, kick, cfg.URL),
 		Clickhouse: clickhouse.NewClient(cfg.ClickHouse),
 		Git:        githost.New(),
-		Web:        files,
+		web:        files,
 		Started:    &started,
 		World:      worlds,
 	}

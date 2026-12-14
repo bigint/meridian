@@ -130,18 +130,17 @@ func (o unitOutcome) Failed() bool {
 	return o.Status == proto.UnitStatusFailed
 }
 
-// stateStore is a state file, written only when what it holds changes.
+// stateStore is a state file with its last written bytes, so the same again isn't written.
 type stateStore struct {
-	Saved *savedFile
+	Path  string
+	Bytes []byte
 }
 
 // storeLoad reads a state file; one that is missing or empty is T's zero value.
 func storeLoad[T any](path string) (*stateStore, T, error) {
 	var state T
 	saved, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		saved = nil
-	} else if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, state, fmt.Errorf("read %s: %w", path, ioCause(err))
 	}
 	if len(saved) > 0 {
@@ -150,7 +149,7 @@ func storeLoad[T any](path string) (*stateStore, T, error) {
 			return nil, zero, fmt.Errorf("parse %s: %w", path, err)
 		}
 	}
-	return &stateStore{Saved: newSavedFile(path, saved)}, state, nil
+	return &stateStore{Path: path, Bytes: saved}, state, nil
 }
 
 // storeLoadDisposable is for a cache: one that can't be read or parsed is treated as absent.
@@ -159,7 +158,7 @@ func storeLoadDisposable[T any](path string) (*stateStore, T) {
 	if err != nil {
 		slog.Warn("starting without it: " + err.Error())
 		var zero T
-		return &stateStore{Saved: newSavedFile(path, nil)}, zero
+		return &stateStore{Path: path}, zero
 	}
 	return store, state
 }
@@ -169,35 +168,14 @@ func (s *stateStore) Save(state any) error {
 	if err != nil {
 		return fmt.Errorf("encode state: %w", err)
 	}
-	if err := s.Saved.Write(data); err != nil {
-		return fmt.Errorf("write %s: %w", s.Saved.Path, ioCause(err))
-	}
-	return nil
-}
-
-// savedFile is a file's last written bytes, so the same again isn't written.
-type savedFile struct {
-	Path  string
-	Bytes []byte
-}
-
-func newSavedFile(path string, data []byte) *savedFile {
-	return &savedFile{Path: path, Bytes: data}
-}
-
-func (s *savedFile) Write(data []byte) error {
 	if bytes.Equal(data, s.Bytes) {
 		return nil
 	}
 	if err := proto.WriteAtomic(s.Path, data); err != nil {
-		return err
+		return fmt.Errorf("write %s: %w", s.Path, ioCause(err))
 	}
-	s.Bytes = bytes.Clone(data)
+	s.Bytes = data
 	return nil
-}
-
-func stateBeside(statePath string, suffix string) string {
-	return statePath + suffix
 }
 
 // ioCause drops the path Go puts in a file error, since the message names it already.

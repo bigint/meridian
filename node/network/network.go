@@ -4,6 +4,7 @@ package network
 
 import (
 	"context"
+	"maps"
 	"net/netip"
 	"sync"
 	"time"
@@ -90,11 +91,15 @@ func (f *Firewall) put(isolation Isolation) error {
 }
 
 // withAdmitted is a copy of isolation with the containers just let in: a listing taken before a
-// container started still counts it. The copy shares no set with the caller's.
+// container started still counts it. Only Local is copied, as only Local changes.
 func (f *Firewall) withAdmitted(isolation Isolation) Isolation {
 	f.admittedMu.Lock()
 	defer f.admittedMu.Unlock()
-	isolation = isolation.clone()
+	local := maps.Clone(isolation.Local)
+	if local == nil {
+		local = map[netip.Addr]uuid.UUID{}
+	}
+	isolation.Local = local
 	for address, admitted := range f.admitted {
 		if time.Since(admitted.at) >= admittedFor {
 			delete(f.admitted, address)

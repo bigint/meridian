@@ -80,17 +80,15 @@ func withoutNul(text string) string {
 	return strings.ReplaceAll(text, "\x00", "�")
 }
 
-var errUnreadable = httpapi.ErrMessage(http.StatusBadRequest, "The request couldn't be read.")
-
 // readJSON reads a body of at most max bytes as T, or answers 400.
 func readJSON[T any](r *http.Request, max int) (T, error) {
 	var value T
 	body, err := httpapi.ReadBody(r, max)
 	if err != nil {
-		return value, errUnreadable
+		return value, httpapi.ErrUnreadable
 	}
 	if err := json.Unmarshal(body, &value); err != nil {
-		return value, errUnreadable
+		return value, httpapi.ErrUnreadable
 	}
 	return value, nil
 }
@@ -115,12 +113,9 @@ func (s *Handler) asBuilder(handle func(http.ResponseWriter, *http.Request, buil
 		if !server.HasRole(servers.RoleBuilder) {
 			return httpapi.ErrMessage(http.StatusForbidden, "This server isn't a builder.")
 		}
-		address := netip.AddrFrom4([4]byte{127, 0, 0, 1})
-		if server.PrivateAddress != nil {
-			ip, err := netip.ParseAddr(*server.PrivateAddress)
-			if err == nil && ip.Is4() {
-				address = ip
-			}
+		address, ok := server.PrivateIPv4()
+		if !ok {
+			address = netip.AddrFrom4([4]byte{127, 0, 0, 1})
 		}
 		return handle(w, r, builder{Server: *server, Address: address})
 	}

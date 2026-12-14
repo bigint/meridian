@@ -102,10 +102,10 @@ func (t *Target) lease() *Lease {
 	return &Lease{Target: t}
 }
 
-// Drain waits until no request holds a lease on t, or timeout passes, or ctx ends (then it
-// returns nil: nobody waits for the answer).
-func (t *Target) Drain(ctx context.Context, timeout time.Duration) error {
-	timer := time.NewTimer(timeout)
+// Drain waits until no request holds a lease on t, or proto.DrainTimeout passes, or ctx ends
+// (then it returns nil: nobody waits for the answer).
+func (t *Target) Drain(ctx context.Context) error {
+	timer := time.NewTimer(proto.DrainTimeout)
 	defer timer.Stop()
 	for {
 		// Pairs with the reread in Table.Acquire: we see its lease, or it sees this target gone.
@@ -116,22 +116,11 @@ func (t *Target) Drain(ctx context.Context, timeout time.Duration) error {
 		select {
 		case <-t.idle:
 		case <-timer.C:
-			return &DrainError{InFlight: t.inFlight.Load(), Timeout: timeout}
+			return fmt.Errorf("%d request(s) still in flight after %s", t.inFlight.Load(), proto.DrainTimeout)
 		case <-ctx.Done():
 			return nil
 		}
 	}
-}
-
-// DrainError is a drain that timed out: stopping the old container is the caller's job either
-// way.
-type DrainError struct {
-	InFlight int64
-	Timeout  time.Duration
-}
-
-func (e *DrainError) Error() string {
-	return fmt.Sprintf("%d request(s) still in flight after %s", e.InFlight, e.Timeout)
 }
 
 // Lease keeps a target busy until Release.

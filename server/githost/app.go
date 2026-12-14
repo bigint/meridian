@@ -70,12 +70,11 @@ func AppKeyFromPEM(appID int64, pem string) (AppKey, error) {
 	return AppKey{AppID: appID, key: key}, nil
 }
 
-// JWT is the App's own token, good for nine minutes: issued a minute ago for clock skew, under
+// jwt is the App's own token, good for nine minutes: issued a minute ago for clock skew, under
 // GitHub's ten.
-func (k AppKey) JWT() (string, error) {
+func (k AppKey) jwt() (string, error) {
 	now := time.Now().Unix()
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
-	// The fields are in this order so the claims are written as they always have been.
 	claims, err := json.Marshal(struct {
 		Exp int64  `json:"exp"`
 		Iat int64  `json:"iat"`
@@ -157,21 +156,13 @@ type tokenAnswer struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-func (g *GitHub) appKey() (AppKey, error) {
-	key, ok := g.App()
-	if !ok {
-		return AppKey{}, newError(notConnected)
-	}
-	return key, nil
-}
-
 func (g *GitHub) bearer(ctx context.Context, who sender) (string, error) {
 	if who.app {
-		key, err := g.appKey()
-		if err != nil {
-			return "", err
+		key, ok := g.App()
+		if !ok {
+			return "", newError(notConnected)
 		}
-		return key.JWT()
+		return key.jwt()
 	}
 	if who.owner != "" {
 		install, err := g.installationFor(ctx, who.owner)
@@ -263,11 +254,7 @@ func (g *GitHub) installToken(ctx context.Context, id int64) (string, error) {
 		return kept.token, nil
 	}
 	u := endpoint("app", "installations", strconv.FormatInt(id, 10), "access_tokens")
-	key, err := g.appKey()
-	if err != nil {
-		return "", err
-	}
-	jwt, err := key.JWT()
+	jwt, err := g.bearer(ctx, asApp())
 	if err != nil {
 		return "", err
 	}

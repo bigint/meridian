@@ -81,8 +81,6 @@ docker_failed() {
 
 install_docker() {
   if ! command -v docker >/dev/null; then
-    # shellcheck disable=SC1091
-    . /etc/os-release
     step "Installing Docker"
     install -m 0755 -d /etc/apt/keyrings
     curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
@@ -104,7 +102,7 @@ install_docker() {
   # In an LXC container, Docker may install and still not run a container.
   if [ "$in_lxc" = yes ]; then
     pull "$NODE_IMAGE"
-    docker run --rm "$NODE_IMAGE" version >/dev/null 2>&1 || docker_failed
+    docker run --rm "$NODE_IMAGE" -version >/dev/null 2>&1 || docker_failed
   fi
 }
 

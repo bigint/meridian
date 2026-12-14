@@ -124,10 +124,6 @@ const (
 	LogStreamStderr LogStream = "stderr"
 )
 
-func (s LogStream) String() string {
-	return string(s)
-}
-
 func (s *LogStream) UnmarshalText(text []byte) error {
 	switch word := LogStream(text); word {
 	case LogStreamStdout, LogStreamStderr:

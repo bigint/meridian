@@ -88,7 +88,6 @@ type followStream struct {
 }
 
 type followed struct {
-	Source source
 	Marks  *sharedMarks
 	Stream followStream
 }

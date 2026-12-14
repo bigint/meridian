@@ -7,8 +7,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"math/big"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,12 +17,6 @@ import (
 
 // prefix makes a token found in a file or a log recognisable.
 const prefix = "meridian_"
-
-// No 0, O, I or l to misread.
-const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-
-// About 234 bits.
-const length = 40
 
 func storeError(op string, err error) error {
 	return fmt.Errorf("%s agent token: %w", op, err)
@@ -44,21 +36,9 @@ func Digest(token string) []byte {
 	return sum[:]
 }
 
-// Generate is prefix and 40 random characters of the alphabet.
+// Generate is prefix and 26 random base32 characters: 128 bits.
 func Generate(prefix string) string {
-	var token strings.Builder
-	token.Grow(len(prefix) + length)
-	token.WriteString(prefix)
-	limit := big.NewInt(int64(len(alphabet)))
-	for range length {
-		i, err := rand.Int(rand.Reader, limit)
-		if err != nil {
-			// crypto/rand does not fail on the systems Meridian runs on.
-			panic(err)
-		}
-		token.WriteByte(alphabet[i.Int64()])
-	}
-	return token.String()
+	return prefix + rand.Text()
 }
 
 // Create makes a new token: its row, and the token to hand out once.

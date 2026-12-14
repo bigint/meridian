@@ -57,7 +57,7 @@ func (b Board) Attention() []AttentionItem {
 		if item.AppID == nil {
 			return ""
 		}
-		return b.Apps[*item.AppID].Service
+		return b.Apps[*item.AppID]
 	}
 	serverName := func(item AttentionItem) string {
 		if item.ServerID == nil {

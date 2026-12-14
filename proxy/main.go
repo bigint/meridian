@@ -8,13 +8,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"time"
 
 	"github.com/bigint/meridian/proto"
 )
-
-// flushTimeout bounds how long the last log lines may take to reach stdout at exit.
-const flushTimeout = 2 * time.Second
 
 func main() {
 	flag.Usage = usage
@@ -61,7 +57,7 @@ func run() int {
 		slog.Error("stopped", "error", err)
 		code = 1
 	}
-	stdout.Flush(flushTimeout)
+	stdout.Flush()
 	return code
 }
 

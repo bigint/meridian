@@ -91,7 +91,7 @@ func (n *node) FailWaiting(desired *proto.Desired, failed error) {
 		n.State.Units[unit.Key] = unitRecord{
 			Service:     unit.Service,
 			Deployment:  unit.Deployment,
-			App:         newUnitTarget(unit).App,
+			App:         proto.AppName(unit.Service),
 			Fingerprint: unit.Fingerprint,
 			Outcome:     outcomeFailed(at),
 			Error:       new(message),
@@ -151,17 +151,12 @@ func (n *node) orphan(key string, wanted map[uuid.UUID]struct{}) (unitRecord, bo
 	if _, ok := wanted[service]; ok {
 		return unitRecord{}, false
 	}
-	containers, err := n.Engine.List(context.Background(), [][2]string{{proto.AppLabel, app}})
+	containers, err := n.Engine.ListLabelled(context.Background(), proto.AppLabel+"="+app)
 	if err != nil {
 		slog.Warn("look for its containers: "+err.Error(), "unit", key)
 		return unitRecord{}, false
 	}
-	var newest *docker.Summary
-	for i := range containers {
-		if newest == nil || containers[i].Created >= newest.Created {
-			newest = &containers[i]
-		}
-	}
+	newest := newestContainer(containers)
 	deployment := uuid.Nil
 	if newest != nil {
 		if label, ok := newest.Labels[proto.DeploymentIDLabel]; ok {

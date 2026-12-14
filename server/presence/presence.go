@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/servers"
 	"github.com/bigint/meridian/server/store"
 	"github.com/google/uuid"
@@ -54,8 +55,7 @@ type heard struct {
 	Seen       Seen
 	MemoryFree *int64
 	// The root filesystem's used and free bytes.
-	Disk *[2]int64
-	// Moves with every telemetry batch, so it is never a change to write at once.
+	Disk       *[2]int64
 	Collect    jsontext.Value
 	Connectors *time.Time
 }
@@ -63,24 +63,10 @@ type heard struct {
 func (h heard) equal(other heard) bool {
 	return sameTime(h.Seen.Agent, other.Seen.Agent) &&
 		sameTime(h.Seen.Node, other.Seen.Node) &&
-		sameInt(h.MemoryFree, other.MemoryFree) &&
-		sameDisk(h.Disk, other.Disk) &&
+		proto.SamePtr(h.MemoryFree, other.MemoryFree) &&
+		proto.SamePtr(h.Disk, other.Disk) &&
 		(h.Collect == nil) == (other.Collect == nil) && bytes.Equal(h.Collect, other.Collect) &&
 		sameTime(h.Connectors, other.Connectors)
-}
-
-func sameInt(a *int64, b *int64) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
-}
-
-func sameDisk(a *[2]int64, b *[2]int64) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
 }
 
 type entry struct {
@@ -119,12 +105,10 @@ func (p *Presence) HeardAgent(server uuid.UUID, at time.Time, memoryFree *int64,
 	heard := &p.lookup(server).Heard
 	heard.Seen.Agent = later(heard.Seen.Agent, &at)
 	if memoryFree != nil {
-		free := *memoryFree
-		heard.MemoryFree = &free
+		heard.MemoryFree = memoryFree
 	}
 	if disk != nil {
-		used := *disk
-		heard.Disk = &used
+		heard.Disk = disk
 	}
 	if collect != nil {
 		heard.Collect = collect

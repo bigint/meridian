@@ -5,9 +5,11 @@ package hub
 
 import (
 	"context"
+	"crypto/subtle"
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,7 +25,8 @@ import (
 // RenewEvery must match `RENEW_EVERY` in `web/lib/live.ts`.
 const RenewEvery = 10 * time.Second
 
-// How long a page may stay open after its session ends, should the signal saying so be lost.
+// How long a page may stay open after its session row is gone: expired, reset by the CLI, or
+// ended with its signal lost.
 const sessionsEvery = 60 * time.Second
 
 // Silence ends a page's line: a hidden tab's timers slow down, but not this much.
@@ -59,20 +62,17 @@ type Hub struct {
 	wake chan struct{}
 	said *queue[string]
 	asks *queue[ask]
-	// The queues are drained once, by the goroutines Spawn starts.
-	queuesTaken atomic.Bool
 
 	// Topics that moved since the last signal: for every replica, and for this one's alone.
-	pendingMu sync.Mutex
-	pending   map[Topic]struct{}
-	localMu   sync.Mutex
-	local     map[Topic]struct{}
+	movedMu sync.Mutex
+	pending map[Topic]struct{}
+	local   map[Topic]struct{}
 
 	// mu guards registry; nothing waits while holding it.
 	mu       sync.Mutex
 	registry registry
 
-	// shutdown ends when Run returns, closing every line.
+	// shutdown ends when run returns, closing every line.
 	shutdown context.Context
 	cancel   context.CancelFunc
 	lastID   atomic.Uint64
@@ -142,7 +142,8 @@ func (h *Hub) PeerBearer() string {
 
 // IsPeer is whether the request comes from another replica.
 func (h *Hub) IsPeer(headers http.Header) bool {
-	return isPeer(h.replica, headers)
+	given, _ := strings.CutPrefix(headers.Get("Authorization"), "Bearer ")
+	return subtle.ConstantTimeCompare([]byte(given), []byte(h.replica.Key)) == 1
 }
 
 func (h *Hub) wakeUp() {
@@ -166,22 +167,22 @@ func (h *Hub) Changed(topics []Topic) {
 
 // Publish tells every replica's browsers, within minGap.
 func (h *Hub) Publish(topics []Topic) {
-	h.pendingMu.Lock()
+	h.movedMu.Lock()
 	for _, topic := range topics {
 		h.pending[topic] = struct{}{}
 	}
-	h.pendingMu.Unlock()
+	h.movedMu.Unlock()
 	h.wakeUp()
 }
 
 // PublishHere tells this replica's browsers within minGap: the feed's changes, which every
 // replica takes itself.
 func (h *Hub) PublishHere(topics []Topic) {
-	h.localMu.Lock()
+	h.movedMu.Lock()
 	for _, topic := range topics {
 		h.local[topic] = struct{}{}
 	}
-	h.localMu.Unlock()
+	h.movedMu.Unlock()
 	h.wakeUp()
 }
 
@@ -197,27 +198,23 @@ func Sorted(set map[Topic]struct{}) []Topic {
 
 // announce says what moved since the last signal, to every replica and to this one's pages.
 func (h *Hub) announce() {
-	h.pendingMu.Lock()
-	pending := h.pending
-	h.pending = map[Topic]struct{}{}
-	h.pendingMu.Unlock()
+	h.movedMu.Lock()
+	pending, here := h.pending, h.local
+	h.pending, h.local = map[Topic]struct{}{}, map[Topic]struct{}{}
+	h.movedMu.Unlock()
 	h.sayTopics(Sorted(pending))
 	if h.kicked.Swap(false) {
 		h.say(signal{Kick: true})
 	}
-	h.localMu.Lock()
-	here := h.local
-	h.local = map[Topic]struct{}{}
-	h.localMu.Unlock()
 	h.fanOut(Sorted(here))
 }
 
 func (h *Hub) fanOut(topics []Topic) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	lines := map[ConnID]Outbox{}
+	lines := map[connID]Outbox{}
 	for _, topic := range topics {
-		for id, outbox := range h.registry.topics.lines(topic) {
+		for id, outbox := range h.registry.topics.byKey[topic] {
 			lines[id] = outbox
 		}
 	}
@@ -228,7 +225,7 @@ func (h *Hub) fanOut(topics []Topic) {
 func (h *Hub) RefreshAll() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	lines := map[ConnID]Outbox{}
+	lines := map[connID]Outbox{}
 	for _, set := range h.registry.topics.byKey {
 		for id, outbox := range set {
 			lines[id] = outbox
@@ -249,7 +246,7 @@ func (h *Hub) EndSession(sessionID uuid.UUID) {
 	h.say(signal{EndSession: &sessionSignal{From: h.Replica(), Session: sessionID}})
 }
 
-// BuildLog reaches the build's readers, who may be on any replica.
+// BuildLog reaches the build's readers, who may be on any replica. The text is valid UTF-8.
 func (h *Hub) BuildLog(deploymentID uuid.UUID, text string) {
 	h.buildLogHere(deploymentID, text)
 	h.sayBuild(deploymentID, text)
@@ -272,9 +269,9 @@ func (h *Hub) buildLogHere(deploymentID uuid.UUID, text string) {
 	}
 }
 
-// Run signals as soon as something moves, then rests minGap; a move meanwhile goes next. It
+// run signals as soon as something moves, then rests minGap; a move meanwhile goes next. It
 // hangs up every line at the end, since HTTP's drain doesn't close upgraded connections.
-func (h *Hub) Run(ctx context.Context) {
+func (h *Hub) run(ctx context.Context) {
 	defer h.cancel()
 	sweep := time.NewTicker(sweepEvery)
 	defer sweep.Stop()
@@ -318,10 +315,10 @@ func (h *Hub) watch(server uuid.UUID) {
 		return
 	}
 	if h.registry.agents.has(server) {
-		h.registry.agents.send(server, agentMessage(watchMessage(lease)))
+		h.registry.agents.send(server, watchMessage(lease))
 		return
 	}
-	h.ask(ask{Watch: &watchAsk{Server: server}})
+	h.asks.push(ask{Watch: &watchAsk{Server: server}})
 }
 
 // tail asks the agent for the placement's logs, or its requests when traffic is set; through
@@ -333,11 +330,10 @@ func (h *Hub) tail(placement Placement, backlog uint32, traffic bool) {
 		return
 	}
 	if h.registry.agents.has(placement.ServerID) {
-		message := tailMessage(placement.ContainerID, lease, backlog)
-		h.registry.agents.send(placement.ServerID, agentMessage(message))
+		h.registry.agents.send(placement.ServerID, tailMessage(placement.ContainerID, lease, backlog))
 		return
 	}
-	h.ask(ask{Tail: &tailAsk{
+	h.asks.push(ask{Tail: &tailAsk{
 		Placement: placement.ID,
 		Server:    placement.ServerID,
 		Container: placement.ContainerID,
@@ -351,7 +347,7 @@ func (h *Hub) watchHere(server uuid.UUID) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.registry.leases.watch(server, time.Now()) {
-		h.registry.agents.send(server, agentMessage(watchMessage(lease)))
+		h.registry.agents.send(server, watchMessage(lease))
 	}
 }
 
@@ -359,8 +355,7 @@ func (h *Hub) tailHere(placement Placement, backlog uint32) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.registry.leases.tail(placement.ID, backlog, time.Now()) {
-		message := tailMessage(placement.ContainerID, lease, backlog)
-		h.registry.agents.send(placement.ServerID, agentMessage(message))
+		h.registry.agents.send(placement.ServerID, tailMessage(placement.ContainerID, lease, backlog))
 	}
 }
 
@@ -374,8 +369,8 @@ func (h *Hub) watchTraffic(proxies []Placement) {
 	h.mu.Unlock()
 }
 
-// checkSessions closes the pages whose session has ended, should the signal saying so have been
-// lost.
+// checkSessions closes, within sessionsEvery, the pages whose session row is gone: expired, reset
+// by the CLI, or ended with its signal lost.
 func (h *Hub) checkSessions(ctx context.Context) {
 	every := time.NewTicker(sessionsEvery)
 	defer every.Stop()
@@ -447,11 +442,11 @@ func (h *Hub) closeReaders(matches func(uuid.UUID) bool) {
 	}
 }
 
-func (h *Hub) nextID() ConnID {
+func (h *Hub) nextID() connID {
 	return h.lastID.Add(1)
 }
 
-func refresh(lines map[ConnID]Outbox) {
+func refresh(lines map[connID]Outbox) {
 	message := pageMessage("refresh", true)
 	for _, outbox := range lines {
 		outbox.Send(message)
@@ -461,21 +456,21 @@ func refresh(lines map[ConnID]Outbox) {
 // refuse tells the agent its token was revoked; the writer flushes what's queued before it
 // hangs up.
 func refuse(outbox Outbox) {
-	outbox.Send(agentMessage(proto.ToNode{Type: proto.ToNodeRefused}))
+	outbox.Send(encode(proto.ToNode{Type: proto.ToNodeRefused}))
 	outbox.Close()
 }
 
-func watchMessage(left time.Duration) proto.ToNode {
-	return proto.ToNode{Type: proto.ToNodeWatch, Seconds: wholeSeconds(left)}
+func watchMessage(left time.Duration) string {
+	return encode(proto.ToNode{Type: proto.ToNodeWatch, Seconds: wholeSeconds(left)})
 }
 
-func tailMessage(container string, left time.Duration, backlog uint32) proto.ToNode {
-	return proto.ToNode{
+func tailMessage(container string, left time.Duration, backlog uint32) string {
+	return encode(proto.ToNode{
 		Type:      proto.ToNodeTail,
 		Container: container,
 		Seconds:   wholeSeconds(left),
 		Backlog:   backlog,
-	}
+	})
 }
 
 // Routes is the route other replicas reach this one by.
@@ -489,12 +484,9 @@ func (h *Hub) Routes() httpapi.Routes {
 func Spawn(hub *Hub, t *tasks.Tasks) {
 	group := t.Group("live")
 	ctx := group.Context()
-	group.Go(func() { hub.Run(ctx) })
+	group.Go(func() { hub.run(ctx) })
 	group.Go(func() { hub.listen(ctx) })
 	group.Go(func() { hub.checkSessions(ctx) })
-	if hub.queuesTaken.Swap(true) {
-		return
-	}
 	group.Go(func() { hub.sendSignals(ctx) })
 	group.Go(func() { hub.askPeers(ctx) })
 }

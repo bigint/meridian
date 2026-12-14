@@ -36,7 +36,7 @@ func (s *AppState) handleServiceVariablesGet(w http.ResponseWriter, r *http.Requ
 	}
 	vars, err := deploy.Variables(ctx, db, s.Vault, id)
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	// A Viewer sees the names, not the values.
 	if me.User.Role == auth.RoleViewer {
@@ -68,7 +68,7 @@ func (s *AppState) handleServiceVariablesPut(w http.ResponseWriter, r *http.Requ
 	}
 	vars := map[string]string(input.Vars)
 	invalid := form.FieldErrors{}
-	for _, name := range slices.Sorted(maps.Keys(vars)) {
+	for name := range vars {
 		if !service.ValidVariableName(name) {
 			invalid.Add("vars."+name,
 				"isn't a variable name: use letters, digits and _, not starting with a digit")
@@ -94,14 +94,14 @@ func (s *AppState) handleServiceVariablesPut(w http.ResponseWriter, r *http.Requ
 	}
 	old, err := deploy.Variables(ctx, tx, s.Vault, svc.ID)
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	if maps.Equal(vars, old) {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
 	if err := deploy.SetVariables(ctx, tx, s.Vault, svc.ID, vars, now); err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	_, err = tx.Exec(ctx,
 		"UPDATE services SET variables_changed_at = $1, updated_at = $2 WHERE id = $3",

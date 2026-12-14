@@ -8,17 +8,15 @@ export type AuditKind = "deploys" | "services" | "people" | "settings";
 
 export type AuditPage = { rows: Array<AuditRow>, next: string | null, };
 
-export type AuditRow = { id: string, at: string, actor: string, user_id: string | null, action: string, target_kind: string | null, target_id: string | null, target_name: string | null, project_id: string | null, project_name: string | null, commit_sha: string | null, commit_message: string | null, details: JsonValue, };
+export type AuditRow = { id: string, at: string, actor: string, action: string, target_kind: string | null, target_id: string | null, target_name: string | null, project_id: string | null, project_name: string | null, commit_sha: string | null, commit_message: string | null, details: JsonValue, };
 
-export type Board = { cells: Array<BoardCell>, services: Array<BoardService>, servers: Array<BoardServer>, };
+export type Board = { cells: Array<BoardCell>, services: Array<NamedRef>, servers: Array<BoardServer>, };
 
 export type BoardCell = { service_id: string, server_id: string, state: DriftState, versions: Array<string>, };
 
-export type BoardPage = { attention?: Array<AttentionItem> | null, getting_started?: GettingStarted | null, cells: Array<BoardCell>, services: Array<BoardService>, servers: Array<BoardServer>, };
+export type BoardPage = { attention?: Array<AttentionItem> | null, getting_started?: GettingStarted | null, cells: Array<BoardCell>, services: Array<NamedRef>, servers: Array<BoardServer>, };
 
 export type BoardServer = { id: string, name: string, short_name: string, labels: StringMap, last_seen_at: string | null, };
-
-export type BoardService = { id: string, name: string, };
 
 export type BuildLog = { log: string, truncated: boolean, deployment: Deployment, log_days: number, };
 
@@ -130,8 +128,6 @@ export type HistoryWarningCode = "W_RANGE_SHORTENED" | "W_METRIC_UNAVAILABLE";
 
 export type HubLocation = { location_name: string | null, latitude: number | null, longitude: number | null, };
 
-export type HubLocationRequest = { location_name: string | null, latitude: number | null, longitude: number | null, };
-
 export type InviteRequest = { email_address: string, role: Role, };
 
 export type InviteRow = { id: string, email_address: string, role: Role, created_by: string | null, expires_at: string, };
@@ -156,19 +152,17 @@ export type LinkInfo = { kind: string, email_address: string, };
 
 export type LinkSent = { url: string, emailed: boolean, email_error: string | null, };
 
-export type ListAuditParams = { user?: string | null, project?: string | null, kind?: AuditKind | null, before?: string | null, };
-
 export type ListRecentDeploymentsParams = { status?: string, limit?: number | null, };
 
 export type LiveBatch = { source: string, lines?: Array<LiveLine>, dropped?: number, ended?: boolean, refused?: string, };
 
-export type LiveContainerStats = { cpu_cores: number, id: string, memory_limit: number, memory_used: number, net_rx: number, net_tx: number, };
+export type LiveContainerStats = { id: string, cpu_cores: number, memory_used: number, memory_limit: number, net_rx: number, net_tx: number, };
 
 export type LiveHost = { cores: number, };
 
 export type LiveLine = { t: string, s: "out" | "err", m: string, };
 
-export type LiveStats = { containers: Array<LiveContainerStats>, host?: LiveHost, };
+export type LiveStats = { host?: LiveHost, containers: Array<LiveContainerStats>, };
 
 export type LocationRequest = { latitude: number | null, longitude: number | null, };
 
@@ -260,7 +254,7 @@ export type RoleRequest = { role: Role, };
 
 export type SeriesBy = "service" | "server" | "replica" | "status_class";
 
-export type ServerBoard = { cells: Array<BoardCell>, services: Array<BoardService>, };
+export type ServerBoard = { cells: Array<BoardCell>, services: Array<NamedRef>, };
 
 export type ServerDetail = { edge: boolean, build_concurrency: number, board: ServerBoard, private_address: string | null, private_name: string | null, subnet: string | null, log_shipping: LogShipping | null, roles: Array<string>, running: number, stray: number, id: string, name: string, short_name: string, hostname: string, labels: StringMap, latitude: number | null, longitude: number | null, agent_version: string | null, last_seen_at: string | null, reporting: boolean, stale: boolean, live_node: boolean, region: string | null, };
 

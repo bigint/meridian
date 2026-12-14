@@ -11,7 +11,6 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
@@ -127,10 +126,6 @@ type owner struct {
 type link struct {
 	asked  chan string
 	closed atomic.Bool
-}
-
-func (h *Hub) ask(ask ask) {
-	h.asks.push(ask)
 }
 
 // lineHere notes the line of the server is this replica's now.
@@ -276,24 +271,7 @@ func (h *Hub) linkTo(ctx context.Context, peer peer, l *link) {
 	ws.SetReadLimit(peerReadLimit)
 	linkCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	received := make(chan string)
-	go func() {
-		defer stop()
-		for {
-			kind, data, err := ws.Read(linkCtx)
-			if err != nil {
-				return
-			}
-			if kind != websocket.MessageText {
-				continue
-			}
-			select {
-			case received <- string(data):
-			case <-linkCtx.Done():
-				return
-			}
-		}
-	}()
+	received := Read(linkCtx, ws)
 	idle := time.NewTimer(linkIdle)
 	defer idle.Stop()
 loop:
@@ -311,13 +289,15 @@ loop:
 			if err != nil {
 				break loop
 			}
-		case text := <-received:
+		case text, ok := <-received:
+			if !ok {
+				break loop
+			}
 			h.delivered(text)
 		}
 	}
 	l.closed.Store(true)
 	_ = ws.Close(websocket.StatusNormalClosure, "")
-	stop()
 }
 
 // delivered sends a frame from a peer, after its first line, to this replica's browsers as if its
@@ -347,31 +327,13 @@ func (h *Hub) delivered(text string) {
 // servePeer serves a peer's link: what it asks is leased here, and the frames go back to it.
 func (h *Hub) servePeer(ws *websocket.Conn) {
 	id := h.nextID()
-	outbox, outgoing := newOutbox(h.shutdown)
+	outbox, outgoing := h.newOutbox()
 	holding := map[held]time.Time{}
 	sweep := time.NewTicker(peersSweepEvery)
 	defer sweep.Stop()
 	readCtx, stopReading := context.WithCancel(context.Background())
 	defer stopReading()
-	received := make(chan string)
-	readDone := make(chan struct{})
-	go func() {
-		defer close(readDone)
-		for {
-			kind, data, err := ws.Read(readCtx)
-			if err != nil {
-				return
-			}
-			if kind != websocket.MessageText {
-				continue
-			}
-			select {
-			case received <- string(data):
-			case <-readCtx.Done():
-				return
-			}
-		}
-	}()
+	received := Read(readCtx, ws)
 loop:
 	for {
 		select {
@@ -392,13 +354,14 @@ loop:
 				}
 			}
 			h.mu.Unlock()
-		case text := <-received:
+		case text, ok := <-received:
+			if !ok {
+				break loop
+			}
 			var ask ask
 			if err := json.Unmarshal([]byte(text), &ask); err == nil {
 				h.asked(ask, id, outbox, holding)
 			}
-		case <-readDone:
-			break loop
 		}
 	}
 	h.mu.Lock()
@@ -407,11 +370,10 @@ loop:
 	}
 	h.mu.Unlock()
 	outbox.Close()
-	stopReading()
 	_ = ws.CloseNow()
 }
 
-func (h *Hub) asked(ask ask, id ConnID, outbox Outbox, holding map[held]time.Time) {
+func (h *Hub) asked(ask ask, id connID, outbox Outbox, holding map[held]time.Time) {
 	now := time.Now()
 	switch {
 	case ask.Watch != nil:
@@ -439,7 +401,7 @@ func (h *Hub) asked(ask ask, id ConnID, outbox Outbox, holding map[held]time.Tim
 }
 
 // forget takes a peer's link out of the set it held a lease in.
-func (r *registry) forget(key held, id ConnID) {
+func (r *registry) forget(key held, id connID) {
 	switch key.kind {
 	case heldStats:
 		r.stats.remove(key.key, id)
@@ -448,11 +410,6 @@ func (r *registry) forget(key held, id ConnID) {
 	case heldTraffic:
 		r.traffic.remove(struct{}{}, id)
 	}
-}
-
-func isPeer(replica replica, headers http.Header) bool {
-	given, _ := strings.CutPrefix(headers.Get("Authorization"), "Bearer ")
-	return subtle.ConstantTimeCompare([]byte(given), []byte(replica.Key)) == 1
 }
 
 func (h *Hub) handlePeer(w http.ResponseWriter, r *http.Request) error {

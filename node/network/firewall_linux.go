@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/bigint/meridian/proto"
 )
 
 // Docker drops forwarded traffic between a bridge and another interface; `DOCKER-USER` runs
@@ -31,28 +33,28 @@ type firewallChain struct {
 	rules [][]string
 }
 
-// chains is the rules that change only with the server's own settings; isolate writes the rest.
-func chains(dnsBridge *string, private *string) [2]firewallChain {
+// chains is the rules that change only with the server's own settings; write writes the rest.
+func chains(dns bool, private *string) [2]firewallChain {
 	var raw [][]string
-	input := [][]string{{"-i", BuildBridge, "-j", "DROP"}}
+	input := [][]string{{"-i", buildBridge, "-j", "DROP"}}
 	if private != nil {
 		// Docker 28+ drops, in raw, container packets not from their bridge.
-		raw = append(raw, []string{"-d", ContainerRange, "-i", *private, "-j", "ACCEPT"})
+		raw = append(raw, []string{"-d", proto.ContainerRange, "-i", *private, "-j", "ACCEPT"})
 		// Other servers reach this one's containers, never the bridge's own address.
 		input = append(input, []string{
-			"-d", ContainerRange, "-i", *private,
+			"-d", proto.ContainerRange, "-i", *private,
 			"-m", "conntrack", "!", "--ctstate", "RELATED,ESTABLISHED", "-j", "DROP",
 		})
 	}
 	// Builds run code from any repo: keep them off every private, CGNAT and link-local address.
-	for _, privateRange := range PrivateRanges {
-		raw = append(raw, []string{"-d", privateRange, "-i", BuildBridge, "-j", "DROP"})
+	for _, privateRange := range privateRanges {
+		raw = append(raw, []string{"-d", privateRange, "-i", buildBridge, "-j", "DROP"})
 	}
 	// ufw drops unasked host traffic; match by bridge, not source, which can be forged.
-	if dnsBridge != nil {
+	if dns {
 		for _, protocol := range []string{"udp", "tcp"} {
 			input = append(input, []string{
-				"-d", ContainerRange, "-i", *dnsBridge,
+				"-d", proto.ContainerRange, "-i", Network,
 				"-p", protocol, "-m", protocol, "--dport", "53", "-j", "ACCEPT",
 			})
 		}
@@ -95,8 +97,8 @@ func failed(err error) *exitError {
 	return nil
 }
 
-func ensureRules(ctx context.Context, dnsBridge *string, private *string) error {
-	for _, chain := range chains(dnsBridge, private) {
+func ensureRules(ctx context.Context, dns bool, private *string) error {
+	for _, chain := range chains(dns, private) {
 		if err := ensureChain(ctx, chain); err != nil {
 			return err
 		}
@@ -104,8 +106,9 @@ func ensureRules(ctx context.Context, dnsBridge *string, private *string) error 
 	return nil
 }
 
-// isolate writes who may reach whom among containers, whole and in one step.
-func isolate(ctx context.Context, isolation Isolation) error {
+// write writes who may reach whom among containers, whole and in one step.
+func (f *Firewall) write(isolation Isolation) error {
+	ctx := f.shutdown
 	if err := newChain(ctx, "filter", forwardFrom); err != nil {
 		return err
 	}
@@ -237,11 +240,11 @@ func iptables(ctx context.Context, args ...string) (string, error) {
 
 // cut ends the connections the kernel tracks to and from each address, so one let through for the
 // project that held it stops once another holds it. None to end is no failure.
-func cut(ctx context.Context, addresses []netip.Addr) {
+func (f *Firewall) cut(addresses []netip.Addr) {
 	for _, address := range addresses {
 		text := address.String()
 		for _, side := range []string{"-s", "-d"} {
-			_, err := run(ctx, "conntrack", []string{"-D", side, text}, nil)
+			_, err := run(f.shutdown, "conntrack", []string{"-D", side, text}, nil)
 			if err == nil || failed(err) != nil {
 				continue
 			}

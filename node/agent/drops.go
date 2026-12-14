@@ -2,10 +2,7 @@ package agent
 
 import "time"
 
-const (
-	dropSlots   = 60
-	dropMinutes = 60
-)
+const dropMinutes = 60
 
 type bucket struct {
 	Minute int64
@@ -14,7 +11,7 @@ type bucket struct {
 
 // drops counts rows dropped in each of the last 60 minutes.
 type drops struct {
-	Buckets [dropSlots]bucket
+	Buckets [dropMinutes]bucket
 }
 
 func (d *drops) Count(rows int64) {
@@ -22,7 +19,7 @@ func (d *drops) Count(rows int64) {
 		return
 	}
 	minute := nowMinute()
-	slot := &d.Buckets[slotOf(minute)]
+	slot := &d.Buckets[minute%dropMinutes]
 	if slot.Minute != minute {
 		*slot = bucket{Minute: minute}
 	}
@@ -41,18 +38,5 @@ func (d *drops) LastHour() int64 {
 }
 
 func nowMinute() int64 {
-	seconds := time.Now().Unix()
-	minute := seconds / 60
-	if seconds%60 < 0 {
-		minute--
-	}
-	return minute
-}
-
-func slotOf(minute int64) int {
-	slot := minute % dropMinutes
-	if slot < 0 {
-		slot += dropMinutes
-	}
-	return int(slot)
+	return time.Now().Unix() / 60
 }

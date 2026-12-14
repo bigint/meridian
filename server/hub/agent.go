@@ -16,7 +16,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const minFrameGap = 500 * time.Millisecond
 const maxMachineID = 128
 const knownFor = 10 * time.Second
 const maxKnown = 64
@@ -34,20 +33,19 @@ type known struct {
 // and Closed are safe from any.
 type AgentLine struct {
 	hub    *Hub
-	id     ConnID
+	id     connID
 	token  agents.Token
 	outbox Outbox
 	server uuid.UUID
 	// ready: the hello was taken.
-	ready     bool
-	lastStats time.Time
+	ready bool
 	// known is cached so log frames don't each ask Postgres.
 	known map[string]known
 }
 
 // OpenAgentLine opens the agent's line; the socket's writer sends what the returned channel gives.
 func (h *Hub) OpenAgentLine(token agents.Token, server uuid.UUID) (*AgentLine, <-chan string) {
-	outbox, outgoing := newOutbox(h.shutdown)
+	outbox, outgoing := h.newOutbox()
 	id := h.nextID()
 	h.mu.Lock()
 	h.registry.tokens.add(token.ID, id, outbox)
@@ -84,17 +82,17 @@ func (l *AgentLine) Hello(ctx context.Context, machineID string) {
 		machine = string([]rune(machine)[:maxMachineID])
 	}
 	if !l.welcome(ctx, machine) {
-		l.outbox.Send(agentMessage(proto.ToNode{Type: proto.ToNodeRejected}))
+		l.outbox.Send(encode(proto.ToNode{Type: proto.ToNodeRejected}))
 		return
 	}
-	l.outbox.Send(agentMessage(proto.ToNode{Type: proto.ToNodeReady}))
+	l.outbox.Send(encode(proto.ToNode{Type: proto.ToNodeReady}))
 	l.ready = true
 	h := l.hub
 	h.lineHere(ctx, l.server)
 	h.mu.Lock()
 	h.registry.agents.add(l.server, l.id, l.outbox)
 	if left, ok := h.registry.leases.statsLeft(l.server, time.Now()); ok {
-		l.outbox.Send(agentMessage(watchMessage(left)))
+		l.outbox.Send(watchMessage(left))
 	}
 	h.mu.Unlock()
 	containers, err := l.containers(ctx)
@@ -106,7 +104,7 @@ func (l *AgentLine) Hello(ctx context.Context, machineID string) {
 	now := time.Now()
 	for _, c := range containers {
 		if left, ok := h.registry.leases.tailLeft(c.ID, now); ok {
-			l.outbox.Send(agentMessage(tailMessage(c.ContainerID, left, proto.Backlog)))
+			l.outbox.Send(tailMessage(c.ContainerID, left, proto.Backlog))
 		}
 	}
 }
@@ -149,21 +147,16 @@ func (l *AgentLine) welcome(ctx context.Context, machine string) bool {
 }
 
 // Frame takes a live frame; dropped until the hello is taken.
-func (l *AgentLine) Frame(ctx context.Context, frame proto.AgentFrame) {
+func (l *AgentLine) Frame(ctx context.Context, frame proto.FromNode) {
 	if !l.ready {
 		return
 	}
-	now := time.Now()
 	h := l.hub
 	if frame.Stats != nil {
-		if !l.lastStats.IsZero() && now.Sub(l.lastStats) < minFrameGap {
-			return
-		}
-		l.lastStats = now
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if h.registry.stats.has(l.server) {
-			h.registry.stats.send(l.server, pageMessage("stats", parseStats(*frame.Stats)))
+			h.registry.stats.send(l.server, pageMessage("stats", *frame.Stats))
 		}
 		return
 	}
@@ -174,6 +167,7 @@ func (l *AgentLine) Frame(ctx context.Context, frame proto.AgentFrame) {
 	if !ok {
 		return
 	}
+	now := time.Now()
 	h.mu.Lock()
 	// Nobody reads it: no need to know whose it is.
 	nobody := h.registry.logs.empty() && !h.registry.leases.trafficRead(l.server, now)
@@ -181,8 +175,8 @@ func (l *AgentLine) Frame(ctx context.Context, frame proto.AgentFrame) {
 	if nobody {
 		return
 	}
-	known, ok := l.placement(ctx, batch.Container, now)
-	if !ok {
+	known := l.placement(ctx, batch.Container, now)
+	if !known.found {
 		return
 	}
 	h.mu.Lock()
@@ -196,11 +190,11 @@ func (l *AgentLine) Frame(ctx context.Context, frame proto.AgentFrame) {
 	}
 }
 
-// placement is the container's placement on the line's server; false when it has none or the
-// lookup failed.
-func (l *AgentLine) placement(ctx context.Context, container string, now time.Time) (known, bool) {
+// placement is the container's placement on the line's server; not found when it has none or
+// the lookup failed.
+func (l *AgentLine) placement(ctx context.Context, container string, now time.Time) known {
 	if cached, ok := l.known[container]; ok && now.Sub(cached.at) < knownFor {
-		return cached, cached.found
+		return cached
 	}
 	var id uuid.UUID
 	var kind string
@@ -208,7 +202,7 @@ func (l *AgentLine) placement(ctx context.Context, container string, now time.Ti
 		"SELECT id, kind FROM placements WHERE server_id = $1 AND container_id = $2",
 		l.server, container).Scan(&id, &kind)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return known{}, false
+		return known{}
 	}
 	found := known{at: now}
 	if err == nil {
@@ -217,17 +211,10 @@ func (l *AgentLine) placement(ctx context.Context, container string, now time.Ti
 		}
 	}
 	if len(l.known) >= maxKnown {
-		for key, cached := range l.known {
-			if now.Sub(cached.at) >= knownFor {
-				delete(l.known, key)
-			}
-		}
-		if len(l.known) >= maxKnown {
-			clear(l.known)
-		}
+		clear(l.known)
 	}
 	l.known[container] = found
-	return found, found.found
+	return found
 }
 
 func (l *AgentLine) db() *pgxpool.Pool {

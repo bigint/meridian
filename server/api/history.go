@@ -30,8 +30,8 @@ func historyInvalid(message string) error {
 }
 
 // historyCheck is 503 while ClickHouse isn't answering.
-func historyCheck(ch *clickhouse.Client) error {
-	if ch.Ready() {
+func (s *AppState) historyCheck() error {
+	if s.Clickhouse.Ready() {
 		return nil
 	}
 	return errHistoryDown
@@ -39,24 +39,23 @@ func historyCheck(ch *clickhouse.Client) error {
 
 // historyFailed: a query that timed out doesn't mark ClickHouse down but can't be answered now
 // either.
-func historyFailed(ch *clickhouse.Client, err error) error {
+func (s *AppState) historyFailed(err error) error {
 	switch {
-	case errors.Is(err, clickhouse.ErrUnavailable), errors.Is(err, clickhouse.ErrTimeout),
-		clickhouse.IsDown(err), !ch.Ready():
+	case clickhouseDown(err), errors.Is(err, clickhouse.ErrTimeout), !s.Clickhouse.Ready():
 		return errHistoryDown
 	}
-	if limit, ok := clickhouse.LimitOf(err); ok {
-		return historyInvalid(limit.String() + " Pick a shorter range.")
+	if message, ok := clickhouse.LimitOf(err); ok {
+		return historyInvalid(message + " Pick a shorter range.")
 	}
-	return httpapi.ErrInternal(err)
+	return err
 }
 
-func historyReadFailed(ch *clickhouse.Client, err error) error {
+func (s *AppState) historyReadFailed(err error) error {
 	var paramErr history.ParamError
 	if errors.As(err, &paramErr) {
 		return historyInvalid(paramErr.Message)
 	}
-	return historyFailed(ch, err)
+	return s.historyFailed(err)
 }
 
 func historyScope(scope model.HistoryScope, id *uuid.UUID) (history.Scope, error) {
@@ -69,9 +68,6 @@ func historyScope(scope model.HistoryScope, id *uuid.UUID) (history.Scope, error
 
 // handleHistorySeries is stored metrics over a range, one line per metric (or per group with by).
 func (s *AppState) handleHistorySeries(w http.ResponseWriter, r *http.Request) error {
-	if _, err := signedIn(r); err != nil {
-		return err
-	}
 	values := r.URL.Query()
 	var (
 		params model.HistorySeriesParams
@@ -99,7 +95,7 @@ func (s *AppState) handleHistorySeries(w http.ResponseWriter, r *http.Request) e
 		params.By = &by
 	}
 
-	if err := historyCheck(s.Clickhouse); err != nil {
+	if err := s.historyCheck(); err != nil {
 		return err
 	}
 	metrics := []string{}
@@ -112,24 +108,15 @@ func (s *AppState) handleHistorySeries(w http.ResponseWriter, r *http.Request) e
 	if err != nil {
 		return err
 	}
-	query := history.SeriesQuery{
-		Scope:   scope,
-		Metrics: metrics,
-		Range:   params.Range,
-		By:      params.By,
-	}
-	series, err := history.Series(r.Context(), s.Clickhouse, s.Store, query)
+	series, err := history.Series(r.Context(), s.Clickhouse, s.Store, scope, metrics, params.Range, params.By)
 	if err != nil {
-		return historyReadFailed(s.Clickhouse, err)
+		return s.historyReadFailed(err)
 	}
 	return httpapi.WriteJSON(w, http.StatusOK, series)
 }
 
 // handleHistorySummary is headline tiles over a range, each with the range before.
 func (s *AppState) handleHistorySummary(w http.ResponseWriter, r *http.Request) error {
-	if _, err := signedIn(r); err != nil {
-		return err
-	}
 	values := r.URL.Query()
 	var (
 		params model.HistorySummaryParams
@@ -145,7 +132,7 @@ func (s *AppState) handleHistorySummary(w http.ResponseWriter, r *http.Request) 
 		return err
 	}
 
-	if err := historyCheck(s.Clickhouse); err != nil {
+	if err := s.historyCheck(); err != nil {
 		return err
 	}
 	scope, err := historyScope(params.Scope, params.ID)
@@ -154,16 +141,13 @@ func (s *AppState) handleHistorySummary(w http.ResponseWriter, r *http.Request) 
 	}
 	summary, err := history.Summary(r.Context(), s.Clickhouse, s.Store, scope, params.Range)
 	if err != nil {
-		return historyReadFailed(s.Clickhouse, err)
+		return s.historyReadFailed(err)
 	}
 	return httpapi.WriteJSON(w, http.StatusOK, summary)
 }
 
 // handleHistoryTop is the fleet's busiest services, countries or statuses over a range.
 func (s *AppState) handleHistoryTop(w http.ResponseWriter, r *http.Request) error {
-	if _, err := signedIn(r); err != nil {
-		return err
-	}
 	values := r.URL.Query()
 	var (
 		params model.HistoryTopParams
@@ -179,12 +163,12 @@ func (s *AppState) handleHistoryTop(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 
-	if err := historyCheck(s.Clickhouse); err != nil {
+	if err := s.historyCheck(); err != nil {
 		return err
 	}
 	top, err := history.Top(r.Context(), s.Clickhouse, s.Store, params.Range, params.By, params.Limit)
 	if err != nil {
-		return historyReadFailed(s.Clickhouse, err)
+		return s.historyReadFailed(err)
 	}
 	return httpapi.WriteJSON(w, http.StatusOK, top)
 }
@@ -192,9 +176,6 @@ func (s *AppState) handleHistoryTop(w http.ResponseWriter, r *http.Request) erro
 // handleServerHeaviest is a server's unhealthy containers, then its heaviest running ones over a
 // range.
 func (s *AppState) handleServerHeaviest(w http.ResponseWriter, r *http.Request) error {
-	if _, err := signedIn(r); err != nil {
-		return err
-	}
 	id, err := httpapi.PathUUID(r, "id")
 	if err != nil {
 		return err
@@ -208,12 +189,12 @@ func (s *AppState) handleServerHeaviest(w http.ResponseWriter, r *http.Request) 
 		return err
 	}
 
-	if err := historyCheck(s.Clickhouse); err != nil {
+	if err := s.historyCheck(); err != nil {
 		return err
 	}
 	heaviest, err := history.Heaviest(r.Context(), s.Clickhouse, s.Store, id, params.Range, params.By)
 	if err != nil {
-		return historyReadFailed(s.Clickhouse, err)
+		return s.historyReadFailed(err)
 	}
 	return httpapi.WriteJSON(w, http.StatusOK, heaviest)
 }

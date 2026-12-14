@@ -1,7 +1,6 @@
 package main
 
 import (
-	"slices"
 	"sync/atomic"
 
 	"github.com/bigint/meridian/proto"
@@ -26,15 +25,6 @@ func (r *Remote) Set(routes proto.Routes) {
 		normalized[normalizeHost(host)] = addrs
 	}
 	r.routes.Store(&normalized)
-}
-
-func (r *Remote) Routes() proto.Routes {
-	routes := *r.routes.Load()
-	out := make(proto.Routes, len(routes))
-	for host, addrs := range routes {
-		out[host] = slices.Clone(addrs)
-	}
-	return out
 }
 
 // Pick takes each address in turn, with the next one to fail over to ("" when there is none).

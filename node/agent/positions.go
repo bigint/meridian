@@ -21,11 +21,7 @@ const (
 // positions are how far each container's logs have shipped, saved as RFC 3339 stamps by id.
 type positions struct {
 	// The follower reads while the shipper moves them; never held across a write.
-	Mu    sync.Mutex
-	State positionsState
-}
-
-type positionsState struct {
+	Mu     sync.Mutex
 	Stamps map[string]time.Time
 	Dirty  bool
 	Warned bool
@@ -48,33 +44,33 @@ func loadPositions() *positions {
 			stamps = map[string]time.Time{}
 		}
 	}
-	return &positions{State: positionsState{Stamps: stamps}}
+	return &positions{Stamps: stamps}
 }
 
 func (p *positions) Get(id string) (time.Time, bool) {
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
-	at, ok := p.State.Stamps[id]
+	at, ok := p.Stamps[id]
 	return at, ok
 }
 
 func (p *positions) Advance(id string, at time.Time) {
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
-	if current, ok := p.State.Stamps[id]; ok && !at.After(current) {
+	if current, ok := p.Stamps[id]; ok && !at.After(current) {
 		return
 	}
-	p.State.Stamps[id] = at.UTC()
-	p.State.Dirty = true
+	p.Stamps[id] = at.UTC()
+	p.Dirty = true
 }
 
 func (p *positions) Forget(ids []string) {
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
 	for _, id := range ids {
-		if _, ok := p.State.Stamps[id]; ok {
-			delete(p.State.Stamps, id)
-			p.State.Dirty = true
+		if _, ok := p.Stamps[id]; ok {
+			delete(p.Stamps, id)
+			p.Dirty = true
 		}
 	}
 }
@@ -82,8 +78,8 @@ func (p *positions) Forget(ids []string) {
 func (p *positions) Containers() []string {
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
-	ids := make([]string, 0, len(p.State.Stamps))
-	for id := range p.State.Stamps {
+	ids := make([]string, 0, len(p.Stamps))
+	for id := range p.Stamps {
 		ids = append(ids, id)
 	}
 	return ids
@@ -105,12 +101,12 @@ func (p *positions) Run(ctx context.Context) {
 
 func (p *positions) Save() {
 	p.Mu.Lock()
-	if !p.State.Dirty {
+	if !p.Dirty {
 		p.Mu.Unlock()
 		return
 	}
-	p.State.Dirty = false
-	document, err := json.Marshal(p.State.Stamps)
+	p.Dirty = false
+	document, err := json.Marshal(p.Stamps)
 	p.Mu.Unlock()
 	if err == nil {
 		err = proto.WriteAtomic(positionsFile, document)
@@ -118,18 +114,18 @@ func (p *positions) Save() {
 	p.Mu.Lock()
 	defer p.Mu.Unlock()
 	if err == nil {
-		if p.State.Warned {
+		if p.Warned {
 			slog.Info("shipped positions saved again", "path", positionsFile)
-			p.State.Warned = false
+			p.Warned = false
 		}
 		return
 	}
 	// Tried again at the next save.
-	p.State.Dirty = true
-	if !p.State.Warned {
+	p.Dirty = true
+	if !p.Warned {
 		slog.Warn("cannot save the shipped positions; a restart will re-read logs from where they were last saved",
 			"path", positionsFile,
 			"error", err.Error())
-		p.State.Warned = true
+		p.Warned = true
 	}
 }

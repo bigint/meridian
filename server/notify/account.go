@@ -41,7 +41,7 @@ const notYou = "If this wasn't you, ask an Owner or Admin of Meridian to make yo
 func (n *Notifier) PasswordChanged(to string) {
 	body := fmt.Sprintf("The password of your Meridian account at %s was changed, "+
 		"and every other session of yours was signed out.\n\n%s\n",
-		base(&n.Config.URL), notYou)
+		n.Config.Site(), notYou)
 	n.sendAccount(to, "Your Meridian password was changed", body)
 }
 
@@ -49,12 +49,12 @@ func (n *Notifier) PasswordChanged(to string) {
 func (n *Notifier) EmailChanged(old string, updated string) {
 	body := fmt.Sprintf("The email address of your Meridian account at %s was changed from %s to %s. "+
 		"Meridian writes to %s from now on.\n\n%s\n",
-		base(&n.Config.URL), old, updated, updated, notYou)
+		n.Config.Site(), old, updated, updated, notYou)
 	n.sendAccount(old, "Your Meridian email address was changed", body)
 }
 
 func (n *Notifier) RoleChanged(to string, by string, from auth.Role, role auth.Role) {
 	body := fmt.Sprintf("%s changed your role in Meridian at %s from %s to %s.\n",
-		by, base(&n.Config.URL), roleName(from), roleName(role))
+		by, n.Config.Site(), roleName(from), roleName(role))
 	n.sendAccount(to, "Your Meridian role is now "+roleName(role), body)
 }

@@ -3,7 +3,7 @@
 package api
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -14,8 +14,7 @@ import (
 	"github.com/bigint/meridian/server/fleet"
 	"github.com/bigint/meridian/server/httpapi"
 	"github.com/bigint/meridian/server/model"
-	"github.com/bigint/meridian/server/presence"
-	"github.com/bigint/meridian/server/servers"
+	"github.com/bigint/meridian/server/placement"
 	"github.com/bigint/meridian/server/store"
 )
 
@@ -40,9 +39,9 @@ func (s *AppState) handleBoardGet(w http.ResponseWriter, r *http.Request) error 
 	}
 	defer db.Rollback(context.Background())
 	world := s.World.Now()
-	board, err := fleet.LoadBoard(ctx, db, presence.Default, world.Targets, filters, store.Now())
+	board, err := fleet.LoadBoard(ctx, db, world.Targets, filters, store.Now())
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	var gettingStarted *model.GettingStarted
 	if project == nil {
@@ -73,15 +72,6 @@ func loadGettingStarted(ctx context.Context, db store.DB) (model.GettingStarted,
              EXISTS (SELECT 1 FROM deployments) AS deploys`,
 	).Scan(&started.Projects, &started.Reports, &started.Deploys)
 	return started, err
-}
-
-// labelFilters is the region, provider and role filters, by label.
-func labelFilters(region string, provider string, role string) servers.Labels {
-	labels := servers.Labels{}
-	for i, value := range []string{region, provider, role} {
-		labels[fleet.Labels[i]] = value
-	}
-	return labels
 }
 
 // boardJSON is the board with only the servers its cells name.
@@ -132,20 +122,17 @@ func attentionJSON(board *fleet.Board) []model.AttentionItem {
 }
 
 // boardServicesJSON is the services of ids that the board has, by name.
-func boardServicesJSON(board *fleet.Board, ids map[uuid.UUID]bool) []model.BoardService {
-	out := []model.BoardService{}
+func boardServicesJSON(board *fleet.Board, ids map[uuid.UUID]bool) []model.NamedRef {
+	out := []model.NamedRef{}
 	for id := range ids {
-		app, ok := board.Apps[id]
+		name, ok := board.Apps[id]
 		if !ok {
 			continue
 		}
-		out = append(out, model.BoardService{ID: app.ID, Name: app.Service})
+		out = append(out, model.NamedRef{ID: id, Name: name})
 	}
-	slices.SortFunc(out, func(a, b model.BoardService) int {
-		if c := strings.Compare(a.Name, b.Name); c != 0 {
-			return c
-		}
-		return bytes.Compare(a.ID[:], b.ID[:])
+	slices.SortFunc(out, func(a, b model.NamedRef) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), placement.CompareUUID(a.ID, b.ID))
 	})
 	return out
 }
@@ -157,24 +144,17 @@ func boardServersJSON(hosts []*fleet.Host) []model.BoardServer {
 		out = append(out, boardServerJSON(host))
 	}
 	slices.SortFunc(out, func(a, b model.BoardServer) int {
-		if c := strings.Compare(a.Name, b.Name); c != 0 {
-			return c
-		}
-		return bytes.Compare(a.ID[:], b.ID[:])
+		return cmp.Or(strings.Compare(a.Name, b.Name), placement.CompareUUID(a.ID, b.ID))
 	})
 	return out
 }
 
 func boardServerJSON(host *fleet.Host) model.BoardServer {
-	labels := model.StringMap{}
-	for key, value := range host.Server.Labels {
-		labels[key] = value
-	}
 	return model.BoardServer{
 		ID:         host.ID(),
 		Name:       host.Server.Name,
 		ShortName:  host.Server.ShortName(),
-		Labels:     labels,
+		Labels:     model.StringMap(host.Server.Labels),
 		LastSeenAt: host.Server.LastSeenAt,
 	}
 }

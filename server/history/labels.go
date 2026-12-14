@@ -83,17 +83,8 @@ func (l *Labeler) Server(ctx context.Context, id uuid.UUID) (string, error) {
 	return "server " + id.String(), nil
 }
 
-// Replica names a container by its server and replica.
-func (l *Labeler) Replica(ctx context.Context, serverID uuid.UUID, replica string) (string, error) {
-	server, err := l.Server(ctx, serverID)
-	if err != nil {
-		return "", err
-	}
-	return server + " · " + replica, nil
-}
-
-// Label names a group of a line split by by.
-func (l *Labeler) Label(ctx context.Context, by string, group string) (string, error) {
+// label names a group of a line split by by.
+func (l *Labeler) label(ctx context.Context, by string, group string) (string, error) {
 	if group == other {
 		return "Other", nil
 	}
@@ -110,8 +101,13 @@ func (l *Labeler) Label(ctx context.Context, by string, group string) (string, e
 	case "server":
 		return l.Server(ctx, id(group))
 	case "replica":
+		// A container, by its server and replica.
 		server, replica, _ := strings.Cut(group, "/")
-		return l.Replica(ctx, id(server), replica)
+		name, err := l.Server(ctx, id(server))
+		if err != nil {
+			return "", err
+		}
+		return name + " · " + replica, nil
 	default:
 		return group, nil
 	}

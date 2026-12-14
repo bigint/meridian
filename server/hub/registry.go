@@ -2,7 +2,6 @@ package hub
 
 import (
 	"context"
-	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,8 +11,8 @@ const lease = 30 * time.Second
 const renewGap = 5 * time.Second
 const sendBuffer = 256
 
-// ConnID names one line: a page, an agent or a peer.
-type ConnID = uint64
+// connID names one line: a page, an agent or a peer.
+type connID = uint64
 
 // Outbox is one line's queue. A message that can't wait is dropped: nothing live is worth blocking
 // the sender for.
@@ -26,10 +25,10 @@ type Outbox struct {
 	tag string
 }
 
-// newOutbox is a line's queue and the channel its writer reads; it closes with parent.
-func newOutbox(parent context.Context) (Outbox, <-chan string) {
+// newOutbox is a line's queue and the channel its writer reads; it closes with the hub.
+func (h *Hub) newOutbox() (Outbox, <-chan string) {
 	messages := make(chan string, sendBuffer)
-	closed, cancel := context.WithCancel(parent)
+	closed, cancel := context.WithCancel(h.shutdown)
 	return Outbox{messages: messages, closed: closed, cancel: cancel}, messages
 }
 
@@ -70,23 +69,23 @@ func (o Outbox) isPeer() bool {
 
 // sets is the lines of each key.
 type sets[K comparable] struct {
-	byKey map[K]map[ConnID]Outbox
+	byKey map[K]map[connID]Outbox
 }
 
 func newSets[K comparable]() sets[K] {
-	return sets[K]{byKey: map[K]map[ConnID]Outbox{}}
+	return sets[K]{byKey: map[K]map[connID]Outbox{}}
 }
 
-func (s *sets[K]) add(key K, id ConnID, outbox Outbox) {
+func (s *sets[K]) add(key K, id connID, outbox Outbox) {
 	set, ok := s.byKey[key]
 	if !ok {
-		set = map[ConnID]Outbox{}
+		set = map[connID]Outbox{}
 		s.byKey[key] = set
 	}
 	set[id] = outbox
 }
 
-func (s *sets[K]) remove(key K, id ConnID) {
+func (s *sets[K]) remove(key K, id connID) {
 	set, ok := s.byKey[key]
 	if !ok {
 		return
@@ -122,11 +121,6 @@ func (s *sets[K]) sendRelayed(key K, message string) {
 	}
 }
 
-// lines is each line of the key once, by its id.
-func (s *sets[K]) lines(key K) map[ConnID]Outbox {
-	return s.byKey[key]
-}
-
 // members is the key's lines.
 func (s *sets[K]) members(key K) []Outbox {
 	set := s.byKey[key]
@@ -145,29 +139,24 @@ type reader struct {
 
 // leases are what agents were asked to send, and until when.
 type leases struct {
-	stats     map[uuid.UUID]time.Time
-	statsSent map[uuid.UUID]time.Time
-	tails     map[uuid.UUID]time.Time
-	tailsSent map[uuid.UUID]time.Time
-	traffic   map[uuid.UUID]time.Time
+	stats   map[uuid.UUID]time.Time
+	tails   map[uuid.UUID]time.Time
+	traffic map[uuid.UUID]time.Time
 }
 
 func newLeases() leases {
 	return leases{
-		stats:     map[uuid.UUID]time.Time{},
-		statsSent: map[uuid.UUID]time.Time{},
-		tails:     map[uuid.UUID]time.Time{},
-		tailsSent: map[uuid.UUID]time.Time{},
-		traffic:   map[uuid.UUID]time.Time{},
+		stats:   map[uuid.UUID]time.Time{},
+		tails:   map[uuid.UUID]time.Time{},
+		traffic: map[uuid.UUID]time.Time{},
 	}
 }
 
 // watch leases the server's stats; false when it was renewed within renewGap.
 func (l *leases) watch(server uuid.UUID, now time.Time) bool {
-	if sent, ok := l.statsSent[server]; ok && now.Sub(sent) < renewGap {
+	if until, ok := l.stats[server]; ok && until.Sub(now) > lease-renewGap {
 		return false
 	}
-	l.statsSent[server] = now
 	l.stats[server] = now.Add(lease)
 	return true
 }
@@ -175,11 +164,10 @@ func (l *leases) watch(server uuid.UUID, now time.Time) bool {
 // tail lets a new reader always get through; renewals at most once per renewGap.
 func (l *leases) tail(placement uuid.UUID, backlog uint32, now time.Time) bool {
 	if backlog == 0 {
-		if sent, ok := l.tailsSent[placement]; ok && now.Sub(sent) < renewGap {
+		if until, ok := l.tails[placement]; ok && until.Sub(now) > lease-renewGap {
 			return false
 		}
 	}
-	l.tailsSent[placement] = now
 	l.tails[placement] = now.Add(lease)
 	return true
 }
@@ -213,18 +201,9 @@ func (l *leases) sweep(now time.Time) {
 			}
 		}
 	}
-	recent := func(sent map[uuid.UUID]time.Time) {
-		for key, at := range sent {
-			if now.Sub(at) > lease {
-				delete(sent, key)
-			}
-		}
-	}
 	current(l.stats)
 	current(l.tails)
 	current(l.traffic)
-	recent(l.statsSent)
-	recent(l.tailsSent)
 }
 
 // left is how long the key's lease still runs; false when it has none or it ran out.
@@ -242,14 +221,7 @@ func left(leases map[uuid.UUID]time.Time, key uuid.UUID, now time.Time) (time.Du
 
 // wholeSeconds rounds up, so an agent never stops before the lease does.
 func wholeSeconds(left time.Duration) uint32 {
-	seconds := uint64(left / time.Second)
-	if left%time.Second > 0 {
-		seconds++
-	}
-	if seconds > math.MaxUint32 {
-		return math.MaxUint32
-	}
-	return uint32(seconds)
+	return uint32((left + time.Second - 1) / time.Second)
 }
 
 // registry is every line this replica holds, by what it is for.
@@ -262,7 +234,7 @@ type registry struct {
 	traffic sets[struct{}]
 	builds  sets[uuid.UUID]
 	topics  sets[Topic]
-	readers map[ConnID]reader
+	readers map[connID]reader
 	leases  leases
 }
 
@@ -275,7 +247,7 @@ func newRegistry() registry {
 		traffic: newSets[struct{}](),
 		builds:  newSets[uuid.UUID](),
 		topics:  newSets[Topic](),
-		readers: map[ConnID]reader{},
+		readers: map[connID]reader{},
 		leases:  newLeases(),
 	}
 }

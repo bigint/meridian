@@ -21,7 +21,7 @@ type pass struct {
 	store      *store.Store
 	vault      *vault.Vault
 	world      *world.World
-	settings   settings
+	account    string
 	cf         *client
 	unreported unreported
 	problems   []string
@@ -32,12 +32,12 @@ type pass struct {
 	moved   bool
 }
 
-func newPass(s *store.Store, v *vault.Vault, w *world.World, settings settings, cf *client, unreported unreported) *pass {
+func newPass(s *store.Store, v *vault.Vault, w *world.World, account string, cf *client, unreported unreported) *pass {
 	return &pass{
 		store:      s,
 		vault:      v,
 		world:      w,
-		settings:   settings,
+		account:    account,
 		cf:         cf,
 		unreported: unreported,
 		problems:   []string{},
@@ -102,7 +102,7 @@ func (p *pass) edges() int {
 // there is no tunnel to point records at this pass.
 func (p *pass) tunnel(ctx context.Context, kept *Tunnel) (target string, connected bool, err error) {
 	row := kept
-	if kept != nil && kept.AccountID != p.settings.AccountID {
+	if kept != nil && kept.AccountID != p.account {
 		if err := p.dropTunnel(ctx, kept); err != nil {
 			p.problem(fmt.Sprintf(
 				"The tunnel %s in the old account wasn't deleted: %s; delete it in Cloudflare",

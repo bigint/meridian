@@ -105,11 +105,7 @@ func NewWorldMap(servers map[uuid.UUID]Host) WorldMap {
 		}
 		lat, lng := *host.Server.Latitude, *host.Server.Longitude
 		at := slices.IndexFunc(sites, func(site *Site) bool {
-			first := site.Servers[0].Server
-			if first.Latitude == nil || first.Longitude == nil {
-				return false
-			}
-			return regions.DistanceKm(*first.Latitude, *first.Longitude, lat, lng) <= mergeWithinKm
+			return regions.DistanceKm(site.Lat, site.Lng, lat, lng) <= mergeWithinKm
 		})
 		if at >= 0 {
 			sites[at].Servers = append(sites[at].Servers, host)

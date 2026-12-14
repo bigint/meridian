@@ -62,9 +62,6 @@ func newClients() clients {
 }
 
 func sameOriginOnly(request *http.Request, via []*http.Request) error {
-	if len(via) == 0 {
-		return nil
-	}
 	if len(via) >= maxRedirects {
 		return errTooManyRedirects
 	}
@@ -286,20 +283,8 @@ func (g *GitHub) Tarball(ctx context.Context, repo string, sha string) (*http.Re
 		cancel()
 		return nil, unreadable(newError(fmt.Sprintf("GET %s: %d", &shown, response.StatusCode)), response.StatusCode)
 	}
-	response.Body = cancelOnClose{ReadCloser: response.Body, cancel: cancel}
+	response.Body = &proto.CancelOnClose{ReadCloser: response.Body, Cancel: cancel}
 	return response, nil
-}
-
-// Ends the download's context once its body is closed.
-type cancelOnClose struct {
-	io.ReadCloser
-	cancel context.CancelFunc
-}
-
-func (b cancelOnClose) Close() error {
-	err := b.ReadCloser.Close()
-	b.cancel()
-	return err
 }
 
 // GitHub answers 403 for a repository the App wasn't granted.

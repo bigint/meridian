@@ -89,11 +89,11 @@ func declarations() []declaration {
 	return []declaration{
 		// Audit
 		enumOf(AuditKindDeploys, AuditKindServices, AuditKindPeople, auditKindSettings),
-		typeOf(AuditPage{}), typeOf(AuditRow{}), typeOf(ListAuditParams{}),
+		typeOf(AuditPage{}), typeOf(AuditRow{}),
 
 		// Board
 		typeOf(AttentionItem{}), typeOf(Board{}), typeOf(BoardCell{}), typeOf(BoardPage{}),
-		typeOf(BoardServer{}), typeOf(BoardService{}), typeOf(getBoardParams{}),
+		typeOf(BoardServer{}), typeOf(getBoardParams{}),
 		typeOf(GettingStarted{}), typeOf(ServerBoard{}),
 		enumAs("DriftState", fleet.StateInSync, fleet.StateMissing, fleet.StateStray, fleet.StateStale, fleet.StateUnknown),
 
@@ -196,15 +196,15 @@ func declarations() []declaration {
 		enumAs("Role", auth.RoleViewer, auth.RoleMember, auth.RoleAdmin, auth.RoleOwner),
 
 		// Settings
-		typeOf(HubLocation{}), typeOf(HubLocationRequest{}), typeOf(Settings{}), typeOf(auth.UserSettingsRequest{}),
+		typeOf(HubLocation{}), typeOf(Settings{}), typeOf(auth.UserSettingsRequest{}),
 
 		// Join tokens
 		enumOf(JoinRoleBuilder, JoinRoleNode),
 		typeOf(JoinTokenCreated{}), typeOf(JoinTokenInput{}),
 
 		// Live pages
-		typeAs("LiveBatch", hub.Sourced{}), typeAs("LiveContainerStats", hub.ContainerStats{}),
-		typeAs("LiveHost", hub.Host{}), typeAs("LiveLine", hub.Line{}), typeAs("LiveStats", hub.Stats{}),
+		typeAs("LiveBatch", hub.Sourced{}), typeAs("LiveContainerStats", proto.ContainerStats{}),
+		typeAs("LiveHost", proto.HostStats{}), typeAs("LiveLine", proto.LogLine{}), typeAs("LiveStats", proto.StatsFrame{}),
 	}
 }
 

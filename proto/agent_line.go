@@ -11,13 +11,6 @@ const (
 	Backlog         = 200
 )
 
-// AgentFrame is one live frame, as the sampler and tails make it: one of Stats and Logs is set. On
-// the wire it is a FromNode.
-type AgentFrame struct {
-	Stats *StatsFrame
-	Logs  *LogsFrame
-}
-
 type StatsFrame struct {
 	Host       *HostStats       `json:"host,omitzero"`
 	Containers []ContainerStats `json:"containers"`
@@ -41,13 +34,6 @@ type ContainerStats struct {
 type LogsFrame struct {
 	Batch *LogBatch
 	Reply *LogReply
-}
-
-func (f LogsFrame) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if f.Batch != nil {
-		return json.MarshalEncode(enc, f.Batch)
-	}
-	return json.MarshalEncode(enc, f.Reply)
 }
 
 // UnmarshalJSONFrom takes a reply when "refused" is there, else a batch.
@@ -103,10 +89,6 @@ const (
 	LineStreamOut LineStream = "out"
 	LineStreamErr LineStream = "err"
 )
-
-func (s LineStream) String() string {
-	return string(s)
-}
 
 func (s *LineStream) UnmarshalText(text []byte) error {
 	switch word := LineStream(text); word {

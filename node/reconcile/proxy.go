@@ -29,11 +29,7 @@ var proxySwap = docker.Swap{
 	Old:  "meridian-proxy-old",
 }
 
-var (
-	// errProxyCancelled is a wait for the proxy that shutdown ended.
-	errProxyCancelled = errors.New("interrupted")
-	errOldProxy       = errors.New("the old proxy still holds the control socket")
-)
+var errOldProxy = errors.New("the old proxy still holds the control socket")
 
 // proxySwitch is a deploy the proxy is asked for.
 type proxySwitch struct {
@@ -56,7 +52,6 @@ type proxyUpgrade struct {
 type proxyHandle struct {
 	Engine  *docker.Engine
 	Image   string
-	Control proto.ControlClient
 	Offline *offlineState
 	Address *netip.Addr
 }

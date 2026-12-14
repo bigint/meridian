@@ -52,7 +52,7 @@ func Top(ctx context.Context, ch *clickhouse.Client, st *store.Store, r model.Hi
 	for _, r := range rows {
 		var label *string
 		if by == model.TopByService {
-			name, err := names.Label(ctx, "service", r.Key)
+			name, err := names.label(ctx, "service", r.Key)
 			if err != nil {
 				return model.HistoryTop{}, storeFailed(err)
 			}

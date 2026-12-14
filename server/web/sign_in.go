@@ -25,7 +25,7 @@ func signInRedirect(w http.ResponseWriter, r *http.Request) bool {
 		!acceptsHTML(r) {
 		return false
 	}
-	if _, ok := auth.SessionToken(r.Header); ok {
+	if _, ok := auth.SessionToken(r); ok {
 		return false
 	}
 	here := r.URL.RequestURI()

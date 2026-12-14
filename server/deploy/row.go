@@ -155,10 +155,6 @@ type newDeployment struct {
 }
 
 func create(ctx context.Context, db store.DB, n newDeployment) (Deployment, error) {
-	variables := n.Variables
-	if variables == nil {
-		variables = []byte{}
-	}
 	return scan(db.QueryRow(ctx,
 		`INSERT INTO deployments (service_id, actor_id, kind, commit_sha, commit_message, image,
            settings, variables, status, created_at, nodes)
@@ -167,7 +163,7 @@ func create(ctx context.Context, db store.DB, n newDeployment) (Deployment, erro
              FROM service_nodes WHERE service_id = $1) END)
          RETURNING `+columns,
 		n.ServiceID, n.ActorID, string(n.Kind), n.CommitSHA, n.CommitMessage, n.Image,
-		n.Settings, variables, string(n.Status), n.CreatedAt))
+		n.Settings, n.Variables, string(n.Status), n.CreatedAt))
 }
 
 func cancelQueued(ctx context.Context, db store.DB, serviceID uuid.UUID, keep *uuid.UUID, now time.Time) error {

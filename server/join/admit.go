@@ -121,16 +121,11 @@ func admit(ctx context.Context, st *store.Store, request proto.JoinRequest, now 
 	for _, role := range roles {
 		names = append(names, role.String())
 	}
-	var subnet *string
-	if nodeIndex != nil {
-		text := Subnet(*nodeIndex)
-		subnet = &text
-	}
 	return proto.JoinResult{
 		ServerID:   id,
 		AgentToken: agentToken,
 		Roles:      names,
-		Subnet:     subnet,
+		Subnet:     SubnetOf(nodeIndex),
 	}, nil
 }
 
@@ -337,17 +332,13 @@ func place(ctx context.Context, db store.DB, existing *servers.Server, former *i
 }
 
 func save(ctx context.Context, db store.DB, existing *uuid.UUID, server joined, at time.Time) (uuid.UUID, error) {
-	roles := server.Roles
-	if roles == nil {
-		roles = []servers.Role{}
-	}
 	if existing != nil {
 		id := *existing
 		_, err := db.Exec(ctx,
 			`UPDATE servers SET name = $1, hostname = $2, roles = $3, server_key = $4,
                private_address = $5, private_name = $6, node_index = $7, updated_at = $8
              WHERE id = $9`,
-			server.Host, server.Host, roles, server.Key, server.PrivateAddress,
+			server.Host, server.Host, server.Roles, server.Key, server.PrivateAddress,
 			server.PrivateName, server.NodeIndex, at, id)
 		if err != nil {
 			return uuid.UUID{}, err
@@ -367,7 +358,7 @@ func save(ctx context.Context, db store.DB, existing *uuid.UUID, server joined, 
            private_name, node_index, labels, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '{}', $9, $10)
          RETURNING id`,
-		server.Host, server.Host, server.MachineID, roles, server.Key, server.PrivateAddress,
+		server.Host, server.Host, server.MachineID, server.Roles, server.Key, server.PrivateAddress,
 		server.PrivateName, server.NodeIndex, at, at).Scan(&id)
 	return id, err
 }
@@ -441,10 +432,5 @@ func Enter(ctx context.Context, st *store.Store, server servers.Server, identity
 	if err := tx.Commit(ctx); err != nil {
 		return proto.Placed{}, fmt.Errorf("join: %w", err)
 	}
-	var subnet *string
-	if server.NodeIndex != nil {
-		text := Subnet(*server.NodeIndex)
-		subnet = &text
-	}
-	return proto.Placed{Server: server.ID, Subnet: subnet}, nil
+	return proto.Placed{Subnet: SubnetOf(server.NodeIndex)}, nil
 }

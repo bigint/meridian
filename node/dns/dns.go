@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -49,31 +48,6 @@ type wanted struct {
 	Callers map[netip.Addr]uuid.UUID              `json:"callers"`
 }
 
-func (w wanted) clone() wanted {
-	names := make(map[uuid.UUID]map[string][]netip.Addr, len(w.Names))
-	for project, entries := range w.Names {
-		copied := make(map[string][]netip.Addr, len(entries))
-		for name, addresses := range entries {
-			copied[name] = slices.Clone(addresses)
-		}
-		names[project] = copied
-	}
-	callers := maps.Clone(w.Callers)
-	if callers == nil {
-		callers = map[netip.Addr]uuid.UUID{}
-	}
-	clone := wanted{Names: names, Callers: callers}
-	if w.Gateway != nil {
-		gateway := *w.Gateway
-		clone.Gateway = &gateway
-	}
-	if w.Subnet != nil {
-		subnet := *w.Subnet
-		clone.Subnet = &subnet
-	}
-	return clone
-}
-
 // Resolver is the node's side of the private resolver: its container, and the names it answers.
 type Resolver struct {
 	image    string
@@ -82,8 +56,8 @@ type Resolver struct {
 	wanted   wanted
 	// What table.json holds, so an unchanged table isn't written again.
 	saved []byte
-	// The last failure warned of, so it isn't warned of again each pass.
-	failing *string
+	// The last failure warned of, so it isn't warned of again each pass; empty for none.
+	failing string
 }
 
 // NewResolver starts from what was last written, so a resolver that outlived a restart keeps its
@@ -112,10 +86,10 @@ func (r *Resolver) Serve(engine *docker.Engine, gateway netip.Addr, subnet strin
 		err = keep(engine, r.image, r.shutdown)
 	}
 	if err != nil {
-		r.warnOnce(err.Error())
+		warnOnce(&r.failing, err.Error())
 		return
 	}
-	r.failing = nil
+	r.failing = ""
 }
 
 // Upgrade moves the resolver to this node's image.
@@ -129,7 +103,7 @@ func (r *Resolver) Upgrade(engine *docker.Engine) {
 func (r *Resolver) Stop(engine *docker.Engine) {
 	removed, err := remove(engine)
 	if err != nil {
-		r.warnOnce(err.Error())
+		warnOnce(&r.failing, err.Error())
 		return
 	}
 	if removed {
@@ -141,15 +115,12 @@ func (r *Resolver) Stop(engine *docker.Engine) {
 func (r *Resolver) Update(local map[uuid.UUID]map[string][]netip.Addr, internal map[uuid.UUID]map[string][]netip.Addr, callers map[netip.Addr]uuid.UUID) {
 	names := map[uuid.UUID]map[string][]netip.Addr{}
 	add := func(project uuid.UUID, name string, addresses []netip.Addr) {
-		entries, ok := names[project]
-		if !ok {
+		entries := names[project]
+		if entries == nil {
 			entries = map[string][]netip.Addr{}
 			names[project] = entries
 		}
-		entry, ok := entries[name]
-		if !ok {
-			entry = []netip.Addr{}
-		}
+		entry := entries[name]
 		for _, address := range addresses {
 			if !slices.Contains(entry, address) {
 				entry = append(entry, address)
@@ -157,17 +128,15 @@ func (r *Resolver) Update(local map[uuid.UUID]map[string][]netip.Addr, internal 
 		}
 		entries[name] = entry
 	}
-	for _, project := range sortedProjects(local) {
-		services := local[project]
-		for _, name := range slices.Sorted(maps.Keys(services)) {
-			add(project, normalize(name), services[name])
+	for project, services := range local {
+		for name, addresses := range services {
+			add(project, normalize(name), addresses)
 		}
 	}
-	for _, project := range sortedProjects(internal) {
-		services := internal[project]
-		for _, service := range slices.Sorted(maps.Keys(services)) {
+	for project, services := range internal {
+		for service, all := range services {
 			var addresses []netip.Addr
-			for _, address := range services[service] {
+			for _, address := range all {
 				if address.Is4() {
 					addresses = append(addresses, address)
 				}
@@ -188,6 +157,9 @@ func (r *Resolver) Update(local map[uuid.UUID]map[string][]netip.Addr, internal 
 // resolve its project's names.
 func (r *Resolver) Admit(address netip.Addr, project uuid.UUID) {
 	err := r.change(func(w *wanted) {
+		if w.Callers == nil {
+			w.Callers = map[netip.Addr]uuid.UUID{}
+		}
 		w.Callers[address] = project
 	})
 	if err != nil {
@@ -198,9 +170,8 @@ func (r *Resolver) Admit(address netip.Addr, project uuid.UUID) {
 func (r *Resolver) change(change func(*wanted)) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	next := r.wanted.clone()
-	change(&next)
-	data, err := json.Marshal(next)
+	change(&r.wanted)
+	data, err := json.Marshal(r.wanted, json.Deterministic(true))
 	if err != nil {
 		return fmt.Errorf("encode %s: %w", tableFile, err)
 	}
@@ -210,20 +181,15 @@ func (r *Resolver) change(change func(*wanted)) error {
 		}
 		r.saved = data
 	}
-	r.wanted = next
 	return nil
 }
 
-func (r *Resolver) warnOnce(message string) {
-	warnOnce(&r.failing, message)
-}
-
-func warnOnce(failing **string, message string) {
-	if *failing != nil && **failing == message {
+func warnOnce(failing *string, message string) {
+	if *failing == message {
 		return
 	}
 	slog.Warn("private DNS: " + message)
-	*failing = &message
+	*failing = message
 }
 
 // cause drops the path a file error repeats.
@@ -263,10 +229,4 @@ func lowerASCII(text string) string {
 		}
 	}
 	return string(lower)
-}
-
-func sortedProjects[V any](m map[uuid.UUID]V) []uuid.UUID {
-	return slices.SortedFunc(maps.Keys(m), func(a, b uuid.UUID) int {
-		return bytes.Compare(a[:], b[:])
-	})
 }

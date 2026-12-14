@@ -74,8 +74,5 @@ func stepEnv(step *Step, buildkitHost string) []string {
 		}
 	}
 	env = append(env, "BUILDKIT_HOST="+buildkitHost)
-	for _, variable := range step.Env {
-		env = append(env, variable.Name+"="+variable.Value)
-	}
-	return env
+	return append(env, step.Env...)
 }

@@ -116,7 +116,7 @@ func (s *Server) RegionCode() (string, bool) {
 }
 
 func ShortName(name string) string {
-	if isIP(name) {
+	if _, err := netip.ParseAddr(name); err == nil {
 		return name
 	}
 	short, _, _ := strings.Cut(name, ".")
@@ -140,29 +140,10 @@ func scan(rows pgx.Rows) ([]Server, error) {
 		if err != nil {
 			return nil, err
 		}
-		if collect != nil {
-			s.CollectHealth = jsontext.Value(collect)
-		}
-		if s.Labels == nil {
-			s.Labels = Labels{}
-		}
-		if s.Roles == nil {
-			s.Roles = []Role{}
-		}
-		s.LastSeenAt = utc(s.LastSeenAt)
-		s.NodeSeenAt = utc(s.NodeSeenAt)
-		s.DeletedAt = utc(s.DeletedAt)
+		s.CollectHealth = jsontext.Value(collect)
 		out = append(out, s)
 	}
 	return out, rows.Err()
-}
-
-func utc(t *time.Time) *time.Time {
-	if t == nil {
-		return nil
-	}
-	utc := t.UTC()
-	return &utc
 }
 
 // Get is the server with this id, deleted or not; nil when there is none.
@@ -197,22 +178,4 @@ func AliveIn(ctx context.Context, db store.DB, ids []uuid.UUID) ([]Server, error
 		return nil, err
 	}
 	return scan(rows)
-}
-
-func isIP(host string) bool {
-	if host == "" {
-		return false
-	}
-	plain := true
-	for _, c := range host {
-		if !(c >= '0' && c <= '9') && c != '.' && c != ':' {
-			plain = false
-			break
-		}
-	}
-	if plain {
-		return true
-	}
-	ip, err := netip.ParseAddr(host)
-	return err == nil && ip.Zone() == ""
 }

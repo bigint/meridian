@@ -67,40 +67,32 @@ func ConfigFromEnv() (Config, error) {
 	return Config{URL: parsed, Token: token}, nil
 }
 
-// MeridianError is a call to Meridian that failed: Err when it could not be sent, else the failing
-// Status Meridian answered with.
-type MeridianError struct {
-	Method string
-	Path   string
-	Status int
-	Err    error
+// NewSendError is a call to Meridian that could not be sent, or whose answer could not be read.
+func NewSendError(method, path string, err error) error {
+	return fmt.Errorf("%s %s: %w", method, path, err)
 }
 
-func (e *MeridianError) Error() string {
-	if e.Err != nil {
-		return fmt.Sprintf("%s %s: %v", e.Method, e.Path, e.Err)
-	}
-	return fmt.Sprintf("%s %s: status %d", e.Method, e.Path, e.Status)
-}
-
-func (e *MeridianError) Unwrap() error {
-	return e.Err
-}
-
-// NewSendError is a request that could not be sent, or whose answer could not be read.
-func NewSendError(method, path string, err error) *MeridianError {
-	return &MeridianError{Method: method, Path: path, Err: err}
-}
-
-// NewStatusError is an answer with a failing status.
-func NewStatusError(method, path string, status int) *MeridianError {
-	return &MeridianError{Method: method, Path: path, Status: status}
+// NewStatusError is a call to Meridian answered with a failing status.
+func NewStatusError(method, path string, status int) error {
+	return fmt.Errorf("%s %s: status %d", method, path, status)
 }
 
 // ReadBody is a response's body, cut to its first limit bytes. It closes the body.
 func ReadBody(response *http.Response, limit int) ([]byte, error) {
 	defer response.Body.Close()
 	return io.ReadAll(io.LimitReader(response.Body, int64(limit)))
+}
+
+// CancelOnClose is a response body whose request's context ends when it is closed.
+type CancelOnClose struct {
+	io.ReadCloser
+	Cancel context.CancelFunc
+}
+
+func (b *CancelOnClose) Close() error {
+	err := b.ReadCloser.Close()
+	b.Cancel()
+	return err
 }
 
 // Meridian is an HTTP client to Meridian that shows the token with every request.

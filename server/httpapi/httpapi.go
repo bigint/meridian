@@ -25,25 +25,18 @@ type Route struct {
 
 type Routes []Route
 
-// Mux is a ServeMux that lets the caller answer a path no route takes (NotFound) and a path
-// whose routes take other methods (WrongMethod). A GET route answers HEAD too.
+// Mux is a ServeMux that lets the caller answer a path no route takes (notFound) and a path
+// whose routes take other methods (wrongMethod). A GET route answers HEAD too.
 type Mux struct {
-	NotFound    http.HandlerFunc
-	WrongMethod http.HandlerFunc
+	wrongMethod http.HandlerFunc
 
 	mux   *http.ServeMux
 	paths map[string]bool
 }
 
-func NewMux() *Mux {
-	m := &Mux{mux: http.NewServeMux(), paths: map[string]bool{}}
-	m.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if m.NotFound != nil {
-			m.NotFound(w, r)
-			return
-		}
-		ErrRouteNotFound.Respond(w)
-	})
+func NewMux(notFound, wrongMethod http.HandlerFunc) *Mux {
+	m := &Mux{wrongMethod: wrongMethod, mux: http.NewServeMux(), paths: map[string]bool{}}
+	m.mux.HandleFunc("/", notFound)
 	return m
 }
 
@@ -57,13 +50,7 @@ func (m *Mux) Add(routes Routes) {
 			continue
 		}
 		m.paths[path] = true
-		m.mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
-			if m.WrongMethod != nil {
-				m.WrongMethod(w, r)
-				return
-			}
-			ErrWrongMethod.Respond(w)
-		})
+		m.mux.HandleFunc(path, m.wrongMethod)
 	}
 }
 

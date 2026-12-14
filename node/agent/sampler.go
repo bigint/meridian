@@ -12,11 +12,12 @@ import (
 const frameEvery = 1 * time.Second
 
 type sampler struct {
-	Hub     *statsHub
-	Outbox  *outbox
-	Cores   *uint32
-	Lease   lease
-	Streams *hubLease
+	Hub    *statsHub
+	Outbox *outbox
+	Cores  *uint32
+	Lease  lease
+	// Whether the hub is open for this sampler.
+	Watching bool
 }
 
 func newSampler(hub *statsHub, outbox *outbox) *sampler {
@@ -33,18 +34,19 @@ func (s *sampler) Run(ctx context.Context, watches <-chan uint32) {
 			return
 		case seconds := <-watches:
 			s.Lease.Watch(seconds)
-			if s.Streams == nil && s.Lease.Live() {
+			if !s.Watching && s.Lease.Live() {
 				s.Cores = nil
 				if cores, ok := hostCores(); ok {
 					s.Cores = &cores
 				}
-				s.Streams = s.Hub.Acquire()
+				s.Hub.Open()
+				s.Watching = true
 			}
 		case <-ticker.C:
 			if !s.Lease.Live() {
 				s.release()
 			}
-			if s.Streams != nil {
+			if s.Watching {
 				s.SendFrame()
 			}
 		}
@@ -52,9 +54,9 @@ func (s *sampler) Run(ctx context.Context, watches <-chan uint32) {
 }
 
 func (s *sampler) release() {
-	if s.Streams != nil {
-		s.Streams.Release()
-		s.Streams = nil
+	if s.Watching {
+		s.Hub.Close()
+		s.Watching = false
 	}
 }
 
@@ -73,5 +75,5 @@ func (s *sampler) SendFrame() {
 	slices.SortFunc(containers, func(a, b proto.ContainerStats) int {
 		return strings.Compare(a.ID, b.ID)
 	})
-	s.Outbox.Send(proto.AgentFrame{Stats: &proto.StatsFrame{Host: host, Containers: containers}})
+	s.Outbox.Send(proto.FromNode{Type: proto.FromNodeStats, Stats: &proto.StatsFrame{Host: host, Containers: containers}})
 }

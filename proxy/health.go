@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+const healthInterval = 1 * time.Second
+
 // probeTimeout: so a backend that accepts and never answers can't stall the loop.
 const probeTimeout = 5 * time.Second
 
@@ -92,10 +94,10 @@ func (e *HealthError) Error() string {
 	return fmt.Sprintf("unhealthy after %s: %s", e.Timeout, e.Last)
 }
 
-// waitHealthy checks probe every interval until it passes, giving each check at most
+// waitHealthy checks probe every healthInterval until it passes, giving each check at most
 // probeTimeout, and no more than is left. It is a *HealthError when the probe never passed, or
 // ctx's error when ctx ended first.
-func waitHealthy(ctx context.Context, client *HealthClient, probe Probe, interval, timeout time.Duration) error {
+func waitHealthy(ctx context.Context, client *HealthClient, probe Probe, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	remaining := func() time.Duration { return max(time.Until(deadline), 0) }
 
@@ -113,7 +115,7 @@ func waitHealthy(ctx context.Context, client *HealthClient, probe Probe, interva
 			return ctx.Err()
 		}
 		last = err.Error()
-		pause := time.NewTimer(min(interval, remaining()))
+		pause := time.NewTimer(min(healthInterval, remaining()))
 		select {
 		case <-pause.C:
 		case <-ctx.Done():

@@ -35,8 +35,8 @@ func (s Started) AliveFrom(window time.Duration) time.Time {
 	return s.LastWord.Add(-window)
 }
 
-// Floor: no node reaches a Meridian that is down, so silence then says nothing of the node.
-func (s Started) Floor(seen time.Time, window time.Duration) time.Time {
+// floor: no node reaches a Meridian that is down, so silence then says nothing of the node.
+func (s Started) floor(seen time.Time, window time.Duration) time.Time {
 	if !seen.Before(s.AliveFrom(window)) {
 		if seen.After(s.At) {
 			return seen
@@ -50,7 +50,7 @@ func HeardSince(seen *time.Time, started Started, window time.Duration) *time.Ti
 	if seen == nil {
 		return nil
 	}
-	floor := started.Floor(*seen, window)
+	floor := started.floor(*seen, window)
 	return &floor
 }
 

@@ -5,11 +5,8 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
-
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/bigint/meridian/server/audit"
 	"github.com/bigint/meridian/server/form"
@@ -101,16 +98,13 @@ func (s *AppState) handleServiceDomainAdd(w http.ResponseWriter, r *http.Request
 	_, err = tx.Exec(ctx,
 		"INSERT INTO service_domains (service_id, name, created_at) VALUES ($1, $2, $3)",
 		id, name, now)
-	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) {
-			switch pgErr.Code {
-			case "23505": // unique_violation
-				return domainRefused("is already a service's domain")
-			case "23503": // foreign_key_violation
-				return httpapi.ErrNotFound("service")
-			}
-		}
+	switch {
+	case err == nil:
+	case isUnique(err):
+		return domainRefused("is already a service's domain")
+	case isForeignKey(err):
+		return httpapi.ErrNotFound("service")
+	default:
 		return err
 	}
 	target, err := audit.Service(ctx, tx, id)

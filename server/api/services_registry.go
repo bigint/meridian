@@ -21,7 +21,7 @@ func readCredentials(input model.RegistryCredentials) (proto.RegistryAuth, error
 		Password: input.Password,
 	}
 	bad := form.FieldErrors{}
-	if strings.TrimSpace(creds.Username) == "" {
+	if creds.Username == "" {
 		bad.Add("username", "is required")
 	}
 	if strings.TrimSpace(creds.Password) == "" {
@@ -77,7 +77,7 @@ func (s *AppState) handleServiceRegistryPut(w http.ResponseWriter, r *http.Reque
 			"This service builds from a repository: only an image service pulls with registry credentials.")
 	}
 	if err := service.SetCredentials(ctx, tx, s.Vault, svc.ID, image, registryAuth, now); err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	target, err := audit.Service(ctx, tx, id)
 	if err != nil {

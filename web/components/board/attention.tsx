@@ -9,7 +9,7 @@ import type {
   AttentionItem,
   Board,
   BoardServer,
-  BoardService
+  NamedRef
 } from "@/lib/api/types";
 import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
@@ -70,7 +70,7 @@ const DriftRow = ({
   now
 }: {
   item: AttentionItem;
-  services: Map<string, BoardService>;
+  services: Map<string, NamedRef>;
   servers: Map<string, BoardServer>;
   now: Date;
 }) => {

@@ -57,7 +57,7 @@ func (s *AppState) handleGithubGet(w http.ResponseWriter, r *http.Request) error
 func githubFailure(err error) error {
 	var gitErr *githost.Error
 	if !errors.As(err, &gitErr) {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	if errors.Is(err, githost.ErrNotFound) {
 		return httpapi.ErrMessage(http.StatusConflict, gitErr.Message)
@@ -76,25 +76,14 @@ func (s *AppState) handleGithubAppSave(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	ctx := r.Context()
-	errs := form.FieldErrors{}
 	appID, err := strconv.ParseInt(strings.TrimSpace(input.AppID), 10, 64)
-	appIDOK := err == nil && appID > 0
-	if !appIDOK {
-		errs.Add("app_id", "isn't an App ID, the number on the App's page")
+	if err != nil || appID <= 0 {
+		return form.Invalid("app_id", "isn't an App ID, the number on the App's page")
 	}
 	pem := strings.TrimSpace(input.PrivateKey)
-	var key githost.AppKey
-	keyOK := false
-	if appIDOK {
-		key, err = githost.AppKeyFromPEM(appID, pem)
-		if err != nil {
-			errs.Add("private_key", err.Error())
-		} else {
-			keyOK = true
-		}
-	}
-	if !appIDOK || !keyOK {
-		return errs
+	key, err := githost.AppKeyFromPEM(appID, pem)
+	if err != nil {
+		return form.Invalid("private_key", err.Error())
 	}
 	info, err := s.Git.AppInfo(ctx, key)
 	if err != nil {
@@ -113,7 +102,7 @@ func (s *AppState) handleGithubAppSave(w http.ResponseWriter, r *http.Request) e
 	}
 	defer tx.Rollback(context.Background())
 	if err := github.Save(ctx, tx, s.Vault, appID, info, pem, secret); err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	err = audit.Record(ctx, tx, me.User.Actor(), "github.app_set", audit.Target{},
 		map[string]any{"app": info.Slug})
@@ -143,7 +132,7 @@ func (s *AppState) handleGithubAppDelete(w http.ResponseWriter, r *http.Request)
 	}
 	defer tx.Rollback(context.Background())
 	if err := github.Forget(ctx, tx); err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	err = audit.Record(ctx, tx, me.User.Actor(), "github.app_delete", audit.Target{},
 		map[string]any{})
@@ -195,7 +184,7 @@ func (s *AppState) handleGithubRepos(w http.ResponseWriter, r *http.Request) err
 	return httpapi.WriteJSON(w, http.StatusOK, list)
 }
 
-// handleGithubBranches is a repository's branches, at most 1,000.
+// handleGithubBranches is a repository's branches.
 func (s *AppState) handleGithubBranches(w http.ResponseWriter, r *http.Request) error {
 	repo := r.PathValue("owner") + "/" + r.PathValue("repo")
 	branches, err := s.Git.Branches(r.Context(), repo)

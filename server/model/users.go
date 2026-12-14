@@ -8,22 +8,22 @@ import (
 )
 
 type UserRow struct {
-	ID           uuid.UUID  `json:"id" db:"id"`
-	Name         *string    `json:"name" db:"name"`
-	EmailAddress string     `json:"email_address" db:"email_address"`
-	DisplayName  string     `json:"display_name" db:"display_name"`
-	Role         auth.Role  `json:"role" db:"role"`
-	LastSeenAt   *time.Time `json:"last_seen_at" db:"last_seen_at"`
-	IsYou        bool       `json:"is_you" db:"is_you"`
+	ID           uuid.UUID  `json:"id"`
+	Name         *string    `json:"name"`
+	EmailAddress string     `json:"email_address"`
+	DisplayName  string     `json:"display_name"`
+	Role         auth.Role  `json:"role"`
+	LastSeenAt   *time.Time `json:"last_seen_at"`
+	IsYou        bool       `json:"is_you"`
 }
 
 // InviteRow is an invite that hasn't been used or expired; `created_by` is who made it.
 type InviteRow struct {
-	ID           uuid.UUID `json:"id" db:"id"`
-	EmailAddress string    `json:"email_address" db:"email_address"`
-	Role         auth.Role `json:"role" db:"role"`
-	CreatedBy    *string   `json:"created_by" db:"created_by"`
-	ExpiresAt    time.Time `json:"expires_at" db:"expires_at"`
+	ID           uuid.UUID `json:"id"`
+	EmailAddress string    `json:"email_address"`
+	Role         auth.Role `json:"role"`
+	CreatedBy    *string   `json:"created_by"`
+	ExpiresAt    time.Time `json:"expires_at"`
 }
 
 type UserList struct {

@@ -20,7 +20,6 @@ const nonceSize = 12
 var (
 	errTooShort    = errors.New("vault: sealed value too short")
 	errDoesNotOpen = errors.New("vault: value does not open")
-	errDoesNotSeal = errors.New("vault: value does not seal")
 )
 
 // Binding is where a value belongs. Its text is the AAD.
@@ -88,12 +87,10 @@ func (v *Vault) String() string {
 }
 
 // Seal seals value for binding, under a fresh random nonce.
-func (v *Vault) Seal(binding Binding, value []byte) ([]byte, error) {
+func (v *Vault) Seal(binding Binding, value []byte) []byte {
 	nonce := make([]byte, nonceSize, nonceSize+len(value)+v.cipher.Overhead())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, errDoesNotSeal
-	}
-	return v.cipher.Seal(nonce, nonce, value, []byte(binding.String())), nil
+	_, _ = rand.Read(nonce)
+	return v.cipher.Seal(nonce, nonce, value, []byte(binding.String()))
 }
 
 // Open opens a value sealed for binding.
@@ -111,7 +108,7 @@ func (v *Vault) Open(binding Binding, sealed []byte) ([]byte, error) {
 }
 
 // SealString seals text.
-func (v *Vault) SealString(binding Binding, value string) ([]byte, error) {
+func (v *Vault) SealString(binding Binding, value string) []byte {
 	return v.Seal(binding, []byte(value))
 }
 

@@ -15,8 +15,6 @@ import (
 	"github.com/bigint/meridian/server/store"
 )
 
-const accountID int64 = 1
-
 func (s *AppState) settingsRoutes() httpapi.Routes {
 	return httpapi.Routes{
 		{Pattern: "GET /api/settings", Handler: s.handleSettingsGet},
@@ -25,16 +23,17 @@ func (s *AppState) settingsRoutes() httpapi.Routes {
 	}
 }
 
+// loadHubLocation is the hub's location, from the one account row.
+func loadHubLocation(ctx context.Context, db store.DB) (model.HubLocation, error) {
+	var location model.HubLocation
+	err := db.QueryRow(ctx, "SELECT location_name, latitude, longitude FROM account WHERE id = 1").
+		Scan(&location.LocationName, &location.Latitude, &location.Longitude)
+	return location, err
+}
+
 // handleSettingsGet is the hub's location.
 func (s *AppState) handleSettingsGet(w http.ResponseWriter, r *http.Request) error {
-	if _, err := signedIn(r); err != nil {
-		return err
-	}
-	var location model.HubLocation
-	err := s.Store.Read().QueryRow(r.Context(),
-		"SELECT location_name, latitude, longitude FROM account WHERE id = $1",
-		accountID,
-	).Scan(&location.LocationName, &location.Latitude, &location.Longitude)
+	location, err := loadHubLocation(r.Context(), s.Store.Read())
 	if err != nil {
 		return err
 	}
@@ -47,7 +46,7 @@ func (s *AppState) handleSettingsHubLocation(w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return err
 	}
-	input, err := httpapi.ReadJSON[model.HubLocationRequest](r)
+	input, err := httpapi.ReadJSON[model.HubLocation](r)
 	if err != nil {
 		return err
 	}
@@ -73,8 +72,8 @@ func (s *AppState) handleSettingsHubLocation(w http.ResponseWriter, r *http.Requ
 	defer tx.Rollback(context.Background())
 	_, err = tx.Exec(ctx,
 		`UPDATE account SET location_name = $1, latitude = $2, longitude = $3, updated_at = $4
-         WHERE id = $5`,
-		locationName, input.Latitude, input.Longitude, now, accountID)
+         WHERE id = 1`,
+		locationName, input.Latitude, input.Longitude, now)
 	if err != nil {
 		return err
 	}
@@ -108,9 +107,7 @@ func (s *AppState) handleSettingsUser(w http.ResponseWriter, r *http.Request) er
 		return authFailure(err)
 	}
 	// A new password signed every other session of this user out: their streams close too.
-	for _, id := range ended {
-		s.Live.EndSession(id)
-	}
+	s.hangUp(ended)
 	err = audit.RecordAlone(ctx, s.Store, updated.Actor(), "settings.user",
 		audit.NewTarget("user", updated.ID), map[string]any{
 			"email_changed":    updated.EmailAddress != oldEmail,

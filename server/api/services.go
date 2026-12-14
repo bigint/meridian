@@ -70,7 +70,7 @@ func deployError(err error, kind string) error {
 	case errors.Is(err, deploy.ErrSourceChanged):
 		return conflict("The source changed; try again.")
 	}
-	return httpapi.ErrInternal(err)
+	return err
 }
 
 // isUnique says whether Postgres refused a row that would repeat a unique value.
@@ -105,8 +105,9 @@ type deployTarget struct {
 	Image  string
 }
 
-func (t deployTarget) Request(serviceID uuid.UUID, kind deploy.Kind, actor uuid.UUID) deploy.Request {
-	request := deploy.Request{ServiceID: serviceID, Kind: kind, Actor: &actor}
+// Request is a manual deployment of the target, asked for by actor.
+func (t deployTarget) Request(serviceID uuid.UUID, actor uuid.UUID) deploy.Request {
+	request := deploy.Request{ServiceID: serviceID, Kind: deploy.KindManual, Actor: &actor}
 	if t.Commit != nil {
 		sha := t.Commit.SHA
 		request.SHA = &sha
@@ -128,9 +129,9 @@ func (t deployTarget) Runs(d deploy.Deployment) bool {
 func registryFailure(err error) error {
 	var refused *registry.Error
 	if !errors.As(err, &refused) {
-		return httpapi.ErrInternal(err)
+		return err
 	}
-	if errors.Is(err, registry.ErrNotFound) || errors.Is(err, registry.ErrDenied) {
+	if refused.Refused {
 		return httpapi.ErrMessage(http.StatusConflict, refused.Message)
 	}
 	return httpapi.ErrUnavailable(refused.Message)
@@ -154,7 +155,7 @@ func (s *AppState) pin(ctx context.Context, id uuid.UUID, source service.Source)
 	}
 	auth, err := service.Credentials(ctx, s.Store.Read(), s.Vault, id, image)
 	if err != nil {
-		return nil, httpapi.ErrInternal(err)
+		return nil, err
 	}
 	pinned, err := s.pinWith(ctx, image, auth)
 	if err != nil {
@@ -167,7 +168,7 @@ func (s *AppState) pin(ctx context.Context, id uuid.UUID, source service.Source)
 // does: with no node it waits for the sweep or next deployment.
 func (s *AppState) deployed(ctx context.Context, d deploy.Deployment) {
 	if d.Status == deploy.StatusDeploying {
-		if _, err := placement.Place(ctx, s.Store, d.ServiceID); err != nil {
+		if err := placement.Place(ctx, s.Store, d.ServiceID); err != nil {
 			slog.Warn("place a service", "service", d.ServiceID, "error", err.Error())
 		}
 	}

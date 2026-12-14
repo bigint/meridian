@@ -17,15 +17,13 @@ const (
 
 var leadingLevels = [7]string{"debug", "info", "warn", "warning", "error", "fatal", "panic"}
 
-// Attributes are a JSON log line's fields, flattened to dotted names.
-type Attributes = map[string]string
-
-// level is a log line's level, and its fields when it is a JSON object (else nil).
-func level(line string, stream string) (string, Attributes) {
+// level is a log line's level, and its fields when it is a JSON object, flattened to dotted
+// names (else none).
+func level(line string, stream string) (string, map[string]string) {
 	trimmed := strings.TrimSpace(line)
 	if strings.HasPrefix(trimmed, "{") {
 		if fields, ok := object(trimmed); ok {
-			attributes := Attributes{}
+			attributes := map[string]string{}
 			flatten(attributes, "", fields)
 			level := ""
 			for _, key := range []string{"level", "severity", "lvl"} {
@@ -48,7 +46,7 @@ func level(line string, stream string) (string, Attributes) {
 			return level, attributes
 		}
 	}
-	return fallback(line, stream), nil
+	return fallback(line, stream), map[string]string{}
 }
 
 // object reads a JSON object's fields, leaving each value as it was sent.
@@ -57,17 +55,12 @@ func object(text string) (map[string]jsontext.Value, bool) {
 	if err := json.Unmarshal([]byte(text), &fields, jsontext.AllowDuplicateNames(true)); err != nil {
 		return nil, false
 	}
-	if fields == nil {
-		return nil, false
-	}
 	return fields, true
 }
 
 func fallback(line string, stream string) string {
-	if word, ok := leading(line); ok {
-		if level, ok := normalize(word); ok {
-			return level
-		}
+	if level, ok := leading(line); ok {
+		return level
 	}
 	if stream == "stderr" {
 		return "error"
@@ -75,8 +68,8 @@ func fallback(line string, stream string) string {
 	return "info"
 }
 
-// leading is the line's first word if it names a level; the whole word, so
-// "information" is none.
+// leading is the level the line's first word names; the whole word, so "information" names
+// none.
 func leading(line string) (string, bool) {
 	rest := strings.TrimLeft(line, "[ \t\n\r\x0c")
 	end := len(rest)
@@ -88,9 +81,10 @@ func leading(line string) (string, bool) {
 		}
 	}
 	word := rest[:end]
-	for _, level := range leadingLevels {
-		if strings.EqualFold(level, word) {
-			return word, true
+	for _, name := range leadingLevels {
+		if strings.EqualFold(name, word) {
+			level, _ := normalize(word)
+			return level, true
 		}
 	}
 	return "", false
@@ -112,7 +106,7 @@ func normalize(word string) (string, bool) {
 
 // flatten goes in key order, so the cap keeps the same keys every time; numbers keep
 // the text they were sent as.
-func flatten(out Attributes, prefix string, fields map[string]jsontext.Value) {
+func flatten(out map[string]string, prefix string, fields map[string]jsontext.Value) {
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		if len(out) >= maxAttrKeys {
 			return

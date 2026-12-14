@@ -42,7 +42,7 @@ func (g Grants) Grant(user uuid.UUID, subject []string, now time.Time) string {
 	// A uuid, strings and an integer always marshal.
 	raw, _ := json.Marshal(body{
 		User:    user,
-		Subject: append([]string{}, subject...),
+		Subject: subject,
 		Expires: now.Add(grantLasts).Unix(),
 	})
 	payload := base64.RawURLEncoding.EncodeToString(raw)

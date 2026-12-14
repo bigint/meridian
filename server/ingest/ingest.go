@@ -59,11 +59,7 @@ func run(ctx context.Context, st *store.Store, h *hub.Hub, jobs <-chan job) {
 		select {
 		case <-ctx.Done():
 			return
-		case next, ok := <-jobs:
-			if !ok {
-				return
-			}
-			j = next
+		case j = <-jobs:
 		}
 		machineID := j.snap.MachineID
 		server, changed, err := apply(ctx, st, j.snap, j.tokenID)

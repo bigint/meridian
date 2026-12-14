@@ -92,20 +92,13 @@ func upgradeProtocol(r *http.Request) (string, bool) {
 }
 
 func removeHopByHop(headers http.Header) {
-	var named []string
 	for _, value := range headers.Values("Connection") {
 		if !visibleASCII(value) {
 			continue
 		}
-		for _, name := range strings.Split(value, ",") {
-			name = strings.TrimSpace(name)
-			if validHeaderName(name) {
-				named = append(named, name)
-			}
+		for name := range strings.SplitSeq(value, ",") {
+			headers.Del(strings.TrimSpace(name))
 		}
-	}
-	for _, name := range named {
-		headers.Del(name)
 	}
 	for _, name := range hopByHop {
 		headers.Del(name)
@@ -177,23 +170,4 @@ func validHeaderValue(value string) bool {
 		}
 	}
 	return true
-}
-
-func validHeaderName(name string) bool {
-	if name == "" {
-		return false
-	}
-	for i := 0; i < len(name); i++ {
-		if !tokenByte(name[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-func tokenByte(b byte) bool {
-	if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' {
-		return true
-	}
-	return strings.IndexByte("!#$%&'*+-.^_`|~", b) >= 0
 }

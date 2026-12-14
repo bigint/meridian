@@ -72,11 +72,6 @@ type servingContainers struct {
 	Members map[netip.Addr]uuid.UUID
 }
 
-func (s *servingContainers) Get(app string) (netip.Addr, bool) {
-	address, ok := s.Newest[app]
-	return address, ok
-}
-
 // Serving is which containers serve here; nil when Docker can't say.
 func (n *node) Serving() *servingContainers {
 	containers, err := n.Engine.ListLabelled(context.Background(), proto.AppLabel)
@@ -121,15 +116,15 @@ func (n *node) Isolation(serving *servingContainers) network.Isolation {
 	offline := n.Offline
 	isolation := network.Isolation{
 		Others:    map[string]struct{}{},
-		Interface: copyString(n.PrivateInterface),
+		Interface: n.PrivateInterface,
 		Servers:   map[netip.Addr]struct{}{},
 		Proxies:   map[netip.Addr]struct{}{},
 		Peers:     map[netip.Addr]struct{}{},
-		Local:     maps.Clone(serving.Members),
+		Local:     serving.Members,
 		Remote:    map[uuid.UUID]map[netip.Addr]struct{}{},
 	}
 	if offline != nil {
-		isolation.Subnet = copyString(offline.Subnet)
+		isolation.Subnet = offline.Subnet
 		for project, names := range offline.Internal {
 			addresses := map[netip.Addr]struct{}{}
 			for _, list := range names {
@@ -178,13 +173,13 @@ func (n *node) Refresh(offline *offlineState, serving *servingContainers) {
 	for _, key := range slices.Sorted(maps.Keys(n.State.Units)) {
 		record := n.State.Units[key]
 		var address *string
-		if served, ok := serving.Get(record.App); ok {
+		if served, ok := serving.Newest[record.App]; ok {
 			address = new(served.String())
 		}
-		if sameString(address, record.Address) {
+		if proto.SamePtr(address, record.Address) {
 			continue
 		}
-		record.Address = copyString(address)
+		record.Address = address
 		n.State.Units[key] = record
 		if address != nil {
 			slog.Info("served from "+*address, "unit", key)
@@ -217,7 +212,7 @@ func (n *node) Refresh(offline *offlineState, serving *servingContainers) {
 			addresses = []netip.Addr{}
 		}
 		app := proto.AppName(service)
-		if address, ok := serving.Get(app); ok {
+		if address, ok := serving.Newest[app]; ok {
 			addresses = append(addresses, address)
 		}
 		names[private.Name] = addresses

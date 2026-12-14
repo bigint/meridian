@@ -312,9 +312,8 @@ func (l *Link) handle(socket *client.Socket, text []byte, session *session) erro
 		return socket.Send(encode(proto.FromNode{Type: proto.FromNodeHave}))
 	}
 	session.asked = false
-	published := next
-	l.latest.set(&published)
 	l.held = &next
+	l.latest.set(&next)
 	return nil
 }
 

@@ -6,6 +6,7 @@ package explore
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,11 +25,6 @@ const (
 	minUnix = -377_705_116_800
 	maxUnix = 253_402_300_799
 )
-
-// queryFailed is a request to change: it answers 422 with the model.QueryError as its body.
-func queryFailed(code model.QueryErrorCode, message string) error {
-	return model.NewQueryError(code, message)
-}
 
 func storeFailed(err error) error {
 	return fmt.Errorf("read the store: %w", err)
@@ -55,7 +51,7 @@ func Run(ctx context.Context, ch *clickhouse.Client, st *store.Store, project *u
 	var cells []cell
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.Go(func() error {
-		read, err := readPage(groupCtx, ch, &plan, source)
+		read, err := readPage(groupCtx, ch, &plan)
 		rows = read
 		return err
 	})
@@ -74,7 +70,7 @@ func Run(ctx context.Context, ch *clickhouse.Client, st *store.Store, project *u
 	}
 	buckets := buckets(cells, from.Unix(), step, steps)
 
-	page := paged(rows, &plan, from.Unix())
+	page := paged(rows, &plan)
 	names := history.NewLabeler(st)
 	out := make([]map[string]any, 0, len(page.Rows))
 	for _, row := range page.Rows {
@@ -101,7 +97,7 @@ func window(ctx context.Context, st *store.Store, source model.QuerySource, from
 	table := table(source)
 	now := time.Now()
 	if from >= to {
-		return time.Time{}, time.Time{}, nil, queryFailed(model.QueryErrorCodeRange, "from must be before to")
+		return time.Time{}, time.Time{}, nil, model.QueryError{Code: model.QueryErrorCodeRange, Message: "from must be before to"}
 	}
 	retention, err := clickhouse.SavedRetention(ctx, st)
 	if err != nil {
@@ -121,7 +117,7 @@ func window(ctx context.Context, st *store.Store, source model.QuerySource, from
 			"%s is kept for %d days, and this range ends before then. Pick a range after %s.",
 			table, clickhouse.KeptDays(table, retention), fromTime.Format(time.RFC3339Nano),
 		)
-		return time.Time{}, time.Time{}, nil, queryFailed(model.QueryErrorCodeRange, message)
+		return time.Time{}, time.Time{}, nil, model.QueryError{Code: model.QueryErrorCodeRange, Message: message}
 	}
 	return fromTime, toTime, warnings, nil
 }
@@ -148,7 +144,7 @@ type page struct {
 }
 
 // paged drops the cursor's rows earlier pages returned, then the one past the limit.
-func paged(rows []row, plan *plan, from int64) page {
+func paged(rows []row, plan *plan) page {
 	paging := plan.Paging
 	if cur := paging.Cursor; cur != nil {
 		for range cur.Dup {
@@ -164,9 +160,10 @@ func paged(rows []row, plan *plan, from int64) page {
 	}
 	out := page{Rows: rows}
 	if more {
-		before := cursorAt(rows, len(rows)-1, paging.Cursor)
+		before := cursorAt(rows, paging.Cursor)
 		out.Before = &before
 	} else {
+		from := plan.From
 		out.Oldest = &from
 	}
 	return out
@@ -174,12 +171,12 @@ func paged(rows []row, plan *plan, from int64) page {
 
 func unix(secs int64) (time.Time, error) {
 	if secs < minUnix || secs > maxUnix {
-		return time.Time{}, queryFailed(model.QueryErrorCodeRange, "the time is out of range")
+		return time.Time{}, model.QueryError{Code: model.QueryErrorCodeRange, Message: "the time is out of range"}
 	}
 	return time.Unix(secs, 0).UTC(), nil
 }
 
-func readPage(ctx context.Context, ch *clickhouse.Client, plan *plan, source model.QuerySource) ([]row, error) {
+func readPage(ctx context.Context, ch *clickhouse.Client, plan *plan) ([]row, error) {
 	type cut struct {
 		T int64 `json:"t"`
 	}
@@ -196,7 +193,7 @@ func readPage(ctx context.Context, ch *clickhouse.Client, plan *plan, source mod
 		}
 	}
 	sql, params := plan.RowsSQL(cutoff)
-	if source == model.QuerySourceHTTP {
+	if plan.Source == model.QuerySourceHTTP {
 		var read []httpRow
 		if err := ch.Query(ctx, sql, params, &read); err != nil {
 			return nil, err
@@ -218,8 +215,9 @@ func readPage(ctx context.Context, ch *clickhouse.Client, plan *plan, source mod
 	return rows, nil
 }
 
-func cursorAt(rows []row, i int, cur *cursor) string {
-	row := rows[i]
+// cursorAt is the cursor after the last row.
+func cursorAt(rows []row, cur *cursor) string {
+	row := rows[len(rows)-1]
 	n := 0
 	for _, r := range rows {
 		if r.Ts == row.Ts && r.Hash == row.Hash {
@@ -229,13 +227,13 @@ func cursorAt(rows []row, i int, cur *cursor) string {
 	if cur != nil && cur.Ts == row.Ts && cur.Hash == row.Hash {
 		n += int(cur.Dup)
 	}
-	return cursor{Ts: row.Ts, Hash: row.Hash, Dup: uint16(min(n, 65535))}.Encode()
+	return cursor{Ts: row.Ts, Hash: row.Hash, Dup: uint16(n)}.Encode()
 }
 
 // readError: ClickHouse's own words aren't passed on; a limit it hit says what to change.
 func readError(err error) error {
-	if limit, ok := clickhouse.LimitOf(err); ok {
-		return queryFailed(model.QueryErrorCodeLimit, limit.String()+" Narrow the range or pick a service.")
+	if message, ok := clickhouse.LimitOf(err); ok {
+		return model.QueryError{Code: model.QueryErrorCodeLimit, Message: message + " Narrow the range or pick a service."}
 	}
 	return fmt.Errorf("read clickhouse: %w", err)
 }
@@ -246,12 +244,6 @@ type cell struct {
 	N int64  `json:"n"`
 }
 
-// field is one of a source's own columns, in the order a row lists them.
-type field struct {
-	Key   string
-	Value any
-}
-
 // row is what logs and requests share; each source's own columns are in Fields.
 type row struct {
 	Ts           int64
@@ -260,7 +252,7 @@ type row struct {
 	ServiceID    uuid.UUID
 	DeploymentID uuid.UUID
 	Replica      string
-	Fields       []field
+	Fields       map[string]any
 }
 
 type logRow struct {
@@ -284,11 +276,11 @@ func (r logRow) row() row {
 		ServiceID:    r.ServiceID,
 		DeploymentID: r.DeploymentID,
 		Replica:      r.Replica,
-		Fields: []field{
-			{"level", r.Level},
-			{"stream", r.Stream},
-			{"message", r.Message},
-			{"attributes", r.Attributes},
+		Fields: map[string]any{
+			"level":      r.Level,
+			"stream":     r.Stream,
+			"message":    r.Message,
+			"attributes": r.Attributes,
 		},
 	}
 }
@@ -324,27 +316,27 @@ func (r httpRow) row() row {
 		ServiceID:    r.ServiceID,
 		DeploymentID: r.DeploymentID,
 		Replica:      r.Replica,
-		Fields: []field{
-			{"status", r.Status},
-			{"method", r.Method},
-			{"host", r.Host},
-			{"path", r.Path},
-			{"query", r.Query},
-			{"duration_us", r.DurationUs},
-			{"client_ip", r.ClientIP},
-			{"country", r.Country},
-			{"user_agent", r.UserAgent},
-			{"proto", r.Proto},
-			{"rx_bytes", r.RxBytes},
-			{"tx_bytes", r.TxBytes},
-			{"cf_ray", r.CfRay},
-			{"trace", r.Trace},
+		Fields: map[string]any{
+			"status":      r.Status,
+			"method":      r.Method,
+			"host":        r.Host,
+			"path":        r.Path,
+			"query":       r.Query,
+			"duration_us": r.DurationUs,
+			"client_ip":   r.ClientIP,
+			"country":     r.Country,
+			"user_agent":  r.UserAgent,
+			"proto":       r.Proto,
+			"rx_bytes":    r.RxBytes,
+			"tx_bytes":    r.TxBytes,
+			"cf_ray":      r.CfRay,
+			"trace":       r.Trace,
 		},
 	}
 }
 
-// toJSON is the row as the web shows it: id (its cursor), ts, service, service_id and
-// deployment, server, server_id and replica, then the source's own columns.
+// toJSON is the row as the web shows it: id (its cursor), ts, service, service_id,
+// deployment, server, server_id and replica, and the source's own columns.
 func (r row) toJSON(ctx context.Context, names *history.Labeler) (map[string]any, error) {
 	ts := time.Unix(0, r.Ts).UTC().Format(time.RFC3339Nano)
 	id := cursor{Ts: r.Ts, Hash: r.Hash, Dup: 1}.Encode()
@@ -366,8 +358,6 @@ func (r row) toJSON(ctx context.Context, names *history.Labeler) (map[string]any
 		"server_id":  r.ServerID,
 		"replica":    r.Replica,
 	}
-	for _, field := range r.Fields {
-		out[field.Key] = field.Value
-	}
+	maps.Copy(out, r.Fields)
 	return out, nil
 }

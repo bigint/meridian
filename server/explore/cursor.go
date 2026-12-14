@@ -31,7 +31,7 @@ func (c cursor) Encode() string {
 }
 
 func decodeCursor(s string) (cursor, error) {
-	bad := model.NewQueryError(model.QueryErrorCodePage, "before isn't a cursor from an earlier page")
+	bad := model.QueryError{Code: model.QueryErrorCodePage, Message: "before isn't a cursor from an earlier page"}
 	// Go's decoder skips line breaks; a cursor never has them.
 	if strings.ContainsAny(s, "\r\n") {
 		return cursor{}, bad

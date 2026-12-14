@@ -3,14 +3,12 @@ package builds
 // Streamed from GitHub, so the builder never holds a GitHub token.
 
 import (
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 
 	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/deploy"
-	"github.com/bigint/meridian/server/githost"
 	"github.com/bigint/meridian/server/httpapi"
 )
 
@@ -30,12 +28,7 @@ func (s *Handler) handleSource(w http.ResponseWriter, r *http.Request, builder b
 	tarball, err := s.Git.Tarball(r.Context(), repo, *d.CommitSHA)
 	if err != nil {
 		slog.Warn("builds: source", "deployment", d.ID, "repo", repo, "error", err.Error())
-		message := err.Error()
-		var gitErr *githost.Error
-		if errors.As(err, &gitErr) {
-			message = gitErr.Message
-		}
-		return httpapi.ErrMessage(http.StatusBadGateway, message)
+		return httpapi.ErrMessage(http.StatusBadGateway, err.Error())
 	}
 	defer tarball.Body.Close()
 	w.Header().Set("Content-Type", proto.SourceContentType)

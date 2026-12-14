@@ -7,11 +7,6 @@ import (
 	"github.com/google/uuid"
 )
 
-type BoardService struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
-}
-
 type BoardServer struct {
 	ID         uuid.UUID  `json:"id"`
 	Name       string     `json:"name"`
@@ -36,15 +31,15 @@ type AttentionItem struct {
 
 // Board is only the services and servers the cells name.
 type Board struct {
-	Cells    []BoardCell    `json:"cells"`
-	Services []BoardService `json:"services"`
-	Servers  []BoardServer  `json:"servers"`
+	Cells    []BoardCell   `json:"cells"`
+	Services []NamedRef    `json:"services"`
+	Servers  []BoardServer `json:"servers"`
 }
 
 // ServerBoard is one server's cells; the server is the detail they sit in.
 type ServerBoard struct {
-	Cells    []BoardCell    `json:"cells"`
-	Services []BoardService `json:"services"`
+	Cells    []BoardCell `json:"cells"`
+	Services []NamedRef  `json:"services"`
 }
 
 type BoardPage struct {

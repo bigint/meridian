@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/auth"
 	"github.com/bigint/meridian/server/hub"
 	"github.com/bigint/meridian/server/store"
@@ -32,13 +31,6 @@ type refusal struct {
 	err    error
 }
 
-func (e *refusal) Error() string {
-	if e.err != nil {
-		return e.err.Error()
-	}
-	return http.StatusText(e.status)
-}
-
 var (
 	notFound  = &refusal{status: http.StatusNotFound}
 	forbidden = &refusal{status: http.StatusForbidden}
@@ -55,13 +47,13 @@ func (e *refusal) write(w http.ResponseWriter) {
 	case http.StatusForbidden:
 		http.Error(w, "Forbidden", http.StatusForbidden)
 	default:
-		slog.Error("live: open a stream", "error", e.Error())
+		slog.Error("live: open a stream", "error", e.err.Error())
 		w.WriteHeader(http.StatusInternalServerError)
 	}
 }
 
 func (v *Viewers) serve(w http.ResponseWriter, r *http.Request) error {
-	token, _ := auth.SessionToken(r.Header)
+	token, _ := auth.SessionToken(r)
 	session, user, err := v.auth.ResumeSession(r.Context(), token)
 	if err != nil {
 		slog.Error("resume session failed", "path", "/live", "error", err.Error())
@@ -198,7 +190,7 @@ func (v *Viewers) proxies(ctx context.Context) ([]hub.Placement, error) {
 
 func (v *Viewers) view(ws *websocket.Conn, stream hub.Stream, session uuid.UUID, read *atomic.Int64) {
 	defer func() { _ = ws.CloseNow() }()
-	page := v.hub.Join(stream, session, proto.Backlog)
+	page := v.hub.Join(stream, session)
 	defer v.hub.Leave(page)
 
 	readCtx, stopReading := context.WithCancel(context.Background())

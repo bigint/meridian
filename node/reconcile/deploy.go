@@ -64,7 +64,6 @@ type previousUnit struct {
 type launchedUnit struct {
 	ID       string
 	Previous *previousUnit
-	Vacated  bool
 }
 
 func (d *deployer) prepare(unit *proto.Unit, target unitTarget) (string, error) {
@@ -107,26 +106,24 @@ func (d *deployer) Deploy(unit *proto.Unit) error {
 	}
 	spec := target.Spec(d.DNS, hostCPUs)
 	hash := spec.Labels[deploySpecHashLabel]
-	existing, err := engine.List(context.Background(), [][2]string{{proto.AppLabel, target.App}})
+	existing, err := engine.ListLabelled(context.Background(), proto.AppLabel+"="+target.App)
 	if err != nil {
 		return err
 	}
-	vacate := target.HasVolume()
-	all := slices.Clone(existing)
+	_, vacate := target.Volume()
 	plan := deployPlan(name, imageID, hash, existing)
 
 	kept := plan.Keep != nil
-	vacated := false
+	vacated := !kept && vacate
 	var previous *previousUnit
 	var id string
 	if kept {
 		id = *plan.Keep
 	} else {
-		launched, err := d.launch(target, name, spec, plan.Rename, all, vacate)
+		launched, err := d.launch(target, name, spec, plan.Rename, existing, vacate)
 		if err != nil {
 			return err
 		}
-		vacated = launched.Vacated
 		previous = launched.Previous
 		id = launched.ID
 	}
@@ -145,7 +142,6 @@ func (d *deployer) Deploy(unit *proto.Unit) error {
 func (d *deployer) launch(target unitTarget, name string, spec docker.Spec, rename *docker.Summary, all []docker.Summary, vacate bool) (launchedUnit, error) {
 	engine := d.Engine
 	unit := target.Unit
-	vacated := false
 	var previous *previousUnit
 	if rename != nil {
 		now := time.Now().Unix()
@@ -159,7 +155,6 @@ func (d *deployer) launch(target unitTarget, name string, spec docker.Spec, rena
 			return launchedUnit{}, err
 		}
 		previous = stopped
-		vacated = true
 	}
 	id, err := engine.Create(context.Background(), name, spec)
 	if err != nil {
@@ -172,7 +167,7 @@ func (d *deployer) launch(target unitTarget, name string, spec docker.Spec, rena
 		return launchedUnit{}, err
 	}
 	slog.Info("started "+name, "unit", unit.Key)
-	return launchedUnit{ID: id, Previous: previous, Vacated: vacated}, nil
+	return launchedUnit{ID: id, Previous: previous}, nil
 }
 
 func (d *deployer) route(id string, name string, target unitTarget, kept bool) error {

@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/bigint/meridian/node/docker"
 	"github.com/bigint/meridian/proto"
@@ -23,18 +21,6 @@ var (
 	errMoveNoContainer = errors.New("no container of the service is on this server")
 	errMoveNoVolume    = errors.New("the unit has no volume")
 )
-
-func moveNotMounted(volume string) error {
-	return fmt.Errorf("its container doesn't mount volume %s", volume)
-}
-
-func moveRunning(name string) error {
-	return fmt.Errorf("a container of the service runs here: %s", name)
-}
-
-func moveRead(err error) error {
-	return fmt.Errorf("read the volume's data from Meridian: %w", err)
-}
 
 func moveRoot(err error) error {
 	return fmt.Errorf("write the volume's root: %w", err)
@@ -95,7 +81,7 @@ func (n *node) Exports(desired *proto.Desired) error {
 
 func (n *node) export(export proto.Export) error {
 	app := proto.AppName(export.Service)
-	containers, err := n.Engine.List(context.Background(), [][2]string{{proto.AppLabel, app}})
+	containers, err := n.Engine.ListLabelled(context.Background(), proto.AppLabel+"="+app)
 	if err != nil {
 		return err
 	}
@@ -111,12 +97,7 @@ func (n *node) export(export proto.Export) error {
 	if !export.Upload {
 		return nil
 	}
-	var newest *docker.Summary
-	for i := range containers {
-		if newest == nil || containers[i].Created >= newest.Created {
-			newest = &containers[i]
-		}
-	}
+	newest := newestContainer(containers)
 	if newest == nil {
 		return errMoveNoContainer
 	}
@@ -126,7 +107,7 @@ func (n *node) export(export proto.Export) error {
 		return err
 	}
 	if path == "" {
-		return moveNotMounted(volume)
+		return fmt.Errorf("its container doesn't mount volume %s", volume)
 	}
 	slog.Info("sending its volume at "+path+" to Meridian", "service", export.Service.String())
 	archive, err := n.Engine.Archive(context.Background(), newest.ID, path)
@@ -139,6 +120,17 @@ func (n *node) export(export proto.Export) error {
 	}
 	slog.Info("sent its volume", "service", export.Service.String())
 	return nil
+}
+
+// newestContainer is the last made of containers; nil when there are none.
+func newestContainer(containers []docker.Summary) *docker.Summary {
+	var newest *docker.Summary
+	for i := range containers {
+		if newest == nil || containers[i].Created >= newest.Created {
+			newest = &containers[i]
+		}
+	}
+	return newest
 }
 
 func movesStopped(state docker.State) bool {
@@ -179,19 +171,19 @@ func (n *node) Restore(unit *proto.Unit) error {
 	}
 	path := *unit.Volume
 	target := newUnitTarget(unit)
-	app := proto.AppName(unit.Service)
+	app := target.App
 	volume := proto.VolumeName(*unit.VolumeID)
 	slog.Info("making its volume from the old node's data", "unit", unit.Key)
 	if err := n.Engine.Pull(n.Shutdown, target.Reference, unit.RegistryAuth); err != nil {
 		return err
 	}
-	containers, err := n.Engine.List(context.Background(), [][2]string{{proto.AppLabel, app}})
+	containers, err := n.Engine.ListLabelled(context.Background(), proto.AppLabel+"="+app)
 	if err != nil {
 		return err
 	}
 	for _, container := range containers {
 		if !movesStopped(container.State) {
-			return moveRunning(container.Name)
+			return fmt.Errorf("a container of the service runs here: %s", container.Name)
 		}
 	}
 	for _, container := range containers {
@@ -240,7 +232,7 @@ func (n *node) unpack(holder string, from uuid.UUID, path string) error {
 	head := make([]byte, movesBlock)
 	read, err := io.ReadFull(response.Body, head)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return moveRead(err)
+		return fmt.Errorf("read the volume's data from Meridian: %w", err)
 	}
 	head = head[:read]
 	var root []byte
@@ -277,19 +269,7 @@ func movesSplit(path string) (string, string) {
 // movesRootEntry is a tar of one directory, name, with the owner, mode and time of the
 // archive's first header.
 func movesRootEntry(root []byte, name string) ([]byte, error) {
-	mode, err := movesNumeric(root[100:108])
-	if err != nil {
-		return nil, moveRoot(err)
-	}
-	uid, err := movesNumeric(root[108:116])
-	if err != nil {
-		return nil, moveRoot(err)
-	}
-	gid, err := movesNumeric(root[116:124])
-	if err != nil {
-		return nil, moveRoot(err)
-	}
-	mtime, err := movesNumeric(root[136:148])
+	first, err := tar.NewReader(bytes.NewReader(root)).Next()
 	if err != nil {
 		return nil, moveRoot(err)
 	}
@@ -298,10 +278,10 @@ func movesRootEntry(root []byte, name string) ([]byte, error) {
 	header := &tar.Header{
 		Typeflag: tar.TypeDir,
 		Name:     name,
-		Mode:     mode,
-		Uid:      int(uid),
-		Gid:      int(gid),
-		ModTime:  time.Unix(mtime, 0),
+		Mode:     first.Mode,
+		Uid:      first.Uid,
+		Gid:      first.Gid,
+		ModTime:  first.ModTime,
 		Format:   tar.FormatGNU,
 	}
 	if err := writer.WriteHeader(header); err != nil {
@@ -311,25 +291,4 @@ func movesRootEntry(root []byte, name string) ([]byte, error) {
 		return nil, moveRoot(err)
 	}
 	return out.Bytes(), nil
-}
-
-// movesNumeric reads a tar header's number: octal text, or big-endian binary when its first
-// byte's top bit is set.
-func movesNumeric(field []byte) (int64, error) {
-	if len(field) > 0 && field[0]&0x80 != 0 {
-		var value int64
-		for i, b := range field {
-			if i == 0 {
-				b &= 0x7f
-			}
-			value = value<<8 | int64(b)
-		}
-		return value, nil
-	}
-	text := strings.Trim(string(field), " \x00")
-	value, err := strconv.ParseInt(text, 8, 64)
-	if err != nil {
-		return 0, fmt.Errorf("numeric field was not a number: %s", text)
-	}
-	return value, nil
 }

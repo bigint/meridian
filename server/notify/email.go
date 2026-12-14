@@ -8,13 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
-	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	gomail "github.com/wneessen/go-mail"
-	"github.com/wneessen/go-mail/smtp"
 
 	"github.com/bigint/meridian/server/store"
 	"github.com/bigint/meridian/server/vault"
@@ -33,8 +31,17 @@ type Settings struct {
 }
 
 // LoadEmail is the email channel; nil when email isn't set.
-func LoadEmail(ctx context.Context, db store.DB) (*Channel[Settings], error) {
-	return load[Settings](ctx, db, KindEmail)
+func LoadEmail(ctx context.Context, db store.DB) (*Channel, error) {
+	var c Channel
+	err := db.QueryRow(ctx,
+		"SELECT settings, secret FROM notification_channels WHERE kind = $1", KindEmail).Scan(&c.Settings, &c.Sealed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, storeError(err)
+	}
+	return &c, nil
 }
 
 // Mailbox reads `"Name <address>"` or a bare address.
@@ -44,30 +51,6 @@ func Mailbox(address string) (*mail.Address, bool) {
 		return nil, false
 	}
 	return parsed, true
-}
-
-// smtpAuth signs in with PLAIN when the server offers it, else LOGIN.
-type smtpAuth struct {
-	username string
-	password string
-	host     string
-	chosen   smtp.Auth
-}
-
-func (a *smtpAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
-	switch {
-	case slices.Contains(server.Auth, "PLAIN"):
-		a.chosen = smtp.PlainAuth("", a.username, a.password, a.host, false)
-	case slices.Contains(server.Auth, "LOGIN"):
-		a.chosen = smtp.LoginAuth(a.username, a.password, a.host, false)
-	default:
-		return "", nil, errors.New("the server offers neither PLAIN nor LOGIN sign-in")
-	}
-	return a.chosen.Start(server)
-}
-
-func (a *smtpAuth) Next(fromServer []byte, more bool) ([]byte, error) {
-	return a.chosen.Next(fromServer, more)
 }
 
 func transport(settings Settings, password *string) (*gomail.Client, error) {
@@ -85,8 +68,11 @@ func transport(settings Settings, password *string) (*gomail.Client, error) {
 		if password != nil {
 			secret = *password
 		}
-		auth := &smtpAuth{username: *settings.Username, password: secret, host: settings.Host}
-		options = append(options, gomail.WithSMTPAuthCustom(auth))
+		options = append(options,
+			gomail.WithOpportunisticSMTPAuth(gomail.SMTPAuthPlain, gomail.SMTPAuthLogin),
+			gomail.WithUsername(*settings.Username),
+			gomail.WithPassword(secret),
+		)
 	}
 	client, err := gomail.NewClient(settings.Host, options...)
 	if err != nil {
@@ -142,15 +128,7 @@ func Deliver(ctx context.Context, settings Settings, password *string, to string
 	if !ok {
 		return &Refused{Message: fmt.Sprintf("%s isn't an email address", to)}
 	}
-	encoding := gomail.EncodingQP
-	if sevenBit(body) {
-		encoding = gomail.EncodingUSASCII
-	}
-	message := gomail.NewMsg(
-		gomail.WithNoDefaultUserAgent(),
-		gomail.WithCharset(gomail.CharsetUTF8),
-		gomail.WithEncoding(encoding),
-	)
+	message := gomail.NewMsg(gomail.WithNoDefaultUserAgent())
 	message.FromMailAddress(from)
 	message.ToMailAddress(recipient)
 	message.Subject(subject)
@@ -163,22 +141,4 @@ func Deliver(ctx context.Context, settings Settings, password *string, to string
 		return refusal(err)
 	}
 	return nil
-}
-
-// sevenBit: plain ASCII with short lines goes as it is; anything else is quoted-printable.
-func sevenBit(body string) bool {
-	if !utf8.ValidString(body) {
-		return false
-	}
-	for line := range strings.SplitSeq(body, "\n") {
-		if len(line) > 998 {
-			return false
-		}
-	}
-	for i := 0; i < len(body); i++ {
-		if body[i] >= utf8.RuneSelf || (body[i] < ' ' && body[i] != '\n' && body[i] != '\r' && body[i] != '\t') {
-			return false
-		}
-	}
-	return true
 }

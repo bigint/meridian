@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/bigint/meridian/proto"
 )
 
 const lockRetry = time.Second
@@ -37,10 +39,8 @@ func layoutError(text string) error {
 
 // pushImage pushes the OCI layout BuildKit exported to image: the pushed digest.
 func pushImage(ctx context.Context, layout, image string, registry *Registry, lock string, log *BuildLog) (string, error) {
-	target, err := parseImageRef(image)
-	if err != nil {
-		return "", err
-	}
+	target := proto.ParseImageRef(image)
+	_, repository, _ := strings.Cut(target.Repo, "/")
 	_, index, err := readDocument(filepath.Join(layout, "index.json"))
 	if err != nil {
 		return "", err
@@ -59,7 +59,7 @@ func pushImage(ctx context.Context, layout, image string, registry *Registry, lo
 	p := &pusher{
 		registry:   registry,
 		layout:     layout,
-		repository: target.Repository,
+		repository: repository,
 		log:        log,
 		done:       map[string]bool{},
 	}
@@ -188,10 +188,7 @@ func holdLock(ctx context.Context, path string, log *BuildLog) (*os.File, error)
 // shortDigest is a digest's first 12 hex digits.
 func shortDigest(digest string) string {
 	hex := strings.TrimPrefix(digest, "sha256:")
-	if len(hex) < 12 {
-		return hex
-	}
-	return hex[:12]
+	return hex[:min(len(hex), 12)]
 }
 
 // sizeText is a blob's size for the log: whole kB under a MB, else MB to one decimal.

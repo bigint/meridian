@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/audit"
 	"github.com/bigint/meridian/server/deploy"
 	"github.com/bigint/meridian/server/service"
@@ -40,7 +41,7 @@ func (s *Handler) consider(ctx context.Context, seenBy service.Service, seen hea
 		return nil
 	}
 	source, was := svc.Settings.Source, seenBy.Settings.Source
-	if source.Kind != was.Kind || !source.SameBranch(was) || !service.SameText(svc.LastHead, seenBy.LastHead) {
+	if source.Kind != was.Kind || !source.SameBranch(was) || !proto.SamePtr(svc.LastHead, seenBy.LastHead) {
 		return nil
 	}
 	if !svc.Settings.AutoDeploy || svc.AutoDeployPausedAt != nil || !seen.Wanted {
@@ -68,7 +69,7 @@ func (s *Handler) consider(ctx context.Context, seenBy service.Service, seen hea
 		return headError(err)
 	}
 	details := map[string]any{"sha": seen.SHA, "deployment": d.ID}
-	if err := audit.Record(ctx, tx, audit.ActorGithub(), "service.deploy_push", target, details); err != nil {
+	if err := audit.Record(ctx, tx, audit.Actor{Label: "GitHub"}, "service.deploy_push", target, details); err != nil {
 		return headError(err)
 	}
 	if err := tx.Commit(ctx); err != nil {

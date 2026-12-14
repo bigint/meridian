@@ -15,8 +15,6 @@ import (
 	"github.com/bigint/meridian/server/store"
 )
 
-const maxDeploys = 200
-
 type row struct {
 	ID         uuid.UUID
 	Status     string
@@ -43,7 +41,7 @@ func deploys(ctx context.Context, st *store.Store, scope Scope, from int64, to i
            FROM deployments
            WHERE status IN ('active', 'removed') AND finished_at >= to_timestamp($1::bigint)
              AND service_id = $2
-           ORDER BY id DESC LIMIT 2000`,
+           ORDER BY id DESC`,
 		from, scope.ID)
 	if err != nil {
 		return nil, err
@@ -94,8 +92,5 @@ func deploys(ctx context.Context, st *store.Store, scope Scope, from int64, to i
 	slices.SortStableFunc(out, func(a, b model.DeployMarker) int {
 		return cmp.Compare(a.At, b.At)
 	})
-	if len(out) > maxDeploys {
-		out = out[len(out)-maxDeploys:]
-	}
 	return out, nil
 }

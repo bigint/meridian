@@ -130,7 +130,7 @@ func (p *Pending) Upgrade(w http.ResponseWriter, response *http.Response) {
 	}
 	response.Body = nil
 	response.ContentLength = 0
-	if err := response.Write(buffered); err == nil {
+	if err = response.Write(buffered); err == nil {
 		err = buffered.Flush()
 	}
 	if err != nil {
@@ -204,20 +204,4 @@ func closeWrite(conn any) error {
 		return nil
 	}
 	return closer.CloseWrite()
-}
-
-// notFound is not logged: never proxied.
-func notFound(w http.ResponseWriter, trace string) {
-	if trace != "" {
-		w.Header().Set(xMeridianTrace, trace)
-	}
-	writePlain(w, http.StatusNotFound, "404 page not found\n")
-}
-
-func writePlain(w http.ResponseWriter, status int, body string) {
-	headers := w.Header()
-	headers.Set("Content-Type", "text/plain; charset=utf-8")
-	headers.Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	_, _ = io.WriteString(w, body)
 }

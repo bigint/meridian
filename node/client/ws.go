@@ -23,8 +23,8 @@ const (
 )
 
 var (
-	// ErrConnectionClosed is the connection ending without a close frame.
-	ErrConnectionClosed = errors.New("the connection closed")
+	// errConnectionClosed is the connection ending without a close frame.
+	errConnectionClosed = errors.New("the connection closed")
 	errDialTimeout      = fmt.Errorf("dial: no answer within %s", dialTimeout)
 	errWriteTimeout     = fmt.Errorf("a write didn't finish within %s", writeTimeout)
 )
@@ -43,13 +43,13 @@ func (e *UpgradeError) Refused() bool {
 	return e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden
 }
 
-// CloseError is Meridian closing the socket.
-type CloseError struct {
+// closeError is Meridian closing the socket.
+type closeError struct {
 	Code   int
 	Reason string
 }
 
-func (e *CloseError) Error() string {
+func (e *closeError) Error() string {
 	return fmt.Sprintf("Meridian closed the socket: %d %s", e.Code, e.Reason)
 }
 
@@ -82,7 +82,7 @@ type Message struct {
 }
 
 // Socket is a dialed control socket. A reader reads it all the time, so pings are answered; what
-// it reads comes on Reads, and each ping or pong on Pings.
+// it reads comes on Reads, and each ping on Pings.
 type Socket struct {
 	conn  *websocket.Conn
 	Reads chan Message
@@ -95,12 +95,6 @@ func (d *Dialer) Dial(ctx context.Context) (*Socket, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
 	pings := make(chan struct{}, 1)
-	heard := func() {
-		select {
-		case pings <- struct{}{}:
-		default:
-		}
-	}
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+d.token)
 	header.Set("User-Agent", UserAgent())
@@ -108,11 +102,11 @@ func (d *Dialer) Dial(ctx context.Context) (*Socket, error) {
 		HTTPClient: d.client,
 		HTTPHeader: header,
 		OnPingReceived: func(context.Context, []byte) bool {
-			heard()
+			select {
+			case pings <- struct{}{}:
+			default:
+			}
 			return true
-		},
-		OnPongReceived: func(context.Context, []byte) {
-			heard()
 		},
 	})
 	if err != nil {
@@ -160,10 +154,10 @@ func readMessage(kind websocket.MessageType, data []byte, err error) Message {
 		if closed.Code == websocket.StatusNoStatusRcvd {
 			code, reason = int(websocket.StatusNormalClosure), ""
 		}
-		return Message{Err: &CloseError{Code: code, Reason: reason}}
+		return Message{Err: &closeError{Code: code, Reason: reason}}
 	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return Message{Err: ErrConnectionClosed}
+		return Message{Err: errConnectionClosed}
 	}
 	return Message{Err: fmt.Errorf("websocket: %w", err)}
 }

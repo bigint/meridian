@@ -34,7 +34,7 @@ func (h *Hub) relayTraffic(server uuid.UUID, proxy uuid.UUID, batch Batch) {
 	if batch.Backlog {
 		batch.Lines = nil
 	} else {
-		var kept []Line
+		var kept []proto.LogLine
 		for _, line := range batch.Lines {
 			if isRequest(line.M) {
 				kept = append(kept, line)

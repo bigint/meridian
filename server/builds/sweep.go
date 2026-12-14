@@ -79,9 +79,6 @@ func RequeueStale(ctx context.Context, st *store.Store, now time.Time) (int64, e
 // letGo: any build it holds but no longer runs will never finish, one whose answer it
 // never got, or one from before it restarted.
 func letGo(ctx context.Context, db store.DB, builder uuid.UUID, running []uuid.UUID, now time.Time) (bool, error) {
-	if running == nil {
-		running = []uuid.UUID{}
-	}
 	line := left + "\n"
 	failed, err := deploy.IDs(db.Query(ctx,
 		`UPDATE deployments SET status = 'failed', error = $1, finished_at = $2

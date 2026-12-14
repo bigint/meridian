@@ -131,10 +131,3 @@ func (s Status) Equal(other Status) bool {
 		maps.Equal(s.Targets, other.Targets) &&
 		slices.Equal(s.Outside, other.Outside)
 }
-
-// sortedKeys is a map's keys in order; empty, not nil, for an empty map.
-func sortedKeys[V any](m map[string]V) []string {
-	keys := slices.AppendSeq(make([]string, 0, len(m)), maps.Keys(m))
-	slices.Sort(keys)
-	return keys
-}

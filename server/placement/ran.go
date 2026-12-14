@@ -2,10 +2,13 @@ package placement
 
 import (
 	"context"
+	"slices"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/bigint/meridian/server/service"
 	"github.com/bigint/meridian/server/store"
-	"github.com/google/uuid"
 )
 
 // NotPlaced is the error a node reports for a unit Meridian didn't place on it.
@@ -30,26 +33,17 @@ func RanOn(ctx context.Context, db store.DB, server uuid.UUID, services []uuid.U
 	if err != nil {
 		return nil, err
 	}
-	reported := map[string]bool{}
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		reported[key] = true
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	reported, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
 		return nil, err
 	}
 	for _, serviceID := range services {
-		if reported[service.Key(serviceID)] {
+		if slices.Contains(reported, service.Key(serviceID)) {
 			ran[serviceID] = true
 		}
 	}
 	if len(ran) < len(services) {
-		targets, err := LoadServiceTargets(ctx, db, services)
+		targets, err := LoadTargets(ctx, db, services)
 		if err != nil {
 			return nil, err
 		}

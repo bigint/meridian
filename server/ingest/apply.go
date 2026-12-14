@@ -9,15 +9,15 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"maps"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
+	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/agents"
 	"github.com/bigint/meridian/server/join"
-	"github.com/bigint/meridian/server/placement"
 	"github.com/bigint/meridian/server/presence"
 	"github.com/bigint/meridian/server/regions"
 	"github.com/bigint/meridian/server/servers"
@@ -41,24 +41,10 @@ func (e *rejected) Error() string {
 	return e.Reason
 }
 
-var errNoToken = errors.New("apply snapshot: no such token")
-
-// wrap says the snapshot couldn't be applied; a refusal and a missing token stay as they are.
-func wrap(err error) error {
-	var rejected *rejected
-	if err == nil || errors.As(err, &rejected) || errors.Is(err, errNoToken) {
-		return err
-	}
-	return fmt.Errorf("apply snapshot: %w", err)
-}
+var errNoToken = errors.New("no such token")
 
 // check is what is refused in the request, so the agent hears it.
-func check(ctx context.Context, st *store.Store, snap snapshot, token agents.Token) ([]string, error) {
-	problems, err := checkIn(ctx, st.Read(), snap, token)
-	return problems, wrap(err)
-}
-
-func checkIn(ctx context.Context, db store.DB, snap snapshot, token agents.Token) ([]string, error) {
+func check(ctx context.Context, db store.DB, snap snapshot, token agents.Token) ([]string, error) {
 	now := store.Now()
 	// As it stands now: a snapshot applied since may have bound it.
 	current, err := agents.Get(ctx, db, token.ID)
@@ -97,11 +83,6 @@ func checkIn(ctx context.Context, db store.DB, snap snapshot, token agents.Token
 
 // apply applies a snapshot; the server's id when a page now shows it differently.
 func apply(ctx context.Context, st *store.Store, snap snapshot, tokenID uuid.UUID) (uuid.UUID, bool, error) {
-	server, changed, err := applyIn(ctx, st, snap, tokenID)
-	return server, changed, wrap(err)
-}
-
-func applyIn(ctx context.Context, st *store.Store, snap snapshot, tokenID uuid.UUID) (uuid.UUID, bool, error) {
 	now := store.Now()
 	db := st.Read()
 	token, err := liveToken(ctx, db, tokenID)
@@ -272,15 +253,8 @@ func (n noted) differs(server servers.Server) bool {
 	return server.MachineID == nil || *server.MachineID != n.MachineID ||
 		!maps.Equal(server.Labels, n.Labels) ||
 		server.AgentVersion == nil || *server.AgentVersion != n.AgentVersion ||
-		!sameFloat(server.Latitude, n.Latitude) ||
-		!sameFloat(server.Longitude, n.Longitude)
-}
-
-func sameFloat(a, b *float64) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
+		!proto.SamePtr(server.Latitude, n.Latitude) ||
+		!proto.SamePtr(server.Longitude, n.Longitude)
 }
 
 // note is true if a page now shows the server differently. It raises last_seen_at too, as
@@ -534,7 +508,7 @@ func byMachineID(ctx context.Context, db store.DB, machine string) (*servers.Ser
 	if err != nil {
 		return nil, err
 	}
-	ids, err := placement.ScanIDs(rows)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil || len(ids) == 0 {
 		return nil, err
 	}

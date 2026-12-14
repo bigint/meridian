@@ -5,7 +5,6 @@ package dns
 import (
 	"net/netip"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	mdns "github.com/miekg/dns"
@@ -81,49 +80,14 @@ func projectOf(client netip.Addr, table *table) (uuid.UUID, bool) {
 // private is whether the name is in the private zone, and the addresses the caller's project has
 // for it.
 func private(name string, table *table, project uuid.UUID, known bool) ([]netip.Addr, bool) {
-	labels := labelsOf(name)
-	for i, label := range labels {
-		labels[i] = lowerASCII(strings.ToValidUTF8(label, string(utf8.RuneError)))
-	}
-	joined := strings.Join(labels, ".")
-	if joined != proto.PrivateZone && !strings.HasSuffix(joined, "."+proto.PrivateZone) {
+	key := normalize(name)
+	if key != proto.PrivateZone && !strings.HasSuffix(key, "."+proto.PrivateZone) {
 		return nil, false
 	}
 	if !known {
 		return nil, true
 	}
-	return table.Names[project][joined], true
-}
-
-// labelsOf is a name's labels as their raw bytes, undoing the escapes the presentation form uses.
-func labelsOf(name string) []string {
-	var labels []string
-	var label []byte
-	for i := 0; i < len(name); i++ {
-		c := name[i]
-		switch {
-		case c == '\\' && i+3 < len(name) && isDigit(name[i+1]) && isDigit(name[i+2]) && isDigit(name[i+3]):
-			value := int(name[i+1]-'0')*100 + int(name[i+2]-'0')*10 + int(name[i+3]-'0')
-			label = append(label, byte(value))
-			i += 3
-		case c == '\\' && i+1 < len(name):
-			label = append(label, name[i+1])
-			i++
-		case c == '.':
-			labels = append(labels, string(label))
-			label = nil
-		default:
-			label = append(label, c)
-		}
-	}
-	if len(label) > 0 {
-		labels = append(labels, string(label))
-	}
-	return labels
-}
-
-func isDigit(c byte) bool {
-	return c >= '0' && c <= '9'
+	return table.Names[project][key], true
 }
 
 func responseTo(query *mdns.Msg) *mdns.Msg {

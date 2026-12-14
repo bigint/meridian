@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json/v2"
@@ -49,7 +48,7 @@ func (s *AppState) handleRegionsList(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	live := placement.NewFleet(nodes, nil)
-	live.Judge(presence.Default, *s.Started)
+	live.Judge(*s.Started)
 	out := make([]model.RegionInfo, 0, len(regions.All))
 	for _, region := range regions.All {
 		out = append(out, model.RegionInfo{
@@ -108,26 +107,21 @@ func (s *AppState) handleServerGet(w http.ResponseWriter, r *http.Request) error
 	}
 	filters := fleet.Filters{ServerID: &id}
 	world := s.World.Now()
-	board, err := fleet.LoadBoard(ctx, db, presence.Default, world.Targets, filters, now)
+	board, err := fleet.LoadBoard(ctx, db, world.Targets, filters, now)
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	db.Rollback(ctx)
 
 	stray := board.StrayCounts()[id]
-	var subnet *string
-	if server.NodeIndex != nil {
-		text := join.Subnet(*server.NodeIndex)
-		subnet = &text
-	}
 	return httpapi.WriteJSON(w, http.StatusOK, model.ServerDetail{
-		Server:           serverSummary(fleet.NewHost(server, now), int(max(running, 0)), stray),
+		Server:           serverSummary(fleet.NewHost(server, now), int(running), stray),
 		Edge:             server.Edge,
 		BuildConcurrency: server.BuildConcurrency,
 		Board:            serverBoardJSON(&board),
 		PrivateAddress:   server.PrivateAddress,
 		PrivateName:      server.PrivateName,
-		Subnet:           subnet,
+		Subnet:           join.SubnetOf(server.NodeIndex),
 		LogShipping:      logShipping(server),
 	})
 }
@@ -138,11 +132,7 @@ func logShipping(server servers.Server) *model.LogShipping {
 		return nil
 	}
 	var sources map[string]proto.SourceHealth
-	text, err := json.Marshal(server.CollectHealth)
-	if err == nil {
-		err = json.Unmarshal(text, &sources)
-	}
-	if err != nil {
+	if err := json.Unmarshal(server.CollectHealth, &sources); err != nil {
 		slog.Warn("read a server's collection health", "server_id", server.ID, "error", err.Error())
 		return nil
 	}
@@ -254,7 +244,7 @@ func (s *AppState) handleServerRegionUpdate(w http.ResponseWriter, r *http.Reque
 		return err
 	}
 	if _, err := placement.Repin(ctx, s.Store, store.Now(), *s.Started); err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	s.Live.Changed(s.World.ServerTopics(id))
 	w.WriteHeader(http.StatusNoContent)
@@ -391,21 +381,20 @@ func loadSummaries(ctx context.Context, db store.DB, targets *placement.Targets,
 	var serverID uuid.UUID
 	var count int64
 	_, err = pgx.ForEachRow(rows, []any{&serverID, &count}, func() error {
-		running[serverID] = int(max(count, 0))
+		running[serverID] = int(count)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	board, err := fleet.LoadBoard(ctx, db, presence.Default, targets, fleet.Filters{}, now)
+	board, err := fleet.LoadBoard(ctx, db, targets, fleet.Filters{}, now)
 	if err != nil {
-		return nil, httpapi.ErrInternal(err)
+		return nil, err
 	}
 	stray := board.StrayCounts()
 	hosts := slices.Collect(maps.Values(board.Servers))
 	slices.SortFunc(hosts, func(a, b fleet.Host) int {
-		idA, idB := a.ID(), b.ID()
-		return cmp.Or(strings.Compare(a.Name(), b.Name()), bytes.Compare(idA[:], idB[:]))
+		return cmp.Or(strings.Compare(a.Name(), b.Name()), placement.CompareUUID(a.ID(), b.ID()))
 	})
 	summaries := make([]model.ServerSummary, 0, len(hosts))
 	for _, host := range hosts {

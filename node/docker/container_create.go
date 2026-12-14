@@ -3,10 +3,10 @@ package docker
 import (
 	"context"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
@@ -30,12 +30,8 @@ func (e *Engine) Create(ctx context.Context, name string, spec Spec) (string, er
 		config.Healthcheck = &container.HealthConfig{Test: []string{"NONE"}}
 	}
 	if spec.StopTimeout != nil {
-		seconds := int64(*spec.StopTimeout / time.Second)
-		if seconds > math.MaxInt {
-			seconds = math.MaxInt
-		}
-		stopTimeout := int(seconds)
-		config.StopTimeout = &stopTimeout
+		seconds := int(*spec.StopTimeout / time.Second)
+		config.StopTimeout = &seconds
 	}
 	host := &container.HostConfig{
 		Binds:         spec.Binds,
@@ -45,15 +41,9 @@ func (e *Engine) Create(ctx context.Context, name string, spec Spec) (string, er
 			Config: map[string]string{"max-size": "10m", "max-file": "3"},
 		},
 		NetworkMode: container.NetworkMode(spec.Network),
-	}
-	if len(spec.CapDrop) > 0 {
-		host.CapDrop = spec.CapDrop
-	}
-	if len(spec.Sysctls) > 0 {
-		host.Sysctls = spec.Sysctls
-	}
-	if len(spec.DNS) > 0 {
-		host.DNS = spec.DNS
+		CapDrop:     spec.CapDrop,
+		Sysctls:     spec.Sysctls,
+		DNS:         spec.DNS,
 	}
 	if spec.Limits.Memory != nil {
 		host.Memory = *spec.Limits.Memory
@@ -70,10 +60,7 @@ func (e *Engine) Create(ctx context.Context, name string, spec Spec) (string, er
 	}
 	// Only a network of its own gives it an endpoint.
 	if spec.Network != "host" && !strings.HasPrefix(spec.Network, "container:") {
-		endpoint := &network.EndpointSettings{}
-		if len(spec.Aliases) > 0 {
-			endpoint.Aliases = spec.Aliases
-		}
+		endpoint := &network.EndpointSettings{Aliases: spec.Aliases}
 		if spec.Address != nil {
 			endpoint.IPAMConfig = &network.EndpointIPAMConfig{IPv4Address: *spec.Address}
 		}
@@ -83,7 +70,7 @@ func (e *Engine) Create(ctx context.Context, name string, spec Spec) (string, er
 	}
 	created, err := e.docker.ContainerCreate(ctx, options)
 	if err != nil {
-		if conflict(err) {
+		if cerrdefs.IsConflict(err) {
 			return "", fmt.Errorf("create %s: the name is taken", name)
 		}
 		return "", api("create "+name, err)

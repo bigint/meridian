@@ -31,8 +31,6 @@ const (
 	// than control waiting.
 	framesWaiting  = 64
 	goodbyeTimeout = time.Second
-	writeTimeout   = 10 * time.Second
-	flushTimeout   = time.Second
 )
 
 // heard marks the node heard and puts off its silence, for every message, ping or pong.
@@ -41,10 +39,6 @@ type heard struct {
 	mu      sync.Mutex
 	server  *uuid.UUID
 	silence *time.Timer
-}
-
-func newHeard() *heard {
-	return &heard{}
 }
 
 func (h *heard) start(server uuid.UUID, silent func()) {
@@ -67,15 +61,13 @@ func (h *heard) mark() {
 func (h *heard) stop() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.silence != nil {
-		h.silence.Stop()
-	}
+	h.silence.Stop()
 }
 
 type inbound struct {
 	haves  chan *string
 	hellos chan string
-	frames chan proto.AgentFrame
+	frames chan proto.FromNode
 }
 
 // run serves the socket until any of its parts ends.
@@ -88,7 +80,7 @@ func run(ctx context.Context, control *control, conn *websocket.Conn, heard *hea
 		haves: make(chan *string, havesWaiting),
 		// One hello waiting is as good as more: it's the same machine.
 		hellos: make(chan string, 1),
-		frames: make(chan proto.AgentFrame, framesWaiting),
+		frames: make(chan proto.FromNode, framesWaiting),
 	}
 	queue := make(chan string, queued)
 	// The reader ends once the node goes quiet past SilentFor, or the socket closes.
@@ -179,21 +171,16 @@ func read(done context.Context, cancel context.CancelFunc, conn *websocket.Conn,
 			case inbound.hellos <- message.MachineID:
 			default:
 			}
-		case proto.FromNodeStats:
+		case proto.FromNodeStats, proto.FromNodeLogs:
 			select {
-			case inbound.frames <- proto.AgentFrame{Stats: message.Stats}:
-			default:
-			}
-		case proto.FromNodeLogs:
-			select {
-			case inbound.frames <- proto.AgentFrame{Logs: message.Logs}:
+			case inbound.frames <- message:
 			default:
 			}
 		}
 	}
 }
 
-func live(ctx context.Context, done context.Context, line *hub.AgentLine, hellos <-chan string, frames <-chan proto.AgentFrame) {
+func live(ctx context.Context, done context.Context, line *hub.AgentLine, hellos <-chan string, frames <-chan proto.FromNode) {
 	defer line.Close()
 	for {
 		select {
@@ -207,7 +194,7 @@ func live(ctx context.Context, done context.Context, line *hub.AgentLine, hellos
 	}
 }
 
-// write sends control's messages first; then the live line's, as long as it stays open.
+// write sends control's messages first; then the live line's.
 func write(done context.Context, cancel context.CancelFunc, conn *websocket.Conn, queued <-chan string, outgoing <-chan string, lineClosed <-chan struct{}) {
 	defer func() {
 		cancel()
@@ -222,15 +209,13 @@ func write(done context.Context, cancel context.CancelFunc, conn *websocket.Conn
 			return
 		case nextFlush:
 			// Refused, or Meridian is going: say what's left, then hang up.
-			flush(conn, outgoing)
+			hub.Flush(conn, outgoing)
 			return
-		case nextOutboxClosed:
-			// Nothing more comes from the live line.
-			outgoing = nil
 		case nextPing:
-			ping(conn)
+			// Its pong, read by the reader, marks the node heard.
+			hub.Ping(conn)
 		case nextText:
-			if !send(conn, text) {
+			if !hub.Write(conn, text) {
 				return
 			}
 		}
@@ -242,7 +227,6 @@ type next int
 const (
 	nextStop next = iota
 	nextFlush
-	nextOutboxClosed
 	nextPing
 	nextText
 )
@@ -266,8 +250,8 @@ func waitNext(done context.Context, queued <-chan string, outgoing <-chan string
 	default:
 	}
 	select {
-	case text, open := <-outgoing:
-		return fromLine(text, open)
+	case text := <-outgoing:
+		return nextText, text
 	default:
 	}
 	select {
@@ -277,52 +261,10 @@ func waitNext(done context.Context, queued <-chan string, outgoing <-chan string
 		return nextText, text
 	case <-lineClosed:
 		return nextFlush, ""
-	case text, open := <-outgoing:
-		return fromLine(text, open)
+	case text := <-outgoing:
+		return nextText, text
 	case <-ping:
 		return nextPing, ""
-	}
-}
-
-func fromLine(text string, open bool) (next, string) {
-	if !open {
-		return nextOutboxClosed, ""
-	}
-	return nextText, text
-}
-
-func send(conn *websocket.Conn, text string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
-	defer cancel()
-	return conn.Write(ctx, websocket.MessageText, []byte(text)) == nil
-}
-
-// ping sends a ping; its pong, read by the reader, marks the node heard. A ping that
-// can't be written in time closes the socket.
-func ping(conn *websocket.Conn) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
-		defer cancel()
-		_ = conn.Ping(ctx)
-	}()
-}
-
-func flush(conn *websocket.Conn, outgoing <-chan string) {
-	for {
-		select {
-		case text, open := <-outgoing:
-			if !open {
-				return
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), flushTimeout)
-			err := conn.Write(ctx, websocket.MessageText, []byte(text))
-			cancel()
-			if err != nil {
-				return
-			}
-		default:
-			return
-		}
 	}
 }
 

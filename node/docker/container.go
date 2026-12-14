@@ -1,7 +1,6 @@
 package docker
 
 import (
-	"math"
 	"net/netip"
 	"time"
 
@@ -127,11 +126,7 @@ func restartParse(policy container.RestartPolicy) Restart {
 	case container.RestartPolicyUnlessStopped:
 		return Restart{Policy: RestartUnlessStopped}
 	case container.RestartPolicyOnFailure:
-		max := policy.MaximumRetryCount
-		if max < 0 || max > math.MaxUint32 {
-			max = 0
-		}
-		return Restart{Policy: RestartOnFailure, MaxRetries: uint32(max)}
+		return Restart{Policy: RestartOnFailure, MaxRetries: uint32(policy.MaximumRetryCount)}
 	}
 	return Restart{Policy: RestartNo}
 }

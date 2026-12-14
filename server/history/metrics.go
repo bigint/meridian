@@ -27,15 +27,12 @@ func familyOf(table string) family {
 }
 
 // Entity is averaged per entity per minute, summed over entities, then averaged over the step.
+// Request tables have no entities.
 func (f family) Entity() string {
-	switch f {
-	case familyHost:
+	if f == familyHost {
 		return "server_id"
-	case familyContainer:
-		return "concat(toString(server_id), '/', replica)"
-	default:
-		return "0"
 	}
+	return "concat(toString(server_id), '/', replica)"
 }
 
 // group is the expression that groups table's rows by by, if the table has it.
@@ -81,7 +78,8 @@ func byName(by model.SeriesBy) string {
 	}
 }
 
-// agg: Inner aggregates one entity's rows, Outer combines entities, Rank orders request groups.
+// agg: Inner aggregates one entity's rows, Outer combines entities, Rank orders request groups. On
+// request tables Inner is the step's value and there is no Outer.
 type agg struct {
 	Inner string
 	Outer string
@@ -302,7 +300,7 @@ func (m metric) Table(scope Scope, by *model.SeriesBy, rollup bool) (string, *mo
 			return clickhouse.TableHTTP, nil
 		}
 	}
-	if m.onHosts() && scope.PerHost() && byHost {
+	if m.onHosts() && scope.perHost() && byHost {
 		if rollup {
 			return clickhouse.TableHostMetrics1m, nil
 		}
@@ -311,14 +309,10 @@ func (m metric) Table(scope Scope, by *model.SeriesBy, rollup bool) (string, *mo
 	name := m.Name()
 	if m.hostOnly() {
 		var message string
-		if scope.PerHost() {
-			byWord := ""
-			if by != nil {
-				byWord = byName(*by)
-			}
-			message = fmt.Sprintf("%s can't be split by %s", name, byWord)
+		if scope.perHost() {
+			message = fmt.Sprintf("%s can't be split by %s", name, byName(*by))
 		} else {
-			message = fmt.Sprintf("%s is kept per server, not per %s", name, scope.Name())
+			message = fmt.Sprintf("%s is kept per server, not per %s", name, scope.name())
 		}
 		warning := model.WarningMetricUnavailable(message)
 		return "", &warning

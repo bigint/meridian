@@ -16,37 +16,21 @@ const (
 	dockerTimeout = 10 * time.Second
 )
 
-// Agent observes this server: it reports snapshots, ships logs, requests and metrics, and serves
-// Meridian's live stats and log tails.
-type Agent struct {
-	config Config
-	server proto.Config
-	docker *docker.Engine
-	leases *Leases
-}
+// Run observes this server until ctx ends: it reports snapshots, ships logs, requests and
+// metrics, and serves Meridian's live stats and log tails. The link to Meridian carries the live
+// line, and leases is this side of it.
+func Run(ctx context.Context, config Config, server proto.Config, engine *docker.Engine, leases *Leases) error {
+	slog.Info("agent starting", "machine_id", config.MachineID, "hostname", config.Hostname)
+	engine = engine.WithTimeout(dockerTimeout)
 
-// New makes the agent. The link to Meridian carries the live line, and leases is this side of it.
-func New(config Config, server proto.Config, engine *docker.Engine, leases *Leases) *Agent {
-	return &Agent{
-		config: config,
-		server: server,
-		docker: engine.WithTimeout(dockerTimeout),
-		leases: leases,
-	}
-}
-
-// Run works until ctx ends.
-func (a *Agent) Run(ctx context.Context) error {
-	slog.Info("agent starting", "machine_id", a.config.MachineID, "hostname", a.config.Hostname)
-
-	hub := newStatsHub(a.docker)
-	live := startLive(ctx, a.leases, a.docker, hub)
-	shipper, collecting, err := startCollecting(ctx, a.config, a.server, a.docker)
+	hub := newStatsHub(engine)
+	live := startLive(ctx, leases, engine, hub)
+	shipper, collecting, err := startCollecting(ctx, config, server, engine)
 	if err != nil {
 		return fmt.Errorf("start collection: %w", err)
 	}
 
-	reporter, err := newReporter(a.config, a.server, a.docker, shipper)
+	reporter, err := newReporter(config, server, engine, shipper)
 	if err != nil {
 		return fmt.Errorf("build the HTTP client: %w", err)
 	}

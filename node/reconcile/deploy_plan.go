@@ -45,7 +45,7 @@ func deployPlan(name string, imageID string, hash string, existing []docker.Summ
 		}
 	}
 
-	byAge := append(slices.Clone(stopped), plan.Stop...)
+	byAge := append(stopped, plan.Stop...)
 	slices.SortStableFunc(byAge, func(a, b docker.Summary) int {
 		return cmp.Or(cmp.Compare(b.Created, a.Created), cmp.Compare(b.Name, a.Name))
 	})

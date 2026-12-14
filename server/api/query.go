@@ -50,11 +50,10 @@ func (s *AppState) runQuery(ctx context.Context, w http.ResponseWriter, project 
 	if body.Source == "" {
 		return httpapi.ErrUnreadable
 	}
-	ch := s.Clickhouse
-	if err := historyCheck(ch); err != nil {
+	if err := s.historyCheck(); err != nil {
 		return err
 	}
-	result, err := explore.Run(ctx, ch, s.Store, project, body)
+	result, err := explore.Run(ctx, s.Clickhouse, s.Store, project, body)
 	if err == nil {
 		return httpapi.WriteJSON(w, http.StatusOK, result)
 	}
@@ -63,5 +62,5 @@ func (s *AppState) runQuery(ctx context.Context, w http.ResponseWriter, project 
 		return httpapi.WriteJSON(w, http.StatusUnprocessableEntity, queryErr)
 	}
 	// A failure answers as history's do.
-	return historyFailed(ch, err)
+	return s.historyFailed(err)
 }

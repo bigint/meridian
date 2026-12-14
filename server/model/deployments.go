@@ -71,7 +71,7 @@ type RecentDeploymentList struct {
 	Deployments []RecentDeployment `json:"deployments"`
 }
 
-// listRecentDeploymentsParams is the recent deployments' query; the handler checks both, so a wrong value is a form error under its name.
+// listRecentDeploymentsParams is the recent deployments' query. A status that isn't one, or a negative limit, is a form error under its name; a limit that isn't a number is unreadable, and 0 means the default.
 type listRecentDeploymentsParams struct {
 	// Comma list of statuses
 	Status string `json:"status" ts:"nullable"`

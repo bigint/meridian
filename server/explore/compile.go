@@ -31,7 +31,7 @@ func checkPaging(req *model.QueryRequest) (paging, error) {
 		n := *req.Limit
 		if n < 1 || n > int64(maxLimit) {
 			message := fmt.Sprintf("limit is 1 to %d rows a page", maxLimit)
-			return paging{}, queryFailed(model.QueryErrorCodePage, message)
+			return paging{}, model.QueryError{Code: model.QueryErrorCodePage, Message: message}
 		}
 		limit = uint16(n)
 	}

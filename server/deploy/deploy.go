@@ -19,10 +19,6 @@ const (
 	KindRedeploy Kind = "redeploy"
 )
 
-func (k Kind) String() string {
-	return string(k)
-}
-
 // Status is where a deployment is.
 type Status string
 
@@ -65,8 +61,7 @@ func (s Status) String() string {
 	return string(s)
 }
 
-// Callers match these with errors.Is. Any other error from this package is a store or variables
-// error, wrapped as "deployments: …".
+// Callers match these with errors.Is.
 var (
 	ErrNotFound       = errors.New("deployments: no such deployment or service")
 	ErrNoImage        = errors.New("deployments: no image to roll back to")
@@ -96,14 +91,7 @@ func SkipCI(message string) bool {
 
 // firstLine is the message's first line, trimmed, unless it is empty.
 func firstLine(message string) (string, bool) {
-	if message == "" {
-		return "", false
-	}
 	line, _, _ := strings.Cut(message, "\n")
-	line = strings.TrimSuffix(line, "\r")
 	line = strings.TrimSpace(line)
-	if line == "" {
-		return "", false
-	}
-	return line, true
+	return line, line != ""
 }

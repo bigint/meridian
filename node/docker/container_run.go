@@ -2,12 +2,10 @@ package docker
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -25,11 +23,7 @@ func (e *Engine) Start(ctx context.Context, id string) error {
 }
 
 func (e *Engine) Stop(ctx context.Context, id string, timeout time.Duration) error {
-	seconds := int64(timeout / time.Second)
-	if seconds > math.MaxInt32 {
-		seconds = math.MaxInt32
-	}
-	t := int(seconds)
+	t := int(timeout / time.Second)
 	// Docker answers once the container exits, which may take the whole stop timeout.
 	after := timeout + callTimeout
 	stopping, cancel := context.WithTimeout(ctx, after)
@@ -68,7 +62,7 @@ func (e *Engine) Retire(ctx context.Context, id string, timeout time.Duration) e
 
 func (e *Engine) Remove(ctx context.Context, id string) error {
 	_, err := e.docker.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
-	if err == nil || notFound(err) {
+	if err == nil || IsNotFound(err) {
 		return nil
 	}
 	return api("remove "+Short(id), err)
@@ -82,9 +76,6 @@ func (e *Engine) LastLogged(ctx context.Context, id string, since int64, tail ui
 	if tail > 0 {
 		tailText = strconv.FormatUint(uint64(tail), 10)
 	}
-	if since < math.MinInt32 || since > math.MaxInt32 {
-		since = 0
-	}
 	logs, err := e.docker.ContainerLogs(ctx, id, client.ContainerLogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
@@ -96,15 +87,15 @@ func (e *Engine) LastLogged(ctx context.Context, id string, since int64, tail ui
 	}
 	defer logs.Close()
 	var found *string
-	search := func(line []byte) {
-		_, rest, has := strings.Cut(strings.ToValidUTF8(string(line), "\uFFFD"), needle)
+	search := func(line Line) {
+		_, rest, has := strings.Cut(line.Message, needle)
 		if has {
 			rest = strings.TrimRightFunc(rest, unicode.IsSpace)
 			found = &rest
 		}
 	}
 	// A line may span Docker's frames: each stream keeps its partial last line.
-	var out, errs []byte
+	var out, errs splitter
 	frames := bufio.NewReader(logs)
 	for {
 		stderr, message, err := readFrame(frames)
@@ -118,19 +109,15 @@ func (e *Engine) LastLogged(ctx context.Context, id string, since int64, tail ui
 		if stderr {
 			stream = &errs
 		}
-		*stream = append(*stream, message...)
-		end := bytes.LastIndexByte(*stream, '\n')
-		if end < 0 {
-			continue
-		}
-		partial := bytes.Clone((*stream)[end+1:])
-		for _, line := range bytes.Split((*stream)[:end+1], []byte("\n")) {
+		for _, line := range stream.write(message) {
 			search(line)
 		}
-		*stream = partial
 	}
-	search(out)
-	search(errs)
+	for _, stream := range []*splitter{&out, &errs} {
+		if line, ok := stream.flush(); ok {
+			search(line)
+		}
+	}
 	return found, nil
 }
 

@@ -6,7 +6,7 @@ import type {
   EmailChannelInput,
   EmailTestSent,
   GitHubAppInput,
-  HubLocationRequest,
+  HubLocation,
   NotificationKind,
   RetentionInput,
   UserSettingsRequest
@@ -17,7 +17,7 @@ export const saveLocation = (form: FormData): Promise<void> => {
     location_name: field(form, "location_name"),
     latitude: coordinate(form, "latitude"),
     longitude: coordinate(form, "longitude")
-  } satisfies HubLocationRequest);
+  } satisfies HubLocation);
 };
 
 // Passwords come from the inputs, never mutation variables (React Query keeps those).

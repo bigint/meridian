@@ -83,9 +83,6 @@ func unpack(reader io.Reader, dir string) error {
 		if errors.Is(err, io.EOF) {
 			break
 		}
-		if errors.Is(err, tar.ErrInsecurePath) {
-			return leavesError(header.Name)
-		}
 		if err != nil {
 			return sourceReadError(err)
 		}

@@ -46,13 +46,7 @@ func RedeliverMissed(ctx context.Context, s *Handler) (int, error) {
 		if slices.ContainsFunc(attempts, githost.Delivery.Delivered) {
 			continue
 		}
-		latest := attempts[0]
-		for _, attempt := range attempts[1:] {
-			if !attempt.DeliveredAt.Before(latest.DeliveredAt) {
-				latest = attempt
-			}
-		}
-		missed = append(missed, latest)
+		missed = append(missed, attempts[0])
 	}
 	// Oldest first, so pushes to one branch arrive in order.
 	slices.SortStableFunc(missed, func(a, b githost.Delivery) int {

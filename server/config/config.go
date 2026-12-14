@@ -16,48 +16,6 @@ import (
 
 const minSecretKey = 32
 
-var (
-	ErrNoSecretKey   = errors.New("MERIDIAN_SECRET_KEY is required")
-	ErrNoDatabaseURL = errors.New(
-		"MERIDIAN_DATABASE_URL is required: the Postgres Meridian keeps its records in, such as postgres://meridian:…@localhost/meridian",
-	)
-	ErrNoClickHouseURL = errors.New(
-		"MERIDIAN_CLICKHOUSE_URL is required: the ClickHouse Meridian keeps its history in, such as http://localhost:8123",
-	)
-	ErrNoSecretsKey = errors.New(
-		"MERIDIAN_SECRETS_KEY is required: it seals the secrets Meridian keeps (make one with openssl rand -base64 32)",
-	)
-	// The value is a secret, so the message doesn't echo it.
-	ErrSecretsKeyEncoding = errors.New(
-		"MERIDIAN_SECRETS_KEY must be standard base64 of 32 random bytes (make one with openssl rand -base64 32)",
-	)
-)
-
-func urlError(got string) error {
-	return fmt.Errorf("MERIDIAN_URL must be the address Meridian is reached at, such as https://meridian.example.com (got %q)", got)
-}
-
-func peerURLError(got string) error {
-	return fmt.Errorf("MERIDIAN_PEER_URL must be where other Meridian replicas reach this one, such as http://meridian-2:80 (got %q)", got)
-}
-
-// The value is a secret, so the message doesn't echo it.
-func shortSecretKeyError(length int) error {
-	return fmt.Errorf("MERIDIAN_SECRET_KEY must be at least %d bytes, got %d (make one with openssl rand -hex 64)", minSecretKey, length)
-}
-
-func portError(got string) error {
-	return fmt.Errorf("PORT must be a port number (got %q)", got)
-}
-
-func webDirError(got string) error {
-	return fmt.Errorf("MERIDIAN_WEB_DIR must be the built web app, a folder holding index.html (got %q)", got)
-}
-
-func secretsKeyLengthError(length int) error {
-	return fmt.Errorf("MERIDIAN_SECRETS_KEY must decode to 32 bytes, got %d (make one with openssl rand -base64 32)", length)
-}
-
 // Config is the server's settings.
 type Config struct {
 	// Meridian speaks plain HTTP; an `https://` URL means a proxy in front does HTTPS.
@@ -72,6 +30,11 @@ type Config struct {
 	SecretsKey [32]byte
 	// Where other replicas reach this one: `MERIDIAN_PEER_URL`, or this host's name and port.
 	PeerURL url.URL
+}
+
+// Site is Meridian's own address, without a trailing slash.
+func (c *Config) Site() string {
+	return strings.TrimRight(c.URL.String(), "/")
 }
 
 // ClickHouse is where Meridian keeps its history.
@@ -104,8 +67,8 @@ func FromEnv() (Config, error) {
 
 	rawURL := get("MERIDIAN_URL")
 	siteURL, ok := parseHTTPURL(rawURL)
-	if !ok || siteURL.Hostname() == "" {
-		return Config{}, urlError(rawURL)
+	if !ok {
+		return Config{}, fmt.Errorf("MERIDIAN_URL must be the address Meridian is reached at, such as https://meridian.example.com (got %q)", rawURL)
 	}
 	https := siteURL.Scheme == "https"
 
@@ -131,14 +94,14 @@ func FromEnv() (Config, error) {
 		Database: or("MERIDIAN_CLICKHOUSE_DB", "meridian"),
 	}
 	if clickhouse.URL == "" {
-		return Config{}, ErrNoClickHouseURL
+		return Config{}, errors.New("MERIDIAN_CLICKHOUSE_URL is required: the ClickHouse Meridian keeps its history in, such as http://localhost:8123")
 	}
 
 	webDir := get("MERIDIAN_WEB_DIR")
 	if webDir != "" {
 		info, err := os.Stat(filepath.Join(webDir, "index.html"))
 		if err != nil || !info.Mode().IsRegular() {
-			return Config{}, webDirError(webDir)
+			return Config{}, fmt.Errorf("MERIDIAN_WEB_DIR must be the built web app, a folder holding index.html (got %q)", webDir)
 		}
 	}
 
@@ -149,12 +112,12 @@ func FromEnv() (Config, error) {
 	}
 	peerURL, ok := parseHTTPURL(rawPeer)
 	if !ok {
-		return Config{}, peerURLError(rawPeer)
+		return Config{}, fmt.Errorf("MERIDIAN_PEER_URL must be where other Meridian replicas reach this one, such as http://meridian-2:80 (got %q)", rawPeer)
 	}
 
 	rawKey, ok := trimmed("MERIDIAN_SECRETS_KEY")
 	if !ok {
-		return Config{}, ErrNoSecretsKey
+		return Config{}, errors.New("MERIDIAN_SECRETS_KEY is required: it seals the secrets Meridian keeps (make one with openssl rand -base64 32)")
 	}
 	secretsKey, err := decodeSecretsKey(rawKey)
 	if err != nil {
@@ -218,10 +181,11 @@ func trimmed(name string) (string, bool) {
 func SecretKeyFromEnv() (string, error) {
 	key, ok := trimmed("MERIDIAN_SECRET_KEY")
 	if !ok {
-		return "", ErrNoSecretKey
+		return "", errors.New("MERIDIAN_SECRET_KEY is required")
 	}
 	if len(key) < minSecretKey {
-		return "", shortSecretKeyError(len(key))
+		// The value is a secret, so the message doesn't echo it.
+		return "", fmt.Errorf("MERIDIAN_SECRET_KEY must be at least %d bytes, got %d (make one with openssl rand -hex 64)", minSecretKey, len(key))
 	}
 	return key, nil
 }
@@ -234,7 +198,7 @@ func PortFromEnv() (uint16, error) {
 	}
 	port, err := strconv.ParseUint(raw, 10, 16)
 	if err != nil {
-		return 0, portError(raw)
+		return 0, fmt.Errorf("PORT must be a port number (got %q)", raw)
 	}
 	return uint16(port), nil
 }
@@ -243,7 +207,7 @@ func PortFromEnv() (uint16, error) {
 func DatabaseURLFromEnv() (string, error) {
 	databaseURL, ok := trimmed("MERIDIAN_DATABASE_URL")
 	if !ok {
-		return "", ErrNoDatabaseURL
+		return "", errors.New("MERIDIAN_DATABASE_URL is required: the Postgres Meridian keeps its records in, such as postgres://meridian:…@localhost/meridian")
 	}
 	return databaseURL, nil
 }
@@ -252,10 +216,11 @@ func decodeSecretsKey(raw string) ([32]byte, error) {
 	var key [32]byte
 	decoded, err := base64.StdEncoding.Strict().DecodeString(raw)
 	if err != nil {
-		return key, ErrSecretsKeyEncoding
+		// The value is a secret, so the message doesn't echo it.
+		return key, errors.New("MERIDIAN_SECRETS_KEY must be standard base64 of 32 random bytes (make one with openssl rand -base64 32)")
 	}
 	if len(decoded) != len(key) {
-		return key, secretsKeyLengthError(len(decoded))
+		return key, fmt.Errorf("MERIDIAN_SECRETS_KEY must decode to 32 bytes, got %d (make one with openssl rand -base64 32)", len(decoded))
 	}
 	copy(key[:], decoded)
 	return key, nil

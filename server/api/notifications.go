@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/bigint/meridian/server/audit"
-	"github.com/bigint/meridian/server/auth"
 	"github.com/bigint/meridian/server/form"
 	"github.com/bigint/meridian/server/httpapi"
 	"github.com/bigint/meridian/server/hub"
@@ -53,7 +52,7 @@ func (s *AppState) handleProjectNotificationsGet(w http.ResponseWriter, r *http.
 	}
 	channel, err := notify.LoadEmail(ctx, s.Store.Read())
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	return httpapi.WriteJSON(w, http.StatusOK, model.ProjectNotifications{
 		Switches: switches,
@@ -106,7 +105,7 @@ func (s *AppState) handleNotificationsGet(w http.ResponseWriter, r *http.Request
 	}
 	channel, err := notify.LoadEmail(r.Context(), s.Store.Read())
 	if err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	var email *model.EmailChannel
 	if channel != nil {
@@ -127,7 +126,7 @@ func channelFailure(err error) error {
 	if errors.As(err, &refused) {
 		return form.Invalid("base", "The server refused it: "+refused.Message)
 	}
-	return httpapi.ErrInternal(err)
+	return err
 }
 
 // emailSettings is the settings an email form asks for, and the password: a blank
@@ -154,12 +153,12 @@ func (s *AppState) emailSettings(ctx context.Context, input model.EmailChannelIn
 	if input.Password == "" {
 		channel, err := notify.LoadEmail(ctx, s.Store.Read())
 		if err != nil {
-			return notify.Settings{}, nil, httpapi.ErrInternal(err)
+			return notify.Settings{}, nil, err
 		}
 		if channel != nil {
 			password, err = channel.Secret(s.Vault)
 			if err != nil {
-				return notify.Settings{}, nil, httpapi.ErrInternal(err)
+				return notify.Settings{}, nil, err
 			}
 		}
 	} else {
@@ -198,7 +197,7 @@ func (s *AppState) handleNotificationsEmailTest(w http.ResponseWriter, r *http.R
 		return err
 	}
 	body := fmt.Sprintf("This is a test email from Meridian at %s.\n\n"+
-		"If you got it, email works: save the settings.\n", siteURL(s.Config))
+		"If you got it, email works: save the settings.\n", s.Config.Site())
 	err = notify.Deliver(ctx, settings, password, me.User.EmailAddress,
 		"Test email from Meridian", body)
 	if err != nil {
@@ -237,7 +236,7 @@ func (s *AppState) handleNotificationsEmailSave(w http.ResponseWriter, r *http.R
 	}
 	defer tx.Rollback(context.Background())
 	if err := notify.Save(ctx, tx, s.Vault, notify.KindEmail, settings, secret, store.Now()); err != nil {
-		return httpapi.ErrInternal(err)
+		return err
 	}
 	err = audit.Record(ctx, tx, me.User.Actor(), "notifications.set", audit.Target{},
 		map[string]any{"kind": notify.KindEmail.String(), "host": settings.Host, "port": settings.Port})
@@ -258,20 +257,17 @@ func (s *AppState) handleNotificationsEmailRemove(w http.ResponseWriter, r *http
 	if err != nil {
 		return err
 	}
-	return s.removeChannel(r.Context(), w, me.User, notify.KindEmail)
-}
-
-func (s *AppState) removeChannel(ctx context.Context, w http.ResponseWriter, user auth.User, kind notify.Kind) error {
+	ctx := r.Context()
 	tx, err := s.Store.Write(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(context.Background())
-	if err := notify.Remove(ctx, tx, kind); err != nil {
-		return httpapi.ErrInternal(err)
+	if err := notify.Remove(ctx, tx, notify.KindEmail); err != nil {
+		return err
 	}
-	err = audit.Record(ctx, tx, user.Actor(), "notifications.delete", audit.Target{},
-		map[string]any{"kind": kind.String()})
+	err = audit.Record(ctx, tx, me.User.Actor(), "notifications.delete", audit.Target{},
+		map[string]any{"kind": notify.KindEmail.String()})
 	if err != nil {
 		return err
 	}

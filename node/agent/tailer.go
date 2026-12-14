@@ -95,10 +95,9 @@ func (t *tailer) Handle(shutdown context.Context, request TailRequest) {
 			Stop:   stop,
 		},
 	}
-	admit := sync.OnceFunc(func() { close(tail.Admitted) })
 	t.Tasks.Go(func() {
 		defer close(tail.Done)
-		followTail(tail.Context, request.Backlog, admit)
+		followTail(tail.Context, request.Backlog, tail.Admitted)
 	})
 	tail.Lease.Watch(request.Seconds)
 	t.Active[request.Container] = tail

@@ -51,11 +51,8 @@ func GetSecret(ctx context.Context, db store.DB, v *Vault, secret Secret) (strin
 
 // PutSecret seals and keeps a secret, replacing any value it had.
 func PutSecret(ctx context.Context, db store.DB, v *Vault, secret Secret, value string, now time.Time) error {
-	sealed, err := v.SealString(bindingGlobal(secret), value)
-	if err != nil {
-		return secretVaultError(secret, err)
-	}
-	_, err = db.Exec(ctx,
+	sealed := v.SealString(bindingGlobal(secret), value)
+	_, err := db.Exec(ctx,
 		`INSERT INTO global_secrets (name, value, updated_at) VALUES ($1, $2, $3)
          ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
 		string(secret), sealed, now)

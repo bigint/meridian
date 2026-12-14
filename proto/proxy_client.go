@@ -1,7 +1,6 @@
 package proto
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json/v2"
@@ -21,21 +20,30 @@ func (e *ControlServerError) Error() string {
 	return e.Message
 }
 
-// ControlClient talks to the proxy over its control socket, Socket.
-type ControlClient struct{}
+// controlHTTP talks to the proxy over its control socket, Socket, on a connection per call.
+var controlHTTP = &http.Client{
+	Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var dialer net.Dialer
+			return dialer.DialContext(ctx, "unix", Socket)
+		},
+		DisableKeepAlives: true,
+	},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
 
-func (c ControlClient) Deploy(ctx context.Context, name string, req DeployRequest) error {
-	_, err := c.call(ctx, http.MethodPut, "/services/"+name, req)
+func ProxyDeploy(ctx context.Context, name string, req DeployRequest) error {
+	_, err := controlCall(ctx, http.MethodPut, "/services/"+name, req)
 	return err
 }
 
-func (c ControlClient) Remove(ctx context.Context, name string) error {
-	_, err := c.call(ctx, http.MethodDelete, "/services/"+name, nil)
+func ProxyRemove(ctx context.Context, name string) error {
+	_, err := controlCall(ctx, http.MethodDelete, "/services/"+name, nil)
 	return err
 }
 
-func (c ControlClient) List(ctx context.Context) ([]Service, error) {
-	answer, err := c.call(ctx, http.MethodGet, "/services", nil)
+func ProxyList(ctx context.Context) ([]Service, error) {
+	answer, err := controlCall(ctx, http.MethodGet, "/services", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -46,8 +54,8 @@ func (c ControlClient) List(ctx context.Context) ([]Service, error) {
 	return services, nil
 }
 
-func (c ControlClient) Instance(ctx context.Context) (string, error) {
-	answer, err := c.call(ctx, http.MethodGet, "/instance", nil)
+func ProxyInstance(ctx context.Context) (string, error) {
+	answer, err := controlCall(ctx, http.MethodGet, "/instance", nil)
 	if err != nil {
 		return "", err
 	}
@@ -58,14 +66,14 @@ func (c ControlClient) Instance(ctx context.Context) (string, error) {
 	return instance, nil
 }
 
-func (c ControlClient) SetPeering(ctx context.Context, peering Peering) error {
-	_, err := c.call(ctx, http.MethodPut, "/peering", peering)
+func ProxySetPeering(ctx context.Context, peering Peering) error {
+	_, err := controlCall(ctx, http.MethodPut, "/peering", peering)
 	return err
 }
 
-// call sends one request on a connection of its own, and is the answer's body when it succeeded.
-// A nil body sends none.
-func (c ControlClient) call(ctx context.Context, method, path string, body any) ([]byte, error) {
+// controlCall sends one request to the proxy's control socket, and is the answer's body when it
+// succeeded. A nil body sends none.
+func controlCall(ctx context.Context, method, path string, body any) ([]byte, error) {
 	var payload []byte
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -81,24 +89,10 @@ func (c ControlClient) call(ctx context.Context, method, path string, body any) 
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	request.Close = true
 
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "unix", Socket)
+	response, err := controlHTTP.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("proxy control socket %s: %w", Socket, err)
-	}
-	defer conn.Close()
-	// A cancelled ctx ends the call: the connection closes under it.
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
-
-	if err := request.Write(conn); err != nil {
-		return nil, fmt.Errorf("proxy control socket: %w", err)
-	}
-	response, err := http.ReadResponse(bufio.NewReader(conn), request)
-	if err != nil {
-		return nil, fmt.Errorf("proxy control socket: %w", err)
 	}
 	defer response.Body.Close()
 	answer, err := io.ReadAll(response.Body)

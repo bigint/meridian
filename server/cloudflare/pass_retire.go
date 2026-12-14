@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -79,7 +81,7 @@ func (p *pass) retire(ctx context.Context, row *Tunnel, tunnelID string, tunnel 
 	var hangUp []string
 	waiting := 0
 	lagging := map[string]bool{}
-	for _, id := range sortedKeys(connectors) {
+	for _, id := range slices.Sorted(maps.Keys(connectors)) {
 		stale := false
 		c, ok := reported[id]
 		switch {
@@ -112,7 +114,7 @@ func (p *pass) retire(ctx context.Context, row *Tunnel, tunnelID string, tunnel 
 		}
 	}
 	p.stillServing(serving, waiting, overdue, lagging)
-	return p.hangUp(ctx, tunnelID, hangUp, unreported)
+	return p.hangUp(ctx, tunnelID, hangUp)
 }
 
 func (p *pass) stillServing(serving map[uuid.UUID]bool, waiting int, overdue bool, lagging map[string]bool) {
@@ -123,20 +125,19 @@ func (p *pass) stillServing(serving map[uuid.UUID]bool, waiting int, overdue boo
 		return
 	}
 	if len(serving) > 0 && len(lagging) > 0 {
-		names := sortedKeys(lagging)
+		names := slices.Sorted(maps.Keys(lagging))
 		p.problem(fmt.Sprintf(
 			"The tunnel's connectors that no node reports keep serving until every node reports its own; these haven't for a while: %s",
 			strings.Join(names, ", ")))
 	}
 }
 
-func (p *pass) hangUp(ctx context.Context, tunnelID string, hangUp []string, unreported unreported) error {
-	account := p.settings.AccountID
+func (p *pass) hangUp(ctx context.Context, tunnelID string, hangUp []string) error {
 	for _, clientID := range hangUp {
-		if err := p.cf.dropConnector(ctx, account, tunnelID, clientID); err != nil {
+		if err := p.cf.dropConnector(ctx, p.account, tunnelID, clientID); err != nil {
 			return err
 		}
-		delete(unreported, clientID)
+		delete(p.unreported, clientID)
 	}
 	if len(hangUp) > 0 {
 		slog.Info("cloudflare: hung up the connectors no live node runs with the tunnel's token",

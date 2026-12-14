@@ -18,8 +18,7 @@ import (
 )
 
 const (
-	poll           = 250 * time.Millisecond
-	upstreamsEvery = 5 * time.Second
+	poll = 250 * time.Millisecond
 	// The resolver runs on the host's network, so these are the host's own.
 	resolvConf = "/etc/resolv.conf"
 	// As the C library does.
@@ -41,12 +40,6 @@ func (l *listening) stop() {
 	l.tcp.Close()
 }
 
-// fileID tells versions of table.json apart: meridian-node writes a new file and renames it over.
-type fileID struct {
-	dev, ino    uint64
-	mtime, nsec int64
-}
-
 // Run is the resolver, `meridian-node dns`: it answers private names from table.json until ctx
 // ends.
 func Run(ctx context.Context) {
@@ -58,10 +51,9 @@ func Run(ctx context.Context) {
 	tables.Store(&table{})
 	var listens *listening
 	var want wanted
-	var seen *fileID
-	var upstreams []netip.AddrPort
-	var upstreamsAt time.Time
-	var failing *string
+	// Tells versions of table.json apart: meridian-node writes a new file and renames it over.
+	var seen os.FileInfo
+	var failing string
 	marked := false
 	defer func() {
 		if listens != nil {
@@ -72,14 +64,10 @@ func Run(ctx context.Context) {
 		reload(&want, &seen, &failing)
 		relisten(ctx, want, &listens, tables, &failing)
 
-		if upstreamsAt.IsZero() || time.Since(upstreamsAt) >= upstreamsEvery {
-			upstreams = readUpstreams(want.Gateway)
-			upstreamsAt = time.Now()
-		}
 		tables.Store(&table{
 			Names:     want.Names,
 			Callers:   want.Callers,
-			Upstreams: upstreams,
+			Upstreams: readUpstreams(want.Gateway),
 		})
 
 		if !marked && listens != nil && ready != "" {
@@ -90,19 +78,17 @@ func Run(ctx context.Context) {
 			}
 		}
 
-		timer := time.NewTimer(poll)
 		select {
 		case <-ctx.Done():
-			timer.Stop()
 			return
-		case <-timer.C:
+		case <-time.After(poll):
 		}
 	}
 }
 
-func reload(want *wanted, seen **fileID, failing **string) {
-	id, err := tableID()
-	if err != nil || (*seen != nil && **seen == id) {
+func reload(want *wanted, seen *os.FileInfo, failing *string) {
+	info, err := os.Stat(tablePath())
+	if err != nil || (*seen != nil && os.SameFile(*seen, info) && (*seen).ModTime().Equal(info.ModTime())) {
 		return
 	}
 	loaded, err := load()
@@ -111,10 +97,10 @@ func reload(want *wanted, seen **fileID, failing **string) {
 		return
 	}
 	*want = loaded
-	*seen = &id
+	*seen = info
 }
 
-func relisten(ctx context.Context, want wanted, listens **listening, tables *atomic.Pointer[table], failing **string) {
+func relisten(ctx context.Context, want wanted, listens **listening, tables *atomic.Pointer[table], failing *string) {
 	var place *listening
 	if want.Gateway != nil && want.Subnet != nil {
 		if clients, ok := parseSubnet(*want.Subnet); ok {
@@ -141,21 +127,8 @@ func relisten(ctx context.Context, want wanted, listens **listening, tables *ato
 		return
 	}
 	*listens = started
-	*failing = nil
+	*failing = ""
 	slog.Info(fmt.Sprintf("private DNS on %s:%d", place.gateway, port))
-}
-
-func tableID() (fileID, error) {
-	var stat unix.Stat_t
-	if err := unix.Stat(tablePath(), &stat); err != nil {
-		return fileID{}, err
-	}
-	return fileID{
-		dev:   uint64(stat.Dev),
-		ino:   uint64(stat.Ino),
-		mtime: int64(stat.Mtim.Sec),
-		nsec:  int64(stat.Mtim.Nsec),
-	}, nil
 }
 
 func load() (wanted, error) {
@@ -185,10 +158,6 @@ func listen(ctx context.Context, gateway netip.Addr, clients netip.Prefix, table
 	udp := packet.(*net.UDPConn)
 	tcp := stream.(*net.TCPListener)
 	stop, cancel := context.WithCancel(ctx)
-	context.AfterFunc(stop, func() {
-		udp.Close()
-		tcp.Close()
-	})
 	go serveUDP(stop, udp, clients, tables)
 	go serveTCP(stop, tcp, clients, tables)
 	return &listening{gateway: gateway, clients: clients, cancel: cancel, udp: udp, tcp: tcp}, nil

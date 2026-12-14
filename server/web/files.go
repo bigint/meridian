@@ -29,10 +29,6 @@ type Files struct {
 	Dir string
 }
 
-func NewFiles(dir string) *Files {
-	return &Files{Dir: dir}
-}
-
 // ServeHTTP serves the web app; with no folder (a nil Files), every answer is 404. A
 // signed-out browser asking for a page is sent to sign in first.
 func (f *Files) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +126,7 @@ func (o *response) WriteHeader(status int) {
 }
 
 func (o *response) compress(status int, header http.Header) {
-	if status != http.StatusOK || header.Get("Content-Encoding") != "" || header.Get("Content-Range") != "" {
+	if status != http.StatusOK {
 		return
 	}
 	size, err := strconv.ParseInt(header.Get("Content-Length"), 10, 64)
@@ -139,9 +135,6 @@ func (o *response) compress(status int, header http.Header) {
 	}
 	contentType := header.Get("Content-Type")
 	if strings.HasPrefix(contentType, "image/") && !strings.HasPrefix(contentType, "image/svg+xml") {
-		return
-	}
-	if strings.HasPrefix(contentType, "text/event-stream") || strings.HasPrefix(contentType, "application/grpc") {
 		return
 	}
 	encoding := encoding(o.Request.Header.Values("Accept-Encoding"))
@@ -176,10 +169,6 @@ func (o *response) Finish() {
 	if o.Encoder != nil {
 		_ = o.Encoder.Close()
 	}
-}
-
-func (o *response) Unwrap() http.ResponseWriter {
-	return o.ResponseWriter
 }
 
 // encoding is the encoding the browser weighs most of brotli and gzip; of equals, the last

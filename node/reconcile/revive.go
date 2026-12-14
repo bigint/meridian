@@ -89,10 +89,7 @@ func revive(engine *docker.Engine, apps map[string]struct{}, containers []docker
 }
 
 func reviveDaemonStarted() (time.Time, bool) {
-	return reviveStarted(client.HostProc)
-}
-
-func reviveStarted(proc string) (time.Time, bool) {
+	proc := client.HostProc
 	stat, err := os.ReadFile(filepath.Join(proc, "stat"))
 	if err != nil {
 		return time.Time{}, false

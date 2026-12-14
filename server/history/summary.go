@@ -2,6 +2,7 @@ package history
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -56,23 +57,15 @@ func Summary(ctx context.Context, ch *clickhouse.Client, st *store.Store, scope 
 	if err != nil {
 		return model.HistorySummary{}, storeFailed(err)
 	}
-	var reads []read
-	var keys []model.TileKey
-	for _, tile := range tiles {
+	done := make([]tileRead, len(tiles))
+	group, groupCtx := errgroup.WithContext(ctx)
+	for i, t := range tiles {
 		// Every tile's metric has a rollup for every scope ungrouped; a tile is one figure, so
 		// minutes are fine enough.
-		table, warning := tile.Metric.Table(scope, nil, true)
-		if warning != nil {
-			continue
-		}
-		reads = append(reads, read{Scope: scope, Metric: tile.Metric, Table: table, By: nil})
-		keys = append(keys, tile.Key)
-	}
-	done := make([]tileRead, len(reads))
-	group, groupCtx := errgroup.WithContext(ctx)
-	for i := range reads {
+		table, _ := t.Metric.Table(scope, nil, true)
+		r := read{Scope: scope, Metric: t.Metric, Table: table}
 		group.Go(func() error {
-			read, err := tile(groupCtx, ch, keys[i], reads[i], window, now, retention)
+			read, err := tile(groupCtx, ch, t.Key, r, window, now, retention)
 			done[i] = read
 			return err
 		})
@@ -80,39 +73,19 @@ func Summary(ctx context.Context, ch *clickhouse.Client, st *store.Store, scope 
 	if err := group.Wait(); err != nil {
 		return model.HistorySummary{}, err
 	}
-	tiles := make([]model.HistoryTile, 0, len(tiles))
+	shown := make([]model.HistoryTile, 0, len(done))
 	warnings := []model.HistoryWarning{}
 	for _, read := range done {
-		tiles = append(tiles, read.Tile)
+		shown = append(shown, read.Tile)
 		for _, warning := range read.Warnings {
-			if !hasWarning(warnings, warning) {
+			// Every warning here is a shortened range, which its message names whole.
+			same := func(w model.HistoryWarning) bool { return w.Message == warning.Message }
+			if !slices.ContainsFunc(warnings, same) {
 				warnings = append(warnings, warning)
 			}
 		}
 	}
-	return model.HistorySummary{Tiles: tiles, Warnings: warnings}, nil
-}
-
-func hasWarning(warnings []model.HistoryWarning, warning model.HistoryWarning) bool {
-	for _, w := range warnings {
-		if sameWarning(w, warning) {
-			return true
-		}
-	}
-	return false
-}
-
-func sameWarning(a, b model.HistoryWarning) bool {
-	if a.Code != b.Code || a.Message != b.Message {
-		return false
-	}
-	if (a.Table == nil) != (b.Table == nil) || a.Table != nil && *a.Table != *b.Table {
-		return false
-	}
-	if (a.Days == nil) != (b.Days == nil) || a.Days != nil && *a.Days != *b.Days {
-		return false
-	}
-	return true
+	return model.HistorySummary{Tiles: shown, Warnings: warnings}, nil
 }
 
 func tile(ctx context.Context, ch *clickhouse.Client, key model.TileKey, read read, window window, now int64, retention clickhouse.Retention) (tileRead, error) {
@@ -147,7 +120,7 @@ func single(ctx context.Context, ch *clickhouse.Client, read read, from int64, t
 		return nil, nil
 	}
 	from, to = wholeMinutes(from, to)
-	window := window{From: from, To: to, Step: to - from, Rollup: true}
+	window := window{From: from, To: to, Step: to - from}
 	cells, err := read.Cells(ctx, ch, window)
 	if err != nil {
 		return nil, err

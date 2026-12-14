@@ -14,13 +14,13 @@ import (
 
 const inspectAtOnce = 8
 
-func takeSnapshot(ctx context.Context, engine *docker.Engine, config Config, agentVersion string, collect map[proto.Table]proto.SourceHealth) ([]byte, error) {
+func takeSnapshot(ctx context.Context, engine *docker.Engine, config Config, collect map[proto.Table]proto.SourceHealth) ([]byte, error) {
 	containers, err := listContainers(ctx, engine)
 	if err != nil {
 		return nil, fmt.Errorf("docker: %w", err)
 	}
 	snapshot := proto.Snapshot{
-		AgentVersion: agentVersion,
+		AgentVersion: proto.Version(),
 		MachineID:    config.MachineID,
 		Hostname:     config.Hostname,
 		Labels:       config.Labels,

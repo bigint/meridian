@@ -33,13 +33,6 @@ func newChanged() changed {
 	}
 }
 
-// sortedIDs is the set's ids in order.
-func sortedIDs(set map[uuid.UUID]struct{}) []uuid.UUID {
-	ids := slices.Collect(maps.Keys(set))
-	slices.SortFunc(ids, placement.CompareUUID)
-	return ids
-}
-
 // topics is what pages show of the changes, by the world before and after them.
 func (c *changed) topics(before, after *World) []hub.Topic {
 	topics := map[hub.Topic]struct{}{}
@@ -49,20 +42,20 @@ func (c *changed) topics(before, after *World) []hub.Topic {
 		}
 	}
 	for _, world := range []*World{before, after} {
-		for _, id := range sortedIDs(c.services) {
+		for id := range c.services {
 			add(world.ServiceTopics(id))
 		}
-		for _, id := range sortedIDs(c.servers) {
+		for id := range c.servers {
 			add(world.ServerTopics(id))
 		}
 	}
 	// A unit tells of its own service only.
-	for _, id := range sortedIDs(c.units) {
+	for id := range c.units {
 		topics[hub.TopicServer(id)] = struct{}{}
 		old, newer := before.Reported(id), after.Reported(id)
 		same := func(other []Reported, unit Reported) bool {
 			for _, o := range other {
-				if o.UnitKey == unit.UnitKey && o.Status == unit.Status && sameAddress(o.Address, unit.Address) {
+				if o.UnitKey == unit.UnitKey && o.Status == unit.Status && proto.SamePtr(o.Address, unit.Address) {
 					return true
 				}
 			}
@@ -86,23 +79,16 @@ func (c *changed) topics(before, after *World) []hub.Topic {
 	return hub.Sorted(topics)
 }
 
-func sameAddress(a, b *string) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
-	return *a == *b
-}
-
-// note adds a change of the topic to the run.
+// note adds a change of the topic to the run; only a tunnel change has no key.
 func (c *changed) note(topic string, key *uuid.UUID) {
-	switch {
-	case topic == "server" && key != nil:
+	switch topic {
+	case "server":
 		c.servers[*key] = struct{}{}
-	case topic == "service" && key != nil:
+	case "service":
 		c.services[*key] = struct{}{}
-	case topic == "unit" && key != nil:
+	case "unit":
 		c.units[*key] = struct{}{}
-	case topic == "tunnel":
+	case "tunnel":
 		c.tunnel = true
 	}
 }
@@ -182,7 +168,7 @@ func (w *World) apply(ctx context.Context, st *store.Store, changed *changed, ve
 	next := *w
 	next.version = version
 	if len(changed.services) > 0 {
-		ids := sortedIDs(changed.services)
+		ids := slices.Collect(maps.Keys(changed.services))
 		kept := maps.Clone(w.services)
 		for id := range changed.services {
 			delete(kept, id)
@@ -207,7 +193,7 @@ func (w *World) apply(ctx context.Context, st *store.Store, changed *changed, ve
 		next.dropped = gone
 	}
 	if len(changed.servers) > 0 {
-		ids := sortedIDs(changed.servers)
+		ids := slices.Collect(maps.Keys(changed.servers))
 		kept := maps.Clone(w.servers)
 		for id := range changed.servers {
 			delete(kept, id)
@@ -227,7 +213,7 @@ func (w *World) apply(ctx context.Context, st *store.Store, changed *changed, ve
 		next.Targets = targets
 	}
 	if len(changed.units) > 0 {
-		ids := sortedIDs(changed.units)
+		ids := slices.Collect(maps.Keys(changed.units))
 		units := maps.Clone(w.reported)
 		for id := range changed.units {
 			delete(units, id)
@@ -314,11 +300,8 @@ func readServices(ctx context.Context, db store.DB, ids []uuid.UUID) (map[uuid.U
 		svc := &Service{
 			Named:   name,
 			Domains: domains[id],
-			Pins:    pins[id],
-			Placed:  p,
-		}
-		if svc.Domains == nil {
-			svc.Domains = []string{}
+			pins:    pins[id],
+			placed:  p,
 		}
 		if p.Current != nil {
 			if run, ok := runs[*p.Current]; ok {
@@ -344,9 +327,10 @@ func readReported(ctx context.Context, db store.DB, servers []uuid.UUID) (map[uu
 	defer rows.Close()
 	out := map[uuid.UUID][]Reported{}
 	for rows.Next() {
+		var server uuid.UUID
 		var row Reported
 		var status string
-		if err := rows.Scan(&row.ServerID, &row.UnitKey, &status, &row.Address); err != nil {
+		if err := rows.Scan(&server, &row.UnitKey, &status, &row.Address); err != nil {
 			return nil, err
 		}
 		parsed, err := proto.ParseUnitStatus(status)
@@ -354,7 +338,7 @@ func readReported(ctx context.Context, db store.DB, servers []uuid.UUID) (map[uu
 			return nil, err
 		}
 		row.Status = parsed
-		out[row.ServerID] = append(out[row.ServerID], row)
+		out[server] = append(out[server], row)
 	}
 	return out, rows.Err()
 }
@@ -374,7 +358,6 @@ func readDropped(ctx context.Context, db store.DB, services []uuid.UUID) (map[uu
 		if err := rows.Scan(&volume, &d.Service, &d.At); err != nil {
 			return nil, err
 		}
-		d.At = d.At.UTC()
 		out[volume] = d
 	}
 	return out, rows.Err()

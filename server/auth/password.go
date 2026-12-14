@@ -48,7 +48,7 @@ func hashPassword(ctx context.Context, password string) (string, error) {
 		return "", fmt.Errorf("password hashing stopped: %w", ctx.Err())
 	}
 	defer func() { <-running }()
-	return hashNow(password)
+	return hashNow(password), nil
 }
 
 // verify checks against a dummy hash when hash is nil, so an unknown email can't be told apart
@@ -63,102 +63,49 @@ func verify(password string, hash *string) (bool, error) {
 	if hash != nil {
 		return check(password, *hash)
 	}
-	dummy, err := dummyHash()
-	if err != nil {
-		return false, err
-	}
-	return check(password, dummy)
+	return check(password, dummyHash())
 }
 
-func hashNow(password string) (string, error) {
+func hashNow(password string) string {
 	salt := make([]byte, argonSalt)
-	if _, err := rand.Read(salt); err != nil {
-		return "", fmt.Errorf("hash password: %w", err)
-	}
+	_, _ = rand.Read(salt)
 	out := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonOutput)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argonVersion, argonMemory, argonTime, argonThreads,
-		b64.EncodeToString(salt), b64.EncodeToString(out)), nil
+		b64.EncodeToString(salt), b64.EncodeToString(out))
 }
 
-// check hashes the password again with the PHC string's own algorithm, parameters and salt,
-// and compares in constant time.
+// check hashes the password again with the hash's own parameters and salt, and compares in
+// constant time. It reads the one form hashNow writes; the parameters come from the hash, so one
+// made with others still checks.
 func check(password string, phc string) (bool, error) {
 	parts := strings.Split(phc, "$")
-	// "", algorithm, [version,] params, salt, hash
-	if len(parts) != 5 && len(parts) != 6 {
+	// "", algorithm, version, params, salt, hash
+	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" || parts[2] != "v="+strconv.Itoa(argonVersion) {
 		return false, errors.New("check password: password hash string invalid")
 	}
-	if parts[0] != "" {
-		return false, errors.New("check password: password hash string invalid")
-	}
-	algorithm := parts[1]
-	rest := parts[2:]
-	version := uint64(argonVersion)
-	if strings.HasPrefix(rest[0], "v=") && len(rest) == 4 {
-		v, err := strconv.ParseUint(strings.TrimPrefix(rest[0], "v="), 10, 32)
-		if err != nil {
-			return false, errors.New("check password: invalid version")
-		}
-		version = v
-		rest = rest[1:]
-	}
-	if len(rest) != 3 {
-		return false, errors.New("check password: password hash string invalid")
-	}
-	if version != argonVersion {
-		return false, errors.New("check password: unsupported version")
-	}
-	var memory, passes, lanes uint64
-	for param := range strings.SplitSeq(rest[0], ",") {
-		name, value, ok := strings.Cut(param, "=")
-		if !ok {
-			return false, errors.New("check password: invalid parameter")
-		}
-		n, err := strconv.ParseUint(value, 10, 32)
-		switch name {
-		case "m":
-			memory = n
-		case "t":
-			passes = n
-		case "p":
-			lanes = n
-		default:
-			return false, fmt.Errorf("check password: unsupported parameter %q", name)
-		}
-		if err != nil {
-			return false, fmt.Errorf("check password: invalid parameter %q", name)
-		}
-	}
-	if memory == 0 || passes == 0 || lanes == 0 || lanes > 255 {
+	var memory, passes uint32
+	var lanes uint8
+	_, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &passes, &lanes)
+	if err != nil || passes == 0 || lanes == 0 {
 		return false, errors.New("check password: invalid parameters")
 	}
-	salt, err := b64.DecodeString(rest[1])
-	if err != nil || len(salt) < 8 {
+	salt, err := b64.DecodeString(parts[4])
+	if err != nil {
 		return false, errors.New("check password: invalid salt")
 	}
-	want, err := b64.DecodeString(rest[2])
-	if err != nil || len(want) < 4 {
+	want, err := b64.DecodeString(parts[5])
+	if err != nil || len(want) == 0 {
 		return false, errors.New("check password: invalid output")
 	}
-	var got []byte
-	switch algorithm {
-	case "argon2id":
-		got = argon2.IDKey([]byte(password), salt, uint32(passes), uint32(memory), uint8(lanes), uint32(len(want)))
-	case "argon2i":
-		got = argon2.Key([]byte(password), salt, uint32(passes), uint32(memory), uint8(lanes), uint32(len(want)))
-	default:
-		return false, fmt.Errorf("check password: unsupported algorithm %q", algorithm)
-	}
+	got := argon2.IDKey([]byte(password), salt, passes, memory, lanes, uint32(len(want)))
 	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
 
 // dummyHash is made once, the first time an unknown email signs in.
-var dummyHash = sync.OnceValues(func() (string, error) {
+var dummyHash = sync.OnceValue(func() string {
 	secret := make([]byte, 32)
-	if _, err := rand.Read(secret); err != nil {
-		return "", fmt.Errorf("hash password: %w", err)
-	}
+	_, _ = rand.Read(secret)
 	return hashNow(hex.EncodeToString(secret))
 })
 

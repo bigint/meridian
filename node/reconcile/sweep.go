@@ -18,7 +18,7 @@ func (n *node) Sweep() {
 		return
 	}
 	n.SweepAt = time.Now().Add(sweepEvery)
-	images, err := n.Engine.UnusedUntagged(context.Background())
+	images, err := n.Engine.Unused(context.Background())
 	if err != nil {
 		slog.Warn("sweep: " + err.Error())
 		return
@@ -28,7 +28,7 @@ func (n *node) Sweep() {
 		if n.Shutdown.Err() != nil {
 			break
 		}
-		if err := n.Engine.RemoveImage(context.Background(), image); err != nil {
+		if err := n.Engine.RemoveUnused(context.Background(), image); err != nil {
 			slog.Warn("sweep: " + err.Error())
 			continue
 		}

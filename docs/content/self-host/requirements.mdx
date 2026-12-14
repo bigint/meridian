@@ -22,7 +22,7 @@ Meridian keeps projects apart with iptables rules, which need the `br_netfilter`
 ## What the installer installs
 
 - **Packages it needs**, if missing: `curl`, `openssl`, `jq`, `iproute2` and `ca-certificates`, with `apt-get`.
-- **Docker**, if `docker` isn't installed: `docker-ce`, `docker-ce-cli` and `containerd.io` from Docker's own apt repository. An existing Docker is kept.
+- **Docker**, if `docker` isn't installed: `docker-ce`, `docker-ce-cli` and `containerd.io` from Docker's own apt repository. An existing Docker is kept, but a node removes any image no container is made from once a day, so don't keep images of your own there.
 - **Docker settings:** it adds the address ranges `100.64.0.0/10`, `172.16.0.0/12` and `192.168.0.0/16` to `insecure-registries` in `/etc/docker/daemon.json`, so nodes can pull from builders' registries over the private network, then reloads Docker.
 - **Kernel settings:** it loads `br_netfilter` and writes `/etc/modules-load.d/meridian.conf` and `/etc/sysctl.d/90-meridian.conf`.
 
@@ -44,6 +44,7 @@ The installer checks no minimum for CPU, memory or disk. Some parts limit themse
 | ClickHouse, on the control server | Half the machine's memory |
 | BuildKit's build cache, on a builder | Kept under 10 GB |
 | The builder's registry | Untagged images removed daily |
+| Docker images on a node | Removed daily once no container, running or stopped, is made from them, tagged or not |
 | Docker logs of the containers the installer runs | 3 files of 10 MB each |
 | Database dumps before an upgrade | The newest five |
 

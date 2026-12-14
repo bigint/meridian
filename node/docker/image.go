@@ -9,6 +9,7 @@ import (
 	"github.com/bigint/meridian/proto"
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/authconfig"
+	"github.com/moby/moby/api/types/image"
 	"github.com/moby/moby/api/types/registry"
 	"github.com/moby/moby/client"
 )
@@ -79,8 +80,8 @@ func (e *Engine) ImageID(ctx context.Context, reference string) (string, error) 
 	return image.ID, nil
 }
 
-// UnusedUntagged is the images with no tag that no container, running or not, is made from.
-func (e *Engine) UnusedUntagged(ctx context.Context) ([]string, error) {
+// Unused is the images no container, running or not, is made from, tagged or not.
+func (e *Engine) Unused(ctx context.Context) ([]image.Summary, error) {
 	containers, err := e.ListAll(ctx)
 	if err != nil {
 		return nil, err
@@ -93,23 +94,29 @@ func (e *Engine) UnusedUntagged(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, api("list images", err)
 	}
-	unused := []string{}
-	for _, image := range images.Items {
-		if untagged(image.RepoTags) && !used[image.ID] {
-			unused = append(unused, image.ID)
+	unused := []image.Summary{}
+	for _, item := range images.Items {
+		if !used[item.ID] {
+			unused = append(unused, item)
 		}
 	}
 	return unused, nil
 }
 
-// Older Engines list an untagged image as `<none>:<none>`.
-func untagged(tags []string) bool {
-	for _, tag := range tags {
-		if tag != "<none>:<none>" {
-			return false
+// RemoveUnused removes an image from Unused. Each tag goes by name, as Docker won't remove by ID
+// an image with more than one tag unless forced, and force would take one a container was just
+// made from. A container made from it since keeps it, as RemoveImage does.
+func (e *Engine) RemoveUnused(ctx context.Context, unused image.Summary) error {
+	for _, tag := range unused.RepoTags {
+		if tag == "<none>:<none>" {
+			continue
+		}
+		_, err := e.docker.ImageRemove(ctx, tag, client.ImageRemoveOptions{PruneChildren: true})
+		if err != nil && !IsNotFound(err) && !cerrdefs.IsConflict(err) {
+			return api("remove image "+tag, err)
 		}
 	}
-	return true
+	return e.RemoveImage(ctx, unused.ID)
 }
 
 // RemoveImage removes an image no container uses; one gone, or still in use, is left be.

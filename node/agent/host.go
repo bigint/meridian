@@ -43,13 +43,8 @@ func (h *hostMetrics) Sample() (proto.HostRow, bool) {
 		return proto.HostRow{}, false
 	}
 
-	cpuCores := 0.0
-	if cur.Total > prev.Total && cur.Busy >= prev.Busy {
-		busy := float64(cur.Busy-prev.Busy) / float64(cur.Total-prev.Total)
-		cpuCores = docker.RoundTo(busy*float64(cores), 3)
-	}
 	row := proto.HostRow{
-		CPUCores: cpuCores,
+		CPUCores: busyCores(*prev, cur, cores),
 		Cores:    cores,
 		MemUsed:  int64(memoryUsed),
 		MemTotal: int64(memoryTotal),
@@ -59,6 +54,16 @@ func (h *hostMetrics) Sample() (proto.HostRow, bool) {
 		row.DiskUsed = &diskUsed
 	}
 	return row, true
+}
+
+// busyCores is 0 when a counter went backwards, as idle can in an LXC.
+func busyCores(prev, cur cpuTimes, cores uint32) float64 {
+	prevIdle, curIdle := prev.Total-prev.Busy, cur.Total-cur.Busy
+	if cur.Total <= prev.Total || cur.Busy < prev.Busy || curIdle < prevIdle {
+		return 0
+	}
+	busy := float64(cur.Busy-prev.Busy) / float64(cur.Total-prev.Total)
+	return docker.RoundTo(busy*float64(cores), 3)
 }
 
 func readNet() (uint64, uint64, error) {

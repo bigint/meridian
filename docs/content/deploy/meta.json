@@ -1,0 +1,3 @@
+{
+  "pages": ["github", "images", "builds", "deployments", "variables", "domains", "private-networking", "volumes", "servers-and-regions", "health-checks", "databases"]
+}

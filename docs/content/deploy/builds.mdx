@@ -1,0 +1,104 @@
+---
+title: Builds
+description: How Meridian builds a repository service on a builder, with its Dockerfile or Railpack, and the settings, logs, caching and limits of a build.
+---
+
+Meridian builds repository services only; an image service runs its image as it is. Builds run only on servers with the `builder` role, in BuildKit. See [Add servers](/docs/self-host/servers).
+
+## What happens in a build
+
+1. The deployment waits as **Queued**.
+2. A builder with room takes the oldest queued build, and the deployment becomes **Building**.
+3. Meridian fetches the commit from GitHub as an archive and streams it to the builder, so the builder never holds a GitHub token. The archive may unpack to at most 4 GiB. It has no `.git` folder: use `MERIDIAN_GIT_COMMIT_SHA` for the commit.
+4. The builder builds the image with a Dockerfile or with Railpack.
+5. It pushes the image to its own registry, and the deployment becomes **Deploying**. Each node pulls the image from there over your private network.
+
+## Dockerfile or Railpack
+
+The builder picks the first that applies:
+
+1. The **Dockerfile path**, if set. It is relative to the root directory. If it isn't a file there, the build fails with `Dockerfile "..." isn't a file in the root directory`.
+2. A file named `Dockerfile` in the root directory.
+3. Railpack, which reads the code, writes a build plan, and builds it with BuildKit.
+
+Either way, the build's context is the root directory, set under **Settings → Source**. See [Root directory](/docs/deploy/github#root-directory).
+
+## Build settings
+
+These are under the service's **Settings → Build**. Saving stages a change, and deploying a change to any of them builds a repository service again. See [Deployments and rollback](/docs/deploy/deployments#deploy-changes).
+
+| Name | Default | What it does |
+| --- | --- | --- |
+| **Dockerfile path** | Blank | The Dockerfile to build, from the root directory, such as `docker/api.Dockerfile`. Blank uses the root directory's `Dockerfile`, else Railpack. |
+| **Build command** | Blank | Railpack's build command. Blank lets Railpack pick one. A Dockerfile ignores it. |
+| **Start command** | Blank | Runs in place of the image's entrypoint and command, as `sh -c "your command"`. Railpack also writes it into the image. Blank runs the image's own command. |
+
+An image service has only **Start command**.
+
+## Variables in the build
+
+The build gets the service's variables, as they were when the deployment was made, and these from Meridian, which win over a variable of the same name:
+
+| Name | Value |
+| --- | --- |
+| `MERIDIAN_GIT_COMMIT_SHA` | The commit being built |
+| `MERIDIAN_GIT_BRANCH` | The branch |
+| `MERIDIAN_GIT_REPO` | The repository, as `owner/name` |
+| `MERIDIAN_DEPLOYMENT_ID` | The deployment's id |
+| `MERIDIAN_SERVICE_NAME` | The service's name |
+
+- **Railpack**: every step sees them all. Variables named `RAILPACK_...` also set Railpack's own options.
+- **Dockerfile**: each one is a build argument, which a stage sees only if it declares it with `ARG`. Each is also a BuildKit secret, with the variable's name as its id.
+
+```dockerfile
+ARG MERIDIAN_GIT_COMMIT_SHA
+RUN --mount=type=secret,id=NPM_TOKEN NPM_TOKEN="$(cat /run/secrets/NPM_TOKEN)" npm ci
+```
+
+Because the build sees the variables, deploying a change to them builds a repository service again. The build log shows each command Meridian runs, after a `$`, with every variable's value replaced by `…`.
+
+Build steps run on a network of their own, which can't reach private addresses. A build can reach the internet, but not your other services or the private network.
+
+## Build logs
+
+A deployment's page streams its **Build log** live while it builds: the builder sends what it has every second. The page opens on the build log while a deployment builds, and when it failed. **Copy log** copies it.
+
+Meridian keeps the last 1 MiB of each build's log. A longer log loses its oldest lines, and the page says it was cut.
+
+## Caching
+
+- BuildKit keeps a cache of build steps on each builder, under 10 GB. A build reuses steps from earlier builds on the same builder.
+- Railpack's cache folders are keyed by service, so no two services share one. Its steps are cached by the variables' values, leaving out the commit and the deployment's id, so a rebuild with the same variables can reuse them.
+
+## Cancel and retry
+
+**Cancel**, on the service's **Deployments** tab or the deployment's page, stops a queued or running build. A running build stops the next time its builder reports, within about a second. **Retry** builds a failed or cancelled build's commit again, with the settings and variables as they are now. See [Cancel and retry](/docs/deploy/deployments#cancel-and-retry).
+
+## When a build fails
+
+The deployment becomes **Failed**, with the error, and the active deployment keeps serving. Nothing changes on the nodes. Besides errors from the build itself, Meridian fails a build when:
+
+| Error | Why |
+| --- | --- |
+| `the build took longer than 60 minutes` | A build has 60 minutes. |
+| `The builder stopped answering.` | Meridian heard nothing from the builder for 10 minutes. |
+| `The builder stopped running this build.` | The builder restarted in the middle of it. |
+| `meridian-builder stopped before the build finished` | meridian-builder was stopped. |
+
+A build whose builder stops before it writes a line goes back in the queue instead.
+
+## Old images
+
+Each builder keeps the images it built in its own registry. Every 10 minutes, when it has no build running, it deletes the ones Meridian no longer needs. It keeps the images of deployments that are deploying or active, and of each service's 5 newest deployments that went live. It deletes the rest, and every image of a deleted service. A daily job then frees their disk space.
+
+A deployment whose image was deleted can't be rolled back to: **Roll back** isn't shown for it. See [Roll back](/docs/deploy/deployments#roll-back).
+
+## Builder settings
+
+Each builder has its own settings, under **Servers**, then the server, then **Settings → Builds**. The tab shows only for a server with the `builder` role.
+
+| Name | Default | What it does |
+| --- | --- | --- |
+| **Builds at once** | 1 | How many builds this builder runs side by side. At least 1. They share its CPU, memory and disk. |
+
+With several builders, each takes the oldest queued build whenever it has room. Each keeps its own cache.

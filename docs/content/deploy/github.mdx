@@ -1,0 +1,109 @@
+---
+title: Deploy from GitHub
+description: Make a service from a GitHub repository and branch, set where it builds from, and choose which pushes deploy it.
+---
+
+A repository service builds one branch of a GitHub repository and runs it. Each push to the branch can build and deploy it again.
+
+## Before you start
+
+Meridian reads your repositories through a GitHub App. Create the App under **Settings → GitHub** and install it on the repositories you want to deploy: see [GitHub App](/docs/self-host/github-app). Until then, the **GitHub repository** choice sends you to Settings. Docker images and empty projects work without it.
+
+## Make a service from a repository
+
+<Steps>
+<Step>
+
+### Pick the repository
+
+For a new project, go to **Projects → New project** and pick **GitHub repository**. To add a service to a project you have, open the project and press **Add → Service**, then **GitHub repository**. The list shows every repository the GitHub App is installed on.
+
+</Step>
+<Step>
+
+### Set the source
+
+- **Branch**: the branch to build. It starts as the repository's default branch.
+- **Root directory**: the folder the service's code is in. Blank is the repository root.
+- **Dockerfile path**: blank uses the root directory's `Dockerfile`, or Railpack when there is none. See [Builds](/docs/deploy/builds#dockerfile-or-railpack).
+- **Name**: lower case letters, digits and dashes, starting with a letter, at most 31. In a new project it names the project too.
+
+</Step>
+<Step>
+
+### Deploy
+
+Press **Deploy**, or **Create service** in a project you have. Meridian first reads the branch's newest commit from GitHub. If it can't, it makes nothing and shows GitHub's answer. Then it makes the service and queues a build of that commit.
+
+</Step>
+</Steps>
+
+A new service gets `PORT=8080`, and auto-deploy is on. Change the port under **Settings → Networking**.
+
+## Source settings
+
+These are under the service's **Settings → Source**. Saving stages a change: it runs from the next **Deploy changes**. See [Deployments and rollback](/docs/deploy/deployments#changes-are-staged).
+
+| Name | Default | What it does |
+| --- | --- | --- |
+| **Repository** | The one you picked | `owner/name`. Fixed when the service is made: to deploy another repository, add a new service. |
+| **Branch** | The default branch | The branch Meridian builds and listens to. At most 255 characters. |
+| **Root directory** | Blank | The folder the build sees. See [Root directory](#root-directory). |
+| **Watch paths** | Blank | The files a push must change to deploy. See [Watch paths](#watch-paths). |
+| **Deploy on every push** | On | Auto-deploy: each push to the branch deploys. See [Auto-deploy](#auto-deploy). |
+
+**Dockerfile path**, **Build command** and **Start command** are under **Settings → Build**: see [Build settings](/docs/deploy/builds#build-settings).
+
+### Root directory
+
+The root directory is the build's context and the place Meridian looks for a `Dockerfile`. Write it without a leading or trailing slash, such as `apps/web`. It can't leave the repository. If the folder isn't in the commit being built, the build fails with `root directory "apps/web" isn't in the repository`.
+
+In a monorepo, give each service its own root directory, or leave it blank and set each service's **Dockerfile path**.
+
+### Watch paths
+
+Watch paths limit which pushes deploy. A push deploys only when it changes a file that matches. Write one pattern a line:
+
+```text
+apps/web/**
+packages/shared/**
+!**/*.md
+```
+
+- Patterns start from the repository root, not the root directory.
+- A pattern with a `/` in it, other than at the end, matches from the repository root. One without matches at any depth: `*.md` matches every Markdown file.
+- `*` matches any part of a name, `?` one character, and `**` any number of folders. A pattern that matches a folder matches everything in it.
+- `!` leaves files out. When several patterns match a file, the last one decides.
+- There are no `#` comments, `\` escapes or `[...]` character classes. Meridian refuses them rather than misread them.
+- At most 100 patterns, each at most 255 characters.
+
+Blank watches the root directory, so a push that changes nothing in it doesn't deploy. With no root directory, blank watches every file.
+
+Meridian asks GitHub which files changed since the last commit it saw on the branch. It deploys anyway when it can't tell: when GitHub doesn't answer, or lists 300 or more changed files.
+
+## Auto-deploy
+
+With **Deploy on every push** on, GitHub sends each push to Meridian through the App's webhook. Meridian refuses any delivery not signed with the App's webhook secret. For each service with auto-deploy on that builds the pushed repository and branch, Meridian:
+
+1. Skips a commit it has already seen.
+2. Skips the push if its newest commit's message contains `[skip ci]`, `[ci skip]` or `[skip deploy]`, in any case.
+3. Skips the push if it changes no watched file.
+4. Otherwise queues a build of the branch's newest commit, marked **push**.
+
+Pushes to tags and deleted branches do nothing. If pushes arrive out of order, Meridian asks GitHub for the branch's newest commit and builds that.
+
+If Meridian misses a delivery, for example while it restarts, it catches up. Every hour it asks GitHub to send again each push from the last 3 days that never reached it, up to 3 tries.
+
+### A newer commit replaces a queued build
+
+Only a service's newest build waits in the queue. Queuing a new one cancels any older one still queued. A build already running carries on, but if a newer deployment is out by the time it finishes, it is cancelled and never deploys.
+
+### Turn auto-deploy off
+
+Untick **Deploy on every push**, save, and deploy the change: like any setting, it takes effect once deployed. Pushes then deploy nothing. **Deploy latest commit**, on the service's page, still builds the branch's newest commit whenever nothing is staged.
+
+### After a rollback
+
+A rollback pauses auto-deploy, so the next push can't undo it. The box stays ticked, the service's page shows **Auto-deploy is off**, and **Settings → Source** says it is paused since a rollback. Pushes still reach Meridian, but don't deploy.
+
+To resume, press **Turn back on**, on the service's page or in **Settings → Source**. If the branch's newest commit isn't what runs, Meridian deploys it then, so pushes made while paused aren't lost.

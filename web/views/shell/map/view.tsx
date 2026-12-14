@@ -1,0 +1,191 @@
+import { useQuery } from "@tanstack/react-query";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { useFilter } from "@/components/board/filters";
+import { useCrumbs } from "@/components/crumbs";
+import { Icon } from "@/components/icon";
+import { MapLegend } from "@/components/map/legend";
+import { Places } from "@/components/map/places";
+import { World } from "@/components/map/world";
+import { PageHeader } from "@/components/page";
+import { Pending } from "@/components/pending";
+import { ButtonLink } from "@/components/ui/button";
+import { Card, CardFooter, CardHeader } from "@/components/ui/card";
+import { Chip } from "@/components/ui/chip";
+import { queries } from "@/lib/api/queries";
+import { useSearchParams } from "@/lib/navigation";
+import { can, useRole } from "@/lib/role";
+import { driftLook } from "@/lib/states";
+import { pluralize } from "@/lib/text";
+
+const LABEL_KEYS = [
+  ["region", "Region", "All regions"],
+  ["provider", "Provider", "All providers"],
+  ["role", "Role", "All roles"]
+] as const;
+
+const Pick = ({
+  name,
+  noun,
+  all,
+  value,
+  options,
+  onChange
+}: {
+  name: string;
+  noun: string;
+  all: string;
+  value: string | undefined;
+  options: { value: string; label: string }[];
+  onChange: (value: string | undefined) => void;
+}) => {
+  if (options.length < 2 && !value) return null;
+  const known = !value || options.some((o) => o.value === value);
+  return (
+    <select
+      name={name}
+      aria-label={all}
+      value={value ?? ""}
+      data-set={value ? "" : undefined}
+      className="data-set:border-accent data-set:bg-accent-soft"
+      onChange={(e) => onChange(e.currentTarget.value || undefined)}
+    >
+      <option value="">{all}</option>
+      {!known && <option value={value}>{`${noun}: ${value}`}</option>}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.value === value ? `${noun}: ${o.label}` : o.label}
+        </option>
+      ))}
+    </select>
+  );
+};
+
+// Servers only: services are never read here.
+export const MapView = () => {
+  const admin = can(useRole(), "admin");
+  useCrumbs([{ label: "Map", href: "/map" }]);
+  const search = useSearchParams();
+  const query: Record<string, string | undefined> = {};
+  for (const [key] of LABEL_KEYS) query[key] = search.get(key) ?? undefined;
+  const filter = useFilter(query);
+  const read = useQuery(
+    queries.map({
+      region: query.region,
+      provider: query.provider,
+      role: query.role
+    })
+  );
+  const map = read.data;
+  if (!map) {
+    return (
+      <div data-wide="" className="flex flex-col gap-5">
+        <Pending queries={[read]} />
+      </div>
+    );
+  }
+  const serverCount = map.sites.reduce((n, s) => n + s.servers.length, 0);
+  const silentPlaces = map.sites.filter((s) => s.stale);
+  const filtered = Object.values(query).some(Boolean);
+
+  return (
+    <div data-wide="" className="flex flex-col gap-5">
+      <AutoRefresh topics={["fleet"]} />
+      <PageHeader
+        title="Map"
+        meta={
+          <>
+            <span>
+              {pluralize(serverCount, "server")} in{" "}
+              {pluralize(map.sites.length, "place")}
+            </span>
+            {map.hub && <span>Hub in {map.hub.name}</span>}
+            {silentPlaces.length > 0 && (
+              <span>{silentPlaces.map((s) => s.name).join(", ")} silent</span>
+            )}
+          </>
+        }
+      >
+        {admin && (
+          <>
+            <ButtonLink href="/settings/hub">
+              <Icon name="map" />
+              {map.hub ? "Move hub" : "Set hub"}
+            </ButtonLink>
+            <ButtonLink href="/servers/add" variant="primary">
+              <Icon name="plus" />
+              Add server
+            </ButtonLink>
+          </>
+        )}
+      </PageHeader>
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <form
+          data-dense=""
+          className="flex flex-wrap items-center gap-1.5"
+          aria-label="Filter the map"
+          onSubmit={(e) => e.preventDefault()}
+        >
+          {LABEL_KEYS.map(([key, noun, all]) => (
+            <Pick
+              key={key}
+              name={key}
+              noun={noun}
+              all={all}
+              value={query[key]}
+              options={(map.label_values[key] ?? []).map((v) => ({
+                value: v,
+                label: v
+              }))}
+              onChange={(value) => filter({ [key]: value })}
+            />
+          ))}
+          {filtered && (
+            <ButtonLink href="/map" variant="plain">
+              <Icon name="close" />
+              Clear
+            </ButtonLink>
+          )}
+        </form>
+
+        {/* biome-ignore lint/a11y/useSemanticElements: a row of state chips, not a form */}
+        <div
+          className="flex flex-wrap items-center gap-1.5 sm:ms-auto"
+          role="group"
+          aria-label="Places by agents"
+        >
+          {silentPlaces.length > 0 && (
+            <Chip tone="warn" count={silentPlaces.length}>
+              Silent
+            </Chip>
+          )}
+          {silentPlaces.length === 0 && map.sites.length > 0 && (
+            <Chip tone={driftLook("in_sync").tone}>
+              Every place is reporting
+            </Chip>
+          )}
+        </div>
+      </div>
+
+      <Card className="flex min-w-0 flex-col">
+        <CardHeader title="Fleet" />
+        <div className="flex-1 overflow-hidden bg-surface px-3 py-6 sm:px-4">
+          <World map={map} />
+        </div>
+        <div className="border-t border-line px-4 py-2.5">
+          <MapLegend hub={Boolean(map.hub)} />
+        </div>
+        {map.unlocated.length > 0 && (
+          <CardFooter>
+            {pluralize(map.unlocated.length, "server")} without a location (
+            {map.unlocated.slice(0, 5).join(", ")}
+            {map.unlocated.length > 5 && "…"}). Run their install line again
+            with <code>--labels lat=…,lng=…</code>.
+          </CardFooter>
+        )}
+      </Card>
+
+      <Places map={map} />
+    </div>
+  );
+};

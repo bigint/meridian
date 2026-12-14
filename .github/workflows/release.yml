@@ -1,0 +1,227 @@
+# Push a vX.Y.Z tag on a commit of main to release.
+name: Release
+
+on:
+  push:
+    tags: [ "v*" ]
+
+permissions:
+  contents: read
+
+# One release at a time.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the tag is a release on main
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$TAG isn't a release tag: vX.Y.Z."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$TAG is on $GITHUB_SHA, which isn't on main."
+            exit 1
+          fi
+
+  checks:
+    uses: ./.github/workflows/ci.yml
+    with:
+      checks-only: true
+
+  # Pushed by digest only: nothing points at an image until the checks pass.
+  build:
+    needs: tag
+    runs-on: ${{ vars.BUILD_RUNNER || matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        name: [ meridian, meridian-proxy, meridian-node, meridian-builder ]
+        arch: [ amd64, arm64 ]
+        include:
+          - name: meridian-proxy
+            file: proxy/Dockerfile
+          - name: meridian-node
+            file: node/Dockerfile
+          - name: meridian-builder
+            file: builder/Dockerfile
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    name: build (${{ matrix.name }}, ${{ matrix.arch }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Own Docker config, so jobs on one runner don't log each other out.
+      - name: Keep Docker's config to this job
+        run: echo "DOCKER_CONFIG=$RUNNER_TEMP/docker" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: ${{ runner.environment == 'self-hosted' && 'remote' || 'docker-container' }}
+          endpoint: ${{ runner.environment == 'self-hosted' && 'unix:///run/buildkit/buildkitd.sock' || '' }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          platforms: linux/${{ matrix.arch }}
+          sbom: true
+          provenance: mode=max
+          build-args: VERSION=${{ github.ref_name }}
+          cache-from: ${{ runner.environment == 'github-hosted' && format('type=gha,scope={0}-{1}', matrix.name, matrix.arch) || '' }}
+          outputs: type=image,name=ghcr.io/bigint/${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true
+      - name: Keep the digest
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "$DIGEST" > digest
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.name }}-${{ matrix.arch }}
+          path: digest
+          retention-days: 1
+          if-no-files-found: error
+
+  # Join both platforms under the tag and sign the image.
+  images:
+    needs: [ checks, build ]
+    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      matrix:
+        name: [ meridian, meridian-proxy, meridian-node, meridian-builder ]
+    name: image (${{ matrix.name }})
+    steps:
+      - name: Keep Docker's config to this job
+        run: echo "DOCKER_CONFIG=$RUNNER_TEMP/docker" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: digest-${{ matrix.name }}-amd64
+          path: amd64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: digest-${{ matrix.name }}-arm64
+          path: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: ${{ runner.environment == 'self-hosted' && 'remote' || 'docker-container' }}
+          endpoint: ${{ runner.environment == 'self-hosted' && 'unix:///run/buildkit/buildkitd.sock' || '' }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          install-dir: ${{ runner.temp }}/cosign
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Join the platforms under the tag, and sign the image
+        env:
+          NAME: ${{ matrix.name }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          image="ghcr.io/bigint/$NAME"
+          amd64="$(cat amd64/digest)"
+          arm64="$(cat arm64/digest)"
+          for digest in "$amd64" "$arm64"; do [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; done
+          docker buildx imagetools create -t "$image:$TAG" "$image@$amd64" "$image@$arm64"
+          digest="$(docker buildx imagetools inspect "$image:$TAG" --format '{{json .Manifest}}' | jq -er .digest)"
+          cosign sign --yes "$image@$digest"
+
+  # Check the signatures, then move :latest and make the release page.
+  release:
+    needs: images
+    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Keep Docker's config to this job
+        run: echo "DOCKER_CONFIG=$RUNNER_TEMP/docker" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          install-dir: ${{ runner.temp }}/cosign
+      - name: Check each image's signature
+        id: check
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          for name in meridian meridian-proxy meridian-node meridian-builder; do
+            image="ghcr.io/bigint/$name"
+            digest="$(docker buildx imagetools inspect "$image:$TAG" --format '{{json .Manifest}}' | jq -er .digest)"
+            cosign verify "$image@$digest" \
+              --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
+            echo "$name=$digest" >> "$GITHUB_OUTPUT"
+          done
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: ${{ runner.environment == 'self-hosted' && 'remote' || 'docker-container' }}
+          endpoint: ${{ runner.environment == 'self-hosted' && 'unix:///run/buildkit/buildkitd.sock' || '' }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Point :latest at this release
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          for name in meridian meridian-proxy meridian-node meridian-builder; do
+            image="ghcr.io/bigint/$name"
+            docker buildx imagetools create -t "$image:latest" "$image:$TAG"
+          done
+
+      - name: Create the release with its install.sh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          MERIDIAN_DIGEST: ${{ steps.check.outputs.meridian }}
+          PROXY_DIGEST: ${{ steps.check.outputs.meridian-proxy }}
+          NODE_DIGEST: ${{ steps.check.outputs.meridian-node }}
+          BUILDER_DIGEST: ${{ steps.check.outputs.meridian-builder }}
+        run: |
+          bin/installer > install.sh
+          set_line() {
+            sed -i "s|^$1=.*|$1=$2|" install.sh
+            grep -qxF "$1=$2" install.sh
+          }
+          set_line DEFAULT_VERSION "$TAG"
+          for digest in MERIDIAN_DIGEST PROXY_DIGEST NODE_DIGEST BUILDER_DIGEST; do
+            [[ "${!digest}" =~ ^sha256:[0-9a-f]{64}$ ]]
+            set_line "$digest" "${!digest}"
+          done
+          sha256sum install.sh > install.sh.sha256
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" install.sh install.sh.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" install.sh install.sh.sha256 --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --latest
+          fi

@@ -1,0 +1,70 @@
+package reconcile
+
+import (
+	"encoding/json/v2"
+	"net/netip"
+
+	"github.com/bigint/meridian/node/docker"
+	"github.com/bigint/meridian/node/network"
+	"github.com/bigint/meridian/proto"
+)
+
+// The proxy's network, which it shares. Under load a pooled connection to a backend or another
+// node's proxy can idle out while new ones open, and each close holds its port in TIME_WAIT for
+// 60 s: without reuse the ports run out and every request to that backend fails.
+var proxySysctls = [][2]string{{"net.ipv4.tcp_tw_reuse", "1"}}
+
+var proxyBinds = []string{
+	"meridian_proxy_state:/var/lib/meridian-proxy",
+	"meridian_proxy_run:/run/meridian-proxy",
+}
+
+// proxySpec has no published ports: only the tunnel and other nodes reach it.
+func proxySpec(image string, holder string, instance string) docker.Spec {
+	stopTimeout := proto.StopTimeout
+	return docker.Spec{
+		Image: image,
+		Env:   []string{proto.InstanceEnv + "=" + instance},
+		// The agent tells the proxy apart by this label.
+		Labels:      map[string]string{proto.ProxyLabel: "1"},
+		Binds:       append([]string(nil), proxyBinds...),
+		Network:     "container:" + holder,
+		Restart:     docker.Restart{Policy: docker.RestartUnlessStopped},
+		StopTimeout: &stopTimeout,
+		Healthcheck: true,
+	}
+}
+
+// proxyHolderSpec leaves the image out of the hash: the holder never needs another.
+func proxyHolderSpec(image string, address *netip.Addr) docker.Spec {
+	stopTimeout := proxyHolderStopTimeout
+	sysctls := map[string]string{}
+	for _, sysctl := range proxySysctls {
+		sysctls[sysctl[0]] = sysctl[1]
+	}
+	spec := docker.Spec{
+		Image:   image,
+		Cmd:     []string{"hold"},
+		Network: network.Network,
+		Address: address,
+		Aliases: []string{proto.ProxyName},
+		Restart: docker.Restart{Policy: docker.RestartUnlessStopped},
+		Sysctls: sysctls,
+		// The image's health check is the proxy's, which the holder doesn't run.
+		StopTimeout: &stopTimeout,
+		Healthcheck: false,
+	}
+	// Each node makes its holder again only when one of these changes.
+	identity := struct {
+		Cmd     []string
+		Network string
+		Address *netip.Addr
+		Aliases []string
+		Restart docker.Restart
+		Sysctls map[string]string
+	}{spec.Cmd, spec.Network, spec.Address, spec.Aliases, spec.Restart, spec.Sysctls}
+	// Strings, addresses and maps of strings always encode.
+	made, _ := json.Marshal(identity, json.Deterministic(true))
+	spec.Labels = map[string]string{proxyHolderLabel: proto.SHA256Hex(made)[:32]}
+	return spec
+}

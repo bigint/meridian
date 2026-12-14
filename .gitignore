@@ -1,0 +1,5 @@
+# Secrets, wherever they are.
+.env*
+*.pem
+
+.DS_Store

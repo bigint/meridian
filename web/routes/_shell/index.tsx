@@ -1,0 +1,16 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { ServersGate } from "@/components/no-servers";
+import { BoardView } from "@/views/shell/board-view";
+
+const Page = () => {
+  return (
+    <ServersGate title="Overview" href="/">
+      <BoardView />
+    </ServersGate>
+  );
+};
+
+export const Route = createFileRoute("/_shell/")({
+  staticData: { title: "Overview · Meridian" },
+  component: Page
+});

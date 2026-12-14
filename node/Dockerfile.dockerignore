@@ -1,0 +1,18 @@
+# node/Dockerfile's build context is the repository root, for the Go module:
+# proto and node's own code, Meridian's licence with what lists its modules',
+# and nothing else, so a change elsewhere doesn't rebuild the image.
+*
+!/go.mod
+!/go.sum
+!/bin/licences
+!/LICENSE
+!/proto/
+!/node/
+
+# Never in the context, wherever they are.
+**/.env*
+**/.DS_Store
+
+# Not part of the build: the images' own files.
+/*/Dockerfile
+/*/Dockerfile.dockerignore

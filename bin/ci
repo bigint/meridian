@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Every check that must pass before a change lands. Run bin/setup once first.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+failed=()
+
+step() {
+  local title=$1
+  shift
+  printf '\n\033[1m== %s\033[0m\n' "$title"
+  local started=$SECONDS
+  if (cd "$root" && bash -euo pipefail -c "$*"); then
+    printf '\033[32m✓ %s (%ss)\033[0m\n' "$title" "$((SECONDS - started))"
+  else
+    printf '\033[31m✗ %s\033[0m\n' "$title"
+    failed+=("$title")
+  fi
+}
+
+step "Shell: shellcheck" "bin/installer | shellcheck -s sh - && shellcheck bin/ci bin/dev bin/setup bin/installer bin/licences"
+
+# Versions pinned in two places that must move together: buildkitd
+# (install/builder.sh) and buildctl (builder/Dockerfile) from one BuildKit, whose
+# licence the builder image carries; and the railpack binary (builder/Dockerfile)
+# with its frontend (builder/build_plan.go).
+# shellcheck disable=SC2016 # expanded where step runs it
+step "Pins: one version of each" '
+  same() {
+    [ -n "$2" ] && [ "$2" = "$4" ] || { echo "$1: $2 in $3, but $4 in $5" >&2; return 1; }
+  }
+  same BuildKit \
+    "$(sed -n "s/^BUILDKIT_IMAGE=//p" install/builder.sh)" install/builder.sh \
+    "$(sed -n "s/^FROM \(moby\/buildkit:[^ ]*\) AS buildkit$/\1/p" builder/Dockerfile)" builder/Dockerfile
+  same "BuildKit licence" \
+    "$(sed -n "s/^FROM moby\/buildkit:\(v[0-9.]*\)@.* AS buildkit$/\1/p" builder/Dockerfile)" "builder/Dockerfile (image)" \
+    "$(sed -n "s|^ADD .*/moby/buildkit/\(v[0-9.]*\)/LICENSE .*|\1|p" builder/Dockerfile)" "builder/Dockerfile (licence)"
+  same Railpack \
+    "$(sed -n "s/^ARG RAILPACK_VERSION=//p" builder/Dockerfile)" builder/Dockerfile \
+    "$(sed -n "s/.*railpack-frontend:v\([0-9.]*\).*/\1/p" builder/build_plan.go)" builder/build_plan.go
+'
+
+# shellcheck disable=SC2016 # expanded where step runs it
+step "Go: format" 'unformatted="$(gofmt -l proto server node proxy builder)" && { [ -z "$unformatted" ] || { echo "not gofmt-ed: $unformatted" >&2; exit 1; }; }'
+step "Go: modules tidy" "go mod tidy -diff"
+step "Go: vet" "go vet ./..."
+step "Go: vet for Linux" "GOOS=linux go vet ./..."
+step "Go: vulnerabilities" "go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./..."
+
+# Into a scratch file first: a build that fails mustn't empty the types.
+# shellcheck disable=SC2016 # expanded where step runs it
+step "Server: web types are current" 'out="$(mktemp)" && go run ./server types > "$out" && diff -u web/lib/api/types.ts "$out"; status=$?; rm -f "$out"; exit $status'
+
+step "Web: install" "cd web && pnpm install --frozen-lockfile"
+step "Web: audit" "cd web && pnpm audit --prod --audit-level moderate"
+step "Web: lint" "cd web && pnpm lint"
+step "Web: dead code" "cd web && pnpm knip"
+step "Web: types" "cd web && pnpm typecheck"
+step "Web: build" "cd web && pnpm build"
+
+step "Docs: install" "cd docs && pnpm install --frozen-lockfile"
+step "Docs: audit" "cd docs && pnpm audit --prod --audit-level moderate"
+step "Docs: lint" "cd docs && pnpm lint"
+step "Docs: types" "cd docs && pnpm typecheck"
+step "Docs: build" "cd docs && pnpm build"
+
+if [ ${#failed[@]} -gt 0 ]; then
+  printf '\n\033[31mFailed: %s\033[0m\n' "${failed[*]}"
+  exit 1
+fi
+printf '\n\033[32mAll checks passed.\033[0m\n'

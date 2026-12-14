@@ -1,0 +1,82 @@
+---
+title: Connect Cloudflare
+description: The API token Meridian needs, the tunnel and DNS records it keeps, and exactly what it changes in your Cloudflare account.
+---
+
+Meridian serves your services' domains through Cloudflare. It keeps one Cloudflare Tunnel for the whole fleet, runs a connector of it on your edge nodes, and keeps a DNS record for each domain. Cloudflare serves HTTPS, and nodes need no open ports. You connect it with an API token under **Settings → Cloudflare**.
+
+## Make the token
+
+In Cloudflare, make a custom API token with these permissions:
+
+| Permission | What Meridian does with it |
+| --- | --- |
+| Account · Cloudflare Tunnel · Edit | Makes, checks and deletes the tunnel, and reads its token |
+| Zone · Zone · Read | Lists the zones the token can see |
+| Zone · DNS · Edit | Makes, changes and deletes its DNS records |
+
+Give it one account, and the zones whose names you'll use for services. Every zone must be in that account: a tunnel serves only its own account's zones.
+
+On **Settings → Cloudflare**, press **Set token**, paste the token into `CLOUDFLARE_API_TOKEN` and press **Save**. Meridian lists the zones the token can see, then seals the token with `MERIDIAN_SECRETS_KEY`. It is never shown again. Meridian refuses a token that:
+
+- sees no zone: `the token can't see any zone: give it Zone · Zone · Read`
+- sees zones in more than one account: `the token sees zones in 2 accounts (…): give it one account's zones`
+
+Saving checks only that the token can read zones. A missing tunnel or DNS permission shows up afterwards under **Problems** on the same page.
+
+## The tunnel
+
+Meridian makes the tunnel once there is at least one edge node. It is named `meridian-` and six hex characters, is configured in Cloudflare rather than on the nodes, and has one rule: every hostname goes to `http://meridian-proxy:8080`, the proxy on the node, which routes by host. Meridian reads the tunnel's token, seals it, and gives it to the edge nodes.
+
+The **Tunnel** line shows its status as Cloudflare reports it (**Healthy**, **Degraded**, **Down** or **Inactive**) and how many connections its connectors hold.
+
+### Connectors on edge nodes
+
+Every node is an edge until you turn that off on the server's **Settings → Edge** page, under **Takes public traffic**. Meridian won't turn off the last edge.
+
+On each edge, `meridian-node` runs a `cloudflared` container with the tunnel's token. It connects out to Cloudflare over HTTP/2, not QUIC. Cloudflare runs at most 25 connectors of one tunnel, so at most 25 edges run one, spread over [regions](/docs/deploy/servers-and-regions): each region's first edge, then each region's second, and so on. Edges with no region come last.
+
+When you delete a node, or its token is revoked, Meridian gives the tunnel a new secret, so that server can't connect again. The other edges move to the new token; each starts its new connector before stopping the old one. Meridian then hangs up any connector that no live node runs with the current token.
+
+## DNS records
+
+For each domain on a service, in a zone the token sees, Meridian keeps one record:
+
+| Field | Value |
+| --- | --- |
+| Type | CNAME |
+| Name | The domain |
+| Content | `<tunnel id>.cfargotunnel.com` |
+| Proxy | On |
+| TTL | Auto |
+| Comment | `Made by Meridian` |
+
+The **DNS records** card lists every service domain with its status: **Live**, **Pending**, **Problem** or **No record**. Meridian checks every 30 seconds, and at once after a change.
+
+- **A record in the way:** if the name already has a CNAME, A or AAAA record that Meridian didn't make, Meridian leaves it and shows `… already has a … record Meridian didn't make; delete it in Cloudflare to serve the service there`. MX and TXT records at that name stay.
+- **Edited or deleted by hand:** Meridian puts its record back on the next check.
+- **No record:** the domain is in no zone the token sees. Meridian makes nothing. The service still answers for the name if you send it to the tunnel yourself, for example with Cloudflare for SaaS.
+- **Another account:** a domain in a zone of another account shows a problem. Save the token again.
+
+When you remove a domain from a service, Meridian deletes its record. If the token can no longer see that zone, Meridian forgets the record and asks you to delete it in Cloudflare by hand.
+
+## What Meridian changes in your account
+
+| | What |
+| --- | --- |
+| Creates | One tunnel, and its configuration; a CNAME record for each domain |
+| Changes | Its own records, when they drift; a CNAME at the same name with the comment `Made by Meridian`; the tunnel's secret, when a node is removed |
+| Deletes | Its own records, when a domain goes; connections of connectors no live node runs; the tunnel, when you remove the token or move to another account |
+| Reads | Zones, records, the tunnel's status and its token |
+
+It touches no other tunnel, no other record and no zone setting.
+
+## Replace or remove the token
+
+**Replace token** with one for the same account keeps the tunnel. With a token for another account, Meridian deletes the old tunnel if the new token can reach it, and otherwise asks you to delete it in Cloudflare. It then makes a new tunnel in the new account.
+
+<Callout type="warn" title="Removing takes every domain offline">
+**Remove** deletes every DNS record Meridian made and the tunnel, then forgets the token. Services keep their domains in their settings, but nothing serves them until you set a token again.
+</Callout>
+
+If Meridian can't delete something, it lists it: `Delete these in Cloudflare yourself: …`.

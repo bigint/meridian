@@ -1,0 +1,181 @@
+import { useQuery } from "@tanstack/react-query";
+import { ConfirmButton } from "@/components/confirm-button";
+import { Link } from "@/components/link";
+import { Badge } from "@/components/page";
+import { Spinner, settled } from "@/components/pending";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardHeader } from "@/components/ui/card";
+import { Field } from "@/components/ui/field";
+import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action";
+import { queries } from "@/lib/api/queries";
+import type { CloudflareDomain, ServiceDetail } from "@/lib/api/types";
+import { cx } from "@/lib/cx";
+import { useCan } from "@/lib/role";
+import { addDomain, removeDomain } from "../../../changes";
+
+type Service = ServiceDetail;
+type Dns = CloudflareDomain["dns"];
+
+const DomainRow = ({
+  serviceId,
+  name,
+  isPublic,
+  dns,
+  writes
+}: {
+  writes: boolean;
+  serviceId: string;
+  name: string;
+  isPublic: boolean;
+  dns: Dns | undefined;
+}) => {
+  const outside = dns === "outside";
+  const remove = useAction({
+    run: () => removeDomain(serviceId, name),
+    alert: true,
+    done: () => ({ notice: `${name} removed.` })
+  });
+  return (
+    <li className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3 last:border-b-0">
+      <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-0.5">
+        <a
+          href={`https://${name}`}
+          className="font-medium text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
+          rel="noreferrer"
+          target="_blank"
+        >
+          {name}
+        </a>
+        {outside && (
+          <span className="text-xs text-ink-muted">
+            In no zone the Cloudflare token sees, so Meridian makes no DNS
+            record: send it to the tunnel yourself, such as a Cloudflare for
+            SaaS hostname.
+          </span>
+        )}
+      </div>
+      {isPublic && <Badge tone="info">Public</Badge>}
+      {writes && (
+        <ConfirmButton
+          message={`Stop serving on ${name}?`}
+          detail={
+            outside
+              ? "Meridian stops serving it."
+              : "Meridian deletes its DNS record."
+          }
+          variant="plain-danger"
+          size="small"
+          disabled={remove.isPending}
+          onConfirm={() => remove.mutate()}
+        >
+          Remove
+        </ConfirmButton>
+      )}
+    </li>
+  );
+};
+
+export const Domains = ({ service }: { service: Service }) => {
+  const writes = useCan("member");
+  const cloudflare = useQuery(queries.cloudflare());
+  // Unknown until the read answers: then the card claims neither.
+  const noCloudflare =
+    cloudflare.data !== undefined && !cloudflare.data.token_set;
+  const dnsOf = new Map(
+    cloudflare.data?.domains.map((d) => [d.name, d.dns] as const)
+  );
+  const add = useAction({
+    run: (form: FormData) => addDomain(service.id, form),
+    done: () => ({
+      notice: noCloudflare
+        ? "Domain saved. It goes live once Cloudflare is connected."
+        : "Domain added."
+    })
+  });
+  const state = problemsOf(add.error);
+  const errors =
+    state.errors ?? (state.error ? { name: [state.error] } : undefined);
+  if (!settled([cloudflare])) return <Spinner />;
+  return (
+    <Card
+      as="section"
+      id="domains"
+      aria-labelledby="h-domains"
+      className="min-w-0"
+    >
+      <CardHeader id="h-domains" title="Domains">
+        <span className="text-xs font-normal text-ink-muted">
+          Served through the nearest region that runs the service.
+        </span>
+      </CardHeader>
+      {noCloudflare && (
+        <div className="mx-4 mt-4">
+          <Alert tone="warn">
+            <p>
+              These domains won&apos;t resolve until Cloudflare is connected.{" "}
+              <Link
+                className="text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current"
+                href="/settings/cloudflare"
+              >
+                Add a Cloudflare token in Settings
+              </Link>
+            </p>
+          </Alert>
+        </div>
+      )}
+      {service.domains.length === 0 ? (
+        <p className="px-4 pt-4 text-xs text-ink-muted">
+          No domains yet. Add one to serve it on the web.
+        </p>
+      ) : (
+        <ul>
+          {service.domains.map((name, i) => (
+            <DomainRow
+              key={name}
+              serviceId={service.id}
+              name={name}
+              isPublic={i === 0}
+              dns={dnsOf.get(name)}
+              writes={writes}
+            />
+          ))}
+        </ul>
+      )}
+      {writes && (
+        <form
+          onSubmit={onSubmit((fields, form) =>
+            add.mutate(fields, { onSuccess: () => clear(form, "name") })
+          )}
+          className={cx(
+            "flex flex-wrap items-start gap-2 p-4",
+            service.domains.length > 0 && "border-t border-line"
+          )}
+        >
+          <Field
+            label="Add a domain"
+            name="name"
+            htmlFor="domain-name"
+            errors={errors}
+            className="flex-[1_1_240px]"
+            hint="Served through the tunnel. Meridian makes its DNS record if the Cloudflare token sees the zone."
+          >
+            <input
+              type="text"
+              id="domain-name"
+              name="name"
+              className="font-mono"
+              placeholder="shop.example.com"
+              autoComplete="off"
+              spellCheck={false}
+              required
+            />
+          </Field>
+          <Button type="submit" className="mt-5" disabled={add.isPending}>
+            Add domain
+          </Button>
+        </form>
+      )}
+    </Card>
+  );
+};

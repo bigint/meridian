@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "entry": ["routes/**/*.tsx"],
+  "ignore": ["routeTree.gen.ts"],
+  "ignoreDependencies": ["flagpack-core"],
+  "ignoreBinaries": ["go"],
+  "ignoreIssues": {
+    "lib/api/types.ts": ["exports", "types"]
+  }
+}

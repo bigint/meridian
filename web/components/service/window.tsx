@@ -1,0 +1,106 @@
+import { RANGE_MS, type Range } from "@/components/charts/format";
+import type { HistoryPoint, HistoryWarning } from "@/lib/api/types";
+
+const TABLES: Record<string, string> = {
+  http: "Requests",
+  http_1m: "Request rollups",
+  http_split_1m: "Request rollups",
+  host_metrics: "Raw host metrics",
+  container_metrics: "Raw container metrics",
+  host_metrics_1m: "Host metrics",
+  container_metrics_1m: "Container metrics",
+  logs: "Logs"
+};
+
+const spanWords = (ms: number): string => {
+  const hours = Math.round(ms / 3_600_000);
+  if (hours < 48) return hours <= 1 ? "last hour" : `last ${hours} hours`;
+  return `last ${Math.round(hours / 24)} days`;
+};
+
+export type Window = {
+  label: string;
+  ms: number;
+  notes: string[];
+};
+
+// A table keeping less than the range says so in its warnings and moves `from`.
+export const windowOf = (
+  range: Range,
+  answer:
+    | {
+        warnings: HistoryWarning[];
+        from?: number;
+        to?: number;
+      }
+    | undefined
+    | null
+): Window => {
+  let span = RANGE_MS[range];
+  const notes: string[] = [];
+  for (const w of answer?.warnings ?? []) {
+    const { days, table } = w;
+    if (w.code === "W_RANGE_SHORTENED" && days !== undefined) {
+      span = Math.min(span, days * 86_400_000);
+      notes.push(
+        table
+          ? `${TABLES[table] ?? table} are kept for ${days} ${days === 1 ? "day" : "days"}, so this covers the last ${days === 1 ? "day" : `${days} days`}.`
+          : w.message
+      );
+    } else {
+      notes.push(w.message);
+    }
+  }
+  if (answer?.from != null && answer.to != null) {
+    const covered = (answer.to - answer.from) * 1000;
+    if (covered > 0 && covered < RANGE_MS[range] * 0.98) {
+      span = Math.min(span, covered);
+    }
+  }
+  const shortened = span < RANGE_MS[range] * 0.98;
+  return {
+    label: shortened ? spanWords(span) : range,
+    ms: span,
+    notes
+  };
+};
+
+// A range's total over the minutes it covers, so a quiet start counts as quiet.
+export const averagePerMinute = (
+  total: number | null | undefined,
+  window: Pick<Window, "ms">
+): number | null => {
+  return total == null ? null : total / Math.max(window.ms / 60_000, 1);
+};
+
+type Point = HistoryPoint;
+
+// Only if that step ended recently (90 s at least, for late reports), so a stopped service adds nothing.
+export const nowOf = (
+  points: readonly Point[],
+  step: number
+): number | null => {
+  const now = Date.now() / 1000;
+  const recent = now - Math.max(step, 90);
+  for (let i = points.length - 1; i >= 0; i--) {
+    const t = points[i]?.[0];
+    const v = points[i]?.[1];
+    if (typeof t !== "number" || t + step > now) continue;
+    if (t + step < recent) return null;
+    if (typeof v === "number") return v;
+  }
+  return null;
+};
+
+export const WindowNote = ({ window }: { window: Pick<Window, "notes"> }) => {
+  if (window.notes.length === 0) return null;
+  return (
+    <div>
+      {window.notes.map((note) => (
+        <p key={note} className="text-xs text-ink-faint">
+          {note}
+        </p>
+      ))}
+    </div>
+  );
+};

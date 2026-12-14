@@ -1,0 +1,135 @@
+---
+title: Notifications
+description: "Email through your own SMTP server, for invites, reset links, and each user's own project notifications about deploys and domains."
+---
+
+Meridian sends notifications through channels you set under **Settings → Notifications**. Each kind of channel is one row there, with **Add** or, once it's set, **Edit**, which opens its settings. Only Owners and Admins see the page. What each user hears about a project, they choose themselves on that project: see [Project notifications](#project-notifications).
+
+| Channel | What goes through it |
+| --- | --- |
+| Email | [Invites](/docs/self-host/users#invite-someone), [reset links](/docs/self-host/users#reset-a-password), [account changes](#account-changes), [alerts to Owners](#alerts-to-owners) and [project notifications](#project-notifications), through your SMTP server |
+
+## Email
+
+Meridian sends email through an SMTP server you already have: your mail provider's, or a sending service such as Amazon SES, Postmark, Resend or Mailgun. It runs no mail server of its own.
+
+```mermaid
+flowchart LR
+  F[Fill in the server] --> T[Send test email]
+  T -- arrives in your inbox --> S[Save]
+  S --> I[Invites go out by email]
+  T -- refused --> E[The server's error shows; fix and test again]
+```
+
+<Steps>
+<Step>
+### Fill in the server
+
+On **Settings → Notifications**, press **Add** next to **Email**, and fill in:
+
+| Field | What it is |
+| --- | --- |
+| SMTP host | The server's name, such as `smtp.example.com` |
+| Port | `465` for TLS from the start; any other port, usually `587`, must offer STARTTLS |
+| Username | What you sign in to the server with. Leave it empty if the server takes email without signing in |
+| Password | The password or API key for that username |
+| From | Who the email comes from: `Meridian <meridian@example.com>` or a bare address. Your provider must let you send from it |
+
+Meridian only sends over TLS. A server that offers neither TLS on 465 nor STARTTLS is refused, and so is one whose certificate the control server doesn't trust.
+</Step>
+<Step>
+### Send a test email
+
+Press **Send test email**. Meridian connects, signs in and sends a test email to your own address, the one you sign in with. It keeps nothing yet. If the server refuses, the modal shows what it said, such as `Connection refused` or the server's answer to a wrong password.
+</Step>
+<Step>
+### Save
+
+Once the test email is sent, **Save** appears. Changing any field hides it again until you send another test. Saving connects and signs in once more, then keeps the settings; the password is sealed with `MERIDIAN_SECRETS_KEY` and never shown again.
+</Step>
+</Steps>
+
+To change a setting later, press **Edit**. Leave the password empty to keep the saved one; the test uses it too.
+
+### What gets sent
+
+When email is set, Meridian sends these from your **From** address, as plain text:
+
+| Email | To | Subject |
+| --- | --- | --- |
+| [Invite](/docs/self-host/users#invite-someone) | The person invited | `<your name> invited you to Meridian` |
+| [Reset link](/docs/self-host/users#reset-a-password) | The user it is for | `Set a new password for Meridian` |
+| Deploy succeeded | Users who turned it on for the project | `<project>/<service> is live` |
+| Deploy failed | Users who turned it on for the project | `<project>/<service> failed to deploy` |
+| Domain or DNS problem | Users who turned it on for the project | `<domain> has a problem` |
+| [Password changed](#account-changes) | The user | `Your Meridian password was changed` |
+| [Email changed](#account-changes) | The user's old address | `Your Meridian email address was changed` |
+| [Role changed](#account-changes) | The user | `Your Meridian role is now <role>` |
+| [Tunnel down](#alerts-to-owners) | Every Owner | `Meridian's Cloudflare tunnel is down` |
+| [GitHub App broken](#alerts-to-owners) | Every Owner | `Meridian's GitHub App stopped working` |
+| [Disk nearly full](#alerts-to-owners) | Every Owner | `<server>'s disk is <n>% full` |
+
+An invite names who invited them, Meridian's address, their role and the join link; a reset email names who made it and the link. Both links work once and last 7 days. The Users page still shows the link, and says whether the email went. If the server refuses the email, the link is made anyway, and the page shows why it didn't go, so you can send it yourself.
+
+### Remove it
+
+**Edit**, then **Remove**, forgets the server and its password. Meridian sends no email after that; invite and reset links still work, and you send them yourself. Users' project switches stay as they were.
+
+## Project notifications
+
+Each user chooses what they hear about each project, on the project's **Settings → Notifications**. These switches are yours alone: nobody else sees or changes them, and every role, Viewers included, can set their own. They take effect as soon as you flip them.
+
+| Switch | Emails you when |
+| --- | --- |
+| Notifications for `<project>` | Your main switch for the project. Off, you get nothing from it |
+| Deploy succeeded | A deployment of one of its services went live |
+| Deploy failed | A build or deployment of one of its services failed, with its error |
+| Domain or DNS problem | One of its domains gets a new problem, such as a DNS record Meridian didn't make in the way, or a zone in another Cloudflare account |
+
+Everything starts off. Turning on the main switch turns on all three, which you can then turn off one by one. If email isn't set yet, the page says so, and nothing goes out.
+
+```mermaid
+flowchart LR
+  D[A deploy goes live or fails] --> L[Meridian's leader notices it]
+  C[Cloudflare check finds a new domain problem] --> L
+  L --> U{Who in the project turned this on?}
+  U --> E[One email to each of them]
+```
+
+- **Each event is told once.** A deployment is marked as told the moment Meridian picks it up, within about five seconds of it finishing, so a restart never sends it twice. An email the server refuses isn't tried again.
+- **A domain problem is told when it is new.** Meridian checks domains every 30 seconds; the same problem on the next check sends nothing. If it goes away and comes back, or its message changes, it is told again.
+- Each email links to the deployment or service, and to the page where you turn it off.
+
+
+## Account changes
+
+Each user is told of changes to their own account. There is no switch: these go whenever email is set, so a change someone else made doesn't go unseen.
+
+| Change | Sent to | When |
+| --- | --- | --- |
+| Password changed | The user | They set a new one under **Settings → Account**, or with a [reset link](/docs/self-host/users#reset-a-password) |
+| Email changed | The **old** address | They changed it under **Settings → Account**. The new address belongs to whoever made the change, so the old one is told |
+| Role changed | The user | An Owner or Admin changed their role on **Users**, with who did it and the role before and after |
+
+Each says to ask an Owner or Admin for a reset link if it wasn't them. A password set with `meridian reset-password` on the control server is not emailed.
+
+## Alerts to Owners
+
+Problems with the whole install go to every Owner. There is no switch: they go whenever email is set. Meridian's leader checks once a minute.
+
+| Alert | Opens when | Closes when |
+| --- | --- | --- |
+| Tunnel down | Cloudflare reports the tunnel as `down`: no edge node is connected, so no domain is served | Cloudflare reports it as anything else |
+| GitHub App broken | GitHub refuses the App's key (`401`): the key was revoked or the App deleted, so pushes don't deploy | GitHub takes the key again, or the App is removed from Meridian |
+| Disk nearly full | A server's disk is 90% full or more, as `df` counts it | The disk is below 85% |
+
+- **Told once.** An alert is emailed when it opens, and not again while it lasts. Once it closes, it can open again.
+- **Nothing goes while email isn't set.** A problem that is already open when email is set is emailed then.
+- **Out of reach isn't broken.** If GitHub can't be reached, the GitHub alert stays as it was.
+- Each alert links to the page to fix it: **Settings → Cloudflare**, **Settings → GitHub**, or the server.
+
+Every server's agent reports its disk's used and free space every 15 seconds, with its memory.
+
+## What is kept
+
+Each channel is one row of `notification_channels` in Postgres: its settings in plain text (for email, the host, port, username and from address) and its one secret (the password) sealed for that channel. See [What is sealed](/docs/security/secrets#what-is-sealed). Each user's project switches are a row of `project_notifications`, and each deployment keeps when it was told (`notified_at`). Each open alert is a row of `alerts`, and each server keeps its disk's used and free bytes. Adding, changing and removing a channel, and changing your switches, is written to the [audit log](/docs/self-host/users#audit-log).

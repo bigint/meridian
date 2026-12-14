@@ -1,0 +1,121 @@
+---
+title: Limits
+description: Every fixed limit in Meridian you can meet, from name lengths to build timeouts and how long data is kept.
+---
+
+These limits are set in Meridian's code. Only the ones marked as a setting can be changed, and only where the table says.
+
+## Names
+
+| What | Limit |
+| --- | --- |
+| Project and service names | 1 to 31 characters: lower-case letters, digits and `-`, starting with a letter. A project name is unique; a service name is unique in its project. |
+| Variable names | Letters, digits and `_`, not starting with a digit |
+| Domains | At most 253 characters, with at least one dot. Each label is 1 to 63 lower-case letters, digits or `-`, not starting or ending with `-`. A domain belongs to one service, and can't be Meridian's own host name. |
+| Repositories | `owner/name`, each part of letters, digits, `_`, `.` and `-` |
+| Branch | At most 255 characters |
+| Root directory, Dockerfile path | At most 255 characters for the Dockerfile path, no leading or trailing `/`, and no way out of the repository or the root directory with `..` |
+| Volume mount path | An absolute path of at most 255 characters, of letters, digits and `/ . _ -`; not `/`, and no `..` |
+| Server labels | The first 32 by key. A key is cut to 64 characters and a value to 128. `lat` is -90 to 90 and `lng` -180 to 180. |
+| Password | 12 to 72 characters |
+
+## Service settings
+
+| Setting | Limit |
+| --- | --- |
+| **Port** | 1 to 65535 |
+| **Health check timeout** | 1 to 600 seconds, 60 by default |
+| **Memory** | 256 MiB to 8 GiB a container, in 256 MiB steps in the UI; 1 GiB by default. No swap. |
+| **CPU** | 0.25 to 8 vCPU a container, 1 by default |
+| **Max retries** | 0 or more, where 0 means no limit; 10 by default |
+| **Watch paths** | At most 100 patterns, each at most 255 characters |
+| Processes | At most 4096 in a container |
+| Capabilities | Containers run without `NET_RAW` |
+
+See [Service settings](/docs/reference/service-settings) for each one.
+
+## Volumes and servers
+
+| What | Limit |
+| --- | --- |
+| Volumes | One a service. A service with a volume runs on exactly one node. |
+| Nodes | At most 16,383 in one Meridian |
+| Containers on a node | They share the node's `/22` of `10.0.0.0/8`: 1,024 addresses, the proxy's and the gateway's among them |
+| Edge nodes | The tunnel connector runs on at most 25 of them. You can't turn off edge on the only edge server. |
+| Builds at once | 1 or more a builder, 1 by default: a setting, under the builder's **Settings → Builds** |
+| Join tokens | One use each, valid for one hour |
+
+A deleted service's volumes are remembered for 30 days, so a node that was down when you deleted it still removes them when it comes back.
+
+## Requests
+
+| What | Limit | When it's more |
+| --- | --- | --- |
+| A request to Meridian's API | 1 MiB of JSON | Refused. A text with a NUL character is refused too. |
+| A GitHub webhook delivery | 5 MiB | Answered 413. The signature header is checked before the body is read. |
+| A join | 16 KiB | Refused |
+| A node's report | 1 MiB | Refused |
+| A batch of logs and metrics from a node | 8 MiB | Refused. A node keeps its batches under it. |
+| A build log post from a builder | 64 KiB | Answered 413 |
+
+## Sign-in
+
+Meridian checks at most four passwords at a time. When all four checks are busy, a sign-in is answered 429, "Meridian is busy; try again in a moment.", with `Retry-After: 5`, instead of waiting in line. There is no limit per address.
+
+| What | Limit |
+| --- | --- |
+| Session, unused | Ends after 14 days |
+| Session, in all | Ends after 90 days, used or not |
+
+## Builds
+
+| What | Limit |
+| --- | --- |
+| A whole build | 60 minutes, then it fails |
+| Fetching the source from Meridian | 10 minutes |
+| The source, unpacked | 4 GiB |
+| Pushing the image to the builder's registry | 30 minutes |
+| A builder that stops answering | 10 minutes, then its build fails with "The builder stopped answering." |
+| A build's log | The newest 1 MiB is kept; older lines are dropped |
+| Changed files compared for watch paths | 300. A push that changes 300 or more files deploys. |
+
+A commit message with `[skip ci]`, `[ci skip]` or `[skip deploy]` never deploys. BuildKit keeps its cache on a builder under 10 GB.
+
+## Deploys
+
+| What | Limit |
+| --- | --- |
+| Pulling an image on a node | 10 minutes |
+| A new container passing its health check | The service's **Health check timeout**, at most 10 minutes |
+| Each health check try | 5 seconds |
+| A service with no domain | Must still be running 5 seconds after it starts |
+| An idle node starting a deployment | 1 minute after it could, or the deployment fails |
+| A whole deployment | 30 minutes from when its image was ready, while no node is still working on it |
+| An old container stopping | 30 seconds after `SIGTERM`, then it is killed |
+| Stopped old containers kept on a node | 5 a service, for a fast rollback |
+
+A node not heard from for 45 seconds doesn't count toward a deployment going active: the deployment goes active once every node that is heard from runs it. A server silent for 5 minutes is taken as down. A service without a volume whose every node is down moves to a live node; a service with a volume stays, as its data is there.
+
+## Logs and metrics
+
+| What | Limit |
+| --- | --- |
+| A log line | 8,192 bytes; longer lines are cut and end in `…` |
+| A request's path | 2 KiB kept |
+| A request's user agent | 512 bytes kept |
+| Live log, on opening | The last 200 lines |
+| The log explorer | 1 to 1,000 rows a page, 100 by default |
+| A ClickHouse read | 15 seconds, 1 GiB of memory, 100,000 rows and 64 MiB of results |
+
+## What Meridian keeps
+
+| What | Kept for |
+| --- | --- |
+| Events: runtime logs and HTTP requests | 14 days by default; a setting, 1 to 365 days, under **Settings → Database → Retention** |
+| Metrics: per-minute metrics and request counts | 90 days by default; a setting, 1 to 365 days, under the same card |
+| Raw host and container metrics | 7 days, or the metrics setting if it is shorter |
+| Deployments | The newest 100 of each service. Older ones go only if they failed, were cancelled or removed, and nothing still uses them. |
+| Built images in a builder's registry | Those running or deploying, and the newest 5 active or removed deployments' of each service. The rest are deleted. |
+| The service's deployment list | Shows 50 at a time |
+| Dumps of the records, on the control server | The newest 5, made before each upgrade |
+| Docker logs of Meridian's own containers and your containers | Three files of 10 MB each |

@@ -1,0 +1,130 @@
+import { useState } from "react";
+import { CodeBlock } from "@/components/code-block";
+import { Badge, TimeAgo } from "@/components/page";
+import { isBehind } from "@/components/servers/versions";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import type { ServerSummary } from "@/lib/api/types";
+
+type Issue = {
+  key: string;
+  badge: string;
+  tone: "warn" | "info";
+  title: React.ReactNode;
+  meta: React.ReactNode;
+  command?: { code: string; label: string };
+};
+
+const upgradeOf = (release: string): Pick<Issue, "meta" | "command"> => ({
+  meta: "Servers don't update themselves. Run this on the server as root to move it to Meridian's release.",
+  command: {
+    code: `curl -fsSL https://github.com/bigint/meridian/releases/download/${release}/install.sh | sh -s -- --version ${release}`,
+    label: "Upgrade command"
+  }
+});
+
+export const issuesOf = (s: ServerSummary, release: string | null): Issue[] => [
+  ...(s.stale
+    ? [
+        {
+          key: "silent",
+          badge: "Silent",
+          tone: "warn" as const,
+          title: (
+            <>
+              Has not reported for <TimeAgo time={s.last_seen_at} />
+            </>
+          ),
+          meta: "Check it with systemctl status meridian-node."
+        }
+      ]
+    : []),
+  ...(release && s.roles.length > 0 && isBehind(s.agent_version, release)
+    ? [
+        {
+          key: "behind",
+          badge: "Behind",
+          tone: "warn" as const,
+          title: (
+            <>
+              Runs {s.agent_version}; Meridian runs {release}
+            </>
+          ),
+          ...upgradeOf(release)
+        }
+      ]
+    : []),
+  ...(s.stray > 0
+    ? [
+        {
+          key: "stray",
+          badge: "Stray",
+          tone: "info" as const,
+          title: (
+            <>
+              Runs {s.stray} {s.stray === 1 ? "service" : "services"} Meridian
+              did not place
+            </>
+          ),
+          meta: "Remove it or leave it be."
+        }
+      ]
+    : [])
+];
+
+export const IssuesModal = ({
+  server,
+  release,
+  onClose
+}: {
+  server: ServerSummary | undefined;
+  release: string | null;
+  onClose: () => void;
+}) => {
+  // The last server stays while the dialog plays its way out.
+  const [shown, setShown] = useState(server);
+  if (server && server !== shown) setShown(server);
+  const issues = shown ? issuesOf(shown, release) : [];
+  return (
+    <Modal
+      open={server != null && issues.length > 0}
+      onClose={onClose}
+      title={shown ? `${shown.short_name} needs attention` : ""}
+    >
+      <ul className="-mx-5 border-y border-line">
+        {issues.map((a) => (
+          <li
+            key={a.key}
+            className="flex items-start gap-3 border-b border-line px-5 py-3 last:border-b-0"
+          >
+            <Badge tone={a.tone}>{a.badge}</Badge>
+            <div className="min-w-0 flex-1">
+              <div>{a.title}</div>
+              <div className="text-xs text-ink-muted">{a.meta}</div>
+              {a.command && (
+                <div className="mt-2">
+                  <CodeBlock code={a.command.code} label={a.command.label} />
+                </div>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="flex justify-end gap-2">
+        <Button variant="plain" size="small" onClick={onClose}>
+          Close
+        </Button>
+        {shown && (
+          <ButtonLink
+            href={`/servers/${shown.id}`}
+            variant="primary"
+            size="small"
+            data-autofocus=""
+          >
+            Open server
+          </ButtonLink>
+        )}
+      </div>
+    </Modal>
+  );
+};

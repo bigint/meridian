@@ -1,0 +1,98 @@
+import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { Chart, type ChartSeries } from "@/components/charts/chart";
+import { formatValue, type Range } from "@/components/charts/format";
+import { HistoryState } from "@/components/charts/history-state";
+import { RangePicker } from "@/components/charts/range-picker";
+import { ChartGrid } from "@/components/charts/stat-tile";
+import { useFleetHourRead } from "@/components/overview/fleet-now";
+import { fleetHost, shortNames } from "@/components/servers/stats";
+import { queries } from "@/lib/api/queries";
+import type { ServerSummary } from "@/lib/api/types";
+
+type Server = ServerSummary;
+
+export const useFleetLoadRead = (range: Range) => {
+  return useQuery(
+    queries.historySeries({
+      scope: "fleet",
+      metrics: "cpu_percent,memory_percent",
+      by: "server",
+      range
+    })
+  );
+};
+
+export const FleetLoad = ({
+  servers,
+  range,
+  onRange
+}: {
+  servers: Server[];
+  range: Range;
+  onRange: (range: Range) => void;
+}) => {
+  const fleet = fleetHost(useFleetHourRead().data);
+  const trend = useFleetLoadRead(range);
+  const lines = useMemo(() => {
+    const names = shortNames(servers);
+    const busiest = (metric: string): ChartSeries[] =>
+      (trend.data?.series ?? [])
+        .filter((l) => l.metric === metric && l.group !== "other")
+        .slice(0, 3)
+        .map((l) => ({ ...l, label: names.get(l.group ?? "") ?? l.label }));
+    return { cpu: busiest("cpu_percent"), memory: busiest("memory_percent") };
+  }, [servers, trend.data]);
+
+  const { coresUsed: used, cores } = fleet;
+  const shared = {
+    range,
+    from: trend.data?.from,
+    to: trend.data?.to
+  };
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="fleet-load">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 id="fleet-load" className="text-sm font-semibold">
+          Fleet load
+        </h2>
+        <RangePicker value={range} onChange={onRange} />
+        <span className="text-xs text-ink-muted">
+          The three busiest servers
+        </span>
+      </div>
+      <HistoryState query={trend}>
+        <ChartGrid label="Fleet load charts" count={2}>
+          <Chart
+            title="CPU"
+            value={
+              used != null && cores
+                ? `${formatValue((used / cores) * 100, "percent")} now`
+                : undefined
+            }
+            peers
+            kind="line"
+            unit="percent"
+            max={100}
+            series={lines.cpu}
+            {...shared}
+          />
+          <Chart
+            title="Memory"
+            value={
+              fleet.memory != null
+                ? `${formatValue(fleet.memory, "bytes")} used`
+                : undefined
+            }
+            peers
+            kind="line"
+            unit="percent"
+            max={100}
+            series={lines.memory}
+            {...shared}
+          />
+        </ChartGrid>
+      </HistoryState>
+    </section>
+  );
+};

@@ -1,0 +1,127 @@
+import { memo } from "react";
+import type { Level } from "@/components/logs/levels";
+import { Badge } from "@/components/page";
+import type { Tone } from "@/components/ui/tone";
+import { SpacerRow, useVirtualRows } from "@/components/ui/virtual";
+import { cx } from "@/lib/cx";
+import { clockMs, shortDate } from "@/lib/time";
+import type { Line } from "./use-runtime-lines";
+
+const levelTone: Record<Level, Tone> = {
+  debug: "mute",
+  info: "mute",
+  warn: "warn",
+  error: "bad"
+};
+const messageTone: Record<Level, string> = {
+  debug: "text-ink-muted",
+  info: "text-ink",
+  warn: "text-warn",
+  error: "text-bad"
+};
+
+const when = (ms: number, long: boolean): string => {
+  return long ? `${shortDate(ms)} ${clockMs(ms)}` : clockMs(ms);
+};
+
+const ROW = 37;
+
+export const RuntimeTable = ({
+  lines,
+  long,
+  scroller,
+  empty
+}: {
+  lines: readonly Line[];
+  long: boolean;
+  scroller: React.RefObject<HTMLElement | null>;
+  empty: string;
+}) => {
+  const list = useVirtualRows({
+    rows: lines,
+    keyOf: (l) => l.id,
+    scroller,
+    estimate: ROW,
+    newest: "start"
+  });
+  return (
+    <table className="w-full table-fixed border-collapse text-sm">
+      <thead className="sticky top-0 z-10 bg-surface">
+        <tr className="text-left text-xs font-medium text-ink-muted">
+          <th
+            scope="col"
+            className={cx("py-2 ps-4 pe-3 font-medium", long ? "w-48" : "w-36")}
+          >
+            Timestamp (UTC)
+          </th>
+          <th scope="col" className="py-2 ps-3 pe-4 font-medium">
+            Message
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <SpacerRow ref={list.start} height={list.before} columns={2} />
+        {list.items.map((item) => {
+          const l = lines[item.index];
+          if (!l) return null;
+          return (
+            <RuntimeRow
+              key={item.key}
+              index={item.index}
+              measure={list.measure}
+              line={l}
+              long={long}
+            />
+          );
+        })}
+        <SpacerRow height={list.after} columns={2} />
+        {lines.length === 0 && (
+          <tr>
+            <td colSpan={2} className="px-4 py-8 text-center text-ink-muted">
+              {empty}
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+};
+
+const RuntimeRow = memo(
+  ({
+    index,
+    measure,
+    line: l,
+    long
+  }: {
+    index: number;
+    measure: (el: HTMLElement | null) => void;
+    line: Line;
+    long: boolean;
+  }) => {
+    return (
+      <tr
+        ref={measure}
+        data-index={index}
+        className="border-t border-line align-baseline hover:bg-raised/50"
+      >
+        <td className="py-2 ps-4 pe-3 font-mono text-xs whitespace-nowrap text-ink-muted">
+          <time dateTime={l.ts} data-tooltip={l.ts}>
+            {when(l.ms, long)}
+          </time>
+        </td>
+        <td className="py-2 ps-3 pe-4 font-mono text-xs">
+          <span
+            className={cx(
+              "inline-flex items-baseline gap-2 wrap-anywhere",
+              messageTone[l.level]
+            )}
+          >
+            <Badge tone={levelTone[l.level]}>{l.level}</Badge>
+            <span className="min-w-0">{l.message}</span>
+          </span>
+        </td>
+      </tr>
+    );
+  }
+);

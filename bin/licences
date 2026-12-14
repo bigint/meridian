@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Prints the licences of the Go modules a program links, with their texts,
+# which their licences ask to travel with it: each image carries this in
+# /usr/share/doc/meridian/THIRD_PARTY_LICENSES. Run it with the GOOS and
+# GOARCH of the build, from the repository root:
+#
+#   bin/licences ./node > THIRD_PARTY_LICENSES
+#
+# Fails when a module carries no licence file.
+set -euo pipefail
+
+package=${1:?usage: bin/licences ./PACKAGE}
+rule="$(printf '=%.0s' {1..80})"
+thin="$(printf -- '-%.0s' {1..80})"
+
+echo "The Go modules this program is built from, and the licence texts each"
+echo "one carries. Go's own standard library comes first."
+
+section() {
+  local name=$1 dir=$2 found=0
+  printf '\n%s\n%s\n%s\n' "$rule" "$name" "$thin"
+  for file in "$dir"/LICENSE* "$dir"/LICENCE* "$dir"/COPYING* "$dir"/NOTICE* "$dir"/PATENTS*; do
+    [ -f "$file" ] || continue
+    found=1
+    printf '\n%s:\n\n' "$(basename "$file")"
+    cat "$file"
+  done
+  [ "$found" -eq 1 ] || { echo "bin/licences: $name carries no licence file" >&2; return 1; }
+}
+
+goroot="$(go env GOROOT)"
+# Homebrew keeps Go's licence beside GOROOT, not in it.
+[ -f "$goroot/LICENSE" ] || goroot="$goroot/.."
+section "Go $(go env GOVERSION)" "$goroot"
+# Every module a package of the program comes from, but Meridian's own.
+go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' "$package" |
+  sort -u |
+  while read -r path version dir; do
+    section "$path $version" "$dir"
+  done

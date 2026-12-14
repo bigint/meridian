@@ -1,0 +1,132 @@
+---
+title: Deployments and rollback
+description: How staged changes deploy, what each deployment status means, and how to cancel, retry, redeploy and roll back.
+---
+
+A deployment is one version of a service: an image, and the settings and variables it runs with, fixed when the deployment is made. A service has at most one **Active** deployment.
+
+## Changes are staged
+
+Saving a setting stages it. Nothing changes on your servers until you deploy. The same goes for saved variables and for the nodes chosen under **Settings → Deploy**.
+
+While changes are staged, the service's page shows how many, and which: `3 staged changes: branch, port, and variables`. Each changed setting counts once, each part of the source on its own. Changed nodes count once, and changed variables once. A section of **Settings** with staged changes says so in its header.
+
+The banner has two buttons:
+
+- **Deploy changes** deploys them. See [Deploy changes](#deploy-changes).
+- **Discard** drops the staged settings and nodes, so the service is set as it runs. It doesn't undo saved variables. It can't be undone.
+
+Registry credentials and domains apply at once, and volumes have their own page: see [Deploy an image](/docs/deploy/images#private-registries), [Domains](/docs/deploy/domains) and [Volumes](/docs/deploy/volumes).
+
+## Deploy changes
+
+**Deploy changes** makes a new deployment from everything staged. It builds only when it has to. The first row that applies decides:
+
+| What changed | What Meridian does |
+| --- | --- |
+| Repository, branch, root directory, Dockerfile path, build command or start command | Builds the newest commit of the staged branch, read from GitHub at that moment. |
+| Variables, on a repository service | Builds the running commit again, since the build sees the variables. |
+| Anything else, such as the port or health check | Reuses the running image: no build. |
+| Anything, on an image service | Reads the image's tag again and deploys that digest. |
+
+A repository service with no built image yet builds too. If a build of the branch is already queued or running with other settings or variables, Meridian cancels it, so the two never both go out.
+
+With nothing staged, Meridian answers `There are no changes to deploy.`
+
+## Other ways to deploy
+
+With nothing staged, the service's page has these buttons:
+
+- **Redeploy** deploys the service again as it is set. If the active deployment's image was built with the same settings and variables, Meridian reuses it. An image service reads its tag again.
+- **Deploy latest commit** builds the branch's newest commit, even with auto-deploy off.
+- **Pull latest image** deploys an image service's tag if it moved. See [Deploy an image](/docs/deploy/images#deploy-a-new-version).
+
+Pushes to the branch deploy on their own: see [Auto-deploy](/docs/deploy/github#auto-deploy).
+
+## Statuses
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  [*] --> Queued: build
+  [*] --> Deploying: no build
+  Queued --> Building
+  Building --> Deploying
+  Deploying --> Active
+  Active --> Removed
+  Building --> Failed
+  Deploying --> Failed
+  Queued --> Cancelled
+```
+
+| Status | What it means |
+| --- | --- |
+| **Queued** | Waiting for a builder. Only a service's newest build waits: a newer one cancels it. |
+| **Building** | A builder is building the image. See [Builds](/docs/deploy/builds). |
+| **Deploying** | It has an image, and its nodes are pulling and starting it. Image services, and deploys that reuse an image, start here. |
+| **Active** | It runs on its nodes and takes the traffic. |
+| **Failed** | The build failed, or a node couldn't start it. The deployment that was active keeps serving. |
+| **Cancelled** | It never ran: you or a rollback cancelled it, or a newer deployment went out first. |
+| **Removed** | It was active until a newer deployment replaced it. |
+
+Each deployment also shows what made it:
+
+| Label | Made by |
+| --- | --- |
+| **push** | A push to the branch. |
+| **deploy** | Making the service, **Deploy changes**, **Deploy latest commit**, **Pull latest image** or **Turn back on**. |
+| **redeploy** | **Redeploy** or **Retry**. |
+| **rollback** | A rollback. |
+
+## Deployments on several nodes
+
+A deployment goes to each of the service's nodes. Each node starts the new container beside the old one and switches traffic once it passes its health check. A service with a volume runs on one node, which stops the old container first. See [Health checks](/docs/deploy/health-checks) and [Servers and regions](/docs/deploy/servers-and-regions).
+
+The deployment becomes **Active** once every node has started it. A node Meridian hasn't heard from in 45 seconds doesn't count, unless it is still working on it. The deployment before becomes **Removed**.
+
+It becomes **Failed** as soon as:
+
+- a node reports it couldn't start it: the error names the node, such as `On node-2: ...`;
+- a node that is up and has nothing else to do doesn't start it within a minute;
+- not every node has finished after 30 minutes, and none is still working on it.
+
+When a deployment fails, the active one keeps serving: nodes that had started the new one go back to it.
+
+## The Deployments page
+
+**Deployments**, in the sidebar, lists the newest 100 deployments across every project. **All**, **In progress** and **Failed** filter it.
+
+A service's own **Deployments** tab shows its active deployment and its newest 50, filtered by **All**, **Failed or cancelled** or **Rollbacks**. Each row has the actions that apply to it: **Cancel**, **Retry**, **Roll back** and **View logs**.
+
+## A deployment's page
+
+Open a deployment from either list. Its page shows:
+
+- What made it, who, and its commit message.
+- Its progress: **Queued**, then **Build and start**, or only **Start** when nothing was built. Then whether it is live, or which deployment kept serving.
+- For a failed one, the error, and **See build log**.
+- The source: repository, branch, commit, when it was made, and the deployment it replaces.
+- **Runtime logs** and **Build log**. See [Logs](/docs/observe/logs) and [Build logs](/docs/deploy/builds#build-logs).
+
+Its buttons depend on its status: **Cancel**, **Retry**, **Redeploy** on the active one, **Roll back to #...** on the active one to go to the one before it, and **Roll back to this deployment** on an earlier one.
+
+## Cancel and retry
+
+**Cancel** stops a **Queued** or **Building** deployment, and the active one keeps serving. A deployment that starts at **Deploying** has no build to cancel.
+
+**Retry** builds a failed or cancelled deployment's commit again, with the service's settings and variables as they are now. It shows only for the service's current repository and branch, when nothing newer is queued, building, deploying or active, and nothing is staged.
+
+## Roll back
+
+A rollback makes a new deployment from an earlier one's exact image, settings and variables. You can roll back to any deployment that went live, **Active** or **Removed**, while its image is kept.
+
+- The service's settings and variables are set back to that deployment's. Staged settings are thrown away, and so are variables saved since the last deploy. The confirmation says what you would lose. Staged nodes stay staged.
+- The volume is the one exception: a rollback keeps the service's volume as it is now. See [Volumes](/docs/deploy/volumes).
+- Any deployment queued, building or deploying is cancelled.
+- For a repository service, auto-deploy pauses, so the next push can't undo the rollback. Press **Turn back on** to resume. See [After a rollback](/docs/deploy/github#after-a-rollback).
+
+To roll back, press **Roll back to #...** on the active deployment for the one before it, **Roll back** on a row, or **Roll back to this deployment** on a deployment's page.
+
+Each builder keeps the images of a service's 5 newest deployments that went live. Older built images are deleted, and those deployments can't be rolled back to. An image service's deployments pull from their registry by digest, so they can be rolled back to while the registry still has the image. See [Old images](/docs/deploy/builds#old-images).
+
+Meridian keeps each service's newest 100 deployments. Older failed, cancelled and removed ones are deleted once nothing needs them.

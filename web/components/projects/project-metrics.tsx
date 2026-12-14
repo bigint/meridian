@@ -1,0 +1,124 @@
+import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { Chart } from "@/components/charts/chart";
+import { formatValue, RANGE_NOTE, type Unit } from "@/components/charts/format";
+import { HistoryState, historyCode } from "@/components/charts/history-state";
+import { RangePicker, useRange } from "@/components/charts/range-picker";
+import { ChartGrid } from "@/components/charts/stat-tile";
+import { SummaryTiles } from "@/components/charts/summary-tiles";
+import { EmptyState } from "@/components/page";
+import { Spinner, settled } from "@/components/pending";
+import { nowOf, windowOf } from "@/components/service/window";
+import { queries } from "@/lib/api/queries";
+import { useProject, useProjectCrumbs } from "./frame";
+
+const CHARTS = [
+  { metric: "requests", title: "Requests by service", unit: "req/min" },
+  { metric: "cpu", title: "CPU by service", unit: "cores" },
+  { metric: "memory", title: "Memory by service", unit: "bytes" }
+] as const satisfies readonly { metric: string; title: string; unit: Unit }[];
+
+export const ProjectMetrics = () => {
+  const project = useProject();
+  const id = project.id;
+  useProjectCrumbs("Metrics");
+  const [range, setRange] = useRange();
+  const summary = useQuery(
+    queries.historySummary({ scope: "project", id, range })
+  );
+  const series = useQuery(
+    queries.historySeries({
+      scope: "project",
+      id,
+      metrics: "cpu,memory,requests",
+      range,
+      by: "service"
+    })
+  );
+  const services = project.services;
+
+  const lines = useMemo(() => series.data?.series ?? [], [series.data]);
+  const byMetric = useMemo(
+    () =>
+      Object.fromEntries(
+        CHARTS.map(({ metric }) => [
+          metric,
+          lines.filter((l) => l.metric === metric)
+        ])
+      ),
+    [lines]
+  );
+  // Only current services (no deleted one's line), each at its newest complete step.
+  const live = new Set(services.map((s) => String(s.id)));
+  const nowTotal = (metric: string) => {
+    const step = series.data?.step;
+    if (step == null) return null;
+    let sum: number | null = null;
+    for (const l of byMetric[metric] ?? []) {
+      if (!l.group || !live.has(l.group)) continue;
+      const v = nowOf(l.points, step);
+      if (v != null) sum = (sum ?? 0) + v;
+    }
+    return sum;
+  };
+
+  if (services.length === 0) {
+    return (
+      <EmptyState title="No metrics yet" icon="chart">
+        A project's figures start once one of its services runs.
+      </EmptyState>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <AutoRefresh topics={[`project:${id}`]} />
+      <div className="flex flex-wrap items-center gap-3">
+        <RangePicker value={range} onChange={setRange} />
+        <span className="text-xs text-ink-muted">{RANGE_NOTE[range]}</span>
+      </div>
+
+      {!settled([summary, series]) ? (
+        <Spinner />
+      ) : (
+        <>
+          <HistoryState query={summary}>
+            {(data) => (
+              <SummaryTiles
+                summary={data}
+                window={windowOf(range, data)}
+                label="Project summary"
+              />
+            )}
+          </HistoryState>
+
+          {historyCode(summary.error) === null && (
+            <ChartGrid label="Project charts" count={CHARTS.length}>
+              <HistoryState query={series}>
+                {(data) => (
+                  <>
+                    {CHARTS.map((c) => (
+                      <Chart
+                        key={c.metric}
+                        title={c.title}
+                        value={formatValue(nowTotal(c.metric), c.unit)}
+                        peers
+                        kind="line"
+                        unit={c.unit}
+                        series={byMetric[c.metric] ?? []}
+                        range={range}
+                        from={data.from}
+                        to={data.to}
+                      />
+                    ))}
+                  </>
+                )}
+              </HistoryState>
+            </ChartGrid>
+          )}
+        </>
+      )}
+    </div>
+  );
+};

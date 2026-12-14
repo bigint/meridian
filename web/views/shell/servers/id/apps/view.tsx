@@ -1,0 +1,51 @@
+import { StateBadge, VersionCell } from "@/components/board/state";
+import { Link } from "@/components/link";
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { useServer, useServerCrumbs } from "../frame";
+
+export const ServerAppsView = () => {
+  const server = useServer();
+  useServerCrumbs("Services");
+  const services = new Map(server.board.services.map((a) => [a.id, a]));
+  const cells = server.board.cells;
+  return (
+    <>
+      <h2 className="sr-only">Services</h2>
+      <TableWrap>
+        <Table>
+          <thead>
+            <tr>
+              <th scope="col">Running</th>
+              <th scope="col">Service</th>
+              <th scope="col">State</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cells.map((cell) => (
+              <tr key={cell.service_id}>
+                <td>
+                  <VersionCell
+                    cell={cell}
+                    service={services.get(cell.service_id)}
+                    server={server}
+                  />
+                </td>
+                <th scope="row">
+                  <Link href={`/services/${cell.service_id}`}>
+                    {services.get(cell.service_id)?.name}
+                  </Link>
+                </th>
+                <td>
+                  <StateBadge state={cell.state} />
+                </td>
+              </tr>
+            ))}
+            {cells.length === 0 && (
+              <EmptyRow columns={3}>Nothing assigned here.</EmptyRow>
+            )}
+          </tbody>
+        </Table>
+      </TableWrap>
+    </>
+  );
+};

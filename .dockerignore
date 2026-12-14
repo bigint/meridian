@@ -1,0 +1,26 @@
+# The build context for the Dockerfiles: the Go module (every program, since
+# they share one module), the web app, Meridian's licence and the script that
+# lists the modules' licences. Everything else stays out.
+*
+!/go.mod
+!/go.sum
+!/bin/licences
+!/LICENSE
+!/proto/
+!/proxy/
+!/node/
+!/builder/
+!/server/
+!/web/
+
+# Never in the context, wherever they are.
+**/.env*
+**/node_modules/
+**/.DS_Store
+
+# Not part of the build: other images' files.
+/*/Dockerfile
+
+# Build outputs.
+/web/dist/
+/web/*.tsbuildinfo

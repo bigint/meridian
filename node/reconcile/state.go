@@ -1,0 +1,210 @@
+package reconcile
+
+import (
+	"bytes"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/netip"
+	"os"
+	"time"
+
+	"github.com/bigint/meridian/proto"
+	"github.com/google/uuid"
+)
+
+// savedState is what the node keeps on disk between runs.
+type savedState struct {
+	Server *uuid.UUID                  `json:"server,omitzero"`
+	Units  map[string]unitRecord       `json:"units"`
+	Unsent map[string]proto.UnitReport `json:"unsent"`
+	Proxy  *string                     `json:"proxy,omitzero"`
+	// Whether Meridian has the proxy's listener.
+	ProxySent bool `json:"proxy_sent"`
+	// Noted before they stop, so none stays out of the tunnel if the upgrade fails midway.
+	Paused []string `json:"paused,omitempty"`
+	// Cloudflare would send this node requests it can't serve.
+	Held       []string                `json:"held,omitempty"`
+	Connectors []runningConnector      `json:"connectors,omitempty"`
+	Exporting  map[uuid.UUID]uuid.UUID `json:"exporting,omitempty"`
+	Restored   map[uuid.UUID]uuid.UUID `json:"restored,omitempty"`
+}
+
+// ensure gives every map a value, so entries can be added.
+func (s *savedState) ensure() {
+	if s.Units == nil {
+		s.Units = map[string]unitRecord{}
+	}
+	if s.Unsent == nil {
+		s.Unsent = map[string]proto.UnitReport{}
+	}
+	if s.Exporting == nil {
+		s.Exporting = map[uuid.UUID]uuid.UUID{}
+	}
+	if s.Restored == nil {
+		s.Restored = map[uuid.UUID]uuid.UUID{}
+	}
+}
+
+// offlineState is the last desired state's parts the node needs to keep serving while Meridian is out
+// of reach.
+type offlineState struct {
+	Subnet     *string                               `json:"subnet"`
+	Routes     map[string][]string                   `json:"routes"`
+	ProxyPeers []netip.Addr                          `json:"proxy_peers"`
+	Region     *string                               `json:"region"`
+	Name       string                                `json:"name"`
+	Internal   map[uuid.UUID]map[string][]netip.Addr `json:"internal"`
+	Private    map[uuid.UUID]privateNet              `json:"private"`
+	Servers    []netip.Addr                          `json:"servers"`
+	Subnets    []string                              `json:"subnets"`
+}
+
+type privateNet struct {
+	Project uuid.UUID `json:"project"`
+	Name    string    `json:"name"`
+}
+
+func (o *offlineState) Peering() proto.Peering {
+	routes := make(proto.Routes, len(o.Routes))
+	for domain, targets := range o.Routes {
+		routes[domain] = append([]string(nil), targets...)
+	}
+	return proto.Peering{
+		Routes: routes,
+		Peers:  append(proto.Peers(nil), o.ProxyPeers...),
+		Region: o.Region,
+		Name:   o.Name,
+	}
+}
+
+func offlineFrom(desired *proto.Desired) *offlineState {
+	private := make(map[uuid.UUID]privateNet, len(desired.Units))
+	for _, unit := range desired.Units {
+		private[unit.Service] = privateNet{Project: unit.Project, Name: unit.PrivateDomain}
+	}
+	return &offlineState{
+		Subnet:     desired.Subnet,
+		Routes:     desired.Routes,
+		ProxyPeers: desired.ProxyPeers,
+		Region:     desired.Region,
+		Name:       desired.Name,
+		Internal:   desired.Internal,
+		Servers:    desired.Servers,
+		Subnets:    desired.Subnets,
+		Private:    private,
+	}
+}
+
+type unitRecord struct {
+	Service     uuid.UUID   `json:"service"`
+	Deployment  uuid.UUID   `json:"deployment"`
+	App         string      `json:"app"`
+	Fingerprint string      `json:"fingerprint"`
+	Outcome     unitOutcome `json:",embed"`
+	Error       *string     `json:"error,omitzero"`
+	Address     *string     `json:"address,omitzero"`
+	// Removed once a later image replaces it, so a failed deployment's image doesn't linger.
+	Image *string `json:"image,omitzero"`
+}
+
+// unitOutcome is how a unit's last apply ended: succeeded, or failed at a time.
+type unitOutcome struct {
+	Status proto.UnitStatus `json:"status"`
+	At     *time.Time       `json:"at,omitzero"`
+}
+
+func outcomeSucceeded() unitOutcome {
+	return unitOutcome{Status: proto.UnitStatusSucceeded}
+}
+
+func outcomeFailed(at time.Time) unitOutcome {
+	at = at.UTC()
+	return unitOutcome{Status: proto.UnitStatusFailed, At: &at}
+}
+
+func (o unitOutcome) Failed() bool {
+	return o.Status == proto.UnitStatusFailed
+}
+
+// stateStore is a state file, written only when what it holds changes.
+type stateStore struct {
+	Saved *savedFile
+}
+
+// storeLoad reads a state file; one that is missing or empty is T's zero value.
+func storeLoad[T any](path string) (*stateStore, T, error) {
+	var state T
+	saved, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		saved = nil
+	} else if err != nil {
+		return nil, state, fmt.Errorf("read %s: %w", path, ioCause(err))
+	}
+	if len(saved) > 0 {
+		if err := json.Unmarshal(saved, &state); err != nil {
+			var zero T
+			return nil, zero, fmt.Errorf("parse %s: %w", path, err)
+		}
+	}
+	return &stateStore{Saved: newSavedFile(path, saved)}, state, nil
+}
+
+// storeLoadDisposable is for a cache: one that can't be read or parsed is treated as absent.
+func storeLoadDisposable[T any](path string) (*stateStore, T) {
+	store, state, err := storeLoad[T](path)
+	if err != nil {
+		slog.Warn("starting without it: " + err.Error())
+		var zero T
+		return &stateStore{Saved: newSavedFile(path, nil)}, zero
+	}
+	return store, state
+}
+
+func (s *stateStore) Save(state any) error {
+	data, err := json.Marshal(state, jsontext.WithIndent("  "), json.Deterministic(true))
+	if err != nil {
+		return fmt.Errorf("encode state: %w", err)
+	}
+	if err := s.Saved.Write(data); err != nil {
+		return fmt.Errorf("write %s: %w", s.Saved.Path, ioCause(err))
+	}
+	return nil
+}
+
+// savedFile is a file's last written bytes, so the same again isn't written.
+type savedFile struct {
+	Path  string
+	Bytes []byte
+}
+
+func newSavedFile(path string, data []byte) *savedFile {
+	return &savedFile{Path: path, Bytes: data}
+}
+
+func (s *savedFile) Write(data []byte) error {
+	if bytes.Equal(data, s.Bytes) {
+		return nil
+	}
+	if err := proto.WriteAtomic(s.Path, data); err != nil {
+		return err
+	}
+	s.Bytes = bytes.Clone(data)
+	return nil
+}
+
+func stateBeside(statePath string, suffix string) string {
+	return statePath + suffix
+}
+
+// ioCause drops the path Go puts in a file error, since the message names it already.
+func ioCause(err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err
+	}
+	return err
+}

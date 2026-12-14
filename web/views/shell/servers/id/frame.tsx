@@ -1,0 +1,96 @@
+import { useQuery } from "@tanstack/react-query";
+import { createContext, use } from "react";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { useCrumbs } from "@/components/crumbs";
+import { Labels } from "@/components/fleet";
+import { Badge, PageHeader } from "@/components/page";
+import { Pending } from "@/components/pending";
+import { type PathTab, PathTabs } from "@/components/ui/path-tabs";
+import { StatusBadge } from "@/components/ui/status";
+import { queries } from "@/lib/api/queries";
+import type { ServerDetail } from "@/lib/api/types";
+import { useIdParam } from "@/lib/navigation";
+import { driftLook } from "@/lib/states";
+import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
+
+const ServerContext = createContext<ServerDetail | null>(null);
+
+export const useServer = (): ServerDetail => {
+  const server = use(ServerContext);
+  if (!server) throw new Error("useServer is only for pages in ServerFrame");
+  return server;
+};
+
+export const useServerCrumbs = (label?: string) => {
+  const server = useServer();
+  useDocumentTitle(titleOf(label, server.short_name, "Server"));
+  useCrumbs([
+    { label: "Servers", href: "/servers" },
+    { label: server.short_name, href: `/servers/${server.id}` }
+  ]);
+};
+
+export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
+  const id = useIdParam();
+  const read = useQuery(queries.server(id));
+  const server = read.data;
+  if (!server) {
+    return (
+      <div data-wide="">
+        <Pending queries={[read]} />
+      </div>
+    );
+  }
+  const tabs: PathTab[] = [
+    { path: "", label: "Overview" },
+    ...(server.roles.includes("node")
+      ? [
+          {
+            path: "apps",
+            label: "Services",
+            count: server.board.cells.length
+          }
+        ]
+      : []),
+    { path: "settings", label: "Settings" }
+  ];
+  const place = [server.labels.city, server.region, server.labels.provider]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <div data-wide="" className="flex flex-col gap-5">
+      <AutoRefresh topics={[`server:${id}`]} />
+      <PageHeader
+        title={server.short_name}
+        icon="servers"
+        badge={
+          <>
+            {server.stale ? (
+              <StatusBadge {...driftLook("stale")} tone="warn" label="Silent" />
+            ) : !server.reporting ? (
+              <Badge>No agent yet</Badge>
+            ) : (
+              <Badge tone="ok">Reporting</Badge>
+            )}
+            {server.roles.map((r) => (
+              <Badge key={r}>{r}</Badge>
+            ))}
+            <Labels labels={server.labels} />
+          </>
+        }
+        meta={
+          <>
+            {place && <span>{place}</span>}
+            <span className="font-mono">{server.hostname}</span>
+            {server.roles.includes("control") && (
+              <span>Runs Meridian itself</span>
+            )}
+          </>
+        }
+      />
+      <PathTabs label="Server" base={`/servers/${server.id}`} tabs={tabs} />
+      <ServerContext value={server}>{children}</ServerContext>
+    </div>
+  );
+};

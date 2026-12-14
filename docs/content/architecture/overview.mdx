@@ -1,0 +1,72 @@
+---
+title: How Meridian works
+description: The programs that make up Meridian, which server runs each, and how they reach the control plane.
+---
+
+Meridian is a control plane and a few programs on your servers. The control plane keeps the record of what should run. Every other server connects out to it, takes its part of that record, and makes it so.
+
+## Roles
+
+A server has one or more of three roles, in any mix:
+
+- `control` runs Meridian itself. Only the first server, set up with `install.sh control`, has it.
+- `builder` builds your repositories into images.
+- `node` runs your services' containers.
+
+The first server gets all three unless you add `--no-builder` or `--no-node`. You add every other server from **Servers → Add server**, as a **Node**, a **Builder** or both; its roles come with its one-time join line. See [Add servers](/docs/self-host/servers).
+
+## Components
+
+The installer runs each part in its own Docker container under a systemd unit. `meridian-node` starts the rest of a node's parts itself.
+
+| Component | Runs on | What it does |
+| --- | --- | --- |
+| `meridian` | control | The control plane: the API, the web app and the background work. Listens on the server's `127.0.0.1:80`. |
+| Postgres 18 | control | The record: projects, services, settings, variables, deployments and servers. |
+| ClickHouse 25.8 | control | History: logs, metrics and request logs. |
+| `meridian-node` | every server | Applies the server's desired state, writes its firewall and reports back. Its agent sends snapshots, logs and metrics. |
+| `meridian-proxy` | node | Routes each request by its host to a container on this node or to another node's proxy. |
+| `meridian-dns` | node | Answers `<service>.meridian.internal` for the node's containers. |
+| `cloudflared` | edge node | A connector of the fleet's Cloudflare Tunnel. Meridian picks up to 25 edges to run one. |
+| BuildKit | builder | Runs the builds, on a Docker network of its own. |
+| registry | builder | Holds the images this builder made. Nodes pull from it. |
+| `meridian-builder` | builder | Takes builds from Meridian, runs them in BuildKit and pushes the image to the registry. |
+
+`meridian-node` runs on every server, the control server and builders too: the control server joins its own Meridian like any other server.
+
+```mermaid
+flowchart BT
+  control["**Control server**<br/>meridian, Postgres, ClickHouse"]
+  builder["**Builder**<br/>BuildKit, registry"]
+  edge["**Edge node**<br/>cloudflared, proxy, apps"]
+  node["**Node**<br/>proxy, apps"]
+  you([You, GitHub]) -- HTTPS --> control
+  builder -- dials out --> control
+  edge -- dials out --> control
+  node -- dials out --> control
+  visitors([Visitors]) -- Cloudflare tunnel --> edge
+```
+
+## Servers connect out
+
+Meridian never opens a connection to a server, and it holds no SSH key. Each server reaches Meridian at its URL, the HTTPS address you put in front of `127.0.0.1:80`, the same way you and GitHub do.
+
+- **The control socket.** `meridian-node` holds one WebSocket to Meridian. Down it comes the server's desired state: the whole state first, then only what changes. Up go live stats and log lines, but only while a page in Meridian is watching. Meridian pings every 3 seconds, and either side drops the socket after 15 seconds of silence. The node dials again after 1 second, backing off to 30.
+- **Reports.** The node posts each service's deploy outcome as it happens. Its agent posts a snapshot of the server's containers and memory every 15 seconds, and logs and metrics every 10.
+- **Builds.** `meridian-builder` asks Meridian for work every 3 seconds.
+
+Each server proves who it is with a token of its own, made when it joins. Meridian keeps only its SHA-256. Deleting a server revokes its token and closes its socket, and an open socket checks its token once a minute.
+
+So no server needs a port open to the internet, for Meridian or for public traffic: `cloudflared` also connects out. Servers reach each other over your private network. See [Networking](/docs/architecture/networking).
+
+## The database is the record
+
+Apart from history, which is in ClickHouse, everything Meridian knows is in its Postgres: every project, service, setting, variable, deployment and server, and where each service runs. You change it in the web app, and there is no file or repository to keep in step. A deployment is a snapshot of its image, settings and variables that never changes, so going back to an older one brings all of them back.
+
+A server holds only what it needs to reach Meridian, in `/etc/meridian`, and a copy of its last desired state in `/var/lib/meridian-node`. That copy lets it keep serving while Meridian is out of reach, and is replaced by whatever Meridian sends next.
+
+<Cards>
+  <Card title="Networking" href="/docs/architecture/networking" />
+  <Card title="How a deploy runs" href="/docs/architecture/deploys" />
+  <Card title="Scale and availability" href="/docs/architecture/scale" />
+</Cards>

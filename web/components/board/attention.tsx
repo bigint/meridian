@@ -1,0 +1,247 @@
+import { useMemo } from "react";
+import { Icon, type IconName } from "@/components/icon";
+import { Link } from "@/components/link";
+import { badgeClass } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
+import { CardHeader } from "@/components/ui/card";
+import type { Tone } from "@/components/ui/tone";
+import type {
+  AttentionItem,
+  Board,
+  BoardServer,
+  BoardService
+} from "@/lib/api/types";
+import { cx } from "@/lib/cx";
+import { pluralize } from "@/lib/text";
+import { clockUtc } from "@/lib/time";
+import { shortId } from "@/lib/uuid";
+
+const silentFor = (from: Date, now: Date): string => {
+  const s = Math.max(Math.round((now.getTime() - from.getTime()) / 1000), 0);
+  if (s < 3600) return `${Math.max(Math.floor(s / 60), 1)} min`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h`;
+  return pluralize(Math.floor(s / 86400), "day");
+};
+
+type FailedDeploy = {
+  id: string;
+  service: { id: string; name: string };
+  error: string | null;
+  serving?: string;
+};
+
+const AttentionRow = ({
+  tone,
+  icon,
+  word,
+  sentence,
+  detail,
+  action
+}: {
+  tone: Tone;
+  icon: IconName;
+  word: string;
+  sentence: React.ReactNode;
+  detail: React.ReactNode;
+  action: React.ReactNode;
+}) => {
+  return (
+    <li className="flex min-w-0 items-center gap-3 border-b border-line px-4 py-3 last:border-b-0">
+      <span className={cx(badgeClass(tone), "w-19 shrink-0")}>
+        <Icon name={icon} />
+        {word}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="wrap-anywhere">{sentence}</span>
+        <span className="text-xs wrap-anywhere text-ink-muted">{detail}</span>
+      </div>
+      <div className="shrink-0">{action}</div>
+    </li>
+  );
+};
+
+const link =
+  "text-accent underline decoration-ink-subtle underline-offset-2 hover:decoration-current";
+
+const DriftRow = ({
+  item,
+  services,
+  servers,
+  now
+}: {
+  item: AttentionItem;
+  services: Map<string, BoardService>;
+  servers: Map<string, BoardServer>;
+  now: Date;
+}) => {
+  const service = item.service_id ? services.get(item.service_id) : undefined;
+  const server = item.server_id ? servers.get(item.server_id) : undefined;
+  const serviceName = service && (
+    <Link href={`/services/${service.id}`} className={link}>
+      {service.name}
+    </Link>
+  );
+  const serverName = server && (
+    <Link
+      href={`/servers/${server.id}`}
+      className={cx(link, "font-mono text-xs")}
+      data-tooltip={server.name}
+    >
+      {server.short_name}
+    </Link>
+  );
+  const openService = service && (
+    <ButtonLink href={`/services/${service.id}`} size="small">
+      Open service
+    </ButtonLink>
+  );
+
+  switch (item.state) {
+    case "missing":
+      return (
+        <AttentionRow
+          tone="bad"
+          icon="missing"
+          word="Missing"
+          sentence={
+            <>
+              {serviceName} is missing on {serverName}
+            </>
+          }
+          detail="Meridian places it there, but nothing is running. A deploy may have failed, or the container stopped."
+          action={openService}
+        />
+      );
+    case "stray":
+      return (
+        <AttentionRow
+          tone="info"
+          icon="stray"
+          word="Stray"
+          sentence={
+            <>
+              {serviceName} is running on {serverName}, but Meridian
+              doesn&apos;t place it there
+            </>
+          }
+          detail="Left over from before a move, or started by hand."
+          action={
+            server && (
+              <ButtonLink href={`/servers/${server.id}`} size="small">
+                Inspect on {server.short_name}
+              </ButtonLink>
+            )
+          }
+        />
+      );
+    default: {
+      const seen = server?.last_seen_at ? new Date(server.last_seen_at) : null;
+      return (
+        <AttentionRow
+          tone="warn"
+          icon="stale"
+          word="Silent"
+          sentence={
+            server ? (
+              seen ? (
+                <>
+                  {serverName} has been silent for {silentFor(seen, now)}
+                </>
+              ) : (
+                <>{serverName}&apos;s agent stopped reporting</>
+              )
+            ) : (
+              <>{pluralize(item.count, "agent")} stopped reporting</>
+            )
+          }
+          detail={
+            server
+              ? `${seen ? `Last report at ${clockUtc(seen)}. ` : ""}${pluralize(item.count, "service")} can't be checked there until it's back.`
+              : "Their servers can't be checked until they report again. The Servers page lists them."
+          }
+          action={
+            <ButtonLink href="/servers" size="small">
+              Check servers
+            </ButtonLink>
+          }
+        />
+      );
+    }
+  }
+};
+
+export const Attention = ({
+  board,
+  attention,
+  failed = []
+}: {
+  board: Board;
+  attention: AttentionItem[];
+  failed?: FailedDeploy[];
+}) => {
+  const services = useMemo(
+    () => new Map(board.services.map((s) => [s.id, s])),
+    [board]
+  );
+  const servers = useMemo(
+    () => new Map(board.servers.map((s) => [s.id, s])),
+    [board]
+  );
+  const total = attention.length + failed.length;
+  if (total === 0) return null;
+  const now = new Date();
+  return (
+    <section
+      className="min-w-0 rounded-card border border-line bg-canvas"
+      aria-labelledby="attention"
+    >
+      <CardHeader id="attention" title="Needs attention">
+        <span className="text-xs font-normal text-ink-muted">
+          {pluralize(total, "item")}
+        </span>
+      </CardHeader>
+      <ul>
+        {attention.map((item) => (
+          <DriftRow
+            key={`${item.state}-${item.service_id}-${item.server_id}`}
+            item={item}
+            services={services}
+            servers={servers}
+            now={now}
+          />
+        ))}
+        {failed.map((d) => (
+          <AttentionRow
+            key={`failed-${d.id}`}
+            tone="bad"
+            icon="bad"
+            word="Failed"
+            sentence={
+              <>
+                <Link href={`/services/${d.service.id}`} className={link}>
+                  {d.service.name}
+                </Link>{" "}
+                deploy{" "}
+                <Link href={`/deployments/${d.id}`} className={link}>
+                  #{shortId(d.id)}
+                </Link>{" "}
+                failed
+              </>
+            }
+            detail={[
+              d.error,
+              d.serving ? `#${shortId(d.serving)} is still serving.` : null
+            ]
+              .filter(Boolean)
+              .join(d.error?.match(/[.!?]$/) ? " " : ". ")}
+            action={
+              <ButtonLink href={`/deployments/${d.id}`} size="small">
+                Open build log
+              </ButtonLink>
+            }
+          />
+        ))}
+      </ul>
+    </section>
+  );
+};

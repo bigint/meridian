@@ -37,7 +37,7 @@ When every edge has been out of reach of the others for 5 minutes, or no edge ha
 
 The edges with **Answers DNS** on answer DNS for the edge address on port 53, over UDP and TCP. They are named `ns1.<edge address>`, `ns2.<edge address>` and so on, numbered by when each became one.
 
-For a question about the edge address, a nameserver answers with the two nearest edges that pass their checks, with a TTL of 30 seconds, so an edge that stops answering leaves resolvers' caches within a minute. Nearness is by country: Meridian finds the visitor's country from the resolver's EDNS Client Subnet when it sends one, and otherwise from the resolver's own address. The nameservers' own records have a TTL of an hour.
+For a question about the edge address, a nameserver answers with the nearest edge that passes its checks, and a second one only if it is at most 1,000 km farther from the visitor, such as another edge in the same city. Resolvers may reorder the addresses in an answer, so a farther edge is left out rather than listed second. If Meridian can't place the visitor, it answers with the two edges that run the most services. The TTL is 30 seconds, so an edge that stops answering leaves resolvers' caches within a minute, and visitors near it get the next nearest edge. Nearness is by country: Meridian finds the visitor's country from the resolver's EDNS Client Subnet when it sends one, and otherwise from the resolver's own address. The nameservers' own records have a TTL of an hour.
 
 A nameserver answers only for the edge address and the names under it, and refuses anything else: it is not a resolver for anyone. It answers each source address at most 50 times a second.
 

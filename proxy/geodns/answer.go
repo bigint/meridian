@@ -17,8 +17,11 @@ const (
 	edgeTTL = 30
 	// nameTTL is for the nameservers' own addresses, which seldom change.
 	nameTTL = 3600
-	// answered is how many edges one answer lists, nearest first.
+	// answered is the most edges one answer lists, nearest first.
 	answered = 2
+	// nearbyKm: past the nearest edge, an answer lists only edges at most this much farther from
+	// the visitor, so a resolver that reorders the answer can't send the visitor across the world.
+	nearbyKm = 1000
 	// maxUDP is the most a UDP answer may take, whatever the query offers: small answers can't be
 	// used to amplify an attack.
 	maxUDP = 512
@@ -176,8 +179,8 @@ func where(query *mdns.Msg, client netip.Addr, loc Locator) (*place, *mdns.EDNS0
 	return &place{lat: lat, lon: lon}, echo
 }
 
-// nearest is up to `answered` of the edges that pass keep, nearest the place first; with no place,
-// those running the most units first.
+// nearest is up to `answered` of the edges that pass keep: with a place, the nearest and any others
+// within nearbyKm of its distance, nearest first; with no place, those running the most units first.
 func nearest(edges []proto.NameserverEdge, at *place, keep func(proto.NameserverEdge) bool) []proto.NameserverEdge {
 	picked := []proto.NameserverEdge{}
 	for _, e := range edges {
@@ -197,7 +200,14 @@ func nearest(edges []proto.NameserverEdge, at *place, keep func(proto.Nameserver
 		}
 		return a.IPv4.Compare(b.IPv4)
 	})
-	return picked[:min(len(picked), answered)]
+	picked = picked[:min(len(picked), answered)]
+	if at == nil || len(picked) == 0 {
+		return picked
+	}
+	limit := proto.DistanceKm(at.lat, at.lon, picked[0].Latitude, picked[0].Longitude) + nearbyKm
+	return slices.DeleteFunc(picked, func(e proto.NameserverEdge) bool {
+		return proto.DistanceKm(at.lat, at.lon, e.Latitude, e.Longitude) > limit
+	})
 }
 
 func header(name string, rrtype uint16, ttl uint32) mdns.RR_Header {

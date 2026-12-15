@@ -75,7 +75,7 @@ The installer sets up one control server, with Meridian, Postgres and ClickHouse
 
 A service runs a copy on each server you tick under its **Settings → Deploy → Servers**, one per server. Tick servers in more than one region to serve it from each. A service with a volume runs on one server only. See [Servers and regions](/docs/deploy/servers-and-regions).
 
-- **Public traffic** goes to one of the 2 nearest edges that pass their checks, then to a copy on that edge, or to the copies in the edge's region, or else in the nearest region, in turn.
+- **Public traffic** goes to the nearest edge that passes its checks (or one of two about as near), then to a copy on that edge, or to the copies in the edge's region, or else in the nearest region, in turn.
 - **Private traffic** to `<service>.meridian.internal` gets every copy, this node's first.
 - **Deploys** start the new version beside the old on every server. The old copies serve until the new ones are healthy.
 

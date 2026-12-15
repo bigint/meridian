@@ -118,12 +118,12 @@ func equal(a, b []string) bool {
 	return true
 }
 
-func TestNearestTwoForECS(t *testing.T) {
+func TestNearestOnlyForECS(t *testing.T) {
 	subnet := netip.MustParsePrefix("49.204.0.0/24")
 	reply := ask(t, "edge.example.com.", mdns.TypeA, ukResolver, &subnet, zone())
 
-	if got, want := addresses(t, reply), []string{"203.0.113.40", "203.0.113.20"}; !equal(got, want) {
-		t.Fatalf("got %v, want Bengaluru then Singapore", got)
+	if got, want := addresses(t, reply), []string{"203.0.113.40"}; !equal(got, want) {
+		t.Fatalf("got %v, want Bengaluru alone: Singapore is far farther", got)
 	}
 	if reply.Answer[0].Header().Ttl != 30 {
 		t.Errorf("TTL %d, want 30", reply.Answer[0].Header().Ttl)
@@ -149,8 +149,31 @@ func TestNearestTwoForECS(t *testing.T) {
 func TestNearestFromResolverWithoutECS(t *testing.T) {
 	reply := ask(t, "edge.example.com.", mdns.TypeA, ukResolver, nil, zone())
 
-	if got, want := addresses(t, reply), []string{"203.0.113.10", "203.0.113.30"}; !equal(got, want) {
-		t.Fatalf("got %v, want London then Ashburn", got)
+	if got, want := addresses(t, reply), []string{"203.0.113.10"}; !equal(got, want) {
+		t.Fatalf("got %v, want London alone", got)
+	}
+}
+
+func TestSecondEdgeOnlyWhenAlmostAsNear(t *testing.T) {
+	ns := zone()
+	// Slough, about 30 km from London: as good a choice for a visitor in England.
+	slough := proto.NameserverEdge{IPv4: netip.MustParseAddr("203.0.113.11"), Latitude: 51.51, Longitude: -0.59, Units: 2}
+	ns.Edges = append(ns.Edges, slough)
+	reply := ask(t, "edge.example.com.", mdns.TypeA, ukResolver, nil, ns)
+
+	if got, want := addresses(t, reply), []string{"203.0.113.11", "203.0.113.10"}; !equal(got, want) {
+		t.Fatalf("got %v, want Slough then London, and not Ashburn", got)
+	}
+}
+
+func TestNearestAloneWhenOthersFar(t *testing.T) {
+	ns := zone()
+	ns.Edges = []proto.NameserverEdge{singapore, london, ashburn}
+	subnet := netip.MustParsePrefix("49.204.0.0/24")
+	reply := ask(t, "edge.example.com.", mdns.TypeA, ukResolver, &subnet, ns)
+
+	if got, want := addresses(t, reply), []string{"203.0.113.20"}; !equal(got, want) {
+		t.Fatalf("got %v, want Singapore alone for India", got)
 	}
 }
 
@@ -230,8 +253,8 @@ func TestOutsideZoneRefused(t *testing.T) {
 
 func TestCaseInsensitiveName(t *testing.T) {
 	reply := ask(t, "EDGE.Example.COM.", mdns.TypeA, ukResolver, nil, zone())
-	if got := addresses(t, reply); len(got) != 2 {
-		t.Fatalf("got %v, want two addresses", got)
+	if got, want := addresses(t, reply), []string{"203.0.113.10"}; !equal(got, want) {
+		t.Fatalf("got %v, want London, as for the lower-case name", got)
 	}
 }
 

@@ -43,7 +43,7 @@ An edge with **Answers DNS** on is a **nameserver**: its firewall also sends UDP
 
 ### DNS answers
 
-A question for the edge address gets the 2 nearest edges that pass their checks, with a TTL of 30 seconds. Nearness is by country, from the built-in DB-IP country database: the country of the resolver's EDNS Client Subnet when it sends one, else of the resolver's own address. The nameservers' own `NS` and `A` records have a TTL of an hour.
+A question for the edge address gets the nearest edge that passes its checks, plus a second only if it is at most 1,000 km farther from the visitor, so a resolver that reorders the answer can't send a visitor to a far edge. With no place for the visitor, it gets the 2 edges that run the most services. The TTL is 30 seconds. Nearness is by country, from the built-in DB-IP country database: the country of the resolver's EDNS Client Subnet when it sends one, else of the resolver's own address. The nameservers' own `NS` and `A` records have a TTL of an hour.
 
 ### Edge checks
 
@@ -66,7 +66,7 @@ flowchart TB
   other --> c2[Its container]
 ```
 
-1. The browser looks up the domain. Its record points at the edge address, and a nameserver answers with the 2 nearest edges that pass their checks.
+1. The browser looks up the domain. Its record points at the edge address, and a nameserver answers with the nearest edge that passes its checks.
 2. The browser connects to an edge on port 443. The proxy picks the domain's certificate by the name the browser asks for. A request on port 80 gets a `308` redirect to HTTPS, unless Cloudflare in front says the visitor came over HTTPS.
 3. The proxy looks up the host. An unknown host gets 404.
 4. If this node runs a copy of the service, the proxy sends the request to it. If that copy refused a connection in the last 10 seconds, the proxy tries another node's copy first, if there is one.

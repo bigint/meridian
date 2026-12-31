@@ -21,7 +21,11 @@ export default defineConfig({
       }
     }),
     tailwindcss(),
-    tanstackStart({ prerender: { enabled: true } }),
+    // A link to a page's section is the page again: rendered as well, the two
+    // write one file at the same time and can leave it cut short.
+    tanstackStart({
+      prerender: { enabled: true, filter: ({ path }) => !path.includes("#") }
+    }),
     react(),
     nitro()
   ],

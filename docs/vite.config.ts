@@ -10,11 +10,8 @@ import { remarkDiagram } from "./src/lib/remark-diagram";
 // serves those pages and the search, sitemap, llms.txt and og image routes;
 // it listens on PORT.
 //
-// meridian.yoginth.com is on Cloudflare Pages: `pnpm run deploy` builds a
-// worker into dist that renders the pages as they are asked for. Nitro can't
-// run that worker to render them at build time: it starts wrangler with an
-// option wrangler refuses.
-const pages = process.env.NITRO_PRESET === "cloudflare_pages";
+// meridian.yoginth.com is a Cloudflare Worker (wrangler.jsonc): `pnpm run
+// deploy` builds the same pages as static assets, and a worker for the rest.
 
 const noTransform = { headers: { "cache-control": "no-transform" } };
 
@@ -34,7 +31,7 @@ export default defineConfig({
     // write one file at the same time and can leave it cut short.
     tanstackStart({
       prerender: {
-        enabled: !pages,
+        enabled: true,
         filter: ({ path }) => !path.includes("#")
       }
     }),

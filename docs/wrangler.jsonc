@@ -1,0 +1,9 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "meridian-docs",
+  "compatibility_date": "2026-12-31",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "meridian.yoginth.com", "custom_domain": true }],
+  "assets": { "html_handling": "drop-trailing-slash" }
+}

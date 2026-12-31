@@ -10,7 +10,7 @@
     "dev": "vite dev --host 127.0.0.1 --port 3002 --strictPort",
     "build": "vite build",
     "start": "node .output/server/index.mjs",
-    "deploy": "NITRO_PRESET=cloudflare_pages vite build && pnpm dlx wrangler@4.177.0 --cwd dist pages deploy --project-name meridian-docs --branch main",
+    "deploy": "NITRO_PRESET=cloudflare_module vite build && wrangler deploy",
     "lint": "biome check --error-on-warnings .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit"
@@ -38,7 +38,8 @@
     "nitro": "3.0.26122300",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
-    "vite": "^8.4.6"
+    "vite": "^8.4.6",
+    "wrangler": "^4.177.0"
   },
   "packageManager": "pnpm@12.31.0"
 }

@@ -2,7 +2,6 @@
 
 # The build, and what Fumadocs and TanStack generate.
 /.output/
-/dist/
 /.wrangler/
 /.nitro/
 /.source/

@@ -1,0 +1,5 @@
+# wrangler's: both ship their binaries as packages, so their install scripts
+# have nothing to do.
+allowBuilds:
+  esbuild: false
+  workerd: false

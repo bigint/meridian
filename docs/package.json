@@ -10,6 +10,7 @@
     "dev": "vite dev --host 127.0.0.1 --port 3002 --strictPort",
     "build": "vite build",
     "start": "node .output/server/index.mjs",
+    "deploy": "NITRO_PRESET=cloudflare_pages vite build && pnpm dlx wrangler@4.177.0 --cwd dist pages deploy --project-name meridian-docs --branch main",
     "lint": "biome check --error-on-warnings .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit"

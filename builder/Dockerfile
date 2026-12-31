@@ -9,7 +9,7 @@
 # The binary is cross-compiled for the target on the build machine's own
 # platform, with cgo off, so it is static and a multi-platform build needs no
 # emulation.
-FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS build
 WORKDIR /src
 # The modules change only when go.mod does, so their download stays cached
 # across code changes.
@@ -36,10 +36,10 @@ FROM moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e
 
 # Only downloads the binary for the target, and licences, so it runs on the
 # build machine's own platform.
-FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS railpack
-ARG RAILPACK_VERSION=0.46.1
-ARG RAILPACK_SHA256_AMD64=3430e5a918f53b8a55aa3a9ee7f8265c1438947ecc587bc7491397cf1d372a60
-ARG RAILPACK_SHA256_ARM64=caec7d54b001862d87df480fe6b1d27991bc91910c16dfbc4cb4e65179d355ba
+FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS railpack
+ARG RAILPACK_VERSION=0.46.2
+ARG RAILPACK_SHA256_AMD64=95342c705a29a0bed31108d03726dbdfb9d4e128464926e13430ce2cf3ebca6c
+ARG RAILPACK_SHA256_ARM64=0b78b33ae8c3331a8442a0956959dea3b5febda0de1525d8c088c7544c779984
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && \
     case "$TARGETARCH" in \
@@ -55,7 +55,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 ADD --chmod=644 --checksum=sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 https://raw.githubusercontent.com/moby/buildkit/v0.35.2/LICENSE /buildkit.LICENSE
 
 # tini is PID 1: it reaps what a killed build step's children leave behind.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 LABEL org.opencontainers.image.licenses=MIT
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini && rm -rf /var/lib/apt/lists/*
 # meridian-builder runs as meridian-builder, never as root: it only runs

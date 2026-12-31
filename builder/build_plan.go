@@ -12,7 +12,7 @@ import (
 )
 
 // railpackFrontend must match the `railpack` binary in meridian-builder's image.
-const railpackFrontend = "ghcr.io/railwayapp/railpack-frontend:v0.46.1@sha256:b496b103f716c43992c61bb525411f505942136811c336b30329421a038a59ef"
+const railpackFrontend = "ghcr.io/railwayapp/railpack-frontend:v0.46.2@sha256:89ecf01c32063c9b554e775e6dd47e35bc27f8645edb00350d6ed1caf0585a0a"
 
 const (
 	buildArgPrefix  = "build-arg:"

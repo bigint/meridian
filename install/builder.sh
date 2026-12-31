@@ -1,6 +1,6 @@
 
 BUILDKIT_IMAGE=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
-REGISTRY_IMAGE=registry:3@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5
+REGISTRY_IMAGE=registry:3@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
 REGISTRY_PORT=5000
 REGISTRY_DIR=/var/lib/meridian/registry
 # A push holds this lock shared; the registry's garbage collector holds it

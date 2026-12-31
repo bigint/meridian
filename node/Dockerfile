@@ -9,7 +9,7 @@
 # The binary is cross-compiled for the target on the build machine's own
 # platform, with cgo off, so it is static and a multi-platform build needs no
 # emulation.
-FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS build
 WORKDIR /src
 # The modules change only when go.mod does, so their download stays cached
 # across code changes.
@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 # meridian-node sets up Meridian's firewall rules with iptables and cuts the
 # connections of an address another project took with conntrack.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 LABEL org.opencontainers.image.licenses=MIT
 RUN apt-get update && apt-get install -y --no-install-recommends iptables conntrack ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=build /meridian-node /usr/local/bin/meridian-node

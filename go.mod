@@ -4,16 +4,16 @@ go 1.27.5
 
 require (
 	github.com/andybalholm/brotli v1.3.0
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 	github.com/containerd/errdefs v1.0.0
 	github.com/google/uuid v1.6.0
-	github.com/jackc/pgx/v5 v5.13.0
-	github.com/miekg/dns v1.1.74
+	github.com/jackc/pgx/v5 v5.14.1
+	github.com/miekg/dns v1.1.75
 	github.com/moby/moby/api v1.57.1
 	github.com/moby/moby/client v0.6.4
-	github.com/oschwald/maxminddb-golang/v2 v2.10.0
+	github.com/oschwald/maxminddb-golang/v2 v2.10.1
 	github.com/wneessen/go-mail v0.8.2
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.51.0

@@ -17,6 +17,11 @@ const (
 	cfRay           = "Cf-Ray"
 )
 
+// xMeridianUnserved marks a peer listener's 404 for a host its node doesn't serve, so an edge whose
+// routes are behind tries the next node. The status stays 404: an edge that doesn't know the header
+// passes that on.
+const xMeridianUnserved = "X-Meridian-Unserved"
+
 var hopByHop = []string{
 	"Connection",
 	"Proxy-Connection",

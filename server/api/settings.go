@@ -105,14 +105,6 @@ func (s *AppState) handleSettingsUser(w http.ResponseWriter, r *http.Request) er
 	}
 	// A new password signed every other session of this user out: their streams close too.
 	s.hangUp(ended)
-	err = audit.RecordAlone(ctx, s.Store, updated.Actor(), "settings.user",
-		audit.NewTarget("user", updated.ID), map[string]any{
-			"email_changed":    updated.EmailAddress != oldEmail,
-			"password_changed": newPassword,
-		})
-	if err != nil {
-		return err
-	}
 	if updated.EmailAddress != oldEmail {
 		s.Notifier().EmailChanged(oldEmail, updated.EmailAddress)
 	}

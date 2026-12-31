@@ -28,7 +28,7 @@ func runJob(shutdown context.Context, api *API, registry *Registry, config *Conf
 	cancelledByMeridian := func() bool {
 		return cancelled.Err() != nil && shutdown.Err() == nil
 	}
-	log, shipped := startLog(api, id, cancel)
+	log, shipped := startLog(shutdown, api, id, cancel)
 
 	deadline, stopDeadline := context.WithTimeoutCause(cancelled, buildTimeout, errTimedOut)
 	digest, built := buildImage(deadline, api, registry, config, job, log)
@@ -39,6 +39,7 @@ func runJob(shutdown context.Context, api *API, registry *Registry, config *Conf
 	if built != nil && !cancelledByMeridian() {
 		log.Line("Build failed: " + built.Error())
 	}
+	ended := time.Now()
 	log.Close()
 	<-shipped
 
@@ -61,7 +62,8 @@ func runJob(shutdown context.Context, api *API, registry *Registry, config *Conf
 	} else {
 		slog.Warn(fmt.Sprintf("build %s: failed: %s", id, result.Failed.Error))
 	}
-	stop, within := shutdown, finishFor
+	// The log's end took some of the time the result has.
+	stop, within := shutdown, finishFor-time.Since(ended)
 	if shutdown.Err() != nil {
 		stop, within = context.Background(), finishWhileStopping
 	}

@@ -15,7 +15,9 @@ import (
 	"github.com/bigint/meridian/proxy/geodns"
 )
 
-const connectTimeout = 10 * time.Second
+// connectTimeout is on the private network, where a node that is up answers in well under a second:
+// it leaves room for one lost packet, sent again after a second, and little wait on a dead node.
+const connectTimeout = 3 * time.Second
 
 // idleTimeout: under Node's 5s and Meridian's 10s keep-alive, so no request goes out on a closing
 // connection.
@@ -89,6 +91,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if trace != "" {
 			w.Header().Set(xMeridianTrace, trace)
 		}
+		if !p.Public {
+			w.Header().Set(xMeridianUnserved, "1")
+		}
 		http.NotFound(w, r)
 		return
 	}
@@ -123,6 +128,15 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	route.Lease = nil
 
+	var upload *Upload
+	if r.ContentLength != 0 {
+		controller := http.NewResponseController(w)
+		// Else net/http reads on through the body itself before it sends the answer's headers: the
+		// app loses what it was still to read, or the visitor waits for its own upload to end.
+		_ = controller.EnableFullDuplex()
+		upload = newUpload(r.Body, controller)
+		r.Body = upload
+	}
 	upgrade, upgrading := upgradeProtocol(r)
 	to := Upstream{
 		Target:   route.Target,
@@ -137,18 +151,28 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response, err := p.send(r, outgoing, route, host, pending)
+	// First: to net/http a read past its deadline is the visitor gone.
+	if err != nil && upload.Stalled() {
+		pending.RespondEmpty(w, http.StatusRequestTimeout)
+		upload.Done()
+		return
+	}
 	if errors.Is(err, errClientGone) {
 		pending.Write(statusClientClosed, 0)
 		return
 	}
 	if err != nil {
 		pending.RespondEmpty(w, http.StatusBadGateway)
+		upload.Done()
 		return
 	}
+	upload.Answered()
 	if upgrading && response.StatusCode == http.StatusSwitchingProtocols {
 		pending.Upgrade(w, response)
 		return
 	}
+	// Also when the answer breaks off, which panics.
+	defer upload.Done()
 	pending.Respond(w, r, response)
 }
 

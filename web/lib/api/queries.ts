@@ -239,7 +239,7 @@ export const queries = {
       queryFn: () => get<GitHubRepoList>("/api/github/repos"),
       retry: false
     }),
-  // The default branch is offered anyway, so a failure only shortens the list.
+  // A failure is shown, not retried: a branch can be typed instead.
   branches: (repo: string) =>
     queryOptions({
       queryKey: ["github", "branches", repo],

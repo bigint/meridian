@@ -4,42 +4,40 @@ import (
 	"github.com/bigint/meridian/proto"
 )
 
-// route: while the local copy is down the remote one goes first, so requests don't wait on a
-// failing connect.
+// route: while the local copy is down the remote ones that answer go first, so requests don't wait
+// on a failing connect.
 func (p *Proxy) route(host string) (*Route, bool) {
-	if service, lease, ok := p.Table.Acquire(host); ok {
-		local := lease.Target
-		remote := ""
-		if p.Remote != nil {
-			remote, _, _ = p.Remote.Pick(host)
+	var up, down []string
+	if p.Remote != nil {
+		up, down = p.Remote.Pick(host)
+	}
+	service, lease, ok := p.Table.Acquire(host)
+	if !ok {
+		all := append(up, down...)
+		if len(all) == 0 {
+			return nil, false
 		}
-		route := &Route{Service: service, Local: local}
-		if remote != "" && local.IsUnreachable() {
-			lease.Release()
-			route.Target = remote
-			route.Fallback = local.Addr
-			return route, true
-		}
-		route.Target = local.Addr
-		route.Fallback = remote
-		route.Lease = lease
+		return &Route{Target: all[0], Rest: all[1:]}, true
+	}
+	local := lease.Target
+	route := &Route{Service: service, Local: local}
+	if len(up) > 0 && local.IsUnreachable() {
+		lease.Release()
+		route.Target = up[0]
+		route.Rest = append(append(up[1:], local.Addr), down...)
 		return route, true
 	}
-	if p.Remote == nil {
-		return nil, false
-	}
-	target, fallback, ok := p.Remote.Pick(host)
-	if !ok {
-		return nil, false
-	}
-	return &Route{Target: target, Fallback: fallback}, true
+	route.Target = local.Addr
+	route.Rest = append(up, down...)
+	route.Lease = lease
+	return route, true
 }
 
-// Route is where a request goes, and where it goes instead if it can't connect there.
+// Route is where a request goes, and where it goes instead while it can't connect there.
 type Route struct {
 	Target string
-	// "" when there is none.
-	Fallback string
+	// The other addresses, in the order to try them.
+	Rest []string
 	// Nil for a host only another node serves.
 	Service *proto.Service
 	Local   *Target

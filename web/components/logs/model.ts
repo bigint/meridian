@@ -1,5 +1,6 @@
 import type { LiveBatch, LogSource } from "@/lib/api/types";
 import { PLAIN, parseAnsi, type Segment } from "@/lib/logs/ansi";
+import type { Gap } from "@/lib/logs/gaps";
 import { lowerOf } from "@/lib/logs/highlight";
 import {
   type JSONObject,
@@ -8,9 +9,10 @@ import {
 } from "@/lib/logs/structured";
 import { lineIdentity, stamp } from "@/lib/logs/time";
 import { pluralize } from "@/lib/text";
+import { clockSeconds } from "@/lib/time";
 import { type Level, levelOf } from "./levels";
 
-type Notice = "refused" | "dropped" | "ended";
+type Notice = "refused" | "dropped" | "ended" | "gap";
 
 export type Origin = {
   key: string;
@@ -158,15 +160,16 @@ export const rowsOf = (
     origin: Origin,
     notice: Notice,
     text: string,
-    id = `notice:${notices++}`
+    id = `notice:${notices++}`,
+    key = Date.now()
   ): Row =>
     record({
       id,
       notice,
       origin,
       ts: "",
-      key: Date.now(),
-      level: notice === "refused" ? "warn" : "info",
+      key,
+      level: notice === "refused" || notice === "gap" ? "warn" : "info",
       stored: false,
       segments: [{ text, classes: PLAIN }]
     });
@@ -222,7 +225,27 @@ export const rowsOf = (
     return rows;
   };
 
-  return { origins, stored, live };
+  // Before the first line after each gap; one from before the oldest row has nothing to divide.
+  const withGaps = (rows: Row[], gaps: readonly Gap[]): Row[] => {
+    const oldest = rows[0];
+    let out = rows;
+    for (const { source, from, to } of gaps) {
+      const found = byId.get(source);
+      if (!found || !oldest || from < oldest.key) continue;
+      const at = out.findIndex((row) => row.key >= to);
+      const divider = notice(
+        found.origin,
+        "gap",
+        `The connection dropped: lines from ${clockSeconds(from)} to ${clockSeconds(to)} UTC may be missing`,
+        `gap:${source}:${from}`,
+        to
+      );
+      out = out.toSpliced(at < 0 ? out.length : at, 0, divider);
+    }
+    return out;
+  };
+
+  return { origins, stored, live, withGaps };
 };
 
 export type Filter = {

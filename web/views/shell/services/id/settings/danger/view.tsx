@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Spinner } from "@/components/pending";
+import { PendingPart } from "@/components/pending";
 import { DangerCard } from "@/components/settings/danger-card";
 import { SettingsTab } from "@/components/settings/layout";
 import { useAction } from "@/lib/api/action";
@@ -113,7 +113,7 @@ const MoveCard = () => {
             </p>
           )
         ) : (
-          <Spinner />
+          <PendingPart queries={[projects]} what="the projects" />
         )}
       </div>
     </DangerCard>

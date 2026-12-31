@@ -96,7 +96,8 @@ const line =
 const notices: Record<NonNullable<Row["notice"]>, string> = {
   refused: "font-sans text-xs text-warn italic",
   dropped: "font-sans text-xs text-ink-muted italic",
-  ended: "font-sans text-xs text-ink-muted italic"
+  ended: "font-sans text-xs text-ink-muted italic",
+  gap: "font-sans text-xs text-warn italic"
 };
 
 // Text only reaches the page as React text, never as markup.

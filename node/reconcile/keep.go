@@ -15,6 +15,8 @@ func (n *node) UpgradeProxy() error {
 		return nil
 	}
 	upgraded := n.Proxy().Upgrade(upgrade, n.Shutdown)
+	// Set again once the proxy settles: it may have failed to save the one it was made with.
+	n.PeeringApplied = nil
 	if err := n.CheckCancelled(); err != nil {
 		return err
 	}
@@ -46,7 +48,8 @@ func (n *node) KeepServing() error {
 			return err
 		}
 	}
-	return n.logged(n.Store.Save(&n.State))
+	_ = n.save()
+	return nil
 }
 
 func (n *node) logged(step error) error {

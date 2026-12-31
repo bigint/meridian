@@ -13,13 +13,8 @@ import (
 
 // Rollback deploys an older deployment's image, settings and variables again, and pauses
 // auto-deploy so the next push doesn't undo it.
-func Rollback(ctx context.Context, st *store.Store, v *vault.Vault, deploymentID uuid.UUID, actor uuid.UUID, now time.Time) (Deployment, error) {
-	tx, err := st.Write(ctx)
-	if err != nil {
-		return Deployment{}, wrap(err)
-	}
-	defer tx.Rollback(ctx)
-	old, err := Get(ctx, tx, deploymentID)
+func Rollback(ctx context.Context, db store.DB, v *vault.Vault, deploymentID uuid.UUID, actor uuid.UUID, now time.Time) (Deployment, error) {
+	old, err := Get(ctx, db, deploymentID)
 	if err != nil {
 		return Deployment{}, wrap(err)
 	}
@@ -31,7 +26,7 @@ func Rollback(ctx context.Context, st *store.Store, v *vault.Vault, deploymentID
 	if !wentLive || old.Image == nil || old.ImageRemovedAt != nil {
 		return Deployment{}, ErrNoImage
 	}
-	svc, err := service.Get(ctx, tx, old.ServiceID)
+	svc, err := service.Get(ctx, db, old.ServiceID)
 	if err != nil {
 		return Deployment{}, wrap(err)
 	}
@@ -45,26 +40,26 @@ func Rollback(ctx context.Context, st *store.Store, v *vault.Vault, deploymentID
 	if err != nil {
 		return Deployment{}, wrap(err)
 	}
-	if err := service.SetSettings(ctx, tx, svc.ID, settings, now); err != nil {
+	if err := service.SetSettings(ctx, db, svc.ID, settings, now); err != nil {
 		return Deployment{}, wrap(err)
 	}
-	if err := SetVariables(ctx, tx, v, svc.ID, vars, now); err != nil {
+	if err := SetVariables(ctx, db, v, svc.ID, vars, now); err != nil {
 		return Deployment{}, err
 	}
 	if svc.Settings.Source.Kind == service.SourceKindRepo {
-		if err := service.PauseAutoDeploy(ctx, tx, svc.ID, now); err != nil {
+		if err := service.PauseAutoDeploy(ctx, db, svc.ID, now); err != nil {
 			return Deployment{}, wrap(err)
 		}
 	}
 	// Stop builds and deploys too, so a failed rollback leaves the active one serving.
-	_, err = tx.Exec(ctx,
+	_, err = db.Exec(ctx,
 		`UPDATE deployments SET status = 'cancelled', finished_at = $1
          WHERE service_id = $2 AND status IN ('queued', 'building', 'deploying')`,
 		now, svc.ID)
 	if err != nil {
 		return Deployment{}, wrap(err)
 	}
-	deployment, err := create(ctx, tx, newDeployment{
+	deployment, err := create(ctx, db, newDeployment{
 		ServiceID:     svc.ID,
 		ActorID:       &actor,
 		Kind:          KindRollback,
@@ -77,9 +72,6 @@ func Rollback(ctx context.Context, st *store.Store, v *vault.Vault, deploymentID
 		CreatedAt:     now,
 	})
 	if err != nil {
-		return Deployment{}, wrap(err)
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return Deployment{}, wrap(err)
 	}
 	return deployment, nil

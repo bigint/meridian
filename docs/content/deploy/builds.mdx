@@ -59,8 +59,9 @@ Meridian keeps the last 1 MiB of each build's log. A longer log loses its oldest
 
 ## Caching
 
-- BuildKit keeps a cache of build steps on each builder, under 10 GB. A build reuses steps from earlier builds on the same builder.
-- Railpack's cache folders are keyed by service, so no two services share one. Its steps are cached by the variables' values, leaving out the commit and the deployment's id, so a rebuild with the same variables can reuse them.
+- BuildKit keeps a cache of build steps on each builder, under 10 GB, and less when the disk is filling up. A build reuses steps from earlier builds on the same builder.
+- Cache folders are kept apart by service, so no two services share one: Railpack's, and a Dockerfile's `RUN --mount=type=cache` mounts. For that, Meridian sets the build argument `BUILDKIT_CACHE_MOUNT_NS` itself, whatever a variable of that name says.
+- Railpack's steps are cached by the variables' values, leaving out the commit and the deployment's id, so a rebuild with the same variables can reuse them.
 
 ## Cancel and retry
 
@@ -94,3 +95,5 @@ Each builder has its own settings, under **Servers**, then the server, then **Se
 | **Builds at once** | 1 | How many builds this builder runs side by side. At least 1. They share its CPU, memory and disk. |
 
 With several builders, each takes the oldest queued build whenever it has room. Each keeps its own cache.
+
+Builds get at most three quarters of the server's memory and CPUs, and the rest stays for what else runs there. A builder takes no build while BuildKit or its registry doesn't answer, or while its disk is nearly full: under a tenth free, or under 5 GB on a disk larger than 50 GB. It doesn't start until the server's firewall rules for builds are in place. Builds then stay **Queued**, for this builder or another, and `journalctl -u meridian-builder` on the builder says why.

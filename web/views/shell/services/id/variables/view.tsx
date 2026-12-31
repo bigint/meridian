@@ -11,7 +11,7 @@ export const ServiceVariablesView = () => {
   return variables.data ? (
     <Variables
       service={service}
-      vars={variables.data.vars}
+      read={variables.data}
       readAt={variables.dataUpdatedAt}
     />
   ) : (

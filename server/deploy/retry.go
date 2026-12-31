@@ -14,20 +14,15 @@ import (
 
 // Retry only while nothing newer is on its way or live, else it would replace newer code
 // or undo a rollback.
-func Retry(ctx context.Context, st *store.Store, v *vault.Vault, deploymentID uuid.UUID, actor uuid.UUID, now time.Time) (Deployment, error) {
-	tx, err := st.Write(ctx)
-	if err != nil {
-		return Deployment{}, wrap(err)
-	}
-	defer tx.Rollback(ctx)
-	old, err := Get(ctx, tx, deploymentID)
+func Retry(ctx context.Context, db store.DB, v *vault.Vault, deploymentID uuid.UUID, actor uuid.UUID, now time.Time) (Deployment, error) {
+	old, err := Get(ctx, db, deploymentID)
 	if err != nil {
 		return Deployment{}, wrap(err)
 	}
 	if old == nil {
 		return Deployment{}, ErrNotFound
 	}
-	svc, err := service.Get(ctx, tx, old.ServiceID)
+	svc, err := service.Get(ctx, db, old.ServiceID)
 	if err != nil {
 		return Deployment{}, wrap(err)
 	}
@@ -42,13 +37,13 @@ func Retry(ctx context.Context, st *store.Store, v *vault.Vault, deploymentID uu
 	if !retryable {
 		return Deployment{}, ErrNotRetryable
 	}
-	newer, err := coming(ctx, tx, svc.ID, &old.ID)
+	newer, err := coming(ctx, db, svc.ID, &old.ID)
 	if err != nil {
 		return Deployment{}, wrap(err)
 	}
 	superseded := newer != nil
 	if !superseded {
-		active, err := Active(ctx, tx, svc.ID)
+		active, err := Active(ctx, db, svc.ID)
 		if err != nil {
 			return Deployment{}, wrap(err)
 		}
@@ -64,12 +59,9 @@ func Retry(ctx context.Context, st *store.Store, v *vault.Vault, deploymentID uu
 		Message:   old.CommitMessage,
 		Actor:     &actor,
 	}
-	deployment, err := enqueue(ctx, tx, v, request, false, now)
+	deployment, err := enqueue(ctx, db, v, request, false, now)
 	if err != nil {
 		return Deployment{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return Deployment{}, wrap(err)
 	}
 	return deployment, nil
 }

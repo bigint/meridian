@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/bigint/meridian/server/agents"
+	"github.com/bigint/meridian/server/audit"
 	"github.com/bigint/meridian/server/store"
 )
 
@@ -58,7 +59,9 @@ func (t Token) String() string {
 	return "Token(..)"
 }
 
-func (a *Auth) StartSession(ctx context.Context, userID uuid.UUID) (Session, Token, error) {
+// StartSession records the sign-in with details, or not at all when they are nil: what led to it is
+// recorded already.
+func (a *Auth) StartSession(ctx context.Context, user User, details map[string]any) (Session, Token, error) {
 	token := newToken()
 	tokenDigest := agents.Digest(token.value)
 	now := store.Now()
@@ -71,12 +74,18 @@ func (a *Auth) StartSession(ctx context.Context, userID uuid.UUID) (Session, Tok
 	err = tx.QueryRow(ctx,
 		`INSERT INTO sessions (user_id, token_digest, created_at, last_used_at)
              VALUES ($1, $2, $3, $4) RETURNING id`,
-		userID, tokenDigest, now, now).Scan(&id)
+		user.ID, tokenDigest, now, now).Scan(&id)
 	if err != nil {
 		return Session{}, Token{}, storeError("start session", err)
 	}
-	if _, err := tx.Exec(ctx, "UPDATE users SET last_seen_at = $1 WHERE id = $2", now, userID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE users SET last_seen_at = $1 WHERE id = $2", now, user.ID); err != nil {
 		return Session{}, Token{}, storeError("start session", err)
+	}
+	if details != nil {
+		err := audit.Record(ctx, tx, user.Actor(), "session.sign_in", audit.NewTarget("user", user.ID), details)
+		if err != nil {
+			return Session{}, Token{}, storeError("record sign-in", err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Session{}, Token{}, storeError("start session", err)
@@ -138,7 +147,7 @@ func (a *Auth) touchSession(ctx context.Context, sessionID uuid.UUID, userID uui
 	return nil
 }
 
-func (a *Auth) EndSession(ctx context.Context, id uuid.UUID) error {
+func (a *Auth) EndSession(ctx context.Context, user User, id uuid.UUID) error {
 	tx, err := a.store.Write(ctx)
 	if err != nil {
 		return storeError("end session", err)
@@ -146,6 +155,10 @@ func (a *Auth) EndSession(ctx context.Context, id uuid.UUID) error {
 	defer tx.Rollback(context.Background())
 	if _, err := tx.Exec(ctx, "DELETE FROM sessions WHERE id = $1", id); err != nil {
 		return storeError("end session", err)
+	}
+	err = audit.Record(ctx, tx, user.Actor(), "session.sign_out", audit.NewTarget("user", user.ID), map[string]any{})
+	if err != nil {
+		return storeError("record sign-out", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return storeError("end session", err)

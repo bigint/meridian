@@ -109,7 +109,7 @@ func (s *AppState) handleServiceCreate(w http.ResponseWriter, r *http.Request) e
 		}
 	}
 	request := target.Request(serviceID, user.ID)
-	d, err := deploy.QueueTx(ctx, tx, s.Vault, request, now)
+	d, err := deploy.Queue(ctx, tx, s.Vault, request, now)
 	if err != nil {
 		return err
 	}
@@ -195,7 +195,7 @@ func (s *AppState) handleServiceGet(w http.ResponseWriter, r *http.Request) erro
 			return err
 		}
 	}
-	nodeIDs, err := placement.Named(ctx, db, svc.ID)
+	nodeIDs, err := deploy.SetTo(ctx, db, svc)
 	if err != nil {
 		return err
 	}

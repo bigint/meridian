@@ -107,3 +107,14 @@ func TestPointedSkipsTLSVerify(t *testing.T) {
 		t.Fatal("a self-signed HTTPS hop wasn't followed")
 	}
 }
+
+// A domain can't have Meridian ask its own host.
+func TestPointedRefusesThisHost(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(ours.String()))
+	}))
+	defer server.Close()
+	if Pointed(context.Background(), PointedClient(), server.Listener.Addr().String(), map[uuid.UUID]bool{ours: true}) {
+		t.Fatal("asked its own host")
+	}
+}

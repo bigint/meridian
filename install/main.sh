@@ -62,6 +62,19 @@ done_message() {
     say "Route $subnet, this server's containers, to it without SNAT: https://meridian.yoginth.com/docs/self-host/private-network"
 }
 
+# pull_images: every image this server's roles need, before anything
+# changes: a release that doesn't exist, or a registry that doesn't answer,
+# leaves the server as it was. The roles of a joining server come with its
+# token, so the rest wait until then.
+pull_images() {
+  step "Images"
+  pull "$NODE_IMAGE"
+  [ "$command" != join ] || return 0
+  ! has_role control || pull "$MERIDIAN_IMAGE" "$POSTGRES_IMAGE" "$CLICKHOUSE_IMAGE"
+  ! has_role node || pull "$PROXY_IMAGE"
+  ! has_role builder || pull "$BUILDKIT_IMAGE" "$REGISTRY_IMAGE" "$BUILDER_IMAGE"
+}
+
 main() {
   case "${1:-}" in
     control) command=control; shift ;;
@@ -94,9 +107,8 @@ main() {
   private_network
   server_labels
   server_identity
-  if [ -n "$version" ]; then
-    save MERIDIAN_RELEASE "$version"
-  else
+  release="$version"
+  if [ -z "$version" ]; then
     version="$(setting MERIDIAN_RELEASE)"
     [ -n "$version" ] || version=$DEFAULT_VERSION
   fi
@@ -108,6 +120,11 @@ main() {
   install_docker
   if has_role control; then
     check_ports
+    last_meridian
+  fi
+  pull_images
+  [ -z "$release" ] || save MERIDIAN_RELEASE "$release"
+  if has_role control; then
     control
   fi
   join

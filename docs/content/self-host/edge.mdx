@@ -70,7 +70,9 @@ Meridian gets a certificate from Let's Encrypt for each domain, with the HTTP-01
 2. Once it does, Meridian orders the certificate. Let's Encrypt asks for `http://<domain>/.well-known/acme-challenge/<token>`; the edge's proxy fetches the answer from `<MERIDIAN_URL>/acme/challenge/<token>`. Edges must reach `MERIDIAN_URL`.
 3. Meridian keeps the certificate and its key, then gives them to every edge with a public IPv4.
 
-After a failed order Meridian tries again in 5 minutes, 15 minutes, an hour, then every 6 hours, and waits longer when Let's Encrypt says to. After 72 hours of failures it gives up and tells the project, as a domain problem. **Check now** on the domain tries again at once. A certificate is renewed 30 days before it expires.
+After a failed order Meridian tries again in 5 minutes, 15 minutes, an hour, then every 6 hours, and waits longer when Let's Encrypt says to. After 72 hours of failures it gives up and tells the project, as a domain problem. **Check now** on the domain tries again at once.
+
+A certificate is renewed 30 days before it expires. A renewal that fails is tried again on the same schedule for as long as the certificate it replaces is good, and for 72 hours more: Meridian never gives up before then. When 7 days are left, it [tells every Owner](/docs/self-host/notifications#alerts-to-owners).
 
 Until a domain's certificate reaches an edge, that edge serves a certificate of its own, which browsers don't trust.
 

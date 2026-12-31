@@ -99,9 +99,7 @@ func (n *node) FailWaiting(desired *proto.Desired, failed error) {
 			Image:       image,
 		}
 	}
-	if err := n.Flush(); err != nil {
-		slog.Warn(err.Error())
-	}
+	n.Flush()
 }
 
 func (n *node) RemoveUnwanted(desired *proto.Desired, units []*proto.Unit, fresh bool) error {

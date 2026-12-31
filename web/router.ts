@@ -28,6 +28,9 @@ const stringifySearch = (search: Record<string, unknown>): string => {
 export const router = createRouter({
   routeTree,
   scrollRestoration: true,
+  // Another service, deployment, server or project starts over: no state, such as an unsaved
+  // edit, carries to it. A layout has only the params up to its own path, so the shell stays.
+  defaultRemountDeps: ({ params }) => params,
   defaultErrorComponent: ShellError,
   parseSearch,
   stringifySearch

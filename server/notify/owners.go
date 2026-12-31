@@ -1,8 +1,9 @@
 package notify
 
 // Problems with the whole install, emailed to every Owner: no edge is reachable, GitHub
-// refuses the App's key, or a server's disk is nearly full. No switch: they go whenever email is
-// set. Each problem is a row of `alerts` while it lasts, so it is told once, when it opens.
+// refuses the App's key, a server's disk is nearly full, or a certificate is about to expire. No
+// switch: they go whenever email is set. Each problem told is a row of `alerts` while it lasts, so
+// it is told once.
 
 import (
 	"context"
@@ -21,6 +22,9 @@ import (
 // A disk this full opens an alert, and it stays open until the disk is below diskClear.
 const diskFull = 90
 const diskClear = 85
+
+// Renewed 30 days before it expires, so one this near its end has failed to for weeks.
+const expiresSoon = 7 * 24 * time.Hour
 
 type problem struct {
 	Key     string
@@ -62,6 +66,9 @@ func (n *Notifier) AlertOwners(ctx context.Context) error {
 	if err := n.disks(ctx, site, open, &now); err != nil {
 		return storeError(err)
 	}
+	if err := n.certificates(ctx, site, &now); err != nil {
+		return storeError(err)
+	}
 
 	password, err := channel.Secret(n.Vault)
 	if err != nil {
@@ -80,20 +87,13 @@ func (n *Notifier) AlertOwners(ctx context.Context) error {
 		if open[problem.Key] {
 			continue
 		}
-		opened, err := openAlert(ctx, n.Store, problem)
-		if err != nil {
-			return storeError(err)
-		}
-		if !opened {
-			continue
-		}
 		body := fmt.Sprintf("%s\n\n--\nYou get this because you're an Owner of Meridian at %s. "+
 			"Owners get these whenever email is set.\n", problem.Body, site)
-		for _, to := range owners {
-			err := Deliver(ctx, channel.Settings, password, to, problem.Subject, body)
-			if err != nil {
-				slog.Warn("email an alert", "error", err.Error(), "alert", problem.Key)
-			}
+		err := tellOwners(ctx, n.Store, problem, owners, func(to string) error {
+			return Deliver(ctx, channel.Settings, password, to, problem.Subject, body)
+		})
+		if err != nil {
+			return storeError(err)
 		}
 	}
 	still := []string{}
@@ -109,22 +109,30 @@ func (n *Notifier) AlertOwners(ctx context.Context) error {
 	return nil
 }
 
-// openAlert keeps the problem as an open alert; false when another got there first.
-func openAlert(ctx context.Context, s *store.Store, problem problem) (bool, error) {
+// tellOwners sends the problem to each Owner, then keeps it as an open alert. If nobody could be
+// told it stays unopened, so the next check tries again.
+func tellOwners(ctx context.Context, s *store.Store, problem problem, owners []string, send func(to string) error) error {
+	told := len(owners) == 0
+	for _, to := range owners {
+		if err := send(to); err != nil {
+			slog.Warn("email an alert", "error", err.Error(), "alert", problem.Key)
+			continue
+		}
+		told = true
+	}
+	if !told {
+		return nil
+	}
 	tx, err := s.Write(ctx)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer tx.Rollback(context.Background())
-	done, err := tx.Exec(ctx,
-		"INSERT INTO alerts (key) VALUES ($1) ON CONFLICT (key) DO NOTHING", problem.Key)
+	_, err = tx.Exec(ctx, "INSERT INTO alerts (key) VALUES ($1) ON CONFLICT (key) DO NOTHING", problem.Key)
 	if err != nil {
-		return false, err
+		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return false, err
-	}
-	return done.RowsAffected() > 0, nil
+	return tx.Commit(ctx)
 }
 
 func closeAlerts(ctx context.Context, s *store.Store, still []string) error {
@@ -255,4 +263,35 @@ func (n *Notifier) disks(ctx context.Context, site string, open map[string]bool,
 		})
 	}
 	return nil
+}
+
+// certificates: a domain's certificate expires soon, or has, as its renewals keep failing.
+func (n *Notifier) certificates(ctx context.Context, site string, now *[]problem) error {
+	rows, err := n.Store.Read().Query(ctx,
+		`SELECT c.name, c.not_after, COALESCE(c.last_error, ''), d.service_id
+         FROM certificates c JOIN service_domains d ON d.name = c.name
+         WHERE c.not_after < $1 ORDER BY c.name`, store.Now().Add(expiresSoon))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name, lastError string
+		var notAfter time.Time
+		var serviceID uuid.UUID
+		if err := rows.Scan(&name, &notAfter, &lastError, &serviceID); err != nil {
+			return err
+		}
+		body := fmt.Sprintf("Meridian hasn't been able to renew the certificate of %s, which expires on %s. "+
+			"After that, browsers warn its visitors away.", name, notAfter.UTC().Format("2 January 2006"))
+		if lastError != "" {
+			body += "\n\nThe last error: " + lastError
+		}
+		*now = append(*now, problem{
+			Key:     "certificate:" + name,
+			Subject: fmt.Sprintf("%s's certificate isn't renewing", name),
+			Body:    body + fmt.Sprintf("\n\n%s/services/%s", site, serviceID),
+		})
+	}
+	return rows.Err()
 }

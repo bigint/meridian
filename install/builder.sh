@@ -8,6 +8,39 @@ REGISTRY_DIR=/var/lib/meridian/registry
 REGISTRY_LOCK=/var/lib/meridian/registry.lock
 BUILDKIT_HOST=unix:///run/buildkit/buildkitd.sock
 
+# build_guard: a command that waits up to half a minute for meridian-node's
+# rules that keep builds off the server and every private address: its
+# first and last. In a unit, $$ is $.
+# shellcheck disable=SC2016 # the unit's shell expands it
+build_guard() {
+  printf '%s' "/bin/sh -c 'i=0; until $DOCKER exec meridian-node /bin/sh -c \"" \
+    'iptables -w 10 -t raw -C PREROUTING -j MERIDIAN-PREROUTING && ' \
+    'iptables -w 10 -t raw -C MERIDIAN-PREROUTING -d 169.254.0.0/16 -i meridian-build -j DROP && ' \
+    'iptables -w 10 -t filter -C INPUT -j MERIDIAN-INPUT && ' \
+    'iptables -w 10 -t filter -C MERIDIAN-INPUT -i meridian-build -j DROP' \
+    '" >/dev/null 2>&1; do i=$$((i + 1)); [ $$i -lt 30 ] || ' \
+    '{ echo "not building: the firewall rules for builds are missing; meridian-node sets them once it reaches Meridian" >&2; exit 1; }; ' \
+    "sleep 1; done'"
+}
+
+# buildkit_limits: sets limits, BuildKit's share of the machine: a quarter
+# of its memory and processors stays for what else it runs. Swap still
+# helps a small server. Docker refuses --cpus where the kernel has no
+# quotas, as in some LXC containers.
+buildkit_limits() {
+  limits="--memory $(awk '/^MemTotal:/ { print int($2 * 3 / 4 / 1024) "m" }' /proc/meminfo)"
+  [ "$(docker info -f '{{.CPUCfsQuota}}' 2>/dev/null)" = true ] || return 0
+  hundredths=$(($(nproc) * 75))
+  limits="$limits --cpus $((hundredths / 100)).$(printf '%02d' $((hundredths % 100)))"
+}
+
+# keep_free: the disk space, in MB, that BuildKit's cache leaves free: a
+# fifth of Docker's disk, at most 10 GB.
+keep_free() {
+  df -Pk "$(docker info -f '{{.DockerRootDir}}')" |
+    awk 'NR == 2 { free = int($2 * 1024 / 5 / 1000000); print (free > 10000 ? 10000 : free) }'
+}
+
 builder() {
   step "Builder"
   pull "$BUILDKIT_IMAGE" "$REGISTRY_IMAGE" "$BUILDER_IMAGE"
@@ -21,11 +54,15 @@ builder() {
     docker network create -o com.docker.network.bridge.name=meridian-build meridian-build >/dev/null ||
     die "can't make Docker network meridian-build: docker network ls"
   # BuildKit listens only on its socket, in a volume meridian-builder
-  # shares; its cache stays under 10 GB.
-  unit buildkitd meridian-buildkitd -- --privileged --network meridian-build --dns 1.1.1.1 --dns 9.9.9.9 \
+  # shares. Its cache stays under 10 GB, and shrinks to 2 GB to keep disk
+  # space free.
+  buildkit_limits
+  free="$(keep_free)"
+  # shellcheck disable=SC2086 # a list of flags
+  unit buildkitd meridian-buildkitd -- --privileged --network meridian-build --dns 1.1.1.1 --dns 9.9.9.9 $limits \
     -v meridian_buildkit:/var/lib/buildkit -v meridian_buildkit_run:/run/buildkit \
     "$BUILDKIT_IMAGE" --addr "$BUILDKIT_HOST" --group "$UNPRIVILEGED" \
-    --oci-worker-gc-keepstorage 2000,0,10000
+    --oci-worker-gc-keepstorage "2000,${free:-0},10000"
   # meridian-builder pushes on loopback; nodes pull at the private address.
   # The registry deletes the tags meridian-builder lets go of, and keeps no
   # blob cache, which would go on trusting layers the collector deleted.
@@ -35,8 +72,8 @@ builder() {
     -e REGISTRY_STORAGE_DELETE_ENABLED=true \
     -e REGISTRY_STORAGE_CACHE_BLOBDESCRIPTOR=none \
     -v "$REGISTRY_DIR:/var/lib/registry" "$REGISTRY_IMAGE"
-  unit builder meridian-builder --wants meridian-buildkitd.service \
-    --pre "$(dns_ready)" --stop 30 -- --network host --env-file "$CLIENT_ENV" \
+  unit builder meridian-builder --wants meridian-buildkitd.service --wants meridian-node.service \
+    --pre "$(dns_ready)" --need "$(build_guard)" --stop 30 -- --network host --env-file "$CLIENT_ENV" \
     -e BUILDKIT_HOST="$BUILDKIT_HOST" -e MERIDIAN_REGISTRY="127.0.0.1:$REGISTRY_PORT" \
     -e MERIDIAN_REGISTRY_LOCK=/run/meridian/registry.lock \
     -v meridian_buildkit_run:/run/buildkit -v "$REGISTRY_LOCK:/run/meridian/registry.lock:ro" \

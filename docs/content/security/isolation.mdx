@@ -56,9 +56,10 @@ meridian-node logs a warning too. Projects are then still kept apart between ser
 
 A build runs only on a server with the `builder` role. meridian-builder drives BuildKit, which runs as a privileged container, `meridian-buildkitd`, on a Docker network of its own, `meridian-build`. On that network:
 
-- meridian-node drops every packet from the build network to the server itself, and to every private, CGNAT and link-local address. A build reaches the public internet only, so it can't reach your services' containers, your private network or the registry.
+- meridian-node drops every packet from the build network to the server itself, and to every private, CGNAT and link-local address. A build reaches the public internet only, so it can't reach your services' containers, your private network or the registry. meridian-builder doesn't start until these rules are in place.
 - BuildKit asks the public resolvers `1.1.1.1` and `9.9.9.9`, since the server's own are out of reach. Private names don't resolve in a build.
 - BuildKit listens only on a Unix socket, in a volume it shares with meridian-builder.
+- A build's cache folders are kept apart by service, so one service's build can't change what another's reads from them.
 
 The builder never holds a GitHub token: Meridian fetches each commit's source and streams it to the builder. The builder does receive the service's variables for each build: see [Variables in builds](/docs/security/secrets#variables-in-builds).
 

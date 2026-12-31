@@ -355,7 +355,8 @@ func (i *Issuer) store(ctx context.Context, name string, issued certificate) err
 }
 
 // failed counts a failed order and schedules the next. One that had a certificate keeps serving
-// it; one failing 72 hours gives up until a person asks again.
+// it, and is tried for as long as that lasts; one with none gives up after 72 hours, until a person
+// asks again.
 func (i *Issuer) failed(ctx context.Context, name string, cause error) {
 	now := time.Now()
 	message := problem(cause)
@@ -368,11 +369,11 @@ func (i *Issuer) failed(ctx context.Context, name string, cause error) {
 	}
 	defer tx.Rollback(context.Background())
 	var attempts int
-	var firstFailedAt *time.Time
+	var firstFailedAt, notAfter *time.Time
 	var hasChain bool
 	err = tx.QueryRow(ctx,
-		"SELECT attempts, first_failed_at, chain_pem IS NOT NULL FROM certificates WHERE name = $1 FOR UPDATE",
-		name).Scan(&attempts, &firstFailedAt, &hasChain)
+		"SELECT attempts, first_failed_at, not_after, chain_pem IS NOT NULL FROM certificates WHERE name = $1 FOR UPDATE",
+		name).Scan(&attempts, &firstFailedAt, &notAfter, &hasChain)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return
 	}
@@ -390,13 +391,13 @@ func (i *Issuer) failed(ctx context.Context, name string, cause error) {
 		at := now.Add(wait)
 		retryAfter = &at
 	}
-	next := NextTry(attempts, first, retryAfter, now)
+	next := NextTry(attempts, first, notAfter, retryAfter, now)
 	// Without a certificate, the next try checks first that the domain still reaches Meridian.
 	state := "waiting_for_dns"
 	if hasChain {
 		state = "issued"
 	}
-	if GaveUp(first, now) {
+	if GaveUp(first, notAfter, now) {
 		state = "failed"
 	}
 	_, err = tx.Exec(ctx,
@@ -439,10 +440,7 @@ func problem(err error) string {
 	case errors.Is(err, context.DeadlineExceeded):
 		message = "Let's Encrypt didn't finish in time."
 	}
-	if len(message) > errorMax {
-		message = message[:errorMax]
-	}
-	return message
+	return proto.Cut(message, errorMax)
 }
 
 // account is the ACME client, registered once with the install's own key. No contact address:

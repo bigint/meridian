@@ -14,6 +14,7 @@ export const VariablesTable = ({
   shown,
   query,
   errors,
+  problems,
   onToggle,
   onChange,
   onRemove,
@@ -25,6 +26,7 @@ export const VariablesTable = ({
   shown: ReadonlySet<number>;
   query: string;
   errors?: Record<string, string[]>;
+  problems: ReadonlyMap<number, string>;
   onToggle: (key: number) => void;
   onChange: (key: number, change: Partial<Row>) => void;
   onRemove: (key: number) => void;
@@ -59,6 +61,7 @@ export const VariablesTable = ({
                 open={shown.has(row.key)}
                 hidden={!matches(row.name)}
                 errors={errors}
+                problem={problems.get(row.key)}
                 onToggle={onToggle}
                 onChange={onChange}
                 onRemove={onRemove}

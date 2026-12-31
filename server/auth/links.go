@@ -242,6 +242,14 @@ func (a *Auth) AcceptLink(ctx context.Context, token string, name string, passwo
 	if err := checkPassword(password); err != nil {
 		return User{}, "", nil, err
 	}
+	// Looked for first: whoever has no link can't hold up the sign-ins with hashing.
+	link, err := a.FindLink(ctx, token)
+	if err != nil {
+		return User{}, "", nil, err
+	}
+	if link == nil {
+		return User{}, "", nil, ErrNoLink
+	}
 	hash, err := hashPassword(ctx, password)
 	if err != nil {
 		return User{}, "", nil, passwordError(err)
@@ -296,6 +304,9 @@ func (a *Auth) AcceptLink(ctx context.Context, token string, name string, passwo
 		ended, err = scanIDs(tx.Query(ctx, "DELETE FROM sessions WHERE user_id = $1 RETURNING id", *userID))
 		if err != nil {
 			return User{}, "", nil, storeError("end sessions", err)
+		}
+		if err := dropResetLinks(ctx, tx, *userID); err != nil {
+			return User{}, "", nil, err
 		}
 	default:
 		return User{}, "", nil, ErrNoLink

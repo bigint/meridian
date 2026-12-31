@@ -13,7 +13,9 @@ Variables are the environment a service's containers start with. A build of the 
 
 Values are hidden. The eye button shows or hides one, and the bin button removes its row. A value can span several lines: show it to edit it. **Filter by name** narrows the list. There is no bulk or `.env` editor: each variable is a row.
 
-Saving replaces the whole set with what the page shows. If the variables changed elsewhere since the page read them, a **Changed elsewhere** warning says so, and saving still replaces them.
+Saving replaces the whole set with what the page shows. A value with no name, or a name used twice, is marked and blocks the save.
+
+If the variables changed elsewhere since the page read them, Meridian refuses the save, so nobody's change is lost. A **Changed elsewhere** warning names the variables you both changed. **Bring in their changes** adds the other changes to the page and keeps your value where you both changed one; then save. **Drop my edits** starts again from what is saved.
 
 ## Deploy to apply them
 

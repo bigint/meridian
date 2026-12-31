@@ -288,7 +288,7 @@ func (s *AppState) handleLinkAccept(w http.ResponseWriter, r *http.Request) erro
 	if kind == "reset" {
 		s.Notifier().PasswordChanged(user.EmailAddress)
 	}
-	cookie, err := s.startSession(r.Context(), user.ID)
+	cookie, err := s.startSession(r.Context(), user, nil)
 	if err != nil {
 		return err
 	}

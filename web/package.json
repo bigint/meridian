@@ -12,6 +12,7 @@
     "lint": "biome check --error-on-warnings .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "knip": "knip",
     "generate": "cd .. && go run ./server types > web/lib/api/types.ts"
   },
@@ -37,7 +38,8 @@
     "knip": "^6.59.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
-    "vite": "^8.4.6"
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   },
   "packageManager": "pnpm@12.31.0"
 }

@@ -19,8 +19,15 @@ import (
 	"github.com/bigint/meridian/proto"
 )
 
+// Variables, so tests needn't wait them out.
+var (
+	deploySettle = 5 * time.Second
+	// deployHandOver is how long an old container still answers once Meridian has the new one's
+	// address: the 5 s a private name's answer may be kept, and 3 s for the other nodes to hear.
+	deployHandOver = 8 * time.Second
+)
+
 const (
-	deploySettle         = 5 * time.Second
 	deployHealthInterval = 1 * time.Second
 	// Discarding and restoring run even after an interruption, so they get their own bound.
 	deployDiscardTimeout = 60 * time.Second
@@ -53,6 +60,9 @@ type deployer struct {
 	// Nil without a private DNS.
 	Resolver *dns.Resolver
 	Firewall *network.Firewall
+	// Publish makes the new container the one its private name leads to, here and on the other
+	// nodes; true if another container may call it by that name.
+	Publish func() bool
 }
 
 type previousUnit struct {
@@ -133,6 +143,11 @@ func (d *deployer) Deploy(unit *proto.Unit) error {
 			d.restore(previous)
 		}
 		return err
+	}
+	if !vacated && len(plan.Stop) > 0 && d.Publish() {
+		if err := d.sleep(deployHandOver, name); err != nil {
+			return err
+		}
 	}
 	return d.clearOld(plan, vacated, imageID)
 }

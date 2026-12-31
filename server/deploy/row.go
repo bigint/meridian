@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/bigint/meridian/server/placement"
 	"github.com/bigint/meridian/server/service"
 	"github.com/bigint/meridian/server/store"
 )
@@ -28,16 +29,18 @@ type Deployment struct {
 	ImageRemovedAt *time.Time
 	// The nodes it runs on, in id order; nil for none.
 	Nodes []uuid.UUID
+	// The user picked them for it, or for one it replaced: they aren't the service's own yet.
+	Picked bool
 }
 
 const columns = `id, service_id, commit_sha, commit_message, image, settings, variables, status, error,
-         build_log_cut, builder_id, heard_at, image_removed_at, nodes`
+         build_log_cut, builder_id, heard_at, image_removed_at, nodes, picked`
 
 func scan(row pgx.Row) (Deployment, error) {
 	var d Deployment
 	err := row.Scan(&d.ID, &d.ServiceID, &d.CommitSHA, &d.CommitMessage, &d.Image, &d.Settings,
 		&d.Variables, &d.Status, &d.Error, &d.BuildLogCut, &d.BuilderID, &d.HeardAt,
-		&d.ImageRemovedAt, &d.Nodes)
+		&d.ImageRemovedAt, &d.Nodes, &d.Picked)
 	return d, err
 }
 
@@ -150,18 +153,72 @@ type newDeployment struct {
 	Variables     []byte
 	Status        Status
 	CreatedAt     time.Time
+	// The pick it takes over from the one it replaces; nil runs it on the service's own nodes.
+	Picked []uuid.UUID
 }
 
 func create(ctx context.Context, db store.DB, n newDeployment) (Deployment, error) {
 	return scan(db.QueryRow(ctx,
 		`INSERT INTO deployments (service_id, actor_id, kind, commit_sha, commit_message, image,
-           settings, variables, status, created_at, nodes)
+           settings, variables, status, created_at, nodes, picked)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-           CASE WHEN $9::text = 'deploying' THEN (SELECT array_agg(server_id ORDER BY server_id)
-             FROM service_nodes WHERE service_id = $1) END)
+           COALESCE($11::uuid[], CASE WHEN $9::text = 'deploying' THEN (SELECT array_agg(server_id ORDER BY server_id)
+             FROM service_nodes WHERE service_id = $1) END), $11::uuid[] IS NOT NULL)
          RETURNING `+columns,
 		n.ServiceID, n.ActorID, string(n.Kind), n.CommitSHA, n.CommitMessage, n.Image,
-		n.Settings, n.Variables, string(n.Status), n.CreatedAt))
+		n.Settings, n.Variables, string(n.Status), n.CreatedAt, n.Picked))
+}
+
+// setPicked runs the deployment on the nodes the user picked for it.
+func setPicked(ctx context.Context, db store.DB, d *Deployment, nodes []uuid.UUID) error {
+	_, err := db.Exec(ctx, "UPDATE deployments SET nodes = $1, picked = TRUE WHERE id = $2", nodes, d.ID)
+	if err != nil {
+		return err
+	}
+	d.Nodes, d.Picked = nodes, true
+	return nil
+}
+
+// takenOver is the pick a new deployment takes over from the one it replaces. None once the user
+// has staged another: that one waits for its own deploy.
+func takenOver(ctx context.Context, db store.DB, svc *service.Service) ([]uuid.UUID, error) {
+	if svc.DraftNodes != nil {
+		return nil, nil
+	}
+	return pickLeft(ctx, db, svc)
+}
+
+// SetTo is the nodes the service is set to run on, in id order, whatever is staged: the pick of
+// its newest deployment if that hasn't gone live, else the ones it runs on.
+func SetTo(ctx context.Context, db store.DB, svc *service.Service) ([]uuid.UUID, error) {
+	nodes, err := pickLeft(ctx, db, svc)
+	if err != nil || nodes != nil {
+		return nodes, err
+	}
+	return placement.Named(ctx, db, svc.ID)
+}
+
+// pickLeft is the nodes picked for the service's newest deployment, if that hasn't gone live: the
+// move is still to come. Nil when there are none.
+func pickLeft(ctx context.Context, db store.DB, svc *service.Service) ([]uuid.UUID, error) {
+	var nodes []uuid.UUID
+	err := db.QueryRow(ctx,
+		`SELECT (SELECT array_agg(s.id ORDER BY s.id) FROM servers s
+             WHERE s.id = ANY(d.nodes) AND s.deleted_at IS NULL AND s.node_index IS NOT NULL)
+           FROM (SELECT nodes, picked, status FROM deployments
+             WHERE service_id = $1 ORDER BY id DESC LIMIT 1) d
+         WHERE d.picked AND d.status NOT IN ('active', 'removed')`, svc.ID).Scan(&nodes)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Its volume was attached since: it runs on one node, its own.
+	if svc.Settings.HasVolume() && len(nodes) > 1 {
+		return nil, nil
+	}
+	return nodes, nil
 }
 
 func cancelQueued(ctx context.Context, db store.DB, serviceID uuid.UUID, keep *uuid.UUID, now time.Time) error {

@@ -4,7 +4,7 @@ import { Flag } from "@/components/flag";
 import { countryOf } from "@/components/fleet";
 import { FieldErrors } from "@/components/form-errors";
 import { Icon } from "@/components/icon";
-import { Spinner } from "@/components/pending";
+import { PendingPart } from "@/components/pending";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Check, Field } from "@/components/ui/field";
@@ -20,7 +20,8 @@ export const VOLUME_NOTE =
 const NodePicker = ({ serviceId }: { serviceId: string }) => {
   const service = useQuery(queries.service(serviceId));
   const servers = useQuery(queries.servers());
-  if (!service.data || !servers.data) return <Spinner />;
+  if (!service.data || !servers.data)
+    return <PendingPart queries={[service, servers]} what="its nodes" />;
   // Staged nodes count: it runs there on its next deploy.
   const on = service.data.draft_node_ids ?? service.data.node_ids;
   if (on.length < 2) return null;
@@ -78,7 +79,8 @@ const AttachForm = ({
   useEffect(() => {
     onBusy(pending);
   }, [pending, onBusy]);
-  if (!serviceId && !project.data) return <Spinner />;
+  if (!serviceId && !project.data)
+    return <PendingPart queries={[project]} what="the services" />;
   if (!target) {
     return (
       <p className="text-sm text-ink-muted">Every service here has a volume.</p>

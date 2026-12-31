@@ -14,7 +14,6 @@ import (
 	"github.com/bigint/meridian/server/form"
 	"github.com/bigint/meridian/server/httpapi"
 	"github.com/bigint/meridian/server/model"
-	"github.com/bigint/meridian/server/placement"
 	"github.com/bigint/meridian/server/service"
 	"github.com/bigint/meridian/server/store"
 )
@@ -72,7 +71,7 @@ func (s *AppState) handleServiceVolumePut(w http.ResponseWriter, r *http.Request
 	// Nodes staged for the next deploy count: it runs there next.
 	on := svc.DraftNodes
 	if on == nil {
-		on, err = placement.Named(ctx, tx, id)
+		on, err = deploy.SetTo(ctx, tx, svc)
 		if err != nil {
 			return err
 		}

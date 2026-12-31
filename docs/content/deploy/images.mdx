@@ -46,6 +46,8 @@ Nodes pull by digest. A node that already has the image doesn't pull it again. E
 
 ## Private registries
 
+A registry can be on your private network: Meridian, on the control server, and every node the service runs on must reach it, over HTTPS for Meridian. It can't be the control server's own `localhost`. If a registry sends Meridian on to another host, to sign in or by a redirect, that host must be on the internet.
+
 A service has one username and password or token, for one registry: the registry of its image when you save them. For Docker Hub that is `docker.io`. Meridian sends them only for an image on that registry. If you change the image to another registry, it is pulled without them: save them again for the new one.
 
 Set them when you make the service, or later under **Settings → Source → Private registry**. The card shows the registry and username it signs in with. **Save** and **Remove** apply at once, not with the next deploy. After **Remove**, the image is pulled without signing in from the next deploy on.

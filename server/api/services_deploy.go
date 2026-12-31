@@ -63,36 +63,43 @@ func (s *AppState) handleServiceApply(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return err
 	}
-	d, err := deploy.Apply(ctx, s.Store, s.Vault, id, user.ID, headSource, head, image, store.Now())
+	d, err := s.newDeployment(ctx, user, "service.apply", audit.Service, id, func(tx store.Tx) (deploy.Deployment, error) {
+		return deploy.Apply(ctx, tx, s.Vault, id, user.ID, headSource, head, image, store.Now())
+	})
 	if err != nil {
 		return deployError(err, "service")
-	}
-	s.deployed(ctx, d)
-	if err := s.recordService(ctx, user, "service.apply", id, d.ID); err != nil {
-		return err
 	}
 	return writeDeployment(w, d)
 }
 
-// recordService records a deploy of a service, in its own transaction.
-func (s *AppState) recordService(ctx context.Context, user auth.User, action string, id uuid.UUID, deployment uuid.UUID) error {
-	target, err := audit.Service(ctx, s.Store.Read(), id)
+// newDeployment makes a deployment and records it, together or not at all, then places it. what is
+// the audit row's target: the service, or the deployment it was made from.
+func (s *AppState) newDeployment(ctx context.Context, user auth.User, action string, what targetOf, id uuid.UUID, run func(tx store.Tx) (deploy.Deployment, error)) (deploy.Deployment, error) {
+	tx, err := s.Store.Write(ctx)
 	if err != nil {
-		return err
+		return deploy.Deployment{}, err
 	}
-	return audit.RecordAlone(ctx, s.Store, user.Actor(), action, target,
-		map[string]any{"deployment": deployment})
+	defer tx.Rollback(context.Background())
+	d, err := run(tx)
+	if err != nil {
+		return deploy.Deployment{}, err
+	}
+	target, err := what(ctx, tx, id)
+	if err != nil {
+		return deploy.Deployment{}, err
+	}
+	if err := audit.Record(ctx, tx, user.Actor(), action, target, map[string]any{"deployment": d.ID}); err != nil {
+		return deploy.Deployment{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return deploy.Deployment{}, err
+	}
+	s.deployed(ctx, d)
+	return d, nil
 }
 
-// recordDeployment records a deploy made from a deployment, in its own transaction.
-func (s *AppState) recordDeployment(ctx context.Context, user auth.User, action string, id uuid.UUID, deployment uuid.UUID) error {
-	target, err := audit.Deployment(ctx, s.Store.Read(), id)
-	if err != nil {
-		return err
-	}
-	return audit.RecordAlone(ctx, s.Store, user.Actor(), action, target,
-		map[string]any{"deployment": deployment})
-}
+// targetOf is audit.Service or audit.Deployment.
+type targetOf func(ctx context.Context, db store.DB, id uuid.UUID) (audit.Target, error)
 
 // handleServiceRedeploy deploys the service again as it is set.
 func (s *AppState) handleServiceRedeploy(w http.ResponseWriter, r *http.Request) error {
@@ -118,13 +125,11 @@ func (s *AppState) handleServiceRedeploy(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		return err
 	}
-	d, err := deploy.Redeploy(ctx, s.Store, s.Vault, id, user.ID, image, store.Now())
+	d, err := s.newDeployment(ctx, user, "service.redeploy", audit.Service, id, func(tx store.Tx) (deploy.Deployment, error) {
+		return deploy.Redeploy(ctx, tx, s.Vault, id, user.ID, image, store.Now())
+	})
 	if err != nil {
 		return deployError(err, "service")
-	}
-	s.deployed(ctx, d)
-	if err := s.recordService(ctx, user, "service.redeploy", id, d.ID); err != nil {
-		return err
 	}
 	return writeDeployment(w, d)
 }
@@ -155,15 +160,13 @@ func (s *AppState) handleServiceDeployLatest(w http.ResponseWriter, r *http.Requ
 		return err
 	}
 	if pinned != nil {
-		d, made, err := deploy.PullLatest(ctx, s.Store, s.Vault, id, user.ID, *pinned, store.Now())
+		var made bool
+		d, err := s.newDeployment(ctx, user, "service.deploy_latest", audit.Service, id, func(tx store.Tx) (d deploy.Deployment, err error) {
+			d, made, err = deploy.PullLatest(ctx, tx, s.Vault, id, user.ID, *pinned, store.Now())
+			return d, err
+		})
 		if err != nil {
 			return deployError(err, "service")
-		}
-		if made {
-			s.deployed(ctx, d)
-		}
-		if err := s.recordService(ctx, user, "service.deploy_latest", id, d.ID); err != nil {
-			return err
 		}
 		if made {
 			return writeDeployment(w, d)
@@ -174,13 +177,11 @@ func (s *AppState) handleServiceDeployLatest(w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return err
 	}
-	d, err := deploy.DeployLatest(ctx, s.Store, s.Vault, id, user.ID, source, head, store.Now())
+	d, err := s.newDeployment(ctx, user, "service.deploy_latest", audit.Service, id, func(tx store.Tx) (deploy.Deployment, error) {
+		return deploy.DeployLatest(ctx, tx, s.Vault, id, user.ID, source, head, store.Now())
+	})
 	if err != nil {
 		return deployError(err, "service")
-	}
-	s.deployed(ctx, d)
-	if err := s.recordService(ctx, user, "service.deploy_latest", id, d.ID); err != nil {
-		return err
 	}
 	return writeDeployment(w, d)
 }
@@ -198,13 +199,11 @@ func (s *AppState) handleDeploymentRollback(w http.ResponseWriter, r *http.Reque
 	}
 	ctx := r.Context()
 	user := me.User
-	d, err := deploy.Rollback(ctx, s.Store, s.Vault, id, user.ID, store.Now())
+	d, err := s.newDeployment(ctx, user, "deployment.rollback", audit.Deployment, id, func(tx store.Tx) (deploy.Deployment, error) {
+		return deploy.Rollback(ctx, tx, s.Vault, id, user.ID, store.Now())
+	})
 	if err != nil {
 		return deployError(err, "deployment")
-	}
-	s.deployed(ctx, d)
-	if err := s.recordDeployment(ctx, user, "deployment.rollback", id, d.ID); err != nil {
-		return err
 	}
 	return writeDeployment(w, d)
 }
@@ -222,13 +221,11 @@ func (s *AppState) handleDeploymentRetry(w http.ResponseWriter, r *http.Request)
 	}
 	ctx := r.Context()
 	user := me.User
-	d, err := deploy.Retry(ctx, s.Store, s.Vault, id, user.ID, store.Now())
+	d, err := s.newDeployment(ctx, user, "deployment.retry", audit.Deployment, id, func(tx store.Tx) (deploy.Deployment, error) {
+		return deploy.Retry(ctx, tx, s.Vault, id, user.ID, store.Now())
+	})
 	if err != nil {
 		return deployError(err, "deployment")
-	}
-	s.deployed(ctx, d)
-	if err := s.recordDeployment(ctx, user, "deployment.retry", id, d.ID); err != nil {
-		return err
 	}
 	return writeDeployment(w, d)
 }
@@ -330,37 +327,41 @@ func (s *AppState) handleServiceAutoDeploy(w http.ResponseWriter, r *http.Reques
 	if err := audit.Record(ctx, tx, user.Actor(), "service.auto_deploy", target, map[string]any{"on": true}); err != nil {
 		return err
 	}
+	var caughtUp *deploy.Deployment
+	if catchUpTo != nil {
+		caughtUp, err = s.catchUp(ctx, tx, id, *catchUpTo, user.ID)
+		if err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	if catchUpTo != nil {
-		if err := s.catchUp(ctx, id, *catchUpTo, user.ID); err != nil {
-			return err
-		}
+	if caughtUp != nil {
+		s.deployed(ctx, *caughtUp)
 	}
 	s.Live.Changed(s.World.ServiceTopics(id))
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
-// catchUp deploys what the service should run. A service that can't deploy, such as one
-// whose image changed meanwhile, stays as it is.
-func (s *AppState) catchUp(ctx context.Context, id uuid.UUID, to deployTarget, actor uuid.UUID) error {
-	active, err := deploy.Active(ctx, s.Store.Read(), id)
+// catchUp deploys what the service should run, nil when it runs that already. A service that can't
+// deploy, such as one whose image changed meanwhile, stays as it is.
+func (s *AppState) catchUp(ctx context.Context, tx store.Tx, id uuid.UUID, to deployTarget, actor uuid.UUID) (*deploy.Deployment, error) {
+	active, err := deploy.Active(ctx, tx, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if active != nil && to.Runs(*active) {
-		return nil
+		return nil, nil
 	}
-	request := to.Request(id, actor)
-	_, err = deploy.Queue(ctx, s.Store, s.Vault, request, store.Now())
-	if err == nil {
-		return nil
-	}
+	d, err := deploy.Queue(ctx, tx, s.Vault, to.Request(id, actor), store.Now())
 	if errors.Is(err, deploy.ErrNotFound) || errors.Is(err, deploy.ErrSourceChanged) {
 		slog.Warn("deploy on turning auto-deploy back on", "service", id, "error", err.Error())
-		return nil
+		return nil, nil
 	}
-	return err
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
 }

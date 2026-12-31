@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/bigint/meridian/proto"
@@ -202,6 +203,35 @@ func (s *stateStore) Save(state any) error {
 	}
 	s.Bytes = data
 	return nil
+}
+
+// save saves the state, and the parts kept for when Meridian is out of reach. A pass goes on when it
+// fails, as on a full disk, since removals and the sweep are what free one; only a step a restart
+// mustn't forget stops for it.
+func (n *node) save() error {
+	err := n.Store.Save(&n.State)
+	if n.Offline != nil {
+		if offline := n.OfflineStore.Save(n.Offline); err == nil {
+			err = offline
+		}
+	}
+	n.unsaved(err)
+	return err
+}
+
+// unsaved warns once of a failure to save, and has a full disk swept soon.
+func (n *node) unsaved(err error) {
+	if err == nil {
+		n.SaveFailing = ""
+		return
+	}
+	if n.SaveFailing != err.Error() {
+		n.SaveFailing = err.Error()
+		slog.Warn("going on with the state not saved: " + err.Error())
+	}
+	if errors.Is(err, syscall.ENOSPC) && time.Since(n.SweptAt) >= sweepFirst {
+		n.SweepAt = time.Now()
+	}
 }
 
 // ioCause drops the path Go puts in a file error, since the message names it already.

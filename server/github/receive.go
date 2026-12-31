@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/bigint/meridian/server/githost"
 	"github.com/bigint/meridian/server/httpapi"
@@ -31,8 +32,25 @@ type Handler struct {
 	Store *store.Store
 	Live  *hub.Hub
 	Vault *vault.Vault
-	Git   *githost.GitHub
+	Git   Host
 	World *world.Worlds
+	// kept wakes answerPushes.
+	kept chan struct{}
+}
+
+// Host is what Meridian asks of GitHub: a *githost.GitHub.
+type Host interface {
+	App() (githost.AppKey, bool)
+	SetApp(app *githost.AppKey)
+	ForgetInstallations()
+	Head(ctx context.Context, repo string, branch string) (githost.Commit, error)
+	ChangedFiles(ctx context.Context, repo string, base string, head string) ([]string, error)
+	Deliveries(ctx context.Context, since time.Time) ([]githost.Delivery, error)
+	Redeliver(ctx context.Context, deliveryID int64) error
+}
+
+func New(st *store.Store, live *hub.Hub, v *vault.Vault, git Host, worlds *world.Worlds) *Handler {
+	return &Handler{Store: st, Live: live, Vault: v, Git: git, World: worlds, kept: make(chan struct{}, 1)}
 }
 
 func (s *Handler) Routes() httpapi.Routes {
@@ -109,8 +127,13 @@ func (s *Handler) handleReceive(w http.ResponseWriter, r *http.Request) error {
 			push.Message = parsed.HeadCommit.Message
 		}
 		slog.Info("GitHub sent a push", "repo", push.Repo, "branch", push.Branch, "sha", push.After)
-		// The push is answered on its own, past this request.
-		go s.onPush(context.Background(), push)
+		// GitHub waits ten seconds, so the push is kept here and answered past this request. One
+		// that can't be kept is refused, and GitHub is asked to send it again.
+		if err := s.keep(r.Context(), push); err != nil {
+			slog.Error("keep a push", "error", err.Error())
+			w.WriteHeader(http.StatusInternalServerError)
+			return nil
+		}
 		w.WriteHeader(http.StatusAccepted)
 	case "installation", "installation_repositories":
 		s.Git.ForgetInstallations()

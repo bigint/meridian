@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/bigint/meridian/proto"
@@ -15,23 +16,24 @@ func (n *node) Apply(unit *proto.Unit, offline *offlineState) error {
 	app, reference := target.App, target.Reference
 	// The last unit's outcome goes in the same post as this one's start.
 	replaced := n.markApplying(unit, reference)
-	if err := n.Flush(); err != nil {
-		return err
-	}
+	n.Flush()
 	slog.Info(fmt.Sprintf("applying deployment %s (%s)", unit.Deployment, unit.Image), "unit", unit.Key)
 
 	restored := n.Restore(unit)
 	if err := n.CheckCancelled(); err != nil {
 		return err
 	}
-	if err := n.Store.Save(&n.State); err != nil {
-		return err
-	}
+	saved := n.save()
 	var deployed error
 	if restored != nil {
 		deployed = fmt.Errorf("make its volume from the old node's data: %w", restored)
+	} else if unit.VolumeFrom != nil && saved != nil {
+		// Forgotten by a restart, the restore would run again, over what the unit has written since.
+		deployed = fmt.Errorf("note that its volume is made: %w", saved)
 	} else {
-		deployed = n.deployer().Deploy(unit)
+		deployer := n.deployer()
+		deployer.Publish = func() bool { return n.publish(unit, offline) }
+		deployed = deployer.Deploy(unit)
 	}
 	// Interrupted: the state stays, so the next run applies the unit again.
 	if err := n.CheckCancelled(); err != nil {
@@ -64,7 +66,8 @@ func (n *node) Apply(unit *proto.Unit, offline *offlineState) error {
 		Image:       new(reference),
 	}
 	n.Refresh(offline, serving)
-	return n.Store.Save(&n.State)
+	_ = n.save()
+	return nil
 }
 
 func (n *node) markApplying(unit *proto.Unit, reference string) *string {
@@ -81,6 +84,38 @@ func (n *node) markApplying(unit *proto.Unit, reference string) *string {
 	}
 	n.Record(unit.Key, unit.Deployment, proto.UnitStatusApplying, nil, address)
 	return replaced
+}
+
+// publish has the unit's private name lead to its new container while the old one still answers:
+// a caller may hold the old address for as long as the name's answer lasts.
+func (n *node) publish(unit *proto.Unit, offline *offlineState) bool {
+	serving := n.Serving()
+	if serving == nil || n.Gateway == nil {
+		return false
+	}
+	app := proto.AppName(unit.Service)
+	served, ok := serving.Newest[app]
+	if !ok {
+		return false
+	}
+	address := new(served.String())
+	// First, so Refresh doesn't report the address as the last deployment's.
+	if record, found := n.State.Units[unit.Key]; found {
+		record.Address = address
+		n.State.Units[unit.Key] = record
+	}
+	n.Record(unit.Key, unit.Deployment, proto.UnitStatusApplying, nil, address)
+	n.Refresh(offline, serving)
+	n.Flush()
+	if len(offline.Internal[unit.Project]) > 0 {
+		return true
+	}
+	for member, project := range serving.Members {
+		if project == unit.Project && !slices.Contains(serving.Every[app], member) {
+			return true
+		}
+	}
+	return false
 }
 
 func (n *node) deployer() *deployer {
@@ -111,9 +146,7 @@ func (n *node) Remove(key string, record unitRecord) error {
 		}
 		delete(n.State.Units, key)
 		n.Record(key, record.Deployment, proto.UnitStatusRemoved, nil, nil)
-		if err := n.Store.Save(&n.State); err != nil {
-			return err
-		}
+		_ = n.save()
 		slog.Info("removed", "unit", key)
 		return nil
 	}
@@ -123,7 +156,8 @@ func (n *node) Remove(key string, record unitRecord) error {
 	record.Error = new(message)
 	n.Record(key, record.Deployment, proto.UnitStatusFailed, &message, record.Address)
 	n.State.Units[key] = record
-	return n.Store.Save(&n.State)
+	_ = n.save()
+	return nil
 }
 
 func applyOutcome(unit *proto.Unit, deployed error) (unitOutcome, *string) {

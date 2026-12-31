@@ -34,7 +34,7 @@ func (s *AppState) handleServiceVariablesGet(w http.ResponseWriter, r *http.Requ
 	if svc == nil {
 		return httpapi.ErrNotFound("service")
 	}
-	vars, err := deploy.Variables(ctx, db, s.Vault, id)
+	vars, version, err := deploy.VersionedVariables(ctx, db, s.Vault, id)
 	if err != nil {
 		return err
 	}
@@ -44,10 +44,11 @@ func (s *AppState) handleServiceVariablesGet(w http.ResponseWriter, r *http.Requ
 			vars[name] = ""
 		}
 	}
-	return httpapi.WriteJSON(w, http.StatusOK, model.Variables{Vars: model.StringMap(vars)})
+	return httpapi.WriteJSON(w, http.StatusOK, model.Variables{Vars: model.StringMap(vars), Version: version})
 }
 
-// handleServiceVariablesPut replaces the service's variables; they deploy with the next apply.
+// handleServiceVariablesPut replaces the service's variables, unless they changed since the
+// sender read them; they deploy with the next apply.
 func (s *AppState) handleServiceVariablesPut(w http.ResponseWriter, r *http.Request) error {
 	me, err := signedIn(r)
 	if err != nil {
@@ -92,13 +93,17 @@ func (s *AppState) handleServiceVariablesPut(w http.ResponseWriter, r *http.Requ
 	if svc == nil {
 		return httpapi.ErrNotFound("service")
 	}
-	old, err := deploy.Variables(ctx, tx, s.Vault, svc.ID)
+	old, version, err := deploy.VersionedVariables(ctx, tx, s.Vault, svc.ID)
 	if err != nil {
 		return err
 	}
 	if maps.Equal(vars, old) {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
+	}
+	if input.Version != version {
+		return httpapi.ErrMessage(http.StatusConflict,
+			"The variables changed since you opened them. Reload the page to see them, then make your change again.")
 	}
 	if err := deploy.SetVariables(ctx, tx, s.Vault, svc.ID, vars, now); err != nil {
 		return err

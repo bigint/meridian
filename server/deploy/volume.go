@@ -49,7 +49,7 @@ func ChangeVolume(ctx context.Context, db store.DB, svc *service.Service, volume
 		`UPDATE deployments
            SET settings = CASE WHEN $1::jsonb IS NULL THEN settings - 'volume'
              ELSE jsonb_set(settings, '{volume}', $1) END,
-               nodes = COALESCE($3, nodes)
+               nodes = COALESCE($3, nodes), picked = picked OR $3::uuid[] IS NOT NULL
            WHERE service_id = $2 AND status IN ('queued', 'building')`,
 		volume, svc.ID, nodes)
 	if err != nil {
@@ -89,15 +89,17 @@ func ChangeVolume(ctx context.Context, db store.DB, svc *service.Service, volume
 		return nil, wrap(err)
 	}
 	// Where the running one is, so a move on its way isn't undone.
+	picked := nodes != nil || running.Status == StatusDeploying && running.Picked
 	if nodes == nil {
 		nodes = running.Nodes
 	}
 	if nodes != nil {
-		_, err := db.Exec(ctx, "UPDATE deployments SET nodes = $1 WHERE id = $2", nodes, deployment.ID)
+		_, err := db.Exec(ctx, "UPDATE deployments SET nodes = $1, picked = $2 WHERE id = $3",
+			nodes, picked, deployment.ID)
 		if err != nil {
 			return nil, wrap(err)
 		}
-		deployment.Nodes = nodes
+		deployment.Nodes, deployment.Picked = nodes, picked
 	}
 	if err := clearDraftNodes(ctx, db, svc.ID, node != nil); err != nil {
 		return nil, wrap(err)

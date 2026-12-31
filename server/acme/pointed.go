@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bigint/meridian/proto"
+	"github.com/bigint/meridian/server/outbound"
 )
 
 const (
@@ -22,12 +23,14 @@ const (
 )
 
 // PointedClient asks a domain for its edge's id: plain HTTP, following up to two redirects (a CDN
-// in front may send it to HTTPS), and taking any certificate, as the domain may have none yet.
+// in front may send it to HTTPS), and taking any certificate, as the domain may have none yet. A
+// domain may point at an edge's private address, but never at Meridian's own host.
 func PointedClient() *http.Client {
 	return &http.Client{
 		Timeout: pointedTimeout,
 		Transport: &http.Transport{
 			Proxy:             nil,
+			DialContext:       outbound.DialPrivate,
 			DisableKeepAlives: true,
 			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // the answer is checked, not the certificate
 		},

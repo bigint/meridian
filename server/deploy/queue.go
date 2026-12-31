@@ -22,25 +22,8 @@ type Request struct {
 	Actor     *uuid.UUID
 }
 
-// Queue queues a deployment of the service as set now, in its own transaction.
-func Queue(ctx context.Context, st *store.Store, v *vault.Vault, request Request, now time.Time) (Deployment, error) {
-	tx, err := st.Write(ctx)
-	if err != nil {
-		return Deployment{}, wrap(err)
-	}
-	defer tx.Rollback(ctx)
-	deployment, err := QueueTx(ctx, tx, v, request, now)
-	if err != nil {
-		return Deployment{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return Deployment{}, wrap(err)
-	}
-	return deployment, nil
-}
-
-// QueueTx is Queue inside the caller's transaction.
-func QueueTx(ctx context.Context, db store.DB, v *vault.Vault, request Request, now time.Time) (Deployment, error) {
+// Queue queues a deployment of the service as set now.
+func Queue(ctx context.Context, db store.DB, v *vault.Vault, request Request, now time.Time) (Deployment, error) {
 	return enqueue(ctx, db, v, request, true, now)
 }
 
@@ -76,6 +59,10 @@ func enqueue(ctx context.Context, db store.DB, v *vault.Vault, request Request, 
 			message = &line
 		}
 	}
+	picked, err := takenOver(ctx, db, svc)
+	if err != nil {
+		return Deployment{}, wrap(err)
+	}
 	deployment, err := create(ctx, db, newDeployment{
 		ServiceID:     svc.ID,
 		ActorID:       request.Actor,
@@ -87,6 +74,7 @@ func enqueue(ctx context.Context, db store.DB, v *vault.Vault, request Request, 
 		Variables:     variables,
 		Status:        status,
 		CreatedAt:     now,
+		Picked:        picked,
 	})
 	if err != nil {
 		return Deployment{}, wrap(err)

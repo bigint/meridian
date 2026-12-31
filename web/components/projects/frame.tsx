@@ -18,6 +18,7 @@ import { pluralize, toSentence } from "@/lib/text";
 import { titleOf, useDocumentTitle } from "@/lib/use-document-title";
 import { applyChanges } from "@/views/shell/services/changes";
 import { AddMenu } from "./add-menu";
+import { deployedStaged } from "./deploy-staged";
 
 const ProjectContext = createContext<ProjectDetail | null>(null);
 
@@ -71,11 +72,12 @@ const DeployStaged = ({ project }: { project: ProjectDetail }) => {
   );
   const changes = staged.reduce((n, s) => n + s.staged, 0);
   const deploy = useAction({
-    run: () => Promise.all(staged.map((s) => applyChanges(s.id))),
-    done: () => ({
-      notice: `Deploying ${pluralize(staged.length, "service")}.`
+    // One refused doesn't stop the others, so each has its own answer.
+    run: async () => ({
+      names: staged.map((s) => s.name),
+      results: await Promise.allSettled(staged.map((s) => applyChanges(s.id)))
     }),
-    alert: true
+    done: ({ names, results }) => deployedStaged(names, results)
   });
   if (staged.length === 0) return null;
   return (

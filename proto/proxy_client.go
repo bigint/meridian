@@ -21,12 +21,15 @@ func (e *ControlServerError) Error() string {
 	return e.Message
 }
 
-// controlHTTP talks to the proxy over its control socket, Socket, on a connection per call.
+// ControlSocket is where the calls below find the proxy: Socket, but in tests.
+var ControlSocket = Socket
+
+// controlHTTP talks to the proxy over its control socket, on a connection per call.
 var controlHTTP = &http.Client{
 	Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var dialer net.Dialer
-			return dialer.DialContext(ctx, "unix", Socket)
+			return dialer.DialContext(ctx, "unix", ControlSocket)
 		},
 		DisableKeepAlives: true,
 	},
@@ -115,7 +118,7 @@ func controlCall(ctx context.Context, method, path string, body any) ([]byte, er
 
 	response, err := controlHTTP.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("proxy control socket %s: %w", Socket, err)
+		return nil, fmt.Errorf("proxy control socket %s: %w", ControlSocket, err)
 	}
 	defer response.Body.Close()
 	answer, err := io.ReadAll(response.Body)

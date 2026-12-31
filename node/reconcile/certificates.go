@@ -27,7 +27,7 @@ type certificateStore interface {
 func syncCertificates(store certificateStore, want []proto.CertRef, fetch func(name string) (proto.Certificate, error)) error {
 	held, err := store.Certificates()
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errProxyUnasked, err)
 	}
 	have := make(map[string]string, len(held))
 	for _, ref := range held {
@@ -60,6 +60,9 @@ func syncCertificates(store certificateStore, want []proto.CertRef, fetch func(n
 	}
 	return errors.Join(failures...)
 }
+
+// errProxyUnasked: the proxy didn't say what it holds, so nothing was fetched for it.
+var errProxyUnasked = errors.New("not looked at")
 
 // errNoCertificate: Meridian has none of that name for this server now.
 var errNoCertificate = errors.New("Meridian has no such certificate")
@@ -108,12 +111,17 @@ func (n *node) SyncCertificates(desired *proto.Desired) {
 	err := syncCertificates(n.Proxy(), desired.Certificates, func(name string) (proto.Certificate, error) {
 		return n.API.FetchCertificate(n.Shutdown, name)
 	})
-	// A failure is tried again in a minute, or sooner if the desired state moves.
-	n.CertificatesAt = time.Now()
-	n.CertificatesFor = desired.Revision
 	if err != nil {
 		slog.Warn("certificates: " + err.Error())
 	}
+	// A proxy just starting has them next pass: until then it serves its own certificate, which no
+	// browser takes.
+	if errors.Is(err, errProxyUnasked) && len(desired.Certificates) > 0 {
+		return
+	}
+	// Any other failure is tried again in a minute, or sooner if the desired state moves.
+	n.CertificatesAt = time.Now()
+	n.CertificatesFor = desired.Revision
 }
 
 const certificatesEvery = time.Minute

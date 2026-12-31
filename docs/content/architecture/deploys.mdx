@@ -39,6 +39,7 @@ sequenceDiagram
   P->>New: health check
   New-->>P: healthy
   P->>New: switch traffic
+  N->>M: new address
   N->>Old: stop
   N->>M: report
 ```
@@ -65,9 +66,14 @@ For a service with a domain, `meridian-proxy` checks it every second: a `GET` on
 The proxy points the service's domains at the new container and gives requests already on the old one up to 30 seconds to finish.
 </Step>
 <Step>
+### Move its private name
+
+The node answers `<service>.meridian.internal` with the new container's address, and reports the address so the other nodes do too. The old container keeps running for 8 more seconds: other containers may keep the old answer for 5, and the other nodes have 3 to hear of the new one. The node skips the wait when no other container of the project runs, on this node or another, so nothing can be calling it by that name.
+</Step>
+<Step>
 ### Stop the old container
 
-The node stops the old containers, giving each 30 seconds. It keeps the five newest old containers, stopped, and removes older ones with their images.
+The node stops the old containers, giving each 30 seconds. It keeps the newest old container, stopped, and removes older ones with their images.
 </Step>
 </Steps>
 
@@ -77,13 +83,15 @@ If any step fails, the node removes the new container, the old one keeps serving
 
 Two containers must never write one volume, so a service with a volume never runs twice. A deploy stops the running container first, then starts the new one. If the new one fails, the node starts the old one again. The service is down from the stop until the new container is healthy.
 
-The volume is a Docker volume on its node. A service with a volume moves only when you tick another server and deploy: the old node stops it and sends the volume's data, through Meridian, to the new node, which starts it there. If the data can't be sent, the deployment fails and the service starts again on the old node with its data as it was. Meridian never moves a volume on its own. See [Volumes](/docs/deploy/volumes).
+The volume is a Docker volume on its node. A service with a volume moves only when you tick another server and deploy: the old node stops it and sends the volume's data, through Meridian, to the new node, which starts it there. The transfer may take as long as it needs, but is given up once no data has moved for 10 minutes. If the data can't be sent, the deployment fails and the service starts again on the old node with its data as it was. Meridian never moves a volume on its own. See [Volumes](/docs/deploy/volumes).
 
 ## Reports and drift
 
 The node reports each unit as applying, succeeded, failed with its error, or removed, with the container's address. Meridian settles the deployment from these reports, as [Deployments on several nodes](/docs/deploy/deployments#deployments-on-several-nodes) says. A node that had already switched deploys the active one again when a deployment fails.
 
-The agent's snapshot every 15 seconds lists the server's containers. The **Overview** compares them with where Meridian placed each service, in states **In sync**, **Missing**, **Stray**, **Stale** and **Unknown**. See [Board and map](/docs/observe/board-and-map). The node corrects some drift itself: it deploys again a container on another version than its deployment's, removes a service Meridian no longer places on it, and starts again the containers Docker left stopped after a reboot.
+The agent's snapshot every 15 seconds lists the server's containers. The **Overview** compares them with where Meridian placed each service, in states **In sync**, **Missing**, **Stray**, **Stale** and **Unknown**. See [Board and map](/docs/observe/board-and-map). The node corrects some drift itself: it deploys again a container on another version than its deployment's, removes a service Meridian no longer places on it, and starts again the containers Docker left stopped after a reboot. It also replaces a `meridian-proxy` that runs but no longer answers it, starting the new one beside the old one.
+
+When a node can't save its own state, such as on a full disk, it logs a warning and goes on: it still removes services and volumes, and removes unused images sooner, which frees space. Only two things wait until it can save, as forgetting them could cost data: moving a volume off the node, and starting a service on a volume that just moved to it.
 
 ## When a node goes offline
 

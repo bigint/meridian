@@ -15,9 +15,11 @@ curl -fsSL https://github.com/bigint/meridian/releases/download/v0.1.0/install.s
 
 The server remembers its roles and settings, so the line needs nothing else. It upgrades everything on the server: Meridian, `meridian-node`, and the builder if it has that role.
 
-When the line starts a new Meridian, it first:
+It first downloads every image the server's roles need. If one can't be downloaded, such as after a mistyped version, it stops there: the server keeps running its release, and remembers it.
 
-1. Backs up the records with `pg_dump` to `/var/lib/meridian/backups/meridian-<time>.dump`, keeping the newest five.
+When the line starts a new Meridian, it then:
+
+1. Backs up the records with `pg_dump` to `/var/lib/meridian/backups/meridian-<time>.dump`, keeping the newest five. It does so whenever the image differs from the one Meridian last ran, even if Meridian is stopped.
 2. Starts the new Meridian, which brings its database up to date as it starts. ClickHouse's tables are made on every start if they're missing.
 3. Waits up to 2 minutes for Meridian to answer.
 
@@ -40,7 +42,21 @@ The installer stops at the first thing that fails, and says what to look at. You
 | Message | What happened |
 | --- | --- |
 | `can't back up the records before the upgrade` | The dump failed, so the new Meridian didn't start. Check `journalctl -u meridian-postgres`. |
-| `Meridian didn't start` | The new Meridian didn't answer within 2 minutes. Check `journalctl -u meridian-server`. The message names the dump from before the upgrade. |
-| `can't pull` an image | The server couldn't download the release's image. Check its outbound access: see [Requirements](/docs/self-host/requirements#network). |
+| `Meridian didn't start` | The new Meridian didn't answer within 2 minutes. Check `journalctl -u meridian-server`. The message ends with the commands to [go back](#go-back). |
+| `can't pull` an image | The server couldn't download an image, and nothing it runs changed. Check the version you typed and the server's outbound access: see [Requirements](/docs/self-host/requirements#network). |
 
-The dump holds the records as they were before the new Meridian changed them. To restore it, see [Back up and restore](/docs/self-host/backups).
+## Go back
+
+A new Meridian that didn't start may already have changed the records, and an older release may not read them then. So go back with the dump from before the upgrade, never with the release alone. The installer prints these commands with the right names filled in. As root on the control server:
+
+```bash
+systemctl stop meridian-server
+docker exec meridian-postgres dropdb -U meridian meridian
+docker exec meridian-postgres createdb -U meridian meridian
+docker exec -i meridian-postgres pg_restore -U meridian -d meridian < /var/lib/meridian/backups/meridian-<time>.dump
+curl -fsSL https://github.com/bigint/meridian/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
+```
+
+Use the dump the failed upgrade made and the release you ran before it. The last line puts everything on the server back on that release. What changed in Meridian after the dump is lost.
+
+Running the installer of the same release again makes no other dump, so the newest file in `/var/lib/meridian/backups` is the one. If you tried a further release since, that run dumped records already changed: take the dump from the first upgrade that failed.

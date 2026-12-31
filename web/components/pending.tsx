@@ -1,5 +1,7 @@
 import { Icon } from "@/components/icon";
 import { LoadError, ShellNotFound } from "@/components/route-states";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { isStatus } from "@/lib/api/client";
 
 type Read = {
@@ -27,6 +29,41 @@ export const Pending = ({ queries }: { queries: Read[] }) => {
     );
   }
   return <Spinner />;
+};
+
+// The same for a part of a page, such as a card, a field or a dialog: a failure takes a line.
+export const PendingPart = ({
+  queries,
+  what
+}: {
+  queries: Read[];
+  what: string;
+}) => {
+  const failed = queries.find(
+    (q) => q.data === undefined && q.error && !isStatus(q.error, 401)
+  );
+  if (!failed) return <Spinner />;
+  return (
+    <Alert
+      tone="bad"
+      actions={
+        <Button
+          type="button"
+          size="small"
+          onClick={() => {
+            for (const q of queries) if (q.error) void q.refetch();
+          }}
+        >
+          Try again
+        </Button>
+      }
+    >
+      <p>
+        Meridian couldn&apos;t load {what}.{" "}
+        {failed.error instanceof Error && failed.error.message}
+      </p>
+    </Alert>
+  );
 };
 
 type Settling = {

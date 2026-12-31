@@ -20,6 +20,10 @@ const (
 	challengePrefix  = "/.well-known/acme-challenge/"
 	challengeTimeout = 5 * time.Second
 	challengeMax     = 4 << 10
+	// maxChallenges is how many requests may ask Meridian at once; the rest wait their turn, up to
+	// challengeTimeout. Anyone can send one, for any host, as a new domain's challenge comes before
+	// anything routes it.
+	maxChallenges = 16
 )
 
 // Side is what Meridian last said of this server: its id, Meridian's address, and whether it takes
@@ -51,7 +55,7 @@ func (Anyone) Admits(netip.Addr) bool { return true }
 
 // answerWellKnown answers the paths every listener a visitor reaches answers itself: the edge's
 // health, which says which server this is, and Let's Encrypt's challenges, which Meridian holds.
-// It is false for any other path.
+// It is false for any other path, and for a challenge that isn't Meridian's: the app may have its own.
 func (p *Proxy) answerWellKnown(w http.ResponseWriter, r *http.Request) bool {
 	path := r.URL.Path
 	switch {
@@ -66,43 +70,45 @@ func (p *Proxy) answerWellKnown(w http.ResponseWriter, r *http.Request) bool {
 		_, _ = io.WriteString(w, server)
 		return true
 	case strings.HasPrefix(path, challengePrefix) && (r.Method == http.MethodGet || r.Method == http.MethodHead):
-		p.answerChallenge(w, r, strings.TrimPrefix(path, challengePrefix))
-		return true
+		return p.answerChallenge(w, r, strings.TrimPrefix(path, challengePrefix))
 	}
 	return false
 }
 
-// answerChallenge asks Meridian for the challenge's answer.
-func (p *Proxy) answerChallenge(w http.ResponseWriter, r *http.Request, token string) {
+// answerChallenge asks Meridian for the challenge's answer; false when Meridian has none.
+func (p *Proxy) answerChallenge(w http.ResponseWriter, r *http.Request, token string) bool {
 	meridian := p.Side.Meridian()
-	if meridian == "" || !validToken(token) {
+	if meridian == "" {
+		return false
+	}
+	if !validToken(token) {
 		http.NotFound(w, r)
-		return
+		return true
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), challengeTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, meridian+"/acme/challenge/"+token, nil)
 	if err != nil {
 		http.NotFound(w, r)
-		return
+		return true
 	}
 	response, err := p.Challenges.Do(request)
 	if err != nil {
 		http.Error(w, "Meridian didn't answer.", http.StatusServiceUnavailable)
-		return
+		return true
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		http.NotFound(w, r)
-		return
+	if response.StatusCode == http.StatusNotFound {
+		return false
 	}
 	answer, err := io.ReadAll(io.LimitReader(response.Body, challengeMax))
-	if err != nil {
+	if err != nil || response.StatusCode != http.StatusOK {
 		http.Error(w, "Meridian didn't answer.", http.StatusServiceUnavailable)
-		return
+		return true
 	}
 	w.Header().Set("Content-Type", "text/plain")
 	_, _ = w.Write(answer)
+	return true
 }
 
 // validToken: ACME tokens are base64url.
@@ -120,8 +126,14 @@ func validToken(token string) bool {
 }
 
 func newChallengeClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// Over HTTP/1 a connection carries one request at a time, so this limits those too.
+	transport.MaxConnsPerHost = maxChallenges
+	transport.Protocols = new(http.Protocols)
+	transport.Protocols.SetHTTP1(true)
 	return &http.Client{
-		Timeout: challengeTimeout,
+		Transport: transport,
+		Timeout:   challengeTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -139,40 +151,13 @@ func redirectToHTTPS(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusPermanentRedirect)
 }
 
-// cloudflareRanges are Cloudflare's addresses (https://www.cloudflare.com/ips/): only a request
-// from one of them may say who the visitor is.
-var cloudflareRanges = func() []netip.Prefix {
-	var prefixes []netip.Prefix
-	for _, text := range []string{
-		"173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
-		"141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
-		"197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
-		"104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
-		"2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32",
-		"2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
-	} {
-		prefixes = append(prefixes, netip.MustParsePrefix(text))
-	}
-	return prefixes
-}()
-
-func fromCloudflare(peer netip.Addr) bool {
-	peer = peer.Unmap()
-	for _, prefix := range cloudflareRanges {
-		if prefix.Contains(peer) {
-			return true
-		}
-	}
-	return false
-}
-
 // untrusted are what a visitor might send to pass for another, or for a hop Meridian trusts.
 var untrusted = []string{"Forwarded", xForwardedFor, xForwardedHost, xForwardedProto, xRealIP, cfConnectingIP, cfIPCountry, cfRay, xMeridianTrace}
 
 // believe drops from a visitor's request what only a trusted hop may say. From Cloudflare, its
 // own headers and the scheme it says it was reached by stand.
 func believe(r *http.Request, peer netip.Addr, tls bool) {
-	if fromCloudflare(peer) {
+	if proto.FromCloudflare(peer) {
 		r.Header.Del("Forwarded")
 		r.Header.Del(xForwardedHost)
 		r.Header.Del(xRealIP)

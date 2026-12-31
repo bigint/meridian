@@ -81,6 +81,35 @@ dump_records() {
   say "Records backed up to $backup"
 }
 
+# last_meridian: sets old_image, the id of the image Meridian last ran, and
+# old_release, its tag. Its container is gone while it is stopped or fails
+# to start, so its unit says too. Called before a pull moves the tag and
+# before the unit is written again.
+last_meridian() {
+  old_ref="$(sed -n 's/^ExecStart=.* //p' /etc/systemd/system/meridian-server.service 2>/dev/null || true)"
+  old_image="$(docker inspect -f '{{.Image}}' meridian 2>/dev/null || docker image inspect -f '{{.Id}}' "$old_ref" 2>/dev/null || true)"
+  old_release="${old_ref#"$IMAGES/meridian:"}"
+  old_release="${old_release%@*}"
+}
+
+# go_back: how to return to the release from before a new Meridian that
+# didn't start, for its message. The dump goes back too: an older release
+# may not read records a newer one changed.
+go_back() {
+  if [ -z "$backup" ]; then
+    say "To go back to the release from before, see https://meridian.yoginth.com/docs/self-host/upgrades#go-back"
+    return
+  fi
+  case "$old_release" in '' | latest) old_release="<the release from before>" ;; esac
+  say "To go back to $old_release and the records from before the upgrade, run as root:"
+  say ""
+  say "  systemctl stop meridian-server"
+  say "  docker exec meridian-postgres dropdb -U meridian meridian"
+  say "  docker exec meridian-postgres createdb -U meridian meridian"
+  say "  docker exec -i meridian-postgres pg_restore -U meridian -d meridian < $backup"
+  say "  curl -fsSL https://github.com/bigint/meridian/releases/download/$old_release/install.sh | sh -s -- --version $old_release"
+}
+
 control() {
   step "Meridian: keys"
   [ -n "$(setting MERIDIAN_SECRET_KEY)" ] || save MERIDIAN_SECRET_KEY "$(openssl rand -hex 64)"
@@ -95,19 +124,20 @@ control() {
     die "--url is required: the HTTPS address in front of 127.0.0.1:80 on this server (a reverse proxy, or a tunnel such as Tailscale Serve)"
   join_url="$(setting MERIDIAN_URL)"
 
-  pull "$MERIDIAN_IMAGE"
+  had_records=no
+  ! docker volume inspect meridian_postgres >/dev/null 2>&1 || had_records=yes
   docker network inspect meridian-control >/dev/null 2>&1 || docker network create meridian-control >/dev/null
   run_postgres
   run_clickhouse
   step "Meridian"
-  running="$(docker inspect -f '{{.Image}}' meridian 2>/dev/null || true)"
-  if [ -n "$running" ] && [ "$running" != "$(docker image inspect -f '{{.Id}}' "$MERIDIAN_IMAGE")" ]; then
+  if [ "$had_records" = yes ] && [ "$old_image" != "$(docker image inspect -f '{{.Id}}' "$MERIDIAN_IMAGE")" ]; then
     dump_records
   fi
   unit server meridian --wants meridian-postgres.service --wants meridian-clickhouse.service --stop 30 -- --network meridian-control -p 127.0.0.1:80:80 \
     --env-file "$ENV_FILE" "$MERIDIAN_IMAGE"
   wait_for 120 curl -s -o /dev/null --max-time 2 http://127.0.0.1/ ||
-    die "Meridian didn't start: journalctl -u meridian-server${backup:+. The records from before the upgrade are in $backup}"
+    die "Meridian didn't start: journalctl -u meridian-server
+$(go_back)"
   # The control server joins its own Meridian, like any other server.
   if [ -z "$(setting MERIDIAN_TOKEN)" ]; then
     token="$(docker exec meridian meridian join-token --roles "$roles")" || die "can't make this server's join token"

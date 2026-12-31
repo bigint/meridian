@@ -7,10 +7,10 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bigint/meridian/server/audit"
+	"github.com/bigint/meridian/server/deploy"
 	"github.com/bigint/meridian/server/form"
 	"github.com/bigint/meridian/server/httpapi"
 	"github.com/bigint/meridian/server/model"
-	"github.com/bigint/meridian/server/placement"
 	"github.com/bigint/meridian/server/service"
 	"github.com/bigint/meridian/server/store"
 )
@@ -51,7 +51,7 @@ func (s *AppState) handleServiceDraftUpdate(w http.ResponseWriter, r *http.Reque
 	// A volume lives on one node: a service on more must drop to one first.
 	on := svc.DraftNodes
 	if on == nil {
-		on, err = placement.Named(ctx, tx, id)
+		on, err = deploy.SetTo(ctx, tx, svc)
 		if err != nil {
 			return err
 		}

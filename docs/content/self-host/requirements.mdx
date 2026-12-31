@@ -42,7 +42,8 @@ The installer checks no minimum for CPU, memory or disk. Some parts limit themse
 | What | Limit |
 | --- | --- |
 | ClickHouse, on the control server | Half the machine's memory |
-| BuildKit's build cache, on a builder | Kept under 10 GB |
+| BuildKit and the builds it runs, on a builder | Three quarters of the machine's memory and CPUs |
+| BuildKit's build cache, on a builder | Kept under 10 GB, and less when the disk is filling up |
 | The builder's registry | Untagged images removed daily |
 | Docker images on a node | Removed daily once no container, running or stopped, is made from them, tagged or not |
 | Docker logs of the containers the installer runs | 3 files of 10 MB each |

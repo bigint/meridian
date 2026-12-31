@@ -43,6 +43,11 @@ type Engine struct {
 // Connect settles on a shared API version: daemons refuse one above their own, and new ones any
 // below 1.44.
 func Connect(ctx context.Context) (*Engine, error) {
+	return ConnectAt(ctx, socket)
+}
+
+// ConnectAt is Connect to a Docker that listens at another socket.
+func ConnectAt(ctx context.Context, socket string) (*Engine, error) {
 	transport := &http.Transport{
 		MaxIdleConns:          6,
 		IdleConnTimeout:       30 * time.Second,
@@ -91,6 +96,15 @@ func (e *Engine) CPUs(ctx context.Context) (int64, error) {
 		return 0, api("info", err)
 	}
 	return int64(info.Info.NCPU), nil
+}
+
+// Memory is the host's, in bytes; 0 when Docker doesn't say.
+func (e *Engine) Memory(ctx context.Context) (int64, error) {
+	info, err := e.docker.Info(ctx, client.InfoOptions{})
+	if err != nil {
+		return 0, api("info", err)
+	}
+	return info.Info.MemTotal, nil
 }
 
 // Stats calls sample with each of the container's samples as Docker sends them. It returns nil

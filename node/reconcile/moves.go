@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/bigint/meridian/node/docker"
 	"github.com/bigint/meridian/proto"
@@ -21,6 +22,38 @@ var (
 	errMoveNoContainer = errors.New("no container of the service is on this server")
 	errMoveNoVolume    = errors.New("the unit has no volume")
 )
+
+// moveStall is how long a volume's transfer may bring nothing at all. Any byte starts it again, so
+// a large volume takes as long as it takes. A variable, so tests needn't wait it out.
+var moveStall = 10 * time.Minute
+
+var errMoveStalled = errors.New("no data of the volume moved for " + moveStall.String())
+
+// moveData runs one transfer of a volume's data, read through moving, and ends it once it stalls.
+func moveData(transfer func(ctx context.Context, moving func(io.Reader) io.Reader) error) error {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	stall := time.AfterFunc(moveStall, func() { cancel(errMoveStalled) })
+	defer stall.Stop()
+	err := transfer(ctx, func(data io.Reader) io.Reader { return &movingData{data, stall} })
+	if err != nil && context.Cause(ctx) != nil {
+		return context.Cause(ctx)
+	}
+	return err
+}
+
+type movingData struct {
+	io.Reader
+	stall *time.Timer
+}
+
+func (m *movingData) Read(p []byte) (int, error) {
+	n, err := m.Reader.Read(p)
+	if n > 0 {
+		m.stall.Reset(moveStall)
+	}
+	return n, err
+}
 
 func moveRoot(err error) error {
 	return fmt.Errorf("write the volume's root: %w", err)
@@ -54,8 +87,11 @@ func (n *node) Exports(desired *proto.Desired) error {
 			slog.Info(fmt.Sprintf("moving off this server with deployment %s: stopping it", export.Deployment), "service", export.Service.String())
 		}
 	}
-	if err := n.Store.Save(&n.State); err != nil {
-		return err
+	if err := n.save(); err != nil && len(desired.Exports) > 0 {
+		// Forgotten by a restart, a move would have its service started here again, beside its copy on
+		// the new node.
+		slog.Warn("moves wait until the state can be saved")
+		return nil
 	}
 	for _, export := range desired.Exports {
 		if err := n.CheckCancelled(); err != nil {
@@ -110,12 +146,15 @@ func (n *node) export(export proto.Export) error {
 		return fmt.Errorf("its container doesn't mount volume %s", volume)
 	}
 	slog.Info("sending its volume at "+path+" to Meridian", "service", export.Service.String())
-	archive, err := n.Engine.Archive(context.Background(), newest.ID, path)
+	err = moveData(func(ctx context.Context, moving func(io.Reader) io.Reader) error {
+		archive, err := n.Engine.Archive(ctx, newest.ID, path)
+		if err != nil {
+			return err
+		}
+		defer archive.Close()
+		return n.API.SendVolume(ctx, export.Deployment, moving(archive))
+	})
 	if err != nil {
-		return err
-	}
-	defer archive.Close()
-	if err := n.API.SendVolume(context.Background(), export.Deployment, archive); err != nil {
 		return err
 	}
 	slog.Info("sent its volume", "service", export.Service.String())
@@ -209,7 +248,9 @@ func (n *node) Restore(unit *proto.Unit) error {
 	if err != nil {
 		return err
 	}
-	unpacked := n.unpack(holder, from, path)
+	unpacked := moveData(func(ctx context.Context, moving func(io.Reader) io.Reader) error {
+		return n.unpack(ctx, holder, from, path, moving)
+	})
 	if err := n.Engine.Remove(context.Background(), holder); err != nil {
 		slog.Warn(err.Error(), "unit", unit.Key)
 	}
@@ -223,14 +264,15 @@ func (n *node) Restore(unit *proto.Unit) error {
 
 // unpack writes the old node's data into the holder. Docker leaves path itself as made, so its
 // owner and mode come from the archive's first entry.
-func (n *node) unpack(holder string, from uuid.UUID, path string) error {
-	response, err := n.API.FetchVolume(context.Background(), from)
+func (n *node) unpack(ctx context.Context, holder string, from uuid.UUID, path string, moving func(io.Reader) io.Reader) error {
+	response, err := n.API.FetchVolume(ctx, from)
 	if err != nil {
 		return err
 	}
 	defer response.Body.Close()
+	data := moving(response.Body)
 	head := make([]byte, movesBlock)
-	read, err := io.ReadFull(response.Body, head)
+	read, err := io.ReadFull(data, head)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return fmt.Errorf("read the volume's data from Meridian: %w", err)
 	}
@@ -239,8 +281,8 @@ func (n *node) unpack(holder string, from uuid.UUID, path string) error {
 	if len(head) >= movesBlock && head[156] == tar.TypeDir {
 		root = head
 	}
-	archive := io.MultiReader(bytes.NewReader(head), response.Body)
-	if err := n.Engine.Unpack(context.Background(), holder, path, archive); err != nil {
+	archive := io.MultiReader(bytes.NewReader(head), data)
+	if err := n.Engine.Unpack(ctx, holder, path, archive); err != nil {
 		return err
 	}
 	if root == nil {
@@ -251,7 +293,7 @@ func (n *node) unpack(holder string, from uuid.UUID, path string) error {
 	if err != nil {
 		return err
 	}
-	return n.Engine.Unpack(context.Background(), holder, parent, bytes.NewReader(entry))
+	return n.Engine.Unpack(ctx, holder, parent, bytes.NewReader(entry))
 }
 
 func movesSplit(path string) (string, string) {

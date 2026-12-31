@@ -45,7 +45,9 @@ First run asks for a setup code, so nobody who finds the page before you can tak
 - A password is 12 to 72 characters. Meridian keeps only its Argon2id hash, made with 19 MiB of memory, 2 passes and 1 lane.
 - A sign-in with an unknown email is checked against a dummy hash, so it takes as long as a wrong password.
 - At most four password hashes or checks run at once. A sign-in that finds all four busy gets `429 Too Many Requests` with `Retry-After: 5` at once, rather than a place in a queue, so a flood of sign-ins can't keep you out.
-- There is no lockout and no limit per address. To add one, see [Hardening](/docs/security/hardening#in-front-of-meridian).
+- Five wrong passwords for one email from one address, or 20 for any, make that address wait: 30 seconds, doubling up to 15 minutes. See [Limits](/docs/reference/limits#sign-in). An email alone is never locked, so nobody can keep you out by guessing at yours.
+- The address is the last one in `X-Forwarded-For`, which your proxy or tunnel adds, or `Cf-Connecting-Ip` when that is Cloudflare's. If the proxy sends none, or a private address, Meridian can't tell people apart and makes nobody wait. See [Hardening](/docs/security/hardening#in-front-of-meridian).
+- Setting a new password deletes the user's unused reset links.
 - Changing your email or password under **Settings → Account** needs your current password. A new password signs out every other session.
 - An Owner or Admin can make a one-time [reset link](/docs/self-host/users#reset-a-password) for a user. If you are locked out, run `docker exec -it meridian meridian reset-password you@example.com` on the control server. It reads the new password from the terminal, not the command line, and signs out that user's sessions.
 

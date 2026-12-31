@@ -43,14 +43,14 @@ Next to each domain:
 | --- | --- |
 | **Waiting for DNS** | The domain doesn't reach Meridian yet. Meridian looks again every minute for the first hour, then every 15 minutes. |
 | **Getting a certificate** | It reaches Meridian, and Let's Encrypt is checking it. |
-| **Live** | It has a certificate. The note under it says until when; it is renewed a month before. |
-| **Gave up** | After 72 hours of failures Meridian stopped trying, and told the project. Fix the record, then press **Check now**. |
+| **Live** | It has a certificate. The note under it says until when; it is renewed a month before, and a renewal that fails is tried again until it works or the certificate has expired. |
+| **Gave up** | After 72 hours of failures, with no certificate still good, Meridian stopped trying and told the project. Fix the record, then press **Check now**. |
 
 **Check now** looks at the domain at once: use it after you change its record. The last error, if any, shows under the domain. See [Certificates](/docs/self-host/edge#certificates).
 
 ## How a request reaches a copy
 
-1. The visitor's resolver asks your nameservers for the edge address, and gets the nearest edges that pass their checks.
+1. The visitor's resolver asks your nameservers for the edge address, and gets the nearest edge that passes its checks, and a second only if it is about as near.
 2. The visitor connects to one of them on port 443. On port 80 it is sent to HTTPS.
 3. That edge's `meridian-proxy` finds the service by the request's host.
 4. If the edge runs a copy of the service, that copy serves it. If it doesn't, or its copy can't be reached, the proxy sends the request over the private network to a node that runs one: in the edge's own region, or else the nearest region. It takes those nodes in turn, and tries the next if one fails.

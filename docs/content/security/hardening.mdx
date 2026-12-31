@@ -9,7 +9,8 @@ Work through this list when you set up Meridian, and again when you add servers.
 
 - **Serve it over HTTPS.** Install with `--url https://…` and put an HTTPS proxy or tunnel in front of `127.0.0.1:80`. Only then is the session cookie `Secure` and HSTS on. See [Encryption in transit](/docs/security/overview#encryption-in-transit).
 - **Pass the `Host` header through unchanged.** Meridian answers `403` to a request for another host, and to an API write from another origin than `MERIDIAN_URL`. See [Request checks](/docs/security/overview#request-checks).
-- **Add a sign-in limit if you want one.** Meridian has no lockout or limit per address. If your proxy adds one, or an access rule, leave `/agent/`, `/hooks/github` and `/acme/challenge/` open: your servers and GitHub use the first two with credentials of their own, and edges ask the last when Let's Encrypt checks a domain. See [Sign-in](/docs/security/overview#sign-in).
+- **Have your proxy say who is asking.** Meridian makes an address with too many wrong passwords wait, and knows the address only from the end of `X-Forwarded-For`. Caddy, Tailscale Funnel and Cloudflare Tunnel set it; in nginx, add `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. A proxy that passes on what the visitor sent lets them pretend to be anyone. With a CDN other than Cloudflare in front of the proxy, set the header to the visitor's address, or visitors who share a CDN address share its limit. See [Sign-in](/docs/security/overview#sign-in).
+- **Leave the servers' paths open.** If your proxy adds a limit of its own, or an access rule, leave `/agent/`, `/hooks/github` and `/acme/challenge/` open: your servers and GitHub use the first two with credentials of their own, and edges ask the last when Let's Encrypt checks a domain. See [Sign-in](/docs/security/overview#sign-in).
 - **Use a long, unique password.** It can be up to 72 characters. See [Sign-in](/docs/security/overview#sign-in).
 
 ## Servers

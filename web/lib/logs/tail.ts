@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { LiveBatch, LogView } from "@/lib/api/types";
 import { useLive } from "@/lib/use-live";
+import { dropped, type Gap, heard as heardFrom, noLinks } from "./gaps";
+import { stamp } from "./time";
 
 type Live = Pick<LogView, "stream" | "grant">;
 
@@ -21,7 +23,28 @@ type Held<T> = {
   cut: boolean;
 };
 
-// A row whose key is held is skipped, so a live line and its stored copy show once.
+// In time order, the newest MAX_ROWS of them. A row whose key is held is skipped, so a live line
+// and its stored copy show once.
+export const merge = <T>(
+  held: T[],
+  incoming: T[],
+  keyOf: (row: T) => string,
+  atOf: (row: T) => number
+): { rows: T[]; cut: boolean } => {
+  const keys = new Set(held.map(keyOf));
+  const fresh = incoming.filter((row) => {
+    const key = keyOf(row);
+    if (keys.has(key)) return false;
+    keys.add(key);
+    return true;
+  });
+  if (!fresh.length) return { rows: held, cut: false };
+  const rows = [...held, ...fresh].sort((a, b) => atOf(a) - atOf(b));
+  return rows.length <= MAX_ROWS
+    ? { rows, cut: false }
+    : { rows: rows.slice(-MAX_ROWS), cut: true };
+};
+
 export const useTail = <T>({
   reset,
   first,
@@ -45,25 +68,24 @@ export const useTail = <T>({
   const [paused, setPaused] = useState(false);
   const [waiting, setWaiting] = useState<T[]>([]);
   const [heard, setHeard] = useState(0);
+  const links = useRef(noLinks);
+  const [gaps, setGaps] = useState<readonly Gap[]>(noLinks.gaps);
   if (held.reset !== reset) {
     setHeld(empty());
     setOlderState("idle");
     setWaiting([]);
+    setGaps(noLinks.gaps);
   }
 
   const add = (h: Held<T>, incoming: T[]): Held<T> => {
-    const keys = new Set(h.rows.map(keyOf));
-    const fresh = incoming.filter((row) => {
-      const key = keyOf(row);
-      if (keys.has(key)) return false;
-      keys.add(key);
-      return true;
-    });
-    if (!fresh.length) return h;
-    const rows = [...h.rows, ...fresh].sort((a, b) => atOf(a) - atOf(b));
-    if (rows.length <= MAX_ROWS) return { ...h, rows };
-    return { ...h, rows: rows.slice(-MAX_ROWS), cut: true };
+    const { rows, cut } = merge(h.rows, incoming, keyOf, atOf);
+    return rows === h.rows ? h : { ...h, rows, cut: h.cut || cut };
   };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a reset starts over
+  useEffect(() => {
+    links.current = noLinks;
+  }, [reset]);
 
   const now = useRef({ reset, held, paused, add, older });
   useEffect(() => {
@@ -106,6 +128,7 @@ export const useTail = <T>({
     const rows = b.rows;
     b.rows = [];
     setHeard(Date.now());
+    setGaps(links.current.gaps);
     if (!rows.length) return;
     if (now.current.paused) setWaiting((w) => [...w, ...rows].slice(-MAX_ROWS));
     else setHeld((h) => now.current.add(h, rows));
@@ -121,11 +144,16 @@ export const useTail = <T>({
     view && { stream: view.stream, grant: view.grant },
     (data) => {
       const b = buffer.current;
-      b.rows.push(...parse(data as LiveBatch));
+      const batch = data as LiveBatch;
+      const times = (batch.lines ?? []).flatMap((l) => stamp(l.t)?.key ?? []);
+      if (times.length)
+        links.current = heardFrom(links.current, batch.source, times);
+      b.rows.push(...parse(batch));
       b.timer ??= setTimeout(flush, DRAW_EVERY);
     },
     (changed) => {
       if (changed === "connected") setHeard(Date.now());
+      if (changed === "disconnected") links.current = dropped(links.current);
     }
   );
 
@@ -140,6 +168,7 @@ export const useTail = <T>({
     rows: held.rows,
     more: held.before != null && !held.cut,
     cut: held.cut,
+    gaps,
     olderState,
     loadOlder,
     status,

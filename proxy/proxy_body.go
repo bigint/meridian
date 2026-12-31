@@ -27,8 +27,10 @@ type Pending struct {
 	Trace string
 }
 
-// Stamp: another node's proxy's trace goes further, so it stands; an app's own never does.
+// Stamp: another node's proxy's trace goes further, so it stands; an app's own never does. Only a
+// peer listener itself says a host is unserved, and only to another proxy.
 func (p *Pending) Stamp(headers http.Header) {
+	headers.Del(xMeridianUnserved)
 	if p.Remote && len(headers.Values(xMeridianTrace)) > 0 {
 		return
 	}
@@ -74,6 +76,10 @@ func (p *Pending) Respond(w http.ResponseWriter, r *http.Request, response *http
 	status := uint16(response.StatusCode)
 
 	controller := http.NewResponseController(w)
+	if response.ContentLength < 0 {
+		// A stream may be long in sending its first byte, and its headers are an answer already.
+		_ = controller.Flush()
+	}
 	buffer := make([]byte, 32*1024)
 	var bytes int64
 	for {

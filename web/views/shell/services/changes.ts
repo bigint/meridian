@@ -128,9 +128,13 @@ export const resumeAutoDeploy = (id: string): Promise<void> => {
 
 export const saveVariables = (
   id: string,
-  vars: Record<string, string>
+  vars: Record<string, string>,
+  version: string
 ): Promise<void> => {
-  return put(`/api/services/${id}/variables`, { vars } satisfies Variables);
+  return put(`/api/services/${id}/variables`, {
+    vars,
+    version
+  } satisfies Variables);
 };
 
 export const saveRegistry = async (id: string, form: FormData) => {

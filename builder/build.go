@@ -92,19 +92,35 @@ func run(shutdown context.Context, config Config) error {
 	if err != nil {
 		return fmt.Errorf("MERIDIAN_REGISTRY: %w", err)
 	}
+	return serve(shutdown, api, registry, &config)
+}
+
+// serve claims builds only while this builder is ready for one.
+func serve(shutdown context.Context, api *API, registry *Registry, config *Config) error {
 	// Meridian decides how many run at once: it hands out a build only while there is room.
 	var builds sync.WaitGroup
 	ended := &endedBuilds{wake: make(chan struct{}, 1)}
 	running := map[uuid.UUID]bool{}
 	pruneAt := time.Now().Add(pruneFirst)
+	// unready is why the last round claimed nothing, "" when it was ready.
+	unready := ""
 loop:
 	for {
 		for _, id := range ended.take() {
 			delete(running, id)
 		}
-		job, err := api.Claim(shutdown, slices.Collect(maps.Keys(running)))
+		blocked := ready(shutdown, registry, config)
 		if shutdown.Err() != nil {
 			break
+		}
+		unready = logUnready(unready, blocked)
+		var job *proto.BuildJob
+		var err error
+		if blocked == nil {
+			job, err = api.Claim(shutdown, slices.Collect(maps.Keys(running)))
+			if shutdown.Err() != nil {
+				break
+			}
 		}
 		switch {
 		case err != nil:
@@ -112,7 +128,7 @@ loop:
 		case job != nil:
 			running[job.ID] = true
 			builds.Go(func() {
-				if err := runJob(shutdown, api, registry, &config, *job); err != nil {
+				if err := runJob(shutdown, api, registry, config, *job); err != nil {
 					slog.Warn(fmt.Sprintf("build %s: %s", job.ID, err))
 				}
 				ended.add(job.ID)
@@ -128,6 +144,11 @@ loop:
 			if err != nil {
 				slog.Warn(fmt.Sprintf("registry cleanup: %s", err))
 			}
+			if errors.Is(blocked, errDiskFull) {
+				if err := clearCache(shutdown, config); err != nil && shutdown.Err() == nil {
+					slog.Warn(fmt.Sprintf("BuildKit cache cleanup: %s", err))
+				}
+			}
 			pruneAt = time.Now().Add(pruneEvery)
 		}
 		select {
@@ -141,4 +162,21 @@ loop:
 	// Each build stops on shutdown itself.
 	builds.Wait()
 	return nil
+}
+
+// logUnready logs what keeps the builder from claiming once, not on every round, and when it is
+// over: what to pass it next time.
+func logUnready(before string, blocked error) string {
+	now := ""
+	if blocked != nil {
+		now = blocked.Error()
+	}
+	switch {
+	case now == before:
+	case now == "":
+		slog.Info("ready again: claiming builds")
+	default:
+		slog.Warn("not claiming builds: " + now)
+	}
+	return now
 }

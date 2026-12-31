@@ -15,9 +15,11 @@ import (
 const railpackFrontend = "ghcr.io/railwayapp/railpack-frontend:v0.46.2@sha256:89ecf01c32063c9b554e775e6dd47e35bc27f8645edb00350d6ed1caf0585a0a"
 
 const (
-	buildArgPrefix  = "build-arg:"
-	railpackEnvFlag = "--env"
-	secretEnvPrefix = "MERIDIAN_SECRET_"
+	buildArgPrefix = "build-arg:"
+	// cacheNamespaceArg goes before the id of every cache mount a Dockerfile makes.
+	cacheNamespaceArg = "BUILDKIT_CACHE_MOUNT_NS"
+	railpackEnvFlag   = "--env"
+	secretEnvPrefix   = "MERIDIAN_SECRET_"
 )
 
 func sourceDir(work string) string {
@@ -100,8 +102,13 @@ func planSteps(work string, job proto.BuildJob) ([]*Step, error) {
 			"--local", "context=" + root,
 			"--local", "dockerfile=" + filepath.Dir(file),
 			"--opt", "filename=" + filepath.Base(file),
+			// Without it, every project's mounts of one path are the same folder.
+			"--opt", buildArgPrefix + cacheNamespaceArg + "=" + job.Service.String(),
 		}}
 		for _, name := range argNames(job) {
+			if name == cacheNamespaceArg {
+				continue
+			}
 			build.Args = append(build.Args, "--opt", buildArgPrefix+name+"="+job.BuildArgs[name])
 		}
 		build.addSecrets(job)

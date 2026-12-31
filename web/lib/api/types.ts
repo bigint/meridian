@@ -316,7 +316,7 @@ export type UserRow = { id: string, name: string | null, email_address: string, 
 
 export type UserSettingsRequest = { name: string, email_address: string, password: string, current_password?: string, };
 
-export type Variables = { vars: StringMap, };
+export type Variables = { vars: StringMap, version: string, };
 
 export type VolumeDetail = { path: string, node: NamedRef | null, used_bytes: number | null, measured_at: string | null, };
 

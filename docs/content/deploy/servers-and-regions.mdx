@@ -15,6 +15,8 @@ Open the service, then **Settings → Deploy**. The **Servers** card lists every
 
 New copies start beside the old ones, which serve until the new ones are healthy. Copies on servers you unticked serve until the deploy goes live, then stop. A deployment is active once every server it targets runs it: see [Deployments](/docs/deploy/deployments).
 
+If that deploy fails, is cancelled or is replaced before it goes live, the service keeps running where it was, and your pick stays: a retry, a redeploy or the next push deploys to the servers you ticked. To stay on the old ones, tick them again and save. A rollback goes to the servers the service runs on.
+
 A silent server, one that has stopped reporting, can't take a new copy, though a copy already on it can stay.
 
 A new service has no server picked. On its first deploy, Meridian picks one: a live node, preferring one that is reporting and has the most free memory.

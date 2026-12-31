@@ -9,7 +9,8 @@ export const VariableRow = ({
   i,
   open,
   hidden,
-  errors,
+  errors: refused,
+  problem,
   onToggle,
   onChange,
   onRemove
@@ -20,12 +21,14 @@ export const VariableRow = ({
   open: boolean;
   hidden: boolean;
   errors?: Record<string, string[]>;
+  problem?: string;
   onToggle: (key: number) => void;
   onChange: (key: number, change: Partial<Row>) => void;
   onRemove: (key: number) => void;
 }) => {
   const label = row.name || `variable ${i + 1}`;
   const errorKey = `vars.${row.name.trim()}`;
+  const errors = problem ? { [errorKey]: [problem] } : refused;
   const failing = Boolean(errors?.[errorKey]?.length);
   return (
     <tr className={cx(hidden && "hidden")}>

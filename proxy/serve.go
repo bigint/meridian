@@ -43,6 +43,12 @@ const (
 	// minutes.
 	keepAliveIdle     = 60 * time.Second
 	keepAliveInterval = 15 * time.Second
+	// maxHeaderBytes is a request's line and headers. Browsers and other proxies stop at 8 to 32 KB,
+	// so this refuses only what no app behind them would get.
+	maxHeaderBytes = 64 << 10
+	// maxStreams is one HTTP/2 connection's requests at once, the least the standard advises: a page
+	// loads as fast, and one connection can't open requests without end.
+	maxStreams = 100
 	// acceptBackoff: after an accept fails for want of fds, so the loop doesn't spin.
 	acceptBackoff = 100 * time.Millisecond
 )
@@ -344,9 +350,14 @@ type Listening struct {
 
 func newListening(bound []net.Listener, proxies []*Proxy, certs *CertStore) *Listening {
 	listening := &Listening{}
+	visitors := newVisitors(maxVisitors, maxVisitorsEach)
 	for i, listener := range bound {
 		proxy := proxies[i]
-		gated := newGatedListener(listener, proxy.Gate)
+		var counted *Visitors
+		if proxy.Public {
+			counted = visitors
+		}
+		gated := newGatedListener(listener, proxy.Gate, counted)
 		server := newServer(proxy)
 		var serving net.Listener = gated
 		if proxy.TLS {
@@ -381,6 +392,8 @@ func newServer(proxy *Proxy) *http.Server {
 	}
 	if proxy.Public {
 		server.IdleTimeout = publicIdle
+		server.MaxHeaderBytes = maxHeaderBytes
+		server.HTTP2 = &http.HTTP2Config{MaxConcurrentStreams: maxStreams}
 	}
 	return server
 }
@@ -400,18 +413,21 @@ type GatedListener struct {
 	inner net.Listener
 	// Who this listener serves at all: other nodes' proxies on the peer listener, anyone on the
 	// public ones.
-	gate    Gate
-	conns   chan net.Conn
-	done    chan struct{}
-	closing sync.Once
+	gate Gate
+	// Counts the visitors' connections; nil on the peer listener.
+	visitors *Visitors
+	conns    chan net.Conn
+	done     chan struct{}
+	closing  sync.Once
 }
 
-func newGatedListener(inner net.Listener, gate Gate) *GatedListener {
+func newGatedListener(inner net.Listener, gate Gate, visitors *Visitors) *GatedListener {
 	return &GatedListener{
-		inner: inner,
-		gate:  gate,
-		conns: make(chan net.Conn),
-		done:  make(chan struct{}),
+		inner:    inner,
+		gate:     gate,
+		visitors: visitors,
+		conns:    make(chan net.Conn),
+		done:     make(chan struct{}),
 	}
 }
 
@@ -457,6 +473,14 @@ func (l *GatedListener) admit(conn net.Conn) {
 		slog.Debug("closed a connection from a peer this listener doesn't serve", "peer", conn.RemoteAddr().String())
 		conn.Close()
 		return
+	}
+	if tcp, ok := conn.(*net.TCPConn); ok && l.visitors != nil {
+		counted, ok := l.visitors.Enter(peer, tcp)
+		if !ok {
+			conn.Close()
+			return
+		}
+		conn = counted
 	}
 	select {
 	case l.conns <- conn:

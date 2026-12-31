@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/bigint/meridian/node/docker"
@@ -34,7 +35,17 @@ func (p proxyHandle) Ensure(shutdown context.Context) error {
 				}
 				slog.Info("started " + proto.ProxyName)
 			}
-			return p.waitReady(nil, shutdown)
+			ready := p.waitReady(nil, shutdown)
+			if ready == nil || errors.Is(ready, errCancelled) {
+				return ready
+			}
+			// An upgrade cut short leaves it without its control socket. It may still serve, so the
+			// next one takes over from it.
+			slog.Warn("replacing " + proto.ProxyName + ": " + ready.Error())
+			if err := engine.Pull(shutdown, p.Image, nil); err != nil {
+				return err
+			}
+			return p.takeOver(shutdown)
 		}
 		// Its network is gone: made again in the holder's.
 		if err := engine.Remove(context.Background(), proxy.ID); err != nil {
@@ -224,7 +235,11 @@ func (p proxyHandle) replace(image string, shutdown context.Context) error {
 func (p proxyHandle) create(name string, image string, holder string, shutdown context.Context) error {
 	// Tells one container start from another.
 	instance := rand.Text()
-	id, err := p.Engine.Create(context.Background(), name, proxySpec(image, holder, instance))
+	hostMemory, err := p.Engine.Memory(context.Background())
+	if err != nil {
+		return err
+	}
+	id, err := p.Engine.Create(context.Background(), name, proxySpec(image, holder, instance, hostMemory))
 	if err != nil {
 		return err
 	}
@@ -235,10 +250,17 @@ func (p proxyHandle) create(name string, image string, holder string, shutdown c
 	if err := p.waitReady(&instance, shutdown); err != nil {
 		return err
 	}
-	if p.Offline != nil {
-		return p.SetPeering(p.Offline.Peering())
+	if p.Offline == nil {
+		return nil
 	}
-	return nil
+	err = p.SetPeering(p.Offline.Peering())
+	// In force, but not saved: no reason to go back to a proxy whose control socket this one took.
+	var refused *proto.ControlServerError
+	if errors.As(err, &refused) && refused.Status == http.StatusInternalServerError {
+		slog.Warn(err.Error())
+		return nil
+	}
+	return err
 }
 
 // Listener is the proxy's address on the private network while it runs; "" when it doesn't.

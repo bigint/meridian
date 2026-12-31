@@ -21,6 +21,8 @@ Each node gets a `/22` of `10.0.0.0/8` when it joins: the first node `10.0.4.0/2
 
 You route each node's subnet to that node over the private network, without SNAT, and accept the routes on every server. A container's address is then the same from every server, and a packet keeps its source address, which the firewall uses to tell projects apart. A container reaches its own project's containers on any node, `meridian-proxy` and its node's resolver, and no other private address: not another project, not a server. See [Isolation](/docs/security/isolation).
 
+After a reboot, Docker may start containers before `meridian-node` has its firewall rules back. Once they are, the node cuts every connection its containers made without them.
+
 ## meridian-proxy
 
 `meridian-proxy` runs on each node that runs a service or takes visitors, at the last address of the node's subnet. It publishes no port on the host. It has these listeners, and each serves only the peers it trusts:
@@ -31,7 +33,7 @@ You route each node's subnet to that node over the private network, without SNAT
 | 53 | Resolvers asking for the edge address, on a nameserver | Answers DNS itself |
 | 8081 | Other nodes' proxies and the control server, over the private network | This node's copy only, so a request never goes round |
 
-The proxy routes by the request's host: a service's domains point at its container. It saves its routes to disk, so after a restart it serves at once. An upgraded proxy normally starts beside the old one, at the same address, and takes over from it.
+The proxy routes by the request's host: a service's domains point at its container. It saves its routes to disk, so after a restart it serves at once. It uses at most half the server's memory, up to 2 GiB, so a flood of visitors can't take it from your services. An upgraded proxy normally starts beside the old one, at the same address, and takes over from it.
 
 ## The edge
 
@@ -53,7 +55,7 @@ When every edge has been out of reach of the others for 5 minutes, or no edge ha
 
 ### Certificates
 
-The leading `meridian` process gets a certificate for each domain from Let's Encrypt, with the HTTP-01 challenge, once the domain reaches Meridian. An edge's proxy answers Let's Encrypt's challenge by asking Meridian at `<MERIDIAN_URL>/acme/challenge/<token>`, so edges must reach Meridian's URL. Edges with a public IPv4 fetch the certificates over their node's connection to Meridian, and the proxy keeps them in its volume. Until a domain's certificate arrives, the proxy serves one of its own, which browsers don't trust. See [Certificates](/docs/self-host/edge#certificates).
+The leading `meridian` process gets a certificate for each domain from Let's Encrypt, with the HTTP-01 challenge, once the domain reaches Meridian. An edge's proxy answers Let's Encrypt's challenge by asking Meridian at `<MERIDIAN_URL>/acme/challenge/<token>`, at most 16 at a time, so edges must reach Meridian's URL. When Meridian has no such challenge, the request goes on to the service, which may have its own under `/.well-known/acme-challenge/`. Edges with a public IPv4 fetch the certificates over their node's connection to Meridian, and the proxy keeps them in its volume. Until a domain's certificate arrives, the proxy serves one of its own, which browsers don't trust. See [Certificates](/docs/self-host/edge#certificates).
 
 ## A request, end to end
 
@@ -70,10 +72,12 @@ flowchart TB
 2. The browser connects to an edge on port 443. The proxy picks the domain's certificate by the name the browser asks for. A request on port 80 gets a `308` redirect to HTTPS, unless Cloudflare in front says the visitor came over HTTPS.
 3. The proxy looks up the host. An unknown host gets 404.
 4. If this node runs a copy of the service, the proxy sends the request to it. If that copy refused a connection in the last 10 seconds, the proxy tries another node's copy first, if there is one.
-5. Otherwise it sends the request to another node's proxy on port 8081, over the private network. It takes the nodes that run a copy in the edge's own region, or else in the nearest region, in turn.
-6. That proxy sends it to its own copy.
+5. Otherwise it sends the request to another node's proxy on port 8081, over the private network. It takes the nodes that run a copy in the edge's own region, or else in the nearest region, in turn. A node it couldn't reach in the last 10 seconds comes last.
+6. That proxy sends it to its own copy. If it has none any more, as while a service moves, it says so, and the edge tries the next node.
 
-When a connection can't be made, so nothing was sent yet, the proxy tries once more at the next address: another node, or its own copy. Any other error answers 502. Visitors reach the edge over HTTP/2 or HTTP/1.1; the proxy sends requests on as HTTP/1.1, and WebSockets pass through.
+When a connection can't be made within 3 seconds, so nothing was sent yet, the proxy tries the next address, until none is left: other nodes, or its own copy. Any other error answers 502. Visitors reach the edge over HTTP/2 or HTTP/1.1; the proxy sends requests on as HTTP/1.1, and WebSockets pass through. A service may answer while the visitor is still uploading.
+
+The proxy limits how many connections visitors may hold open, how long headers may be and how long an upload may stall: see [Limits](/docs/reference/limits#visitors-requests).
 
 The visitor's address is the connection's own. `CF-Connecting-IP`, `X-Forwarded-For` and `CF-Ray` are believed only from Cloudflare's addresses, for a domain its owner proxies through Cloudflare.
 

@@ -7,7 +7,7 @@ import { Flag } from "@/components/flag";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { Badge, TimeAgo } from "@/components/page";
-import { Spinner } from "@/components/pending";
+import { PendingPart } from "@/components/pending";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { useAction } from "@/lib/api/action";
@@ -129,7 +129,7 @@ export const CanvasPanel = ({
 
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
         {!detail.data ? (
-          <Spinner />
+          <PendingPart queries={[detail]} what="this service" />
         ) : (
           <>
             {pending > 0 && (

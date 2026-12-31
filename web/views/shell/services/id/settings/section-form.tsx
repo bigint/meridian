@@ -110,7 +110,10 @@ export const SectionForm = ({
   const writes = useCan("member");
   const save = useAction({
     run: (form: FormData) => saveDraft(service.id, form),
-    done: () => ({ notice: "Staged. Deploy the changes to apply them." })
+    done: () => {
+      setDirty(false);
+      return { notice: "Staged. Deploy the changes to apply them." };
+    }
   });
   const state = problemsOf(save.error);
   // Fields restart when what is stored changes (a Discard, a save here or elsewhere); edits survive no-op refreshes.

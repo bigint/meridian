@@ -21,48 +21,85 @@ type push struct {
 	Message string
 }
 
-// onPush answers a push for each service that deploys the branch on push.
-func (s *Handler) onPush(ctx context.Context, push push) {
+// maxLooks bounds how often one answer starts over because the service moved under it.
+const maxLooks = 5
+
+// onPush answers a push for each service that deploys the branch on push. The error is of those
+// it couldn't answer: the others aren't answered again for the same push.
+func (s *Handler) onPush(ctx context.Context, push push) error {
 	services, err := service.AutoDeploying(ctx, s.Store.Read())
 	if err != nil {
-		slog.Error("read the services a push moves", "error", err.Error())
-		return
+		return fmt.Errorf("read the services a push moves: %w", err)
 	}
+	var failed []error
 	for _, svc := range services {
-		repo, branch, ok := svc.Settings.Source.RepoBranch()
-		if !ok || !strings.EqualFold(repo, push.Repo) || branch != push.Branch {
+		err := s.answer(ctx, svc, push)
+		if errors.Is(err, githost.ErrNotFound) {
+			// The repository or the branch is gone, or the App may no longer read it.
+			slog.Warn("answer a push", "service", svc.ID, "error", err.Error())
 			continue
 		}
-		if err := s.answer(ctx, svc, push); err != nil {
-			slog.Warn("answer a push", "service", svc.ID, "error", err.Error())
+		if err != nil {
+			failed = append(failed, fmt.Errorf("service %s: %w", svc.ID, err))
 		}
 	}
+	return errors.Join(failed...)
 }
 
 // answer: a push not from the last head seen may be out of order, so GitHub is asked for the
-// branch's head.
+// branch's head. It starts over when another head was recorded while it asked.
 func (s *Handler) answer(ctx context.Context, svc service.Service, push push) error {
+	for range maxLooks {
+		repo, branch, ok := svc.Settings.Source.RepoBranch()
+		if !ok || !strings.EqualFold(repo, push.Repo) || branch != push.Branch {
+			return nil
+		}
+		seen, err := s.look(ctx, svc, push)
+		if err != nil {
+			return err
+		}
+		if seen == nil {
+			return nil
+		}
+		moved, err := s.consider(ctx, svc, *seen)
+		if err != nil {
+			return fmt.Errorf("push: %w", err)
+		}
+		if !moved {
+			return nil
+		}
+		again, err := service.Get(ctx, s.Store.Read(), svc.ID)
+		if err != nil {
+			return fmt.Errorf("push: %w", err)
+		}
+		if again == nil {
+			return nil
+		}
+		svc = *again
+	}
+	return errors.New("push: the service kept changing")
+}
+
+// look is the head the push brings the service, nil when it was seen before.
+func (s *Handler) look(ctx context.Context, svc service.Service, push push) (*head, error) {
 	var sha, message string
 	if svc.LastHead != nil && *svc.LastHead == push.Before {
 		sha, message = push.After, push.Message
 	} else {
 		latest, err := s.Git.Head(ctx, push.Repo, push.Branch)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		sha, message = latest.SHA, latest.Message
 	}
 	if sha == "" || (svc.LastHead != nil && *svc.LastHead == sha) {
-		return nil
+		return nil, nil
 	}
-	seen := head{SHA: sha, Wanted: !deploy.SkipCI(message) && s.watched(ctx, svc, sha)}
+	seen := &head{SHA: sha, Wanted: !deploy.SkipCI(message) && s.watched(ctx, svc, sha)}
 	if message != "" {
 		seen.Message = &message
 	}
-	if err := s.consider(ctx, svc, seen); err != nil {
-		return fmt.Errorf("push: %w", err)
-	}
-	return nil
+	return seen, nil
 }
 
 // watched says whether the push to sha changed a file the service watches. When GitHub can't

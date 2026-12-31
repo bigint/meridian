@@ -5,13 +5,13 @@ export const VariablesToolbar = ({
   query,
   onQuery,
   onAdd,
-  saving,
+  blocked,
   writes
 }: {
   query: string;
   onQuery: (query: string) => void;
   onAdd: () => void;
-  saving: boolean;
+  blocked: boolean;
   writes: boolean;
 }) => {
   return (
@@ -40,7 +40,7 @@ export const VariablesToolbar = ({
             <Icon name="plus" />
             Add variable
           </Button>
-          <Button type="submit" variant="primary" disabled={saving}>
+          <Button type="submit" variant="primary" disabled={blocked}>
             Save variables
           </Button>
         </span>

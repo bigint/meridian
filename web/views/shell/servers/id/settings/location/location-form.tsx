@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { CoordinateFields } from "@/components/map/coordinate-fields";
-import { Spinner } from "@/components/pending";
+import { PendingPart } from "@/components/pending";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
@@ -80,7 +80,7 @@ export const LocationCard = ({
                           ))}
                       </select>
                     ) : (
-                      <Spinner />
+                      <PendingPart queries={[regions]} what="the regions" />
                     )}
                   </Field>
                   <p className="text-xs text-ink-muted">

@@ -65,7 +65,10 @@ const Stream = ({
   );
 
   const { mode, tail } = useStoredTail({ view, history, make, range });
-  const { rows } = tail;
+  const rows = useMemo(
+    () => make.withGaps(tail.rows, tail.gaps),
+    [make, tail.rows, tail.gaps]
+  );
 
   const drawn = useMemo(() => drawRows(rows, filter), [rows, filter]);
   const { counts, stored, shown, storedShown } = drawn;

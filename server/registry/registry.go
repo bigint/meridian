@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/proto"
+	"github.com/bigint/meridian/server/outbound"
 )
 
 // Index first, as `docker pull` asks, so the digest is the same on every platform.
@@ -109,6 +110,17 @@ func Pins(image string, pinned string) bool {
 	return found && named == image && strings.HasPrefix(digest, "sha256:")
 }
 
+// NewTransport carries Pin's requests, and none to this host. No proxy: it would dial for Meridian,
+// unchecked.
+func NewTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.DialContext = outbound.Dial
+	// A connection kept from one image's private registry would carry another's redirect there.
+	transport.DisableKeepAlives = true
+	return transport
+}
+
 // Pin asks image's registry for its digest and returns image@digest; an image already pinned is
 // returned as it is. auth is nil to ask without credentials.
 func Pin(ctx context.Context, client *http.Client, image string, auth *proto.RegistryAuth) (string, error) {
@@ -120,7 +132,8 @@ func Pin(ctx context.Context, client *http.Client, image string, auth *proto.Reg
 	if err != nil {
 		return "", err
 	}
-	readCtx, cancel := context.WithTimeout(ctx, readTimeout)
+	// The registry named may be on a private network; where it sends Meridian on to may not.
+	readCtx, cancel := context.WithTimeout(outbound.Inside(ctx, manifest.Hostname()), readTimeout)
 	defer cancel()
 	r := read{client: client, image: image, ref: ref, url: manifest}
 	digest, err := r.digest(readCtx, auth)

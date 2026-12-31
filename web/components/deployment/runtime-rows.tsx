@@ -3,6 +3,7 @@ import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
 import { MAX_ROWS } from "@/lib/logs/tail";
 import { formatNumber } from "@/lib/text";
+import { clockSeconds } from "@/lib/time";
 import { RuntimeTable } from "./runtime-table";
 import type { Line, useRuntimeLines } from "./use-runtime-lines";
 
@@ -20,6 +21,7 @@ export const RuntimeRows = ({
   tail: ReturnType<typeof useRuntimeLines>["tail"];
 }) => {
   const scroller = useRef<HTMLDivElement>(null);
+  const gap = tail.gaps.at(-1);
   const scrolled = (el: HTMLDivElement) => {
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 48 && tail.more)
       void tail.loadOlder();
@@ -27,6 +29,13 @@ export const RuntimeRows = ({
 
   return (
     <>
+      {gap && (
+        <p className="border-t border-line px-4 py-2.5 text-xs text-warn">
+          The connection dropped: lines from {clockSeconds(gap.from)} to{" "}
+          {clockSeconds(gap.to)} UTC may be missing. Refresh reads the stored
+          ones.
+        </p>
+      )}
       {tail.paused && tail.waiting > 0 && (
         <div className="flex justify-center border-t border-line p-2">
           <Button

@@ -3,10 +3,11 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
-
-	"github.com/google/uuid"
+	"time"
 
 	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/audit"
@@ -61,8 +62,13 @@ func (s *AppState) handleSessionSignIn(w http.ResponseWriter, r *http.Request) e
 	if err != nil {
 		return err
 	}
+	from := clientAddress(r)
+	if wait := s.signIns.Wait(from, input.EmailAddress, time.Now()); wait > 0 {
+		return tooManySignIns(wait)
+	}
 	user, err := s.Auth.Authenticate(r.Context(), input.EmailAddress, input.Password)
 	if errors.Is(err, auth.ErrInvalidCredentials) {
+		s.signIns.Failed(from, input.EmailAddress, time.Now())
 		// After the answer is built, and apart from it, so a real email costs no more time.
 		answer := httpapi.ErrMessage(http.StatusUnauthorized, "Try another email address or password.")
 		go s.signInFailed(input.EmailAddress)
@@ -71,17 +77,26 @@ func (s *AppState) handleSessionSignIn(w http.ResponseWriter, r *http.Request) e
 	if err != nil {
 		return authFailure(err)
 	}
-	cookie, err := s.startSession(r.Context(), user.ID)
-	if err != nil {
-		return err
-	}
-	err = audit.RecordAlone(r.Context(), s.Store, user.Actor(), "session.sign_in",
-		audit.NewTarget("user", user.ID), map[string]any{})
+	s.signIns.SignedIn(from, input.EmailAddress)
+	cookie, err := s.startSession(r.Context(), user, map[string]any{})
 	if err != nil {
 		return err
 	}
 	writeCookie(w, http.StatusNoContent, cookie)
 	return nil
+}
+
+// tooManySignIns is the answer to an address that must wait, in whole minutes for people.
+func tooManySignIns(wait time.Duration) error {
+	when := "in a minute"
+	if minutes := int(math.Ceil(wait.Minutes())); minutes > 1 {
+		when = fmt.Sprintf("in %d minutes", minutes)
+	}
+	return &httpapi.Error{
+		Status:     http.StatusTooManyRequests,
+		Message:    "Too many failed sign-ins from your address. Try again " + when + ".",
+		RetryAfter: wait.Truncate(time.Second) + time.Second,
+	}
 }
 
 // signInFailed records a wrong password for a real email, for no one else; the person
@@ -106,16 +121,11 @@ func (s *AppState) signInFailed(email string) {
 
 func (s *AppState) handleSessionSignOut(w http.ResponseWriter, r *http.Request) error {
 	if me := callerOf(r); me != nil {
-		if err := s.Auth.EndSession(r.Context(), me.Session.ID); err != nil {
+		if err := s.Auth.EndSession(r.Context(), me.User, me.Session.ID); err != nil {
 			return err
 		}
 		// Its open streams close too, not at their next reconnect.
 		s.Live.EndSession(me.Session.ID)
-		err := audit.RecordAlone(r.Context(), s.Store, me.User.Actor(), "session.sign_out",
-			audit.NewTarget("user", me.User.ID), map[string]any{})
-		if err != nil {
-			return err
-		}
 	}
 	writeCookie(w, http.StatusNoContent, s.Auth.ClearedCookie())
 	return nil
@@ -146,12 +156,7 @@ func (s *AppState) handleSetupCreateFirstUser(w http.ResponseWriter, r *http.Req
 	if err != nil {
 		return authFailure(err)
 	}
-	err = audit.RecordAlone(r.Context(), s.Store, user.Actor(), "session.sign_in",
-		audit.NewTarget("user", user.ID), map[string]any{"setup": true})
-	if err != nil {
-		return err
-	}
-	cookie, err := s.startSession(r.Context(), user.ID)
+	cookie, err := s.startSession(r.Context(), user, map[string]any{"setup": true})
 	if err != nil {
 		return err
 	}
@@ -159,9 +164,9 @@ func (s *AppState) handleSetupCreateFirstUser(w http.ResponseWriter, r *http.Req
 	return nil
 }
 
-// startSession starts a session for the user: its cookie.
-func (s *AppState) startSession(ctx context.Context, userID uuid.UUID) (string, error) {
-	session, token, err := s.Auth.StartSession(ctx, userID)
+// startSession starts a session for the user, recorded with details unless they are nil: its cookie.
+func (s *AppState) startSession(ctx context.Context, user auth.User, details map[string]any) (string, error) {
+	session, token, err := s.Auth.StartSession(ctx, user, details)
 	if err != nil {
 		return "", err
 	}

@@ -2,12 +2,16 @@ package main
 
 import (
 	"crypto/tls"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/bigint/meridian/proto"
 )
@@ -101,6 +105,68 @@ func TestPublicChallengeAskedOfMeridian(t *testing.T) {
 	}
 }
 
+func TestPublicChallengeOfTheAppsOwn(t *testing.T) {
+	meridian := httptest.NewServer(http.NotFoundHandler())
+	defer meridian.Close()
+	backend := echoHeaders()
+	defer backend.Close()
+	const own = "app.example.com/.well-known/acme-challenge/tok_en-1"
+	got := visit(publicProxy(t, backend, true, meridian.URL), http.MethodGet, "https://"+own, "198.51.100.1:5000", nil)
+	if got.Code != http.StatusOK || got.Body.String() != "app" {
+		t.Errorf("over HTTPS: got %d %q, want the app's own answer", got.Code, got.Body)
+	}
+	got = visit(publicProxy(t, backend, false, meridian.URL), http.MethodGet, "http://"+own, "198.51.100.1:5000", nil)
+	if got.Code != http.StatusPermanentRedirect {
+		t.Errorf("over HTTP: got %d, want the redirect any path of the app's gets", got.Code)
+	}
+}
+
+// A new domain's first certificate comes before anything routes it.
+func TestPublicChallengeOfAnUnroutedHost(t *testing.T) {
+	meridian := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "tok.thumb")
+	}))
+	defer meridian.Close()
+	got := visit(edgeAsking(meridian.URL), http.MethodGet, "http://new.example.com/.well-known/acme-challenge/tok", "198.51.100.1:5000", nil)
+	if got.Code != http.StatusOK || got.Body.String() != "tok.thumb" {
+		t.Fatalf("got %d %q", got.Code, got.Body)
+	}
+}
+
+func edgeAsking(meridian string) *Proxy {
+	proxy := edgeTo()
+	proxy.TLS = false
+	proxy.Side = newSide(proto.Peering{Server: serverID, Meridian: meridian})
+	return proxy
+}
+
+func TestPublicChallengesDontFloodMeridian(t *testing.T) {
+	var asking, most atomic.Int64
+	meridian := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		now := asking.Add(1)
+		defer asking.Add(-1)
+		for seen := most.Load(); now > seen && !most.CompareAndSwap(seen, now); seen = most.Load() {
+		}
+		time.Sleep(20 * time.Millisecond)
+		_, _ = io.WriteString(w, "thumb")
+	}))
+	defer meridian.Close()
+	proxy := edgeAsking(meridian.URL)
+	var wg sync.WaitGroup
+	for n := range 100 {
+		wg.Go(func() {
+			got := visit(proxy, http.MethodGet, fmt.Sprintf("http://new.example.com/.well-known/acme-challenge/tok%d", n), "198.51.100.1:5000", nil)
+			if got.Code != http.StatusOK {
+				t.Errorf("got %d: a real challenge must get its turn", got.Code)
+			}
+		})
+	}
+	wg.Wait()
+	if most.Load() > maxChallenges {
+		t.Fatalf("%d asked at once, want at most %d", most.Load(), maxChallenges)
+	}
+}
+
 func TestPublicChallengeMeridianDown(t *testing.T) {
 	backend := echoHeaders()
 	defer backend.Close()
@@ -165,7 +231,7 @@ func TestFromCloudflare(t *testing.T) {
 		"10.0.0.1":          false,
 		"2001:db8::1":       false,
 	} {
-		if got := fromCloudflare(netip.MustParseAddr(addr)); got != want {
+		if got := proto.FromCloudflare(netip.MustParseAddr(addr)); got != want {
 			t.Errorf("%s: got %v", addr, got)
 		}
 	}

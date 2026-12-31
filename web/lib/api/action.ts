@@ -25,6 +25,12 @@ export const problemsOf = (error: unknown): Problems => {
   return { error: tryAgain };
 };
 
+// In a sentence, for a toast.
+export const whyOf = (error: unknown): string => {
+  const { error: sentence, errors } = problemsOf(error);
+  return sentence ?? Object.values(errors ?? {}).flat()[0] ?? tryAgain;
+};
+
 export const field = (form: FormData, name: string): string => {
   const value = form.get(name);
   return typeof value === "string" ? value : "";
@@ -64,7 +70,8 @@ const leave = (client: QueryClient): void => {
   client.removeQueries({ ...reads, type: "inactive" });
 };
 
-type Outcome = { notice?: string; to?: string } | undefined;
+// problem: what failed of an action that did some of its work.
+type Outcome = { notice?: string; problem?: string; to?: string } | undefined;
 
 const toastLength = 500;
 
@@ -80,8 +87,9 @@ export const useAction = <TData = void, TVariables = void>(options: {
     // Variables can hold secrets: drop a finished mutation as soon as nothing shows it.
     gcTime: 0,
     onSuccess: async (data, variables) => {
-      const { notice, to } = options.done?.(data, variables) ?? {};
+      const { notice, problem, to } = options.done?.(data, variables) ?? {};
       if (notice) toast.success(truncate(notice, toastLength));
+      if (problem) toast.error(truncate(problem, toastLength));
       const here = window.location.pathname + window.location.search;
       if (to && to !== here) {
         leave(client);
@@ -93,9 +101,7 @@ export const useAction = <TData = void, TVariables = void>(options: {
     onError: (error) => {
       if (!options.alert) return;
       if (isStatus(error, 401)) return;
-      const { error: sentence, errors } = problemsOf(error);
-      const why = sentence ?? Object.values(errors ?? {}).flat()[0];
-      if (why) toast.error(truncate(why, toastLength));
+      toast.error(truncate(whyOf(error), toastLength));
     }
   });
 };

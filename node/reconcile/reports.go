@@ -29,9 +29,10 @@ func (n *node) Record(key string, deployment uuid.UUID, status proto.UnitStatus,
 }
 
 // Flush sends what Meridian hasn't heard yet. A refused post is logged and dropped.
-func (n *node) Flush() error {
+func (n *node) Flush() {
+	defer func() { _ = n.save() }()
 	if !n.pending() || n.ReportsHeld {
-		return n.Store.Save(&n.State)
+		return
 	}
 
 	batches := slices.Collect(slices.Chunk(slices.Sorted(maps.Keys(n.State.Unsent)), reportsMaxUnits))
@@ -75,7 +76,6 @@ func (n *node) Flush() error {
 		}
 		n.sent(sent, took)
 	}
-	return n.Store.Save(&n.State)
 }
 
 func (n *node) pending() bool {

@@ -11,6 +11,10 @@ import (
 
 const volumeSizesMeasureEvery = 5 * time.Minute
 
+// volumeSizesLimit is as long as any other call to Docker may take. A disk too slow for it shows no
+// sizes, but doesn't hold up every deploy after it. A variable, so tests needn't wait it out.
+var volumeSizesLimit = 2 * time.Minute
+
 // MeasureVolumes measures every few minutes, and at once when a unit with a volume changed, so a
 // new one shows soon.
 func (n *node) MeasureVolumes(desired *proto.Desired) {
@@ -39,7 +43,9 @@ func (n *node) MeasureVolumes(desired *proto.Desired) {
 	if len(units) == 0 {
 		return
 	}
-	sizes, err := n.Engine.VolumeSizes(context.Background())
+	measuring, cancel := context.WithTimeout(context.Background(), volumeSizesLimit)
+	defer cancel()
+	sizes, err := n.Engine.VolumeSizes(measuring)
 	if err != nil {
 		slog.Warn("measure volumes: " + err.Error())
 		return

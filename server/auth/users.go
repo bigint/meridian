@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/bigint/meridian/server/audit"
 	"github.com/bigint/meridian/server/form"
@@ -77,6 +78,9 @@ func ResetPassword(ctx context.Context, s *store.Store, email string, password s
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1", user.ID); err != nil {
 		return User{}, storeError("end sessions", err)
+	}
+	if err := dropResetLinks(ctx, tx, user.ID); err != nil {
+		return User{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return User{}, storeError("reset password", err)
@@ -315,10 +319,18 @@ func (a *Auth) UpdateUser(ctx context.Context, userID uuid.UUID, keepSession uui
 		return User{}, nil, storeError("update user", err)
 	}
 	defer tx.Rollback(context.Background())
+	var oldEmail string
+	if err := tx.QueryRow(ctx, "SELECT email_address FROM users WHERE id = $1", userID).Scan(&oldEmail); err != nil {
+		return User{}, nil, storeError("find user", err)
+	}
 	user, err := scanUser(tx.QueryRow(ctx,
 		`UPDATE users SET name = $1, email_address = $2, updated_at = $3 WHERE id = $4
              RETURNING id, name, email_address, role`,
 		name, email, now, userID))
+	var refused *pgconn.PgError
+	if errors.As(err, &refused) && refused.Code == "23505" {
+		return User{}, nil, form.Invalid("email_address", "is taken")
+	}
 	if err != nil {
 		return User{}, nil, storeError("update user", err)
 	}
@@ -334,11 +346,29 @@ func (a *Auth) UpdateUser(ctx context.Context, userID uuid.UUID, keepSession uui
 		if err != nil {
 			return User{}, nil, storeError("end other sessions", err)
 		}
+		if err := dropResetLinks(ctx, tx, userID); err != nil {
+			return User{}, nil, err
+		}
+	}
+	err = audit.Record(ctx, tx, user.Actor(), "settings.user", audit.NewTarget("user", user.ID), map[string]any{
+		"email_changed":    user.EmailAddress != oldEmail,
+		"password_changed": hash != nil,
+	})
+	if err != nil {
+		return User{}, nil, storeError("record user", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return User{}, nil, storeError("update user", err)
 	}
 	return user, ended, nil
+}
+
+// dropResetLinks: a link made before the password changed must not change it again.
+func dropResetLinks(ctx context.Context, tx store.Tx, userID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM user_links WHERE kind = 'reset' AND user_id = $1", userID); err != nil {
+		return storeError("drop reset links", err)
+	}
+	return nil
 }
 
 func scanIDs(rows pgx.Rows, err error) ([]uuid.UUID, error) {

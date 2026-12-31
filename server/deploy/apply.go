@@ -68,20 +68,15 @@ func BuildSource(ctx context.Context, db store.DB, v *vault.Vault, serviceID uui
 
 // Apply: a variable change alone rebuilds, since a build sees the variables. source and
 // head are both given or both nil.
-func Apply(ctx context.Context, st *store.Store, v *vault.Vault, serviceID uuid.UUID, actor uuid.UUID, source *service.Source, head *Head, image *string, now time.Time) (Deployment, error) {
-	tx, err := st.Write(ctx)
-	if err != nil {
-		return Deployment{}, wrap(err)
-	}
-	defer tx.Rollback(ctx)
-	svc, err := service.Get(ctx, tx, serviceID)
+func Apply(ctx context.Context, db store.DB, v *vault.Vault, serviceID uuid.UUID, actor uuid.UUID, source *service.Source, head *Head, image *string, now time.Time) (Deployment, error) {
+	svc, err := service.Get(ctx, db, serviceID)
 	if err != nil {
 		return Deployment{}, wrap(err)
 	}
 	if svc == nil {
 		return Deployment{}, ErrNotFound
 	}
-	staged, err := stage(ctx, tx, v, svc)
+	staged, err := stage(ctx, db, v, svc)
 	if err != nil {
 		return Deployment{}, err
 	}
@@ -94,7 +89,7 @@ func Apply(ctx context.Context, st *store.Store, v *vault.Vault, serviceID uuid.
 	}
 	if svc.Draft != nil {
 		draft := *svc.Draft
-		if err := service.SetSettings(ctx, tx, svc.ID, draft, now); err != nil {
+		if err := service.SetSettings(ctx, db, svc.ID, draft, now); err != nil {
 			return Deployment{}, wrap(err)
 		}
 		svc.Settings = draft
@@ -102,10 +97,10 @@ func Apply(ctx context.Context, st *store.Store, v *vault.Vault, serviceID uuid.
 	var nodes []uuid.UUID
 	if svc.DraftNodes != nil {
 		staging := svc.DraftNodes
-		if _, err := tx.Exec(ctx, "UPDATE services SET draft_nodes = NULL WHERE id = $1", svc.ID); err != nil {
+		if _, err := db.Exec(ctx, "UPDATE services SET draft_nodes = NULL WHERE id = $1", svc.ID); err != nil {
 			return Deployment{}, wrap(err)
 		}
-		live, err := servers.LiveNodes(ctx, tx)
+		live, err := servers.LiveNodes(ctx, db)
 		if err != nil {
 			return Deployment{}, wrap(err)
 		}
@@ -116,7 +111,7 @@ func Apply(ctx context.Context, st *store.Store, v *vault.Vault, serviceID uuid.
 			}
 		}
 	}
-	deployment, err := redeployTx(ctx, tx, v, svc, redeploy{
+	deployment, err := redeployTx(ctx, db, v, svc, redeploy{
 		Kind:  KindManual,
 		Actor: actor,
 		Build: staged.Build,
@@ -127,33 +122,23 @@ func Apply(ctx context.Context, st *store.Store, v *vault.Vault, serviceID uuid.
 		return Deployment{}, err
 	}
 	if len(nodes) > 0 {
-		_, err := tx.Exec(ctx, "UPDATE deployments SET nodes = $1 WHERE id = $2", nodes, deployment.ID)
-		if err != nil {
+		if err := setPicked(ctx, db, &deployment, nodes); err != nil {
 			return Deployment{}, wrap(err)
 		}
-		deployment.Nodes = nodes
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return Deployment{}, wrap(err)
 	}
 	return deployment, nil
 }
 
 // Redeploy deploys the service again as set.
-func Redeploy(ctx context.Context, st *store.Store, v *vault.Vault, serviceID uuid.UUID, actor uuid.UUID, image *string, now time.Time) (Deployment, error) {
-	tx, err := st.Write(ctx)
-	if err != nil {
-		return Deployment{}, wrap(err)
-	}
-	defer tx.Rollback(ctx)
-	svc, err := service.Get(ctx, tx, serviceID)
+func Redeploy(ctx context.Context, db store.DB, v *vault.Vault, serviceID uuid.UUID, actor uuid.UUID, image *string, now time.Time) (Deployment, error) {
+	svc, err := service.Get(ctx, db, serviceID)
 	if err != nil {
 		return Deployment{}, wrap(err)
 	}
 	if svc == nil {
 		return Deployment{}, ErrNotFound
 	}
-	deployment, err := redeployTx(ctx, tx, v, svc, redeploy{
+	deployment, err := redeployTx(ctx, db, v, svc, redeploy{
 		Kind:  KindRedeploy,
 		Actor: actor,
 		Image: image,
@@ -161,20 +146,12 @@ func Redeploy(ctx context.Context, st *store.Store, v *vault.Vault, serviceID uu
 	if err != nil {
 		return Deployment{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return Deployment{}, wrap(err)
-	}
 	return deployment, nil
 }
 
 // DeployLatest builds and deploys head, the branch's newest commit.
-func DeployLatest(ctx context.Context, st *store.Store, v *vault.Vault, serviceID uuid.UUID, actor uuid.UUID, source service.Source, head Head, now time.Time) (Deployment, error) {
-	tx, err := st.Write(ctx)
-	if err != nil {
-		return Deployment{}, wrap(err)
-	}
-	defer tx.Rollback(ctx)
-	svc, err := service.Get(ctx, tx, serviceID)
+func DeployLatest(ctx context.Context, db store.DB, v *vault.Vault, serviceID uuid.UUID, actor uuid.UUID, source service.Source, head Head, now time.Time) (Deployment, error) {
+	svc, err := service.Get(ctx, db, serviceID)
 	if err != nil {
 		return Deployment{}, wrap(err)
 	}
@@ -187,7 +164,7 @@ func DeployLatest(ctx context.Context, st *store.Store, v *vault.Vault, serviceI
 	if !svc.Settings.Source.SameBranch(source) {
 		return Deployment{}, ErrSourceChanged
 	}
-	deployment, err := redeployTx(ctx, tx, v, svc, redeploy{
+	deployment, err := redeployTx(ctx, db, v, svc, redeploy{
 		Kind:  KindManual,
 		Actor: actor,
 		Build: true,
@@ -196,21 +173,13 @@ func DeployLatest(ctx context.Context, st *store.Store, v *vault.Vault, serviceI
 	if err != nil {
 		return Deployment{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return Deployment{}, wrap(err)
-	}
 	return deployment, nil
 }
 
 // PullLatest deploys the pinned image; made is false when the deployment going out or live
 // already runs it, and d is that one.
-func PullLatest(ctx context.Context, st *store.Store, v *vault.Vault, serviceID uuid.UUID, actor uuid.UUID, pinned string, now time.Time) (d Deployment, made bool, err error) {
-	tx, err := st.Write(ctx)
-	if err != nil {
-		return Deployment{}, false, wrap(err)
-	}
-	defer tx.Rollback(ctx)
-	svc, err := service.Get(ctx, tx, serviceID)
+func PullLatest(ctx context.Context, db store.DB, v *vault.Vault, serviceID uuid.UUID, actor uuid.UUID, pinned string, now time.Time) (d Deployment, made bool, err error) {
+	svc, err := service.Get(ctx, db, serviceID)
 	if err != nil {
 		return Deployment{}, false, wrap(err)
 	}
@@ -224,23 +193,20 @@ func PullLatest(ctx context.Context, st *store.Store, v *vault.Vault, serviceID 
 	if !registry.Pins(image, pinned) {
 		return Deployment{}, false, ErrSourceChanged
 	}
-	running, err := current(ctx, tx, serviceID)
+	running, err := current(ctx, db, serviceID)
 	if err != nil {
 		return Deployment{}, false, wrap(err)
 	}
 	if running != nil && running.Image != nil && *running.Image == pinned {
 		return *running, false, nil
 	}
-	d, err = redeployTx(ctx, tx, v, svc, redeploy{
+	d, err = redeployTx(ctx, db, v, svc, redeploy{
 		Kind:  KindManual,
 		Actor: actor,
 		Image: &pinned,
 	}, now)
 	if err != nil {
 		return Deployment{}, false, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return Deployment{}, false, wrap(err)
 	}
 	return d, true, nil
 }
@@ -334,6 +300,10 @@ func deployBuilt(ctx context.Context, db store.DB, v *vault.Vault, svc *service.
 	if err != nil {
 		return Deployment{}, err
 	}
+	picked, err := takenOver(ctx, db, svc)
+	if err != nil {
+		return Deployment{}, wrap(err)
+	}
 	if err := cancelQueued(ctx, db, svc.ID, nil, now); err != nil {
 		return Deployment{}, wrap(err)
 	}
@@ -348,6 +318,7 @@ func deployBuilt(ctx context.Context, db store.DB, v *vault.Vault, svc *service.
 		Variables:     variables,
 		Status:        StatusDeploying,
 		CreatedAt:     now,
+		Picked:        picked,
 	})
 	if err != nil {
 		return Deployment{}, wrap(err)

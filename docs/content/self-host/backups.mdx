@@ -59,13 +59,13 @@ If a builder's registry is lost, deploy again to build a fresh image.
 
 ## Restore the control server
 
-This restores the records and keys onto a new control server, with the installer's own steps.
+This restores the records and keys onto a new control server, with the installer's own steps. Keep the order: `--url` leads to the new server only at the end, once it holds the records. Before that, its empty database would turn away every server you have.
 
 <Steps>
 <Step>
 ### Prepare the server
 
-Use a fresh server on a supported OS. If the old one had a private address, put the new one on your private network at the same address: the installer reads it from `meridian.env` and stops if no interface holds it. Point the proxy or tunnel in front of `--url` at the new server's `127.0.0.1:80`, and turn the old control server off for good.
+Use a fresh server on a supported OS. If the old one had a private address, put the new one on your private network at the same address: the installer reads it from `meridian.env` and stops if no interface holds it. Turn the old control server off for good. Don't point the proxy or tunnel in front of `--url` at the new server yet.
 </Step>
 <Step>
 ### Put back /etc/meridian
@@ -85,7 +85,11 @@ Run the installer with no command and the release the backup came from:
 curl -fsSL https://github.com/bigint/meridian/releases/download/v0.1.0/install.sh | sh -s -- --version v0.1.0
 ```
 
-It takes the roles, URL and keys from `/etc/meridian`, and starts Postgres with the old password and an empty database. Ignore the setup code it prints: the records come next.
+It takes the roles, URL and keys from `/etc/meridian`, and starts Postgres with the old password and an empty database. Three of its lines are expected here:
+
+- `Meridian didn't answer: keeping this server's subnet`, since `--url` doesn't lead to this server yet.
+- `meridian-builder isn't running yet, and systemd keeps trying`, if the server is a builder: it starts once `meridian-node` has reached Meridian and set the firewall rules for builds.
+- The setup code. Ignore it: the records come next.
 </Step>
 <Step>
 ### Load the records
@@ -100,12 +104,19 @@ systemctl start meridian-server
 
 Then check that it started: `journalctl -u meridian-server`.
 </Step>
+<Step>
+### Point --url at the new server
+
+If the old control server was also a node, put its services' volumes back first: `meridian-node` makes a missing volume empty as soon as it reaches Meridian. Give each volume the name it had.
+
+Then point the proxy or tunnel in front of `--url` at the new server's `127.0.0.1:80`. The server is still the one in the records, as `/etc/meridian` holds its token and its key, so there is nothing to join again. Its machine id is new, and Meridian takes a new one once the old server has been quiet for 10 minutes. With a backup younger than that, Meridian refuses the server's reports until then.
+</Step>
 </Steps>
 
 Servers that joined before the backup connect again on their own, as they hold their own tokens. A server that joined after it needs a new join line from **Servers → Add server**.
 
 If the old control server was an edge, the records still hold its public addresses. Set the new server's **Public IPv4** under its **Settings → Edge**. If it answered DNS, change its glue record at the edge address's parent zone to match **Settings → Edge**. See [Edge and DNS](/docs/self-host/edge).
 
-<Callout type="warn" title="Volumes on the control server">
-If the old control server was also a node, its services' volumes were on its disk. `meridian-node` makes a missing volume empty. Put each one back, under the same name, before you start `meridian-server` again.
+<Callout title="If the installer stops at “Meridian's records don't hold this server”">
+`--url` already leads to the new server, whose database is still empty. Load the records as above, then run the installer again. Leave `MERIDIAN_TOKEN` and `MERIDIAN_SERVER_ID` in `meridian.env`: the records know them.
 </Callout>

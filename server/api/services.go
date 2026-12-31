@@ -138,7 +138,7 @@ func registryFailure(err error) error {
 }
 
 func (s *AppState) pinWith(ctx context.Context, image string, auth *proto.RegistryAuth) (string, error) {
-	pinned, err := registry.Pin(ctx, s.HTTP, image, auth)
+	pinned, err := registry.Pin(ctx, s.registries, image, auth)
 	if err != nil {
 		slog.Warn("pin an image", "image", image, "error", err.Error())
 		return "", registryFailure(err)

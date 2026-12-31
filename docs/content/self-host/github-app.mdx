@@ -69,6 +69,8 @@ Meridian never polls GitHub for new commits: a push reaches it only as a webhook
 
 GitHub keeps a record of each delivery for three days. A minute after Meridian starts, and every hour after that, Meridian reads that record and asks GitHub to send again every push or installation event that never reached it, oldest first. It stops asking after three attempts at one event. A push made while Meridian was down or out of reach deploys at the next check.
 
+A push that did reach Meridian is kept until it is handled. If GitHub doesn't answer when Meridian asks about it, Meridian tries again after 15 seconds, then waits longer each time, up to 10 minutes, for a day.
+
 ## Change or forget the App
 
 Meridian sets the App's webhook URL only when you save it. If you change `--url`, press **Forget**, then save the App ID and a key again, so GitHub sends to the new address.

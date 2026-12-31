@@ -48,6 +48,19 @@ A failed build leaves the previous deployment serving. Its deployment page opens
 
 If the log stops after `Fetching <repo> at <commit>`, Meridian couldn't get the code from GitHub: check that the App is installed on the repository's owner and can read the repository. See [Connect GitHub](/docs/self-host/github-app).
 
+### A build stays Queued
+
+A builder takes a build only while it can finish one. On the builder, `journalctl -u meridian-builder` says what is in the way:
+
+| Message | What to check |
+| --- | --- |
+| `not claiming builds: BuildKit doesn't answer` | `systemctl status meridian-buildkitd` |
+| `not claiming builds: the registry doesn't answer` | `systemctl status meridian-registry` |
+| `not claiming builds: the disk is nearly full` | Free some space. The builder clears BuildKit's unused cache by itself every 10 minutes meanwhile. |
+| `not building: the firewall rules for builds are missing` | `journalctl -u meridian-node`: it sets the rules once it reaches Meridian |
+
+It logs `ready again: claiming builds` when it is over.
+
 ## A deploy fails its health check
 
 A new container must pass its health check within the service's **Health check timeout**, 60 seconds unless set, at most 600, in **Settings → Deploy**. Until it does, the old container keeps serving.
@@ -95,7 +108,7 @@ Meridian asks `http://<domain>/.well-known/meridian/edge` and waits for one of i
 
 ### A domain says Gave up
 
-Getting the domain a certificate failed for 72 hours, while Meridian tried again after 5 minutes, 15 minutes, an hour, then every 6 hours. The red line under the domain is the last error, and users who turned on **Domain or DNS problem** for the project got an email. Fix what it says, then press **Check now**. Edges take visitors on IPv4 only, so an `AAAA` record for the domain can send Let's Encrypt somewhere that isn't an edge.
+Getting the domain a certificate failed for 72 hours, while Meridian tried again after 5 minutes, 15 minutes, an hour, then every 6 hours. A domain that had a certificate gets here only 72 hours after that expired. The red line under the domain is the last error, and users who turned on **Domain or DNS problem** for the project got an email. Fix what it says, then press **Check now**. Edges take visitors on IPv4 only, so an `AAAA` record for the domain can send Let's Encrypt somewhere that isn't an edge.
 
 Let's Encrypt fetches its challenge from an edge on port 80, and the edge asks Meridian for the answer at `--url`. If your proxy in front of Meridian has an access rule, leave `/acme/challenge/` open.
 
@@ -159,6 +172,8 @@ Meridian asks GitHub for missed deliveries a minute after it starts and every ho
 ## Sign-in answers 429
 
 Meridian checks at most four passwords at a time. When all four are busy, sign-in answers 429, `Meridian is busy; try again in a moment.` Try again after a few seconds.
+
+`Too many failed sign-ins from your address.` means the address you're on got the password wrong too often: 5 times for one email, or 20 times in all. Wait as long as it says, or sign in from another network. See [Sign-in](/docs/security/overview#sign-in).
 
 If you've lost your password, see [Reset a password](/docs/self-host/users#reset-a-password).
 

@@ -1,6 +1,7 @@
 package deploy
 
-// Old rows stay while active, on a node, holding a registry image, or the newest with a volume.
+// Old rows stay while active, on a node, holding an image in a builder's registry that is still
+// there, or the newest with a volume.
 
 import (
 	"context"
@@ -44,7 +45,8 @@ func trimOnce(ctx context.Context, st *store.Store) (int64, error) {
            ) d
            WHERE d.n > $1
              AND d.status IN ('failed', 'cancelled', 'removed')
-             AND (d.builder_id IS NULL OR d.image_pruned_at IS NOT NULL)
+             AND (d.builder_id IS NULL OR d.image_pruned_at IS NOT NULL OR EXISTS (
+               SELECT 1 FROM servers b WHERE b.id = d.builder_id AND b.deleted_at IS NOT NULL))
              AND NOT EXISTS (SELECT 1 FROM placements p WHERE p.deployment_id = d.id)
              AND NOT EXISTS (SELECT 1 FROM unit_reports u WHERE u.deployment_id = d.id)
              AND NOT (d.volume AND NOT EXISTS (

@@ -3,6 +3,7 @@ package reconcile
 import (
 	"encoding/json/v2"
 	"net/netip"
+	"strconv"
 
 	"github.com/bigint/meridian/node/docker"
 	"github.com/bigint/meridian/node/network"
@@ -14,19 +15,38 @@ var proxyBinds = []string{
 	"meridian_proxy_run:/run/meridian-proxy",
 }
 
+// proxyMemoryMax fits the visitors' connections the proxy takes at most, 10,000 at up to some
+// 100 KB each, twice over, as Go's collector lets garbage grow to as much again.
+const proxyMemoryMax int64 = 2 << 30
+
+// proxyMemory is the most the proxy may use: a flood of visitors then costs the server its proxy
+// for a moment, never its apps. At most half the server's; hostMemory is 0 when unknown.
+func proxyMemory(hostMemory int64) int64 {
+	if hostMemory == 0 {
+		return proxyMemoryMax
+	}
+	return min(proxyMemoryMax, hostMemory/2)
+}
+
 // proxySpec has no published ports: visitors reach it through the firewall's DNAT, other nodes
 // over the private network.
-func proxySpec(image string, holder string, instance string) docker.Spec {
+func proxySpec(image string, holder string, instance string, hostMemory int64) docker.Spec {
 	stopTimeout := proto.StopTimeout
+	memory := proxyMemory(hostMemory)
 	return docker.Spec{
 		Image: image,
-		Env:   []string{proto.InstanceEnv + "=" + instance},
+		Env: []string{
+			proto.InstanceEnv + "=" + instance,
+			// Go collects harder as it nears this, before Docker's limit would end the proxy.
+			"GOMEMLIMIT=" + strconv.FormatInt(memory/10*9, 10),
+		},
 		// The agent tells the proxy apart by this label.
 		Labels:      map[string]string{proto.ProxyLabel: "1"},
 		Binds:       proxyBinds,
 		Network:     "container:" + holder,
 		Restart:     docker.Restart{Policy: docker.RestartUnlessStopped},
 		StopTimeout: &stopTimeout,
+		Limits:      docker.Limits{Memory: &memory},
 		Healthcheck: true,
 	}
 }

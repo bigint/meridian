@@ -35,6 +35,9 @@ const (
 // build was cancelled, replaced or already ended; 404, it is no longer this builder's.
 var errStopped = errors.New("Meridian stopped the build")
 
+// errRefused is any other 4xx to a log post: sending it again won't help.
+var errRefused = errors.New("Meridian refused the log")
+
 type API struct {
 	Meridian *proto.Meridian
 }
@@ -101,7 +104,11 @@ func (a *API) AppendLog(id uuid.UUID, text []byte) error {
 	case success(status):
 		return nil
 	}
-	return proto.NewStatusError(http.MethodPost, path, status)
+	err = proto.NewStatusError(http.MethodPost, path, status)
+	if status >= 400 && status < 500 {
+		return fmt.Errorf("%w: %w", errRefused, err)
+	}
+	return err
 }
 
 // Finish sends the build's result, trying again for up to within, or until stop is done;

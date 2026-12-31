@@ -29,6 +29,9 @@ type Firewall struct {
 	// written from; none until Apply has written them.
 	isolatedMu sync.Mutex
 	isolated   *Isolation
+	// Whether containers may have connected with no rules in place, as after a boot, where Docker
+	// starts them before meridian-node runs. The rules let what is connected go on.
+	unguarded bool
 	// Containers let in as they started, kept while a listing of Docker taken before may miss them.
 	admittedMu sync.Mutex
 	admitted   map[netip.Addr]admission

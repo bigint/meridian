@@ -17,6 +17,10 @@ import (
 // sendEvery: each post, empty or not, is also how a build learns it was cancelled.
 const sendEvery = time.Second
 
+// lastLogFor is how long the end of the log is tried again: Meridian restarts in less, and the
+// result waits for it.
+const lastLogFor = 2 * time.Minute
+
 // BuildLog is a build's log on its way to Meridian. It is sent for the last time once Close is
 // called.
 type BuildLog struct {
@@ -52,14 +56,15 @@ func (l *BuildLog) take() []byte {
 }
 
 // startLog starts sending the log of build id; cancel is called when Meridian says the build was
-// cancelled. The channel is closed once the log is sent.
-func startLog(api *API, id uuid.UUID, cancel context.CancelFunc) (*BuildLog, chan struct{}) {
+// cancelled. The channel is closed once the log is sent, or given up. After shutdown its end is
+// tried once.
+func startLog(shutdown context.Context, api *API, id uuid.UUID, cancel context.CancelFunc) (*BuildLog, chan struct{}) {
 	log := &BuildLog{done: make(chan struct{})}
 	s := &shipper{api: api, id: id, cancel: cancel}
 	shipped := make(chan struct{})
 	go func() {
 		defer close(shipped)
-		s.run(log)
+		s.run(shutdown, log)
 	}()
 	return log, shipped
 }
@@ -70,10 +75,11 @@ type shipper struct {
 	cancel context.CancelFunc
 	// pending is only the end, as that is all Meridian keeps.
 	pending []byte
-	failing bool
+	// failing is why the last flush didn't send it all, nil when it did.
+	failing error
 }
 
-func (s *shipper) run(log *BuildLog) {
+func (s *shipper) run(shutdown context.Context, log *BuildLog) {
 	ticks := time.NewTicker(sendEvery)
 	defer ticks.Stop()
 	for closed := false; !closed; {
@@ -88,8 +94,19 @@ func (s *shipper) run(log *BuildLog) {
 		}
 	}
 	s.keep(log.take())
-	if s.flush(true) || !s.failing {
-		return
+	giveUp := time.Now().Add(lastLogFor)
+	for failures := 0; ; failures++ {
+		if s.flush(true) || s.failing == nil {
+			return
+		}
+		wait := proto.Backoff(finishBackoff, finishBackoffCeiling, failures)
+		if errors.Is(s.failing, errRefused) || shutdown.Err() != nil || time.Now().Add(wait).After(giveUp) {
+			break
+		}
+		select {
+		case <-time.After(wait):
+		case <-shutdown.Done():
+		}
 	}
 	slog.Warn(fmt.Sprintf("build %s: log: gave up on its last %d bytes", s.id, len(s.pending)))
 }
@@ -114,13 +131,13 @@ func (s *shipper) flush(last bool) (stopped bool) {
 		return true
 	}
 	if err == nil {
-		s.failing = false
+		s.failing = nil
 		return false
 	}
-	if !s.failing {
+	if s.failing == nil {
 		slog.Warn(fmt.Sprintf("build %s: log: %s", s.id, err))
 	}
-	s.failing = true
+	s.failing = err
 	// Ahead of the held-back partial character, which follows it.
 	held := s.pending
 	s.pending = nil

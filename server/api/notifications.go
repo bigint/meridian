@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/audit"
 	"github.com/bigint/meridian/server/form"
 	"github.com/bigint/meridian/server/httpapi"
@@ -125,8 +126,8 @@ func channelFailure(err error) error {
 	return err
 }
 
-// emailSettings is the settings an email form asks for, and the password: a blank
-// one is the saved one.
+// emailSettings is the settings an email form asks for, and the password: a blank one is the saved
+// one, but only for the server and username it was saved for, so no one can have it sent elsewhere.
 func (s *AppState) emailSettings(ctx context.Context, input model.EmailChannelInput) (notify.Settings, *string, error) {
 	errs := form.FieldErrors{}
 	host := strings.TrimSpace(input.Host)
@@ -146,23 +147,29 @@ func (s *AppState) emailSettings(ctx context.Context, input model.EmailChannelIn
 		username = &name
 	}
 	var password *string
+	missing := "can't be blank"
 	if input.Password == "" {
 		channel, err := notify.LoadEmail(ctx, s.Store.Read())
 		if err != nil {
 			return notify.Settings{}, nil, err
 		}
-		if channel != nil {
+		switch {
+		case channel == nil:
+		case strings.EqualFold(channel.Settings.Host, host) && int64(channel.Settings.Port) == input.Port &&
+			proto.SamePtr(channel.Settings.Username, username):
 			password, err = channel.Secret(s.Vault)
 			if err != nil {
 				return notify.Settings{}, nil, err
 			}
+		default:
+			missing = "must be entered again for another server, port or username"
 		}
 	} else {
 		given := input.Password
 		password = &given
 	}
 	if username != nil && password == nil {
-		errs.Add("password", "can't be blank")
+		errs.Add("password", missing)
 	}
 	if err := errs.Err(); err != nil {
 		return notify.Settings{}, nil, err

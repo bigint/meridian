@@ -1,5 +1,11 @@
 package network
 
+import (
+	"maps"
+	"net/netip"
+	"slices"
+)
+
 // buildBridge is matched by interface, not address: a privileged build can forge its source.
 const buildBridge = "meridian-build"
 
@@ -22,8 +28,21 @@ func (f *Firewall) Apply(dns bool, isolation Isolation) (bool, error) {
 	}
 	next := f.withAdmitted(isolation)
 	f.isolatedMu.Lock()
+	if f.isolated == nil {
+		guarded, err := present(f.shutdown, "-t", "filter", "-S", forwardChain)
+		if err != nil {
+			f.isolatedMu.Unlock()
+			return false, err
+		}
+		f.unguarded = f.unguarded || !guarded
+	}
+	unguarded := f.unguarded
 	if err := f.put(next); err != nil {
 		return false, err
+	}
+	if unguarded {
+		f.cut(slices.SortedFunc(maps.Keys(next.Local), netip.Addr.Compare))
+		f.unguarded = false
 	}
 	return filtersBridge(), nil
 }

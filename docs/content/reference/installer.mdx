@@ -64,14 +64,15 @@ Each run does these steps in order. A step whose result is already in place does
 
 1. Checks the OS, systemd and that it runs as root. In an LXC container, it checks later that Docker can run a container, and stops with what to change on the host if not.
 2. Installs `curl`, `openssl`, `jq`, `iproute2` and `ca-certificates` if missing.
-3. Looks up the private address if given a name, checks it is on an interface, and saves it as given, the labels and the release.
+3. Looks up the private address if given a name, checks it is on an interface, and saves it as given, and the labels.
 4. Makes the server's key, `/etc/meridian/server.key`, 32 random bytes, once. Its SHA-256 is the server's identity in Meridian.
 5. Installs Docker from `download.docker.com` if missing, and starts it.
-6. On the control server: see [Control server](#control-server).
-7. Joins Meridian, or, if already joined, sends Meridian its identity, private address and private name again and saves the container subnet Meridian answers with. If Meridian deleted the server, a run with a new join line joins it again, and a run without one stops and says so.
-8. Starts `meridian-node`. See [Every server](#every-server).
-9. On a builder: starts BuildKit, the registry and `meridian-builder`. A server that joined again without the builder role has them removed; its images and BuildKit's cache stay on disk.
-10. Prints Meridian's URL and the setup code (on the control server), the server's private address and interface, and the container subnet to route to it.
+6. Downloads the images this server's roles need, then saves the release. If one can't be downloaded, it stops with the server's programs and saved release as they were. A joining server gets its roles in the next steps, so it downloads only `meridian-node` here and the rest once it has joined.
+7. On the control server: see [Control server](#control-server).
+8. Joins Meridian, or, if already joined, sends Meridian its identity, private address and private name again and saves the container subnet Meridian answers with. If Meridian deleted the server, a run with a new join line joins it again, and a run without one stops and says so.
+9. Starts `meridian-node`. See [Every server](#every-server).
+10. On a builder: starts BuildKit, the registry and `meridian-builder`. A server that joined again without the builder role has them removed; its images and BuildKit's cache stay on disk.
+11. Prints Meridian's URL and the setup code (on the control server), the server's private address and interface, and the container subnet to route to it.
 
 ### Control server
 
@@ -79,8 +80,8 @@ Each run does these steps in order. A step whose result is already in place does
 - Makes `MERIDIAN_SECRET_KEY` (64 random bytes, in hex) and `MERIDIAN_SECRETS_KEY` (32 random bytes, in base64) once. If `MERIDIAN_SECRETS_KEY` is gone but the `meridian_postgres` volume still holds records, the installer stops: a new key can't open the secrets already sealed. Restore the file from a backup.
 - Starts Postgres 18 as `meridian-postgres`, with its data in the Docker volume `meridian_postgres`, and waits up to 60 seconds for it.
 - Starts ClickHouse 25.8 as `meridian-clickhouse`, with its data in the volume `meridian_clickhouse`, a memory limit of half the server's memory, and its own system log tables turned off. It waits up to 90 seconds.
-- Before a new Meridian image replaces a running one, dumps the records with `pg_dump` to `/var/lib/meridian/backups/meridian-<UTC time>.dump`, keeping the newest five. If the dump fails, the upgrade stops.
-- Starts Meridian as `meridian`, published on `127.0.0.1:80` only, and waits up to 120 seconds for it to answer.
+- Before it starts a Meridian image other than the one that last ran, even if Meridian is stopped, dumps the records with `pg_dump` to `/var/lib/meridian/backups/meridian-<UTC time>.dump`, keeping the newest five. If the dump fails, the upgrade stops.
+- Starts Meridian as `meridian`, published on `127.0.0.1:80` only, and waits up to 120 seconds for it to answer. If it doesn't, the installer stops and prints the commands to [go back](/docs/self-host/upgrades#go-back).
 - Makes a join token for its own roles, so the control server joins its own Meridian like any other server.
 
 ### Every server
@@ -92,9 +93,9 @@ Each run does these steps in order. A step whose result is already in place does
 ### Builder
 
 - Makes the Docker network `meridian-build`, on its own bridge, for builds.
-- Starts BuildKit as `meridian-buildkitd`, privileged, on `meridian-build`, with DNS `1.1.1.1` and `9.9.9.9`. It listens only on a Unix socket. Its cache is kept under 10 GB.
+- Starts BuildKit as `meridian-buildkitd`, privileged, on `meridian-build`, with DNS `1.1.1.1` and `9.9.9.9`. It listens only on a Unix socket. It gets at most three quarters of the server's memory and, where the kernel supports it, of its CPUs. Its cache is kept under 10 GB, and shrinks to 2 GB to leave a fifth of Docker's disk free, at most 10 GB.
 - Starts the registry as `meridian-registry`, on `127.0.0.1:5000` and, with a private address, on that address's port 5000. Images are kept in `/var/lib/meridian/registry`.
-- Starts `meridian-builder`.
+- Starts `meridian-builder`, once `meridian-node` has set the firewall rules that keep builds off the server and private addresses. If they aren't there after half a minute, the installer goes on and systemd keeps trying.
 - Adds `meridian-registry-gc.timer`, which runs the registry's garbage collector once a day, at a random time in the hour after midnight, to free the disk of untagged images. It never runs during a push.
 
 ## systemd units

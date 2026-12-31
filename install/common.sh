@@ -29,7 +29,7 @@ UNPRIVILEGED=65532
 
 command="" roles="" join_url="" url="" version="" private_address="" private_name="" interface="" server_key=""
 labels="" labels_given=no want_builder=yes want_node=yes role_flags=no
-in_lxc=no backup="" rejoin=no
+in_lxc=no backup="" rejoin=no pulled=""
 token="${MERIDIAN_JOIN_TOKEN:-}"
 unset MERIDIAN_JOIN_TOKEN
 
@@ -206,17 +206,19 @@ current() {
   [ "$(docker inspect -f '{{.Image}}' "$1")" = "$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null)" ]
 }
 
-# unit WHAT NAME [--wants U] [--pre CMD] [--stop S] -- DOCKER_RUN_ARGS...:
+# unit WHAT NAME [--wants U] [--pre CMD] [--need CMD] [--stop S] -- DOCKER_RUN_ARGS...:
 # writes meridian-WHAT.service, which runs container NAME, and restarts it
 # only when the unit, its image or a file it reads (--env-file, or a mount
-# from /etc/meridian) changed.
+# from /etc/meridian) changed. The container starts whether --pre works or
+# not, and only once --need works: systemd tries again until then.
 unit() {
   what="$1" name="$2"
   shift 2
-  wants="" pre="" stop=15 watch=""
+  wants="" pre="" need="" stop=15 watch=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --pre) pre="$2"; shift 2 ;;
+      --need) need="$2"; shift 2 ;;
       --wants) wants="$wants $2"; shift 2 ;;
       --stop) stop="$2"; shift 2 ;;
       --) shift; break ;;
@@ -243,6 +245,7 @@ unit() {
     fi
     printf '\n[Service]\nExecStartPre=-%s rm -f %s\n' "$DOCKER" "$name"
     [ -z "$pre" ] || printf 'ExecStartPre=-%s\n' "$pre"
+    [ -z "$need" ] || printf 'ExecStartPre=%s\n' "$need"
     printf 'ExecStart=%s run --rm --name %s --log-opt max-size=10m --log-opt max-file=3' "$DOCKER" "$name"
     for a in "$@"; do printf ' %s' "$a"; done
     printf '\n'
@@ -258,12 +261,20 @@ unit() {
     return 0
   fi
   systemctl enable "$service" >/dev/null 2>&1 || die "can't enable $service: systemctl status $service"
-  systemctl restart "$service"
+  if [ -z "$need" ]; then
+    systemctl restart "$service"
+  else
+    systemctl restart "$service" ||
+      say "$name isn't running yet, and systemd keeps trying: journalctl -u $service"
+  fi
 }
 
+# pull IMAGE...: each once a run.
 pull() {
   for image in "$@"; do
+    case " $pulled " in *" $image "*) continue ;; esac
     docker pull -q "$image" >/dev/null || die "can't pull $image"
+    pulled="$pulled $image"
   done
 }
 

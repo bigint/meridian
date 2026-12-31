@@ -105,7 +105,7 @@ func key(ctx context.Context, st *store.Store, v *vault.Vault) (*githost.AppKey,
 
 // UseApp loads the App's key into git, or leaves git without one when there is none or it
 // can't be read.
-func UseApp(ctx context.Context, st *store.Store, v *vault.Vault, git *githost.GitHub) {
+func UseApp(ctx context.Context, st *store.Store, v *vault.Vault, git Host) {
 	app, err := key(ctx, st, v)
 	if err != nil {
 		slog.Error("load the GitHub App", "error", err.Error())
@@ -132,8 +132,9 @@ func savedAt(ctx context.Context, st *store.Store) (time.Time, error) {
 }
 
 // Spawn: every replica holds the App's key in memory; this loads it again once another replica
-// saves or forgets the App.
+// saves or forgets the App. It answers pushes too.
 func Spawn(s *Handler, t *tasks.Tasks) {
+	spawnPushes(s, t)
 	group := t.Group("github app")
 	ctx := group.Context()
 	group.Go(func() {

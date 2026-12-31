@@ -2,6 +2,9 @@ package deploy
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -15,29 +18,40 @@ import (
 
 // Variables is the service's variables, opened.
 func Variables(ctx context.Context, db store.DB, v *vault.Vault, serviceID uuid.UUID) (map[string]string, error) {
+	vars, _, err := VersionedVariables(ctx, db, v, serviceID)
+	return vars, err
+}
+
+// VersionedVariables is the service's variables, opened, and their version, which every change
+// makes new. The version is a digest of the sealed values, each under its own random nonce, so it
+// tells nothing of what they hold.
+func VersionedVariables(ctx context.Context, db store.DB, v *vault.Vault, serviceID uuid.UUID) (map[string]string, string, error) {
 	rows, err := db.Query(ctx,
 		"SELECT name, value FROM variables WHERE service_id = $1 ORDER BY name", serviceID)
 	if err != nil {
-		return nil, wrap(err)
+		return nil, "", wrap(err)
 	}
 	defer rows.Close()
 	vars := map[string]string{}
+	digest := sha256.New()
 	for rows.Next() {
 		var name string
 		var sealed []byte
 		if err := rows.Scan(&name, &sealed); err != nil {
-			return nil, wrap(err)
+			return nil, "", wrap(err)
 		}
 		value, err := service.OpenVariable(v, serviceID, name, sealed)
 		if err != nil {
-			return nil, wrap(err)
+			return nil, "", wrap(err)
 		}
 		vars[name] = value
+		fmt.Fprintf(digest, "%d:", len(sealed))
+		digest.Write(sealed)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, wrap(err)
+		return nil, "", wrap(err)
 	}
-	return vars, nil
+	return vars, hex.EncodeToString(digest.Sum(nil)[:16]), nil
 }
 
 // SetVariables replaces the service's variables with vars, sealed.

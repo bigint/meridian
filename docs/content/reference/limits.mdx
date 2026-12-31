@@ -51,7 +51,7 @@ A deleted service's volumes are remembered for 30 days, so a node that was down 
 
 | What | Limit |
 | --- | --- |
-| Edges in an answer for the edge address | The 2 nearest reachable edges to the visitor |
+| Edges in an answer for the edge address | The nearest edge that passes its checks, and a second only if it is at most 1,000 km farther from the visitor. The 2 edges that run the most services when Meridian can't place the visitor |
 | An answer for the edge address | 30 seconds TTL |
 | `NS` records and the nameservers' `A` records | 3,600 seconds TTL |
 | DNS queries from one source address | 50 a second; the rest are dropped |
@@ -63,13 +63,28 @@ A deleted service's volumes are remembered for 30 days, so a node that was down 
 
 See [Edge and DNS](/docs/self-host/edge).
 
+## Visitors' requests
+
+Each edge's proxy holds visitors to these on ports 80 and 443. There is no limit on an upload's size or on how long one takes, nor on how long an answer, a stream or a WebSocket stays open.
+
+| What | Limit | When it's more |
+| --- | --- | --- |
+| Open connections from one address | 1,000. Cloudflare's addresses, which each stand for many visitors, have no limit of their own | Closed unanswered |
+| Open connections in all | 10,000 an edge | Closed unanswered |
+| Requests at once on one HTTP/2 connection | 100 | The browser waits its turn |
+| A request's line and headers | 64 KiB | Answered 431 |
+| An upload that brings nothing | 60 seconds, until the service starts to answer | Answered 408 |
+| The rest of an upload the service didn't read | 5 seconds after its answer | The connection is closed |
+| Connecting to a copy of the service | 3 seconds each | The next copy is tried, or 502 |
+| The proxy's memory | Half the server's, at most 2 GiB | Docker starts the proxy again |
+
 ## Certificates
 
 | What | Limit |
 | --- | --- |
 | A domain waiting for its DNS | Checked every minute for the first hour after it is added, then every 15 minutes. It never gives up. |
 | After a failed order | Tried again after 5 minutes, 15 minutes and an hour, then every 6 hours, or later if Let's Encrypt asks |
-| Giving up | After 72 hours of failures, until you press **Check now** |
+| Giving up | After 72 hours of failures, until you press **Check now**. A renewal is given up only 72 hours after the old certificate expired |
 | Renewal | 30 days before the certificate expires |
 | An open challenge | Answered for 10 minutes |
 
@@ -88,10 +103,15 @@ See [Domains](/docs/deploy/domains).
 
 ## Sign-in
 
-Meridian checks at most four passwords at a time. When all four checks are busy, a sign-in is answered 429, "Meridian is busy; try again in a moment.", with `Retry-After: 5`, instead of waiting in line. There is no limit per address.
+Meridian checks at most four passwords at a time. When all four checks are busy, a sign-in is answered 429, "Meridian is busy; try again in a moment.", with `Retry-After: 5`, instead of waiting in line.
+
+Failed sign-ins make the address they came from wait. While it waits it is answered 429 with `Retry-After`, even with the right password.
 
 | What | Limit |
 | --- | --- |
+| Wrong passwords for one email, from one address | 5, then a wait of 30 seconds, doubling with each one more up to 15 minutes |
+| Wrong passwords for any email, from one address | 20, then the same waits |
+| Failures are forgotten | An hour after the last one, or when Meridian restarts. Signing in clears those for that email |
 | Session, unused | Ends after 14 days |
 | Session, in all | Ends after 90 days, used or not |
 
@@ -107,7 +127,7 @@ Meridian checks at most four passwords at a time. When all four checks are busy,
 | A build's log | The newest 1 MiB is kept; older lines are dropped |
 | Changed files compared for watch paths | 300. A push that changes 300 or more files deploys. |
 
-A commit message with `[skip ci]`, `[ci skip]` or `[skip deploy]` never deploys. BuildKit keeps its cache on a builder under 10 GB.
+A commit message with `[skip ci]`, `[ci skip]` or `[skip deploy]` never deploys. BuildKit keeps its cache on a builder under 10 GB, and shrinks it to 2 GB when the disk is filling up. Builds get at most three quarters of a builder's memory and CPUs.
 
 ## Deploys
 
@@ -120,7 +140,10 @@ A commit message with `[skip ci]`, `[ci skip]` or `[skip deploy]` never deploys.
 | An idle node starting a deployment | 1 minute after it could, or the deployment fails |
 | A whole deployment | 30 minutes from when its image was ready, while no node is still working on it |
 | An old container stopping | 30 seconds after `SIGTERM`, then it is killed |
-| Stopped old containers kept on a node | 5 a service, for a fast rollback |
+| An old container after traffic has moved | Runs 8 seconds more if other containers may call it by its private name. Not with a volume |
+| Stopped old containers kept on a node | 1 a service, for a fast rollback |
+| Moving a volume's data between nodes | As long as it takes, but given up after 10 minutes in which no data moved |
+| Measuring the volumes' sizes on a node | 2 minutes, then the size isn't updated until the next try, 5 minutes later |
 
 A node not heard from for 45 seconds doesn't count toward a deployment going active. A server silent for 5 minutes is taken as down: see [When a server goes silent](/docs/deploy/servers-and-regions#when-a-server-goes-silent).
 
@@ -129,7 +152,7 @@ A node not heard from for 45 seconds doesn't count toward a deployment going act
 | What | Limit |
 | --- | --- |
 | A log line | 8 KiB kept; longer lines are cut |
-| A request's path | 2 KiB kept |
+| A request's path, and its query | 2 KiB kept of each |
 | A request's user agent | 512 bytes kept |
 | Live log, on opening | The last 200 lines |
 | The log explorer | 1 to 1,000 rows a page, 100 by default |

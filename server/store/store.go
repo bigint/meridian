@@ -269,8 +269,8 @@ func (s *Store) Notify(ctx context.Context, channel string, payload string) erro
 	return err
 }
 
-// Notes is for the replicas' own notes (who is here, which agent lines each holds): no lock, since
-// nothing in the change feed reads them.
+// Notes is for the replicas' own notes (who is here, which agent lines each holds, which pushes wait
+// for an answer): no lock, since nothing in the change feed reads them.
 func (s *Store) Notes() *pgxpool.Pool {
 	return s.write
 }

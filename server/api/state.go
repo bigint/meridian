@@ -14,6 +14,7 @@ import (
 	"github.com/bigint/meridian/server/live"
 	"github.com/bigint/meridian/server/notify"
 	"github.com/bigint/meridian/server/presence"
+	"github.com/bigint/meridian/server/registry"
 	"github.com/bigint/meridian/server/store"
 	"github.com/bigint/meridian/server/vault"
 	"github.com/bigint/meridian/server/web"
@@ -25,11 +26,15 @@ const httpTimeout = 30 * time.Second
 // AppState is what every route reads and writes through. Every field is a shared handle, so one
 // state serves every request.
 type AppState struct {
-	Config     *config.Config
-	Store      *store.Store
-	Vault      *vault.Vault
-	Auth       *auth.Auth
-	HTTP       *http.Client
+	Config *config.Config
+	Store  *store.Store
+	Vault  *vault.Vault
+	Auth   *auth.Auth
+	// Slows down whoever guesses passwords.
+	signIns *auth.Limiter
+	HTTP    *http.Client
+	// Asks registries, whose addresses people type.
+	registries *http.Client
 	Live       *hub.Hub
 	Viewers    *live.Viewers
 	Ingest     *ingest.Queue
@@ -51,6 +56,10 @@ func NewAppState(cfg config.Config, st *store.Store, started presence.Started, w
 			next:  http.DefaultTransport,
 		},
 	}
+	registries := &http.Client{
+		Timeout:   httpTimeout,
+		Transport: &userAgent{agent: "meridian-server/" + proto.Version(), next: registry.NewTransport()},
+	}
 	h := hub.New(st, &cfg)
 	var files *web.Files
 	if cfg.WebDir != "" {
@@ -61,7 +70,9 @@ func NewAppState(cfg config.Config, st *store.Store, started presence.Started, w
 		Store:      st,
 		Vault:      v,
 		Auth:       a,
+		signIns:    auth.NewLimiter(),
 		HTTP:       client,
+		registries: registries,
 		Live:       h,
 		Viewers:    live.NewViewers(h, a, &cfg),
 		Ingest:     ingest.NewQueue(),

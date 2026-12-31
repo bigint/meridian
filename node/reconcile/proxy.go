@@ -17,8 +17,12 @@ const (
 	proxyHolderLabel       = "meridian.proxy.holder"
 	proxyHolderStopTimeout = 5 * time.Second
 	proxyStopTimeout       = 30 * time.Second
-	proxyReadyTimeout      = 15 * time.Second
 	proxyReadyInterval     = 500 * time.Millisecond
+)
+
+// Variables, so tests needn't wait them out.
+var (
+	proxyReadyTimeout = 15 * time.Second
 	// A control socket that accepts but never answers mustn't hold up the pass.
 	proxyControlTimeout = 30 * time.Second
 )

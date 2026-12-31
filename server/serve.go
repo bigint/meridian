@@ -103,7 +103,8 @@ func serveStore(cfg config.Config, st *store.Store) error {
 	spawnLiveness(state, t)
 	world.Spawn(state.Store, state.World, state.Live, changes, t)
 	hub.Spawn(state.Live, t)
-	github.Spawn(githubHandler(state), t)
+	hooks := githubHandler(state)
+	github.Spawn(hooks, t)
 	ingest.Spawn(state.Ingest, state.Store, state.Live, t)
 	clickhouse.Spawn(state.Clickhouse, state.Store, t)
 	// Last, so it stops first and no job starts while requests drain.
@@ -121,7 +122,7 @@ func serveStore(cfg config.Config, st *store.Store) error {
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
-		listen.Serve(stop, listener, siteChecks(state.Router(otherRoutes(state)), state.Config), drainTimeout)
+		listen.Serve(stop, listener, siteChecks(state.Router(otherRoutes(state, hooks)), state.Config), drainTimeout)
 	}()
 	slog.Info("Meridian is listening", "port", port, "version", proto.Version())
 
@@ -148,7 +149,7 @@ func serveStore(cfg config.Config, st *store.Store) error {
 }
 
 // otherRoutes is the routes outside the API's own, each given what it needs of the state.
-func otherRoutes(s *api.AppState) httpapi.Routes {
+func otherRoutes(s *api.AppState, hooks *github.Handler) httpapi.Routes {
 	var routes httpapi.Routes
 	for _, more := range []httpapi.Routes{
 		s.Viewers.Routes(),
@@ -165,7 +166,7 @@ func otherRoutes(s *api.AppState) httpapi.Routes {
 		}).Routes(),
 		(&builds.Handler{Store: s.Store, Live: s.Live, Vault: s.Vault, Git: s.Git, World: s.World}).Routes(),
 		(&telemetry.Handler{Store: s.Store, Clickhouse: s.Clickhouse, World: s.World}).Routes(),
-		githubHandler(s).Routes(),
+		hooks.Routes(),
 		challengeRoutes(s),
 	} {
 		routes = append(routes, more...)
@@ -187,7 +188,7 @@ func challengeRoutes(s *api.AppState) httpapi.Routes {
 
 // githubHandler is what GitHub's webhooks and redeliveries need of the state.
 func githubHandler(s *api.AppState) *github.Handler {
-	return &github.Handler{Store: s.Store, Live: s.Live, Vault: s.Vault, Git: s.Git, World: s.World}
+	return github.New(s.Store, s.Live, s.Vault, s.Git, s.World)
 }
 
 // announceSetup shows a terminal the code; a shared log gets only the command that prints it.

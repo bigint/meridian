@@ -78,6 +78,9 @@ type node struct {
 	// Measured, not yet sent.
 	VolumeSizes []proto.VolumeSize
 	SweepAt     time.Time
+	SweptAt     time.Time
+	// The last failure to save warned of, so it isn't warned of again each pass; empty for none.
+	SaveFailing string
 	// Probes other edges.
 	Prober *Prober
 	// The desired revision whose certificates the proxy holds, and when they were last looked at.
@@ -155,17 +158,12 @@ func (n *node) Start() {
 
 func (n *node) Pass(latest *proto.Desired) error {
 	n.ReportsHeld = false
-	if err := n.Flush(); err != nil {
-		return err
-	}
+	n.Flush()
 
 	if latest == nil {
 		return n.KeepServing()
 	}
-	proxyMoved, err := n.take(latest)
-	if err != nil {
-		return err
-	}
+	proxyMoved := n.take(latest)
 	desired, offline := n.Last, n.Offline
 	n.Prober.Set(desired.ProbeTargets)
 	// Only a state not yet applied whole looks for orphans.
@@ -191,10 +189,10 @@ func (n *node) Pass(latest *proto.Desired) error {
 		n.ServesNow = serves
 	}
 	n.Refresh(offline, serving)
-	n.SyncCertificates(desired)
 	if err := n.EnsureProxy(desired, offline); err != nil {
 		return err
 	}
+	n.SyncCertificates(desired)
 	n.RestoresOver(desired)
 	if err := n.Exports(desired); err != nil {
 		return err
@@ -232,28 +230,25 @@ func (n *node) Pass(latest *proto.Desired) error {
 	n.Refresh(offline, serving)
 
 	n.Applied = new(desired.Revision)
-	if err := n.Store.Save(&n.State); err != nil {
-		return err
-	}
+	_ = n.save()
 	n.Sweep()
-	return n.Flush()
+	n.Flush()
+	return nil
 }
 
 // take takes a state not seen before; true if the proxy's address moved with it.
-func (n *node) take(desired *proto.Desired) (bool, error) {
+func (n *node) take(desired *proto.Desired) bool {
 	if n.Last != nil && n.Last.Revision == desired.Revision {
-		return false, nil
+		return false
 	}
 	slog.Info("desired state", "revision", desired.Revision, "units", len(desired.Units))
 	n.JoinedAs(desired.Server)
 	offline := offlineFrom(desired, n.MeridianURL)
 	proxyMoved := !proto.SamePtr(proxyAddress(n.Offline), proxyAddress(offline))
-	if err := n.OfflineStore.Save(offline); err != nil {
-		return false, err
-	}
 	n.Offline = offline
 	n.Last = desired
-	return proxyMoved, nil
+	_ = n.save()
+	return proxyMoved
 }
 
 func (n *node) CheckCancelled() error {

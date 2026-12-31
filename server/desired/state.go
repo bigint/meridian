@@ -172,23 +172,30 @@ func sortedAddrs(set map[netip.Addr]bool) []netip.Addr {
 	return slices.SortedFunc(maps.Keys(set), func(a, b netip.Addr) int { return a.Compare(b) })
 }
 
+// running is a copy of a service a node has up. left: the service no longer runs there.
+type running struct {
+	service uuid.UUID
+	node    servers.Server
+	address netip.Addr
+	left    bool
+}
+
 type elsewhere struct {
 	Routes   map[string][]string
 	Internal map[uuid.UUID]map[string][]netip.Addr
 }
 
-// servedElsewhere is where other nodes serve each service. A volume service is served only by its
-// pinned node; a copy left on a node it moved from has other data. Proxies are grouped by their
-// node's region, "" for none.
+// servedElsewhere is where other nodes serve each service. A copy left on a node the service no
+// longer runs on is being removed, so it counts only while no node it runs on has one up. A volume
+// service's never does: it has other data. Proxies are grouped by their node's region, "" for none.
 func servedElsewhere(world *world.World, serverID uuid.UUID, edgeRegion *string, now time.Time, started presence.Started) elsewhere {
 	targets := world.Targets
 	proxies := map[uuid.UUID]map[string]map[string]bool{}
 	addresses := map[uuid.UUID]map[netip.Addr]bool{}
-	for i := range targets.Fleet.Nodes {
-		node := targets.Fleet.Nodes[i]
-		if node.ID == serverID {
-			continue
-		}
+	var copies []running
+	// The services a node they run on has a copy of up, this node included.
+	settled := map[uuid.UUID]bool{}
+	for _, node := range targets.Fleet.Nodes {
 		seen := presence.Default.Seen(node.ID).Over(node.LastSeenAt, node.NodeSeenAt)
 		for _, r := range world.Reported(node.ID) {
 			if r.Status == proto.UnitStatusRemoved {
@@ -198,24 +205,36 @@ func servedElsewhere(world *world.World, serverID uuid.UUID, edgeRegion *string,
 			if !ok {
 				continue
 			}
-			if node.ProxyAddress != nil {
-				region := ""
-				if node.Region != nil {
-					region = *node.Region
-				}
-				if proxies[service] == nil {
-					proxies[service] = map[string]map[string]bool{}
-				}
-				if proxies[service][region] == nil {
-					proxies[service][region] = map[string]bool{}
-				}
-				proxies[service][region][*node.ProxyAddress] = true
+			left := !targets.Runs(service, node.ID) && !targets.Holds(service, node.ID)
+			if !left {
+				settled[service] = true
 			}
-			if addresses[service] == nil {
-				addresses[service] = map[netip.Addr]bool{}
+			if node.ID != serverID {
+				copies = append(copies, running{service, node, ip, left})
 			}
-			addresses[service][ip] = true
 		}
+	}
+	for _, c := range copies {
+		if c.left && settled[c.service] {
+			continue
+		}
+		if c.node.ProxyAddress != nil {
+			region := ""
+			if c.node.Region != nil {
+				region = *c.node.Region
+			}
+			if proxies[c.service] == nil {
+				proxies[c.service] = map[string]map[string]bool{}
+			}
+			if proxies[c.service][region] == nil {
+				proxies[c.service][region] = map[string]bool{}
+			}
+			proxies[c.service][region][*c.node.ProxyAddress] = true
+		}
+		if addresses[c.service] == nil {
+			addresses[c.service] = map[netip.Addr]bool{}
+		}
+		addresses[c.service][c.address] = true
 	}
 	out := elsewhere{
 		Routes:   map[string][]string{},

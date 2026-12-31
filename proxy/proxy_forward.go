@@ -81,6 +81,15 @@ func outgoingRequest(r *http.Request, to Upstream, peer netip.Addr, upgrade stri
 	return outgoing.WithContext(r.Context()), nil
 }
 
+// What an access line keeps of what a visitor may make as long as they like. The line then fits what
+// the node's agent takes of one, proto.MaxMessageBytes, and the lines waiting for stdout stay few MB.
+const (
+	maxLoggedPath   = 2 << 10
+	maxLoggedAgent  = 512
+	maxLoggedHost   = 253
+	maxLoggedMethod = 32
+)
+
 // accessLine is r's access line, still without its outcome.
 func accessLine(r *http.Request, host string, peer netip.Addr, route *Route) proto.AccessLine {
 	headers := r.Header
@@ -103,15 +112,15 @@ func accessLine(r *http.Request, host string, peer netip.Addr, route *Route) pro
 		Msg:              proto.AccessMsg,
 		Service:          route.LoggedService(),
 		Target:           route.Target,
-		Host:             hostOnly(host),
-		Path:             path,
-		Query:            query,
-		Method:           r.Method,
+		Host:             proto.Cut(hostOnly(host), maxLoggedHost),
+		Path:             proto.Cut(path, maxLoggedPath),
+		Query:            proto.Cut(query, maxLoggedPath),
+		Method:           proto.Cut(r.Method, maxLoggedMethod),
 		RemoteAddr:       peerIP,
 		ClientIP:         clientIP,
 		Country:          country,
 		ReqContentLength: max(r.ContentLength, 0),
-		UserAgent:        firstHeader(headers, "User-Agent"),
+		UserAgent:        proto.Cut(firstHeader(headers, "User-Agent"), maxLoggedAgent),
 		Proto:            protoVersion(r),
 		CfRay:            firstHeader(headers, cfRay),
 	}

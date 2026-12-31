@@ -33,7 +33,7 @@ enter_network() {
         rejoin=yes
         return 0
       elif has_role control; then
-        die "Meridian no longer knows this server: take MERIDIAN_TOKEN and MERIDIAN_SERVER_ID out of $ENV_FILE, then run this again"
+        die "Meridian's records don't hold this server. If you're restoring a backup, load its records, then run this again. If those records are lost, take MERIDIAN_TOKEN and MERIDIAN_SERVER_ID out of $ENV_FILE, then run this again"
       fi
       die "Meridian at $en_url no longer knows this server: run a new join line from Servers → Add server"
       ;;

@@ -4,7 +4,7 @@ import { Flag } from "@/components/flag";
 import { countryOf } from "@/components/fleet";
 import { FieldErrors } from "@/components/form-errors";
 import { Badge } from "@/components/page";
-import { Spinner } from "@/components/pending";
+import { PendingPart } from "@/components/pending";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
@@ -194,7 +194,7 @@ export const NodesCard = ({
                   hasVolume={hasVolume}
                 />
               ) : (
-                <Spinner />
+                <PendingPart queries={[servers, regions]} what="the servers" />
               )}
               <FieldErrors errors={errors} name="node_ids" />
             </div>

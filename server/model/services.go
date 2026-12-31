@@ -87,7 +87,8 @@ type ServiceDetail struct {
 	Domains []string `json:"domains"`
 	// The credentials its image is pulled with from a private registry.
 	Registry *RegistrySignIn `json:"registry"`
-	// One by default, picked on the first deploy; none before then.
+	// One by default, picked on the first deploy; none before then. The user's last applied pick,
+	// though its deployment hasn't gone live.
 	NodeIDs []uuid.UUID `json:"node_ids"`
 	// Take over `node_ids` on the next apply; null when none are staged.
 	DraftNodeIDs *[]uuid.UUID `json:"draft_node_ids"`
@@ -119,6 +120,8 @@ type DraftInput struct {
 // Variables are a service's variables; their values are secrets: never log them.
 type Variables struct {
 	Vars StringMap `json:"vars"`
+	// New with every change. A save sends back the one it read, and is refused if they changed since.
+	Version string `json:"version"`
 }
 
 type DomainInput struct {

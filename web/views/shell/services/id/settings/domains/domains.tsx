@@ -4,7 +4,7 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { DnsRecords } from "@/components/dns-records";
 import { Link } from "@/components/link";
 import { Badge } from "@/components/page";
-import { Spinner, settled } from "@/components/pending";
+import { PendingPart, settled } from "@/components/pending";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -175,8 +175,9 @@ export const Domains = ({ service }: { service: ServiceDetail }) => {
   const state = problemsOf(add.error);
   const errors =
     state.errors ?? (state.error ? { name: [state.error] } : undefined);
-  if (!settled([domains, edge])) return <Spinner />;
-  const list = domains.data ?? [];
+  if (!domains.data || !settled([edge]))
+    return <PendingPart queries={[domains]} what="the domains" />;
+  const list = domains.data;
   return (
     <Card
       as="section"

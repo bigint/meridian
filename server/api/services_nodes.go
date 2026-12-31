@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bigint/meridian/server/audit"
+	"github.com/bigint/meridian/server/deploy"
 	"github.com/bigint/meridian/server/form"
 	"github.com/bigint/meridian/server/httpapi"
 	"github.com/bigint/meridian/server/model"
@@ -68,12 +69,12 @@ func (s *AppState) handleServiceNodesPut(w http.ResponseWriter, r *http.Request)
 		return form.Invalid("node_ids", "Pick nodes that are still there.")
 	}
 	// Nodes the same as it is set to are no change.
-	named, err := placement.Named(ctx, tx, id)
+	setTo, err := deploy.SetTo(ctx, tx, svc)
 	if err != nil {
 		return err
 	}
 	var staged []uuid.UUID
-	if !slices.Equal(named, ids) {
+	if !slices.Equal(setTo, ids) {
 		staged = ids
 	}
 	if err := setDraftNodes(ctx, tx, id, staged); err != nil {

@@ -99,7 +99,8 @@ const SourceFields = ({
 }: {
   branch: string;
   setBranch: (branch: string) => void;
-  offered: string[];
+  // Null when Meridian couldn't list them.
+  offered: string[] | null;
   root: string;
   setRoot: (root: string) => void;
   errors: Problems["errors"];
@@ -107,22 +108,38 @@ const SourceFields = ({
   <Fields layout="columns">
     <Field
       label="Branch"
-      hint={`Pushes to ${branch} deploy automatically.`}
+      hint={
+        offered
+          ? `Pushes to ${branch} deploy automatically.`
+          : `Meridian couldn't list the branches, so type one. Pushes to ${branch} deploy automatically.`
+      }
       name="branch"
       errors={errors}
     >
-      <select
-        id="branch"
-        name="branch"
-        value={branch}
-        onChange={(e) => setBranch(e.target.value)}
-      >
-        {offered.map((b) => (
-          <option key={b} value={b}>
-            {b}
-          </option>
-        ))}
-      </select>
+      {offered ? (
+        <select
+          id="branch"
+          name="branch"
+          value={branch}
+          onChange={(e) => setBranch(e.target.value)}
+        >
+          {offered.map((b) => (
+            <option key={b} value={b}>
+              {b}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <input
+          type="text"
+          id="branch"
+          name="branch"
+          required
+          maxLength={255}
+          value={branch}
+          onChange={(e) => setBranch(e.target.value)}
+        />
+      )}
     </Field>
     <Field
       label="Root directory"
@@ -178,9 +195,10 @@ export const RepoForm = ({
   const [root, setRoot] = useState("");
   const branches = useQuery(queries.branches(repo.full_name));
 
-  const offered = Array.from(
-    new Set([repo.default_branch, ...(branches.data ?? [])])
-  );
+  const offered =
+    branches.error && !branches.data
+      ? null
+      : [...new Set([repo.default_branch, ...(branches.data ?? [])])];
   const pick = (next: Repo) => {
     setChoice(next.full_name);
     setName(nameFor(next.full_name));

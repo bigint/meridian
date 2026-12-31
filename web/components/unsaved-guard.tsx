@@ -1,32 +1,9 @@
-import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useBlocker } from "@tanstack/react-router";
+import { useRef } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { useRouter } from "@/lib/navigation";
 
-const leavingBy = (event: MouseEvent): URL | null => {
-  if (
-    event.defaultPrevented ||
-    event.button !== 0 ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey
-  )
-    return null;
-  const link =
-    event.target instanceof Element ? event.target.closest("a[href]") : null;
-  if (!(link instanceof HTMLAnchorElement)) return null;
-  if (link.hasAttribute("download")) return null;
-  if (link.target && link.target !== "_self") return null;
-  const url = new URL(link.href, window.location.href);
-  if (url.origin !== window.location.origin) return null;
-  if (
-    url.pathname === window.location.pathname &&
-    url.search === window.location.search
-  )
-    return null;
-  return url;
-};
-
+// Asks before any way off the page: a link, Back, search, or an action that opens another page.
 export const UnsavedGuard = ({
   dirty,
   message
@@ -34,37 +11,35 @@ export const UnsavedGuard = ({
   dirty: boolean;
   message: string;
 }) => {
-  const router = useRouter();
-  const [leaving, setLeaving] = useState<URL | null>(null);
-  useEffect(() => {
-    if (!dirty) return;
-    const unload = (event: BeforeUnloadEvent) => event.preventDefault();
-    // Capture phase, before the link's own handler navigates.
-    const click = (event: MouseEvent) => {
-      const url = leavingBy(event);
-      if (!url) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setLeaving(url);
-    };
-    window.addEventListener("beforeunload", unload);
-    window.addEventListener("click", click, true);
-    return () => {
-      window.removeEventListener("beforeunload", unload);
-      window.removeEventListener("click", click, true);
-    };
-  }, [dirty]);
+  const client = useQueryClient();
+  const left = useRef(false);
+  const leaving = useBlocker({
+    // A change of the query alone keeps the page, and what was typed in it.
+    shouldBlockFn: ({ current, next }) => current.pathname !== next.pathname,
+    enableBeforeUnload: dirty,
+    disabled: !dirty,
+    withResolver: true
+  });
   return (
     <ConfirmDialog
-      open={leaving != null}
-      onCancel={() => setLeaving(null)}
+      open={leaving.status === "blocked"}
+      onCancel={() => {
+        // The dialog closes after either answer.
+        if (left.current) return;
+        leaving.reset?.();
+        // An action that was leaving marked these stale, for the next page to read again.
+        void client.refetchQueries({
+          type: "active",
+          predicate: (query) => query.state.isInvalidated
+        });
+      }}
       title={message}
       detail="What was changed here is lost."
       confirmLabel="Leave"
       cancelLabel="Keep editing"
       onConfirm={() => {
-        if (leaving)
-          router.push(leaving.pathname + leaving.search + leaving.hash);
+        left.current = true;
+        leaving.proceed?.();
       }}
     />
   );

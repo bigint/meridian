@@ -5,7 +5,7 @@ import { ConfirmButton } from "@/components/confirm-button";
 import { Icon } from "@/components/icon";
 import { Link } from "@/components/link";
 import { EmptyState } from "@/components/page";
-import { Spinner, settled } from "@/components/pending";
+import { Pending } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { useAction } from "@/lib/api/action";
@@ -435,9 +435,14 @@ export const ProjectCanvas = () => {
     );
   }
 
-  if (!settled([board, map, links])) return <Spinner />;
+  if (!board.data || !map.data || !links.data)
+    return (
+      <div className="px-4 py-5 lg:px-8">
+        <Pending queries={[board, map, links]} />
+      </div>
+    );
 
-  const cells = board.data?.cells ?? [];
+  const cells = board.data.cells;
   const rows: ServiceRow[] = services.map((s) => ({
     service: s,
     cells: cells.filter((c) => c.service_id === s.id && c.state !== "stray")
@@ -449,9 +454,9 @@ export const ProjectCanvas = () => {
       <Canvas
         project={project}
         rows={rows}
-        links={links.data?.links ?? []}
-        places={placesOf(map.data, board.data?.servers)}
-        servers={new Map((board.data?.servers ?? []).map((s) => [s.id, s]))}
+        links={links.data.links}
+        places={placesOf(map.data, board.data.servers)}
+        servers={new Map(board.data.servers.map((s) => [s.id, s]))}
       />
     </>
   );

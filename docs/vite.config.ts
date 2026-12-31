@@ -16,6 +16,8 @@ import { remarkDiagram } from "./src/lib/remark-diagram";
 // option wrangler refuses.
 const pages = process.env.NITRO_PRESET === "cloudflare_pages";
 
+const noTransform = { headers: { "cache-control": "no-transform" } };
+
 export default defineConfig({
   plugins: [
     // ```mermaid blocks become SVG at build time, beside Fumadocs' own
@@ -37,7 +39,15 @@ export default defineConfig({
       }
     }),
     react(),
-    nitro()
+    // The pages with an email address in a command or an example: Cloudflare
+    // otherwise rewrites it into a link to its own decoder. It doesn't
+    // compress a no-transform page either, so only these.
+    nitro({
+      routeRules: {
+        "/docs/security/overview": noTransform,
+        "/docs/self-host/notifications": noTransform
+      }
+    })
   ],
   resolve: {
     tsconfigPaths: true,

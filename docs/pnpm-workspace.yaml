@@ -3,3 +3,7 @@
 allowBuilds:
   esbuild: false
   workerd: false
+# miniflare, wrangler's local server, pins a ws with known denial-of-service
+# holes. Drop this once it asks for 8.23.4 or later.
+overrides:
+  miniflare>ws: ^8.23.4

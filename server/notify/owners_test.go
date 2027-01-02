@@ -7,11 +7,9 @@ import (
 	"net/url"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/bigint/meridian/server/config"
 	"github.com/bigint/meridian/server/githost"
-	"github.com/bigint/meridian/server/service"
 	"github.com/bigint/meridian/server/store"
 	"github.com/bigint/meridian/server/store/storetest"
 	"github.com/bigint/meridian/server/vault"
@@ -55,7 +53,7 @@ func TestAlertIsToldOnce(t *testing.T) {
 	owners := []string{"one@example.com", "two@example.com"}
 	sent := []string{}
 	// One Owner's address is refused: the other was told, so nobody is told again.
-	err := tellOwners(ctx, st, problem{Key: "edge"}, owners, func(to string) error {
+	err := tellOwners(ctx, st, problem{Key: "tunnel"}, owners, func(to string) error {
 		if to == "one@example.com" {
 			return errors.New("refused")
 		}
@@ -65,32 +63,25 @@ func TestAlertIsToldOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(sent, owners[1:]) || !slices.Equal(openAlerts(t, st), []string{"edge"}) {
+	if !slices.Equal(sent, owners[1:]) || !slices.Equal(openAlerts(t, st), []string{"tunnel"}) {
 		t.Fatalf("sent to %v, open %v", sent, openAlerts(t, st))
 	}
 }
 
-func TestExpiringCertificatesAreProblems(t *testing.T) {
+func TestTunnelDownIsAProblem(t *testing.T) {
 	st := storetest.Open(t)
-	id := storetest.Service(t, st, "shop", service.DefaultSettings(service.SourceKindImage))
-	for name, days := range map[string]int{"soon.example.com": 6, "later.example.com": 8, "past.example.com": -1} {
-		storetest.Exec(t, st,
-			"INSERT INTO service_domains (service_id, name, created_at) VALUES ($1, $2, now())", id, name)
-		storetest.Exec(t, st,
-			`UPDATE certificates SET state = 'issued', chain_pem = 'x', key = decode(repeat('00', 40), 'hex'),
-               not_after = $2, last_error = 'refused' WHERE name = $1`,
-			name, time.Now().Add(time.Duration(days)*24*time.Hour))
-	}
-	var now []problem
+	storetest.Exec(t, st,
+		`INSERT INTO tunnel (account_id, name, tunnel_id, status, created_at, updated_at)
+         VALUES ('account', 'meridian', 'id', 'healthy', now(), now())`)
 	n := &Notifier{Store: st}
-	if err := n.certificates(context.Background(), "https://meridian.example.com", &now); err != nil {
-		t.Fatal(err)
-	}
-	keys := []string{}
-	for _, p := range now {
-		keys = append(keys, p.Key)
-	}
-	if want := []string{"certificate:past.example.com", "certificate:soon.example.com"}; !slices.Equal(keys, want) {
-		t.Fatalf("problems %v, not %v", keys, want)
+	for status, want := range map[string]int{"healthy": 0, "down": 1} {
+		storetest.Exec(t, st, "UPDATE tunnel SET status = $1", status)
+		var now []problem
+		if err := n.tunnel(context.Background(), "https://meridian.example.com", &now); err != nil {
+			t.Fatal(err)
+		}
+		if len(now) != want {
+			t.Errorf("%s: %d problems, want %d", status, len(now), want)
+		}
 	}
 }

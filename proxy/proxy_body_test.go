@@ -40,7 +40,7 @@ func TestAnswerWhileTheUploadArrives(t *testing.T) {
 func answerWhileTheUploadArrives(t *testing.T, first string) {
 	backend := echoAsItReads(first)
 	defer backend.Close()
-	front := httptest.NewServer(publicProxy(t, backend, true, ""))
+	front := httptest.NewServer(servingProxy(backend))
 	defer front.Close()
 	conn, err := net.Dial("tcp", front.Listener.Addr().String())
 	if err != nil {

@@ -74,7 +74,7 @@ func newTestHandler(t *testing.T, git *fakeGitHub) (*Handler, uuid.UUID) {
 	if err := tx.Commit(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	return New(st, hub.New(st, &config.Config{}), v, git, worlds), id
+	return New(st, hub.New(st, &config.Config{}, make(chan struct{}, 1)), v, git, worlds), id
 }
 
 func setHead(t *testing.T, st *store.Store, id uuid.UUID, sha string) {

@@ -1,16 +1,14 @@
 package notify
 
-// Problems with the whole install, emailed to every Owner: no edge is reachable, GitHub
-// refuses the App's key, a server's disk is nearly full, or a certificate is about to expire. No
-// switch: they go whenever email is set. Each problem told is a row of `alerts` while it lasts, so
-// it is told once.
+// Problems with the whole install, emailed to every Owner: the Cloudflare tunnel is down, GitHub
+// refuses the App's key, or a server's disk is nearly full. No switch: they go whenever email is
+// set. Each problem told is a row of `alerts` while it lasts, so it is told once.
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -22,9 +20,6 @@ import (
 // A disk this full opens an alert, and it stays open until the disk is below diskClear.
 const diskFull = 90
 const diskClear = 85
-
-// Renewed 30 days before it expires, so one this near its end has failed to for weeks.
-const expiresSoon = 7 * 24 * time.Hour
 
 type problem struct {
 	Key     string
@@ -59,14 +54,11 @@ func (n *Notifier) AlertOwners(ctx context.Context) error {
 	var now []problem
 	// Open alerts that can't be judged this time, such as GitHub out of reach, stay as they are.
 	keep := map[string]bool{}
-	if err := n.edges(ctx, site, &now); err != nil {
+	if err := n.tunnel(ctx, site, &now); err != nil {
 		return storeError(err)
 	}
 	n.github(ctx, site, open, &now, keep)
 	if err := n.disks(ctx, site, open, &now); err != nil {
-		return storeError(err)
-	}
-	if err := n.certificates(ctx, site, &now); err != nil {
 		return storeError(err)
 	}
 
@@ -147,49 +139,24 @@ func closeAlerts(ctx context.Context, s *store.Store, still []string) error {
 	return tx.Commit(ctx)
 }
 
-// edgesOutFor: an edge counts as out once every edge probing it has failed this long.
-const edgesOutFor = 5 * time.Minute
-
-// edges: once the edge address is set, every edge is out of reach of the others, or none has a
-// public address. Visitors are still sent to them, but likely reach none.
-func (n *Notifier) edges(ctx context.Context, site string, now *[]problem) error {
-	var address *string
-	err := n.Store.Read().QueryRow(ctx, "SELECT address FROM edge WHERE id = 1").Scan(&address)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && address == nil) {
+// tunnel: Cloudflare says `down` once no connector of the tunnel is connected: no domain is
+// served.
+func (n *Notifier) tunnel(ctx context.Context, site string, now *[]problem) error {
+	var name string
+	err := n.Store.Read().QueryRow(ctx,
+		"SELECT name FROM tunnel WHERE tunnel_id IS NOT NULL AND status = 'down'").Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
-	}
-	// An edge is out when some edge probed it lately, and every fresh probe of it has failed three
-	// times running, the oldest of those failures at least edgesOutFor ago.
-	var edges, out int
-	err = n.Store.Read().QueryRow(ctx,
-		`SELECT count(*),
-		        count(*) FILTER (WHERE EXISTS (
-		          SELECT 1 FROM edge_probes p WHERE p.target = s.id AND p.reported_at > now() - interval '1 minute')
-		          AND NOT EXISTS (
-		          SELECT 1 FROM edge_probes p WHERE p.target = s.id AND p.reported_at > now() - interval '1 minute'
-		            AND (p.failures < 3 OR p.ok_at > now() - $1::interval)))
-		 FROM servers s
-		 WHERE s.deleted_at IS NULL AND s.edge AND s.public_ipv4 IS NOT NULL`,
-		edgesOutFor.String()).Scan(&edges, &out)
-	if err != nil {
-		return err
-	}
-	if edges > 0 && out < edges {
-		return nil
-	}
-	body := fmt.Sprintf("Every edge has been out of reach of the others for %s, so visitors to %s "+
-		"likely reach none of your domains.", edgesOutFor, *address)
-	if edges == 0 {
-		body = fmt.Sprintf("No server takes public traffic with a public address, so %s sends visitors "+
-			"nowhere.", *address)
 	}
 	*now = append(*now, problem{
-		Key:     "edge",
-		Subject: "No Meridian edge is reachable",
-		Body:    body + "\n\nSee Settings → Edge: " + site + "/settings/edge",
+		Key:     "tunnel",
+		Subject: "Meridian's Cloudflare tunnel is down",
+		Body: fmt.Sprintf("Cloudflare reports the tunnel %s as down: no edge node is connected to it, "+
+			"so none of your domains is served.\n\nSee Settings → Cloudflare: %s/settings/cloudflare",
+			name, site),
 	})
 	return nil
 }
@@ -263,35 +230,4 @@ func (n *Notifier) disks(ctx context.Context, site string, open map[string]bool,
 		})
 	}
 	return nil
-}
-
-// certificates: a domain's certificate expires soon, or has, as its renewals keep failing.
-func (n *Notifier) certificates(ctx context.Context, site string, now *[]problem) error {
-	rows, err := n.Store.Read().Query(ctx,
-		`SELECT c.name, c.not_after, COALESCE(c.last_error, ''), d.service_id
-         FROM certificates c JOIN service_domains d ON d.name = c.name
-         WHERE c.not_after < $1 ORDER BY c.name`, store.Now().Add(expiresSoon))
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var name, lastError string
-		var notAfter time.Time
-		var serviceID uuid.UUID
-		if err := rows.Scan(&name, &notAfter, &lastError, &serviceID); err != nil {
-			return err
-		}
-		body := fmt.Sprintf("Meridian hasn't been able to renew the certificate of %s, which expires on %s. "+
-			"After that, browsers warn its visitors away.", name, notAfter.UTC().Format("2 January 2006"))
-		if lastError != "" {
-			body += "\n\nThe last error: " + lastError
-		}
-		*now = append(*now, problem{
-			Key:     "certificate:" + name,
-			Subject: fmt.Sprintf("%s's certificate isn't renewing", name),
-			Body:    body + fmt.Sprintf("\n\n%s/services/%s", site, serviceID),
-		})
-	}
-	return rows.Err()
 }

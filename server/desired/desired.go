@@ -49,7 +49,6 @@ func (s *Handler) Routes() httpapi.Routes {
 		{Pattern: "GET " + proto.ControlPath, Handler: s.handleControl},
 		{Pattern: "PUT " + proto.NodePath, Handler: s.handleEnter},
 		{Pattern: "POST " + proto.ReportsPath, Handler: s.handleReports},
-		{Pattern: "GET " + proto.CertificatesPath + "{name}", Handler: s.handleCertificate},
 	}
 	return append(routes, s.volumeRoutes()...)
 }
@@ -111,9 +110,11 @@ func (s *Handler) handleReports(w http.ResponseWriter, r *http.Request) error {
 		failed(w, "reports: record", wrap(err))
 		return nil
 	}
-	// Units are in the feed; this is the server's own row.
+	// Units are in the feed; this is the server's own row and its connectors.
 	if moved {
 		s.Live.Publish([]hub.Topic{hub.TopicServer(server.ID), hub.TopicFleet, hub.TopicSettings})
+		// A connector that came or went may move where domains point.
+		s.Live.KickCloudflare()
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil

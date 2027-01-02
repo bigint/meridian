@@ -5,11 +5,47 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 
 	"github.com/bigint/meridian/proto"
 )
+
+// anyone admits every peer.
+type anyone struct{}
+
+func (anyone) Admits(netip.Addr) bool { return true }
+
+// servingProxy is the tunnel listener's proxy, routing app.example.com to backend.
+func servingProxy(backend *httptest.Server) *Proxy {
+	table := newTable()
+	table.Swap(proto.Service{Name: "app", Target: addrOf(backend), Hosts: []string{"app.example.com"}})
+	proxy := newProxy(table, newHop(nil, "edge-1"), newTransport(), newAccessLog(newStdout()), anyone{})
+	proxy.Remote = newRemote()
+	return proxy
+}
+
+func visit(proxy *Proxy, method, url, from string, headers map[string]string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, url, nil)
+	request.RemoteAddr = from
+	for name, value := range headers {
+		request.Header.Set(name, value)
+	}
+	recorder := httptest.NewRecorder()
+	proxy.ServeHTTP(recorder, request)
+	return recorder
+}
+
+// echoHeaders answers the headers the backend got.
+func echoHeaders() *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, name := range []string{xForwardedFor, xForwardedProto, xRealIP, cfConnectingIP} {
+			w.Header().Set("Got-"+name, r.Header.Get(name))
+		}
+		_, _ = io.WriteString(w, "app")
+	}))
+}
 
 func addrOf(server *httptest.Server) string {
 	return strings.TrimPrefix(server.URL, "http://")
@@ -28,13 +64,9 @@ func closedAddr(t *testing.T) string {
 
 // edgeTo is an edge with no copy of its own, routing app.example.com to these nodes' proxies.
 func edgeTo(addrs ...string) *Proxy {
-	proxy := newProxy(newTable(), newHop(nil, "edge-1"), newTransport(), newAccessLog(newStdout()), Anyone{})
+	proxy := newProxy(newTable(), newHop(nil, "edge-1"), newTransport(), newAccessLog(newStdout()), anyone{})
 	proxy.Remote = newRemote()
 	proxy.Remote.Set(proto.Routes{"app.example.com": addrs})
-	proxy.Side = newSide(proto.Peering{Server: serverID})
-	proxy.Challenges = newChallengeClient()
-	proxy.Public = true
-	proxy.TLS = true
 	return proxy
 }
 
@@ -44,7 +76,7 @@ func peerNode(target string) *httptest.Server {
 	if target != "" {
 		table.Swap(proto.Service{Name: "app", Target: target, Hosts: []string{"app.example.com"}})
 	}
-	return httptest.NewServer(newProxy(table, newHop(nil, "node"), newTransport(), newAccessLog(newStdout()), Anyone{}))
+	return httptest.NewServer(newProxy(table, newHop(nil, "node"), newTransport(), newAccessLog(newStdout()), anyone{}))
 }
 
 func post(proxy *Proxy, body string) *httptest.ResponseRecorder {
@@ -53,6 +85,29 @@ func post(proxy *Proxy, body string) *httptest.ResponseRecorder {
 	recorder := httptest.NewRecorder()
 	proxy.ServeHTTP(recorder, request)
 	return recorder
+}
+
+// What the connector says of the visitor reaches the app.
+func TestTunnelVisitorReachesTheApp(t *testing.T) {
+	backend := echoHeaders()
+	defer backend.Close()
+	got := visit(servingProxy(backend), http.MethodGet, "http://app.example.com/", "10.0.4.9:4000", map[string]string{
+		xForwardedFor:   "192.0.2.7",
+		xForwardedProto: "https",
+		cfConnectingIP:  "192.0.2.7",
+	})
+	if got.Code != http.StatusOK {
+		t.Fatalf("got %d", got.Code)
+	}
+	for name, want := range map[string]string{
+		xRealIP:         "192.0.2.7",
+		xForwardedProto: "https",
+		xForwardedFor:   "192.0.2.7, 10.0.4.9",
+	} {
+		if v := got.Header().Get("Got-" + name); v != want {
+			t.Errorf("%s: got %q, want %q", name, v, want)
+		}
+	}
 }
 
 func TestEveryRemainingAddressIsTried(t *testing.T) {

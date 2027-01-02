@@ -15,6 +15,8 @@ import (
 const (
 	servicesFile = "/var/lib/meridian-proxy/state.json"
 	peeringFile  = "/var/lib/meridian-proxy/peering.json"
+	// formerCertsDir is where v0.5 kept domains' certificates and keys.
+	formerCertsDir = "/var/lib/meridian-proxy/certs"
 )
 
 func loadServices() ([]proto.Service, error) {

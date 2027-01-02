@@ -264,6 +264,9 @@ func (d *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case "update":
 		answer(http.StatusOK, map[string]any{})
+	case "logs":
+		// No container here logs anything.
+		w.WriteHeader(http.StatusOK)
 	case "archive":
 		d.archive(w, r)
 	default:
@@ -288,7 +291,6 @@ type fakeProxy struct {
 	hung bool
 	// What setting the peering answers.
 	peering int
-	held    []proto.CertRef
 }
 
 func (p *fakeProxy) set(change func()) {
@@ -341,18 +343,10 @@ func (p *fakeProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		answer(map[string]any{})
-	case "GET /certificates":
-		answer(append([]proto.CertRef{}, p.held...))
-	case "PUT /certificates":
-		var certificate proto.Certificate
-		_ = json.UnmarshalRead(r.Body, &certificate)
-		p.held = append(p.held, proto.CertRef{Name: certificate.Name, Serial: certificate.Serial})
-		p.events.add("certificate %s", certificate.Name)
-		answer(map[string]any{})
 	}
 }
 
-// fakeMeridian takes reports, and gives certificates and volumes.
+// fakeMeridian takes reports, and gives volumes.
 type fakeMeridian struct {
 	*events
 	take func(http.ResponseWriter, *http.Request)
@@ -370,8 +364,6 @@ func (m *fakeMeridian) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			m.events.add("report %s %s %s", unit.Key, unit.Status, address)
 		}
-	case strings.HasPrefix(r.URL.Path, proto.CertificatesPath):
-		_ = json.MarshalWrite(w, proto.Certificate{Name: strings.TrimPrefix(r.URL.Path, proto.CertificatesPath), Serial: "1"})
 	default:
 		m.take(w, r)
 	}
@@ -445,7 +437,6 @@ func newWorld(t *testing.T) *world {
 		VolumesDropped: map[uuid.UUID]struct{}{},
 		VolumesKept:    map[uuid.UUID]string{},
 		SweepAt:        time.Now().Add(sweepFirst),
-		Prober:         NewProber(),
 		ProxyImage:     "proxy:2",
 		Shutdown:       shutdown,
 		Store:          &stateStore{Path: filepath.Join(dir, "state.json")},

@@ -31,6 +31,19 @@ Once Meridian runs the new release, **Servers** shows every other server as **Be
 
 Run it on each server as root. A server keeps its identity, roles and settings. New servers you add join on Meridian's release, since the join line names it.
 
+## Upgrade from v0.5
+
+In v0.5, your own servers answered DNS for an edge address and served HTTPS with certificates from Let's Encrypt. Now Cloudflare serves every domain through one tunnel, so Meridian no longer has an edge address, nameservers or certificates.
+
+<Callout type="warn" title="Domains are offline until Cloudflare is connected">
+The upgrade deletes the certificates, and v0.5 had already deleted any Cloudflare token saved before it. Make a [token](/docs/self-host/cloudflare#make-the-token) before you upgrade. Every domain's zone must be on Cloudflare, in one account.
+</Callout>
+
+1. Upgrade the control server, then every other server.
+2. Save the token under **Settings → Cloudflare**. Meridian makes the tunnel and the DNS records.
+3. Look at the **DNS records** card there. Meridian takes over a CNAME that points at your old edge address. It leaves any other record, such as an `A` record: delete that in Cloudflare yourself.
+4. Once every domain is **Live**, delete the old edge address's `NS` records and the `A` records of its nameservers, and close ports 53, 80 and 443 to your edges if nothing else uses them.
+
 ## Stay on a release
 
 A server stays on the release it last installed until you run the installer again. Without `--version`, the installer uses the release last given with `--version`, or, if none ever was, the release of the `install.sh` you run. Use the installer of the release you install: each release's `install.sh` names its images by digest.

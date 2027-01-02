@@ -128,6 +128,7 @@ func auditPatterns(kind model.AuditKind) ([]string, []string) {
 			"join_token.%",
 			"settings.%",
 			"cloudflare.%",
+			// From when Meridian was its own edge.
 			"edge.%",
 			"github.%",
 			"database.%",

@@ -23,7 +23,7 @@ export const BoardView = () => {
   const projects = useQuery(queries.projects());
   const servers = useQuery(queries.servers());
   const github = useQuery(queries.github());
-  const edge = useQuery(queries.edge());
+  const cloudflare = useQuery(queries.cloudflare());
   const recent = useQuery(queries.recentDeployments({ limit: 100 }));
   const running = useQuery(
     queries.recentDeployments({ status: "queued,building,deploying" })
@@ -37,7 +37,7 @@ export const BoardView = () => {
     projects,
     servers,
     github,
-    edge,
+    cloudflare,
     recent,
     running,
     summary,
@@ -54,10 +54,10 @@ export const BoardView = () => {
     );
   }
 
-  // Shown once GitHub and the edge are known, so a finished list doesn't flash.
+  // Shown once GitHub and Cloudflare are known, so a finished list doesn't flash.
   const steps = gettingStartedSteps({
     github: github.data?.connected,
-    edge: edge.data ? edge.data.address !== null : undefined,
+    cloudflare: cloudflare.data?.token_set,
     started: board.getting_started
   });
 
@@ -87,9 +87,10 @@ export const BoardView = () => {
         updatedAt={read.dataUpdatedAt}
       />
 
-      {admin && github.data && edge.data && !steps.every((s) => s.done) && (
-        <GettingStarted steps={steps} />
-      )}
+      {admin &&
+        github.data &&
+        cloudflare.data &&
+        !steps.every((s) => s.done) && <GettingStarted steps={steps} />}
 
       {!fleet?.length ? null : unavailable ? (
         <HistoryState query={summary}>{null}</HistoryState>

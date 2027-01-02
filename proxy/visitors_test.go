@@ -47,16 +47,16 @@ func held(t *testing.T, addr string) (net.Conn, bool) {
 	return conn, true
 }
 
-func TestVisitorsPerAddress(t *testing.T) {
+func TestVisitorsTotal(t *testing.T) {
 	backend := echoHeaders()
 	defer backend.Close()
-	addr := listeningAt(t, publicProxy(t, backend, false, ""), newVisitors(10, 2))
+	addr := listeningAt(t, servingProxy(backend), newVisitors(2))
 	first, ok := held(t, addr)
 	if _, again := held(t, addr); !ok || !again {
 		t.Fatal("refused within the limit")
 	}
 	if _, ok := held(t, addr); ok {
-		t.Fatal("a third connection from one address was served")
+		t.Fatal("a connection past the limit was served")
 	}
 	first.Close()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
@@ -69,25 +69,11 @@ func TestVisitorsPerAddress(t *testing.T) {
 	}
 }
 
-func TestVisitorsTotalAndCloudflare(t *testing.T) {
-	visitors := newVisitors(3, 1)
-	enter := func(addr string) bool {
-		_, ok := visitors.Enter(netip.MustParseAddr(addr), nil)
-		return ok
-	}
-	if !enter("162.158.1.2") || !enter("162.158.1.2") {
-		t.Fatal("one of Cloudflare's addresses was held to one visitor's limit")
-	}
-	if !enter("203.0.113.5") || enter("203.0.113.6") {
-		t.Fatal("the total isn't what limits different addresses")
-	}
-}
-
 func TestLongHeadersAreRefused(t *testing.T) {
 	backend := echoHeaders()
 	defer backend.Close()
-	addr := listeningAt(t, publicProxy(t, backend, false, ""), newVisitors(10, 10))
-	for size, want := range map[int]int{32 << 10: http.StatusPermanentRedirect, 128 << 10: http.StatusRequestHeaderFieldsTooLarge} {
+	addr := listeningAt(t, servingProxy(backend), newVisitors(10))
+	for size, want := range map[int]int{32 << 10: http.StatusOK, 128 << 10: http.StatusRequestHeaderFieldsTooLarge} {
 		request, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/", nil)
 		request.Host = "app.example.com"
 		request.Header.Set("Cookie", strings.Repeat("a", size))
@@ -116,7 +102,7 @@ func TestStalledUploadIsGivenUp(t *testing.T) {
 		gone <- err
 	}))
 	defer backend.Close()
-	addr := listeningAt(t, publicProxy(t, backend, true, ""), newVisitors(10, 10))
+	addr := listeningAt(t, servingProxy(backend), newVisitors(10))
 	conn, err := net.Dial("tcp4", addr)
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +131,7 @@ func TestSlowUploadGoesThrough(t *testing.T) {
 		_, _ = io.Copy(w, r.Body)
 	}))
 	defer backend.Close()
-	addr := listeningAt(t, publicProxy(t, backend, true, ""), newVisitors(10, 10))
+	addr := listeningAt(t, servingProxy(backend), newVisitors(10))
 	body, writer := io.Pipe()
 	go func() {
 		// Longer in all than any one wait may be.
@@ -180,7 +166,7 @@ func TestLongAnswerOutlivesUploadDeadline(t *testing.T) {
 		}
 	}))
 	defer backend.Close()
-	addr := listeningAt(t, publicProxy(t, backend, true, ""), newVisitors(10, 10))
+	addr := listeningAt(t, servingProxy(backend), newVisitors(10))
 	client := &http.Transport{MaxConnsPerHost: 1}
 	defer client.CloseIdleConnections()
 	for n := range 2 {
@@ -204,7 +190,7 @@ func TestPausedUploadBesideAnAnswer(t *testing.T) {
 	shortUpload(t, 100*time.Millisecond)
 	backend := echoAsItReads("")
 	defer backend.Close()
-	addr := listeningAt(t, publicProxy(t, backend, true, ""), newVisitors(10, 10))
+	addr := listeningAt(t, servingProxy(backend), newVisitors(10))
 	body, writer := io.Pipe()
 	request, _ := http.NewRequest(http.MethodPost, "http://"+addr+"/", body)
 	request.Host = "app.example.com"
@@ -233,7 +219,7 @@ func TestUnreadUploadIsLetGo(t *testing.T) {
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer backend.Close()
-	addr := listeningAt(t, publicProxy(t, backend, true, ""), newVisitors(10, 10))
+	addr := listeningAt(t, servingProxy(backend), newVisitors(10))
 	conn, err := net.Dial("tcp4", addr)
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +249,7 @@ func TestWebSocketOutlivesTheDeadlines(t *testing.T) {
 		_, _ = io.Copy(conn, buffered)
 	}))
 	defer backend.Close()
-	addr := listeningAt(t, publicProxy(t, backend, true, ""), newVisitors(10, 10))
+	addr := listeningAt(t, servingProxy(backend), newVisitors(10))
 	conn, err := net.Dial("tcp4", addr)
 	if err != nil {
 		t.Fatal(err)
@@ -293,56 +279,5 @@ func TestLogFieldsAreCut(t *testing.T) {
 	}
 	if len(line.Method) > 32 || len(line.Host) > 253 {
 		t.Errorf("method %d, host %d bytes", len(line.Method), len(line.Host))
-	}
-}
-
-// overHTTP2 serves proxy over TLS with the public listener's settings.
-func overHTTP2(t *testing.T, proxy *Proxy) *httptest.Server {
-	t.Helper()
-	front := httptest.NewUnstartedServer(proxy)
-	front.Config = newServer(proxy)
-	front.EnableHTTP2 = true
-	front.StartTLS()
-	t.Cleanup(front.Close)
-	return front
-}
-
-func TestUploadsOverHTTP2(t *testing.T) {
-	shortUpload(t, 200*time.Millisecond)
-	backend := echoAsItReads("ready\n")
-	defer backend.Close()
-	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-	}))
-	defer silent.Close()
-	send := func(backend *httptest.Server) (*http.Response, *io.PipeWriter) {
-		front := overHTTP2(t, publicProxy(t, backend, true, ""))
-		body, writer := io.Pipe()
-		request, _ := http.NewRequest(http.MethodPost, front.URL, body)
-		request.Host = "app.example.com"
-		response, err := front.Client().Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if response.ProtoMajor != 2 {
-			t.Fatalf("got %s", response.Proto)
-		}
-		return response, writer
-	}
-
-	answered, writer := send(backend)
-	defer answered.Body.Close()
-	time.Sleep(400 * time.Millisecond)
-	_, _ = io.WriteString(writer, "late\n")
-	writer.Close()
-	if got, err := io.ReadAll(answered.Body); err != nil || string(got) != "ready\nlate\n" {
-		t.Errorf("a paused upload beside its answer: got %q %v", got, err)
-	}
-
-	stalled, writer := send(silent)
-	defer stalled.Body.Close()
-	defer writer.Close()
-	if stalled.StatusCode != http.StatusRequestTimeout {
-		t.Errorf("a stalled upload: got %d, want 408", stalled.StatusCode)
 	}
 }

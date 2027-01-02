@@ -103,38 +103,63 @@ func TestFullDiskIsSweptSoon(t *testing.T) {
 	}
 }
 
-func (w *world) edge() *proto.Desired {
-	return &proto.Desired{
-		Revision: "1", Server: uuid.New(), Public: true,
-		Certificates: []proto.CertRef{{Name: "a.example.com", Serial: "1"}},
+// connector is the tunnel connector's container; nil when there is none.
+func (w *world) connector() *fakeContainer {
+	w.docker.mu.Lock()
+	defer w.docker.mu.Unlock()
+	for _, container := range w.docker.containers {
+		if _, ok := container.Labels[tunnelHashLabel]; ok {
+			return container
+		}
 	}
+	return nil
 }
 
-func TestNewEdgeHasItsCertificatesAtOnce(t *testing.T) {
+func TestTunnelConnectsOnlyOnceTheProxyRuns(t *testing.T) {
 	w := newWorld(t)
-	// No proxy answers until the pass makes it.
-	w.proxy.hung = true
-	control := proxyControlTimeout
-	proxyControlTimeout = 100 * time.Millisecond
-	defer func() { proxyControlTimeout = control }()
-	if err := w.node.Pass(w.edge()); err != nil {
+	desired := &proto.Desired{Revision: "1", Server: uuid.New(), Tunnel: &proto.Tunnel{Token: "token"}}
+	if err := w.node.Pass(desired); err != nil {
 		t.Fatal(err)
 	}
-	if w.at("certificate a.example.com") < 0 {
-		t.Fatalf("no certificate: %q", w.all())
+	connector := w.connector()
+	if connector == nil || connector.State != "running" {
+		t.Fatalf("no connector: %q", w.all())
+	}
+	if w.at("start "+proto.ProxyName) < 0 || w.at("start "+proto.ProxyName) > w.at("start "+connector.Name) {
+		t.Fatalf("the connector started before the proxy: %q", w.all())
 	}
 }
 
-func TestCertificatesOfAnUnreachableProxyAreTriedNextPass(t *testing.T) {
+// A full disk mustn't take a server that serves out of the tunnel.
+func TestTunnelConnectsWhenTheStateCannotBeSaved(t *testing.T) {
 	w := newWorld(t)
-	desired := w.edge()
-	socket := proto.ControlSocket
-	proto.ControlSocket = socket + ".gone"
-	w.node.SyncCertificates(desired)
-	proto.ControlSocket = socket
-	w.node.SyncCertificates(desired)
-	if w.at("certificate a.example.com") < 0 {
-		t.Fatal("the proxy answered, but got no certificate")
+	w.unwritable()
+	desired := &proto.Desired{Revision: "1", Server: uuid.New(), Tunnel: &proto.Tunnel{Token: "token"}}
+	if err := w.node.Pass(desired); err != nil {
+		t.Fatal(err)
+	}
+	if w.connector() == nil {
+		t.Fatalf("no connector: %q", w.all())
+	}
+}
+
+func TestServerThatRunsNoneOfItsUnitsLeavesTheTunnel(t *testing.T) {
+	w := newWorld(t)
+	tunnel := &proto.Tunnel{Token: "token"}
+	if err := w.node.Pass(&proto.Desired{Revision: "1", Server: uuid.New(), Tunnel: tunnel}); err != nil {
+		t.Fatal(err)
+	}
+	unit := aUnit(uuid.New(), "1")
+	w.node.State.Units[unit.Key] = unitRecord{Service: unit.Service, App: proto.AppName(unit.Service), Outcome: outcomeSucceeded()}
+	holding := false
+	w.node.holdTunnel(&holding)
+	if state := w.connector().State; state != "exited" {
+		t.Fatalf("the connector is %s", state)
+	}
+	holding = true
+	w.node.holdTunnel(&holding)
+	if state := w.connector().State; state != "running" {
+		t.Fatalf("the connector is %s", state)
 	}
 }
 

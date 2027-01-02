@@ -130,7 +130,7 @@ func (f *Firewall) write(isolation Isolation) error {
 	if err := ensureJump(ctx, "nat", "POSTROUTING", keepChain); err != nil {
 		return err
 	}
-	if err := ensureJump(ctx, "nat", "PREROUTING", publicChain); err != nil {
+	if err := dropChain(ctx, "nat", "PREROUTING", formerPublicChain); err != nil {
 		return err
 	}
 	return ensureJump(ctx, "filter", forwardFrom, forwardChain)
@@ -192,6 +192,35 @@ func ensureJump(ctx context.Context, table string, from string, name string) err
 	}
 	_, err = iptables(ctx, "-t", table, "-I", from, "1", "-j", name)
 	return err
+}
+
+// dropChain removes a chain and the jump to it, if it is there.
+func dropChain(ctx context.Context, table string, from string, name string) error {
+	_, err := iptables(ctx, "-t", table, "-S", name)
+	if failed(err) != nil {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for {
+		present, err := present(ctx, "-t", table, "-C", from, "-j", name)
+		if err != nil {
+			return err
+		}
+		if !present {
+			break
+		}
+		if _, err := iptables(ctx, "-t", table, "-D", from, "-j", name); err != nil {
+			return err
+		}
+	}
+	for _, step := range []string{"-F", "-X"} {
+		if _, err := iptables(ctx, "-t", table, step, name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func holdsJust(ctx context.Context, chain firewallChain) (bool, error) {

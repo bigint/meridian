@@ -6,13 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"strconv"
 	"time"
 
 	"github.com/bigint/meridian/proto"
-	"github.com/bigint/meridian/server/acme"
 	"github.com/bigint/meridian/server/api"
 	"github.com/bigint/meridian/server/builds"
 	"github.com/bigint/meridian/server/clickhouse"
@@ -167,23 +165,10 @@ func otherRoutes(s *api.AppState, hooks *github.Handler) httpapi.Routes {
 		(&builds.Handler{Store: s.Store, Live: s.Live, Vault: s.Vault, Git: s.Git, World: s.World}).Routes(),
 		(&telemetry.Handler{Store: s.Store, Clickhouse: s.Clickhouse, World: s.World}).Routes(),
 		hooks.Routes(),
-		challengeRoutes(s),
 	} {
 		routes = append(routes, more...)
 	}
 	return routes
-}
-
-// challengeRoutes answers Let's Encrypt's HTTP-01 requests, which edges send here.
-func challengeRoutes(s *api.AppState) httpapi.Routes {
-	challenges := acme.Challenges(s.Store.Read())
-	return httpapi.Routes{{
-		Pattern: "GET " + acme.ChallengePath + "{token}",
-		Handler: func(w http.ResponseWriter, r *http.Request) error {
-			challenges.ServeHTTP(w, r)
-			return nil
-		},
-	}}
 }
 
 // githubHandler is what GitHub's webhooks and redeliveries need of the state.

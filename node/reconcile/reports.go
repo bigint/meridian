@@ -15,8 +15,8 @@ import (
 // Each error is at most 4 KiB, so a post stays well under what Meridian reads.
 const reportsMaxUnits = 40
 
-// Whether the node serves is sent even unchanged, so Meridian knows it is still so.
-const reportsServesEvery = 60 * time.Second
+// Sent even unchanged, so Meridian knows this node has no connector it doesn't report.
+const reportsConnectorsEvery = 60 * time.Second
 
 func (n *node) Record(key string, deployment uuid.UUID, status proto.UnitStatus, message *string, address *string) {
 	n.State.Unsent[key] = proto.UnitReport{
@@ -28,37 +28,53 @@ func (n *node) Record(key string, deployment uuid.UUID, status proto.UnitStatus,
 	}
 }
 
+// noteConnectors is nil when Docker can't say which connectors run.
+func (n *node) noteConnectors() *[]proto.Connector {
+	running, err := tunnelRunning(n.Engine, n.State.Connectors)
+	if err != nil {
+		slog.Warn("tunnel connectors: " + err.Error())
+		return nil
+	}
+	n.State.Connectors = running
+	connectors := make([]proto.Connector, 0, len(running))
+	for _, one := range running {
+		connectors = append(connectors, one.Connector)
+	}
+	return &connectors
+}
+
 // Flush sends what Meridian hasn't heard yet. A refused post is logged and dropped.
 func (n *node) Flush() {
 	defer func() { _ = n.save() }()
-	if !n.pending() || n.ReportsHeld {
+	connectors := n.noteConnectors()
+	if !n.pending(connectors) || n.ReportsHeld {
 		return
 	}
 
 	batches := slices.Collect(slices.Chunk(slices.Sorted(maps.Keys(n.State.Unsent)), reportsMaxUnits))
 	if len(batches) == 0 {
-		// An empty post still carries the proxy's listener and whether the node serves.
+		// An empty post still carries the proxy's listener and the connectors.
 		batches = append(batches, nil)
 	}
-	// With the first post; if that one fails they wait for the next measurement, or probe.
+	// With the first post; if that one fails they wait for the next measurement.
 	volumes := n.VolumeSizes
 	n.VolumeSizes = nil
-	probes := n.Prober.Take()
-	serves := n.ServesNow
-	for _, batch := range batches {
+	for index, batch := range batches {
+		// Looked at again before each later post, so its connectors are never stale.
+		if index > 0 {
+			connectors = n.noteConnectors()
+		}
 		units := []proto.UnitReport{}
 		for _, key := range batch {
 			units = append(units, n.State.Unsent[key])
 		}
 		sent := proto.Report{
-			Units:   units,
-			Proxy:   n.State.Proxy,
-			Volumes: volumes,
-			Probes:  probes,
-			Serves:  serves,
+			Units:      units,
+			Proxy:      n.State.Proxy,
+			Connectors: connectors,
+			Volumes:    volumes,
 		}
 		volumes = nil
-		probes = nil
 		err := n.API.Report(n.Shutdown, sent)
 		if err != nil && n.Shutdown.Err() != nil {
 			// Stopping: the rest stays for the next run.
@@ -78,14 +94,17 @@ func (n *node) Flush() {
 	}
 }
 
-func (n *node) pending() bool {
-	servesDue := n.ServesNow != nil &&
-		(!proto.SamePtr(n.ServesNow, n.ServesSent) || time.Since(n.ServesSentAt) >= reportsServesEvery)
+func (n *node) pending(connectors *[]proto.Connector) bool {
+	connectorsDue := false
+	if connectors != nil {
+		connectorsDue = n.ConnectorsSent == nil ||
+			!slices.Equal(n.ConnectorsSent.Connectors, *connectors) ||
+			time.Since(n.ConnectorsSent.At) >= reportsConnectorsEvery
+	}
 	return len(n.State.Unsent) > 0 ||
 		len(n.VolumeSizes) > 0 ||
-		n.Prober.Pending() ||
-		servesDue ||
-		(!n.State.ProxySent && n.State.Proxy != nil)
+		(!n.State.ProxySent && n.State.Proxy != nil) ||
+		connectorsDue
 }
 
 func (n *node) sent(sent proto.Report, took bool) {
@@ -98,15 +117,14 @@ func (n *node) sent(sent proto.Report, took bool) {
 	if proto.SamePtr(sent.Proxy, n.State.Proxy) {
 		n.State.ProxySent = true
 	}
-	if took && sent.Serves != nil {
-		n.ServesSent = sent.Serves
-		n.ServesSentAt = time.Now()
+	if took && sent.Connectors != nil {
+		n.ConnectorsSent = &connectorsSent{Connectors: *sent.Connectors, At: time.Now()}
 	}
 }
 
 func reportsStatuses(report proto.Report) string {
 	if len(report.Units) == 0 {
-		return "of the proxy"
+		return "of the proxy and tunnel connectors"
 	}
 	parts := make([]string, 0, len(report.Units))
 	for _, unit := range report.Units {

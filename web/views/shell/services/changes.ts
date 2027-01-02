@@ -183,7 +183,3 @@ export const addDomain = async (id: string, form: FormData): Promise<void> => {
 export const removeDomain = (id: string, name: string): Promise<void> => {
   return del(`/api/services/${id}/domains/${encodeURIComponent(name)}`);
 };
-
-export const checkDomain = (id: string, name: string): Promise<void> => {
-  return post(`/api/services/${id}/domains/${encodeURIComponent(name)}/check`);
-};

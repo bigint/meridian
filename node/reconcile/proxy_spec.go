@@ -28,8 +28,7 @@ func proxyMemory(hostMemory int64) int64 {
 	return min(proxyMemoryMax, hostMemory/2)
 }
 
-// proxySpec has no published ports: visitors reach it through the firewall's DNAT, other nodes
-// over the private network.
+// proxySpec has no published ports: only the tunnel and other nodes reach it.
 func proxySpec(image string, holder string, instance string, hostMemory int64) docker.Spec {
 	stopTimeout := proto.StopTimeout
 	memory := proxyMemory(hostMemory)

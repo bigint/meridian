@@ -20,6 +20,10 @@ const ProxyName = "meridian-proxy"
 // upgrade.
 const ProxyLabel = "meridian.proxy"
 
+// ConnectorName: the proxy trusts its tunnel listener only from the IPs Docker's DNS gives for
+// this name.
+const ConnectorName = "cloudflared"
+
 const appPrefix = "svc-"
 
 func AppName(id uuid.UUID) string {

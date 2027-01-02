@@ -55,8 +55,9 @@ type heard struct {
 	Seen       Seen
 	MemoryFree *int64
 	// The root filesystem's used and free bytes.
-	Disk    *[2]int64
-	Collect jsontext.Value
+	Disk       *[2]int64
+	Collect    jsontext.Value
+	Connectors *time.Time
 }
 
 func (h heard) equal(other heard) bool {
@@ -64,7 +65,8 @@ func (h heard) equal(other heard) bool {
 		sameTime(h.Seen.Node, other.Seen.Node) &&
 		proto.SamePtr(h.MemoryFree, other.MemoryFree) &&
 		proto.SamePtr(h.Disk, other.Disk) &&
-		(h.Collect == nil) == (other.Collect == nil) && bytes.Equal(h.Collect, other.Collect)
+		(h.Collect == nil) == (other.Collect == nil) && bytes.Equal(h.Collect, other.Collect) &&
+		sameTime(h.Connectors, other.Connectors)
 }
 
 type entry struct {
@@ -133,6 +135,15 @@ func (p *Presence) Back(server uuid.UUID) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return *entry.Back, true
+}
+
+// HeardConnectors notes the node reported the connectors it runs, and they are the ones Postgres
+// has.
+func (p *Presence) HeardConnectors(server uuid.UUID, at time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	heard := &p.lookup(server).Heard
+	heard.Connectors = later(heard.Connectors, &at)
 }
 
 func (p *Presence) Seen(server uuid.UUID) Seen {
@@ -224,8 +235,9 @@ func (p *Presence) Flips(judge func(Seen) (bool, bool)) []uuid.UUID {
 }
 
 type write struct {
-	ID    uuid.UUID
-	Heard heard
+	ID         uuid.UUID
+	Heard      heard
+	Connectors bool
 }
 
 // WriteBack shares the write lock like a scoped writer: it only raises times and sets what memory
@@ -239,7 +251,8 @@ func (p *Presence) WriteBack(ctx context.Context, st *store.Store) error {
 		if !entry.unwritten() {
 			continue
 		}
-		servers = append(servers, write{ID: id, Heard: entry.Heard})
+		connectors := !sameTime(entry.Heard.Connectors, entry.Written.Connectors)
+		servers = append(servers, write{ID: id, Heard: entry.Heard, Connectors: connectors})
 	}
 	p.mu.Unlock()
 	if len(servers) == 0 {
@@ -317,6 +330,30 @@ func writeServers(ctx context.Context, tx store.Tx, servers []write) error {
            AS h (id, agent, node, memory_free, collect, disk_used, disk_free)
          WHERE servers.id = h.id`,
 		ids, agents, nodes, memory, collect, diskUsed, diskFree)
+	if err != nil {
+		return err
+	}
+
+	reportIDs := []uuid.UUID{}
+	ats := []time.Time{}
+	for _, server := range servers {
+		if server.Connectors && server.Heard.Connectors != nil {
+			reportIDs = append(reportIDs, server.ID)
+			ats = append(ats, *server.Heard.Connectors)
+		}
+	}
+	if len(reportIDs) == 0 {
+		return nil
+	}
+	// Only servers still here: a removed one's row went with it.
+	_, err = tx.Exec(ctx,
+		`INSERT INTO tunnel_reports (server_id, reported_at)
+         SELECT h.id, h.at FROM UNNEST($1::UUID[], $2::TIMESTAMPTZ[]) AS h (id, at)
+           JOIN servers ON servers.id = h.id
+         ORDER BY h.id
+         ON CONFLICT (server_id) DO UPDATE
+           SET reported_at = GREATEST(tunnel_reports.reported_at, excluded.reported_at)`,
+		reportIDs, ats)
 	return err
 }
 

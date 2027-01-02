@@ -18,8 +18,6 @@ import (
 	"github.com/bigint/meridian/server/service"
 	"github.com/bigint/meridian/server/store"
 	"github.com/google/uuid"
-
-	"github.com/bigint/meridian/server/edge"
 )
 
 // World is desired state's copy of the rows; replaced whole, never changed in place.
@@ -27,6 +25,8 @@ type World struct {
 	// The last change taken; replicas that took the same changes have the same version.
 	version int64
 	Targets *placement.Targets
+	// The edges that run the tunnel's connector, picked by connectors with the targets.
+	connectors map[uuid.UUID]struct{}
 	// Every server not deleted; the live nodes among them are the fleet's.
 	servers  map[uuid.UUID]*servers.Server
 	services map[uuid.UUID]*Service
@@ -34,11 +34,8 @@ type World struct {
 	reported map[uuid.UUID][]Reported
 	// Volumes removed, or whose service was deleted, by volume id.
 	dropped map[uuid.UUID]dropped
-	// The edge address and what edges last found probing each other.
-	edge   edge.Settings
-	probes []edge.Probe
-	// Issued certificates, by name: what edges serve.
-	certificates []proto.CertRef
+	// The tunnel's token, still sealed; nil when there is none.
+	sealedTunnel []byte
 }
 
 // Service is what a node's unit needs of its service.
@@ -72,16 +69,6 @@ func (w *World) Server(id uuid.UUID) (*servers.Server, bool) {
 	return server, ok
 }
 
-// ServerList is every server not deleted, by id.
-func (w *World) ServerList() []servers.Server {
-	out := make([]servers.Server, 0, len(w.servers))
-	for _, s := range w.servers {
-		out = append(out, *s)
-	}
-	slices.SortFunc(out, func(a, b servers.Server) int { return placement.CompareUUID(a.ID, b.ID) })
-	return out
-}
-
 // Servers is every server not deleted, in no order.
 func (w *World) Servers() []*servers.Server {
 	return slices.Collect(maps.Values(w.servers))
@@ -111,19 +98,22 @@ func (w *World) Dropped(now time.Time) []uuid.UUID {
 	return out
 }
 
-// Certificates is every issued certificate, by name.
-func (w *World) Certificates() []proto.CertRef {
-	return w.certificates
+func (w *World) RunsConnector(server uuid.UUID) bool {
+	_, ok := w.connectors[server]
+	return ok
 }
 
-// Edge is the edge settings.
-func (w *World) Edge() edge.Settings {
-	return w.edge
+// Tunnel is the tunnel's token, still sealed; nil when there is none.
+func (w *World) Tunnel() []byte {
+	return w.sealedTunnel
 }
 
-// Probes is what edges last found probing each other.
-func (w *World) Probes() []edge.Probe {
-	return w.probes
+func connectorSet(targets *placement.Targets) map[uuid.UUID]struct{} {
+	out := map[uuid.UUID]struct{}{}
+	for _, id := range connectors(targets.Fleet.Nodes) {
+		out[id] = struct{}{}
+	}
+	return out
 }
 
 func buildTargets(all map[uuid.UUID]*servers.Server, services map[uuid.UUID]*Service) *placement.Targets {

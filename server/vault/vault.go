@@ -50,10 +50,7 @@ func BindingRegistry(service uuid.UUID) Binding {
 	return Binding{text: fmt.Sprintf("for/service/%s/registry", service)}
 }
 
-// BindingCertificateKey is a domain certificate's private key.
-func BindingCertificateKey(name string) Binding {
-	return Binding{text: "for/certificate/" + name + "/key"}
-}
+var BindingTunnelToken = Binding{text: "for/tunnel/1/token"}
 
 func BindingNotification(kind string) Binding {
 	return Binding{text: fmt.Sprintf("for/notification/%s/secret", kind)}

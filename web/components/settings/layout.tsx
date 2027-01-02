@@ -10,7 +10,7 @@ const everyone: SettingsSection[] = [["account", "Account", "user"]];
 const admins: SettingsSection[] = [
   ["hub", "Location", "pin"],
   ["github", "GitHub", "git_host"],
-  ["edge", "Edge", "traffic"],
+  ["cloudflare", "Cloudflare", "traffic"],
   ["notifications", "Notifications", "bell"],
   ["database", "Database", "database"]
 ];

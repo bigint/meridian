@@ -67,8 +67,6 @@ func Run(ctx context.Context) {
 			Names:     want.Names,
 			Callers:   want.Callers,
 			Upstreams: readUpstreams(want.Gateway),
-			Edge:      want.Edge,
-			Domains:   want.Domains,
 		})
 
 		if !marked && listens != nil && ready != "" {

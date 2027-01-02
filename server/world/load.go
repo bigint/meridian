@@ -7,7 +7,6 @@ import (
 
 	"github.com/bigint/meridian/proto"
 	"github.com/bigint/meridian/server/deploy"
-	"github.com/bigint/meridian/server/edge"
 	"github.com/bigint/meridian/server/hub"
 	"github.com/bigint/meridian/server/placement"
 	"github.com/bigint/meridian/server/servers"
@@ -22,9 +21,8 @@ type changed struct {
 	servers  map[uuid.UUID]struct{}
 	services map[uuid.UUID]struct{}
 	// Servers whose unit reports changed.
-	units map[uuid.UUID]struct{}
-	// The edge settings, probes or certificates.
-	edge bool
+	units  map[uuid.UUID]struct{}
+	tunnel bool
 }
 
 func newChanged() changed {
@@ -75,13 +73,13 @@ func (c *changed) topics(before, after *World) []hub.Topic {
 			add(before.ServiceTopics(svc))
 		}
 	}
-	if c.edge {
+	if c.tunnel {
 		topics[hub.TopicSettings] = struct{}{}
 	}
 	return hub.Sorted(topics)
 }
 
-// note adds a change of the topic to the run; only an edge change has no key.
+// note adds a change of the topic to the run; only a tunnel change has no key.
 func (c *changed) note(topic string, key *uuid.UUID) {
 	switch topic {
 	case "server":
@@ -90,8 +88,8 @@ func (c *changed) note(topic string, key *uuid.UUID) {
 		c.services[*key] = struct{}{}
 	case "unit":
 		c.units[*key] = struct{}{}
-	case "edge":
-		c.edge = true
+	case "tunnel":
+		c.tunnel = true
 	}
 }
 
@@ -132,7 +130,7 @@ func read(ctx context.Context, st *store.Store) (*World, error) {
 	if err != nil {
 		return nil, err
 	}
-	settings, probes, certificates, err := readEdge(ctx, tx)
+	tunnel, err := sealedTunnelToken(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -142,31 +140,14 @@ func read(ctx context.Context, st *store.Store) (*World, error) {
 	targets := buildTargets(byID, services)
 	return &World{
 		version:      xmin - 1,
+		connectors:   connectorSet(targets),
 		Targets:      targets,
 		servers:      byID,
 		services:     services,
 		reported:     reported,
 		dropped:      dropped,
-		edge:         settings,
-		probes:       probes,
-		certificates: certificates,
+		sealedTunnel: tunnel,
 	}, nil
-}
-
-func readEdge(ctx context.Context, db store.DB) (edge.Settings, []edge.Probe, []proto.CertRef, error) {
-	settings, err := edge.Load(ctx, db)
-	if err != nil {
-		return edge.Settings{}, nil, nil, err
-	}
-	probes, err := edge.LoadProbes(ctx, db)
-	if err != nil {
-		return edge.Settings{}, nil, nil, err
-	}
-	certificates, err := edge.LoadCertificates(ctx, db)
-	if err != nil {
-		return edge.Settings{}, nil, nil, err
-	}
-	return settings, probes, certificates, nil
 }
 
 func serviceIDs(ctx context.Context, db store.DB) ([]uuid.UUID, error) {
@@ -228,6 +209,7 @@ func (w *World) apply(ctx context.Context, st *store.Store, changed *changed, ve
 	}
 	if len(changed.servers) > 0 || len(changed.services) > 0 {
 		targets := buildTargets(next.servers, next.services)
+		next.connectors = connectorSet(targets)
 		next.Targets = targets
 	}
 	if len(changed.units) > 0 {
@@ -243,14 +225,12 @@ func (w *World) apply(ctx context.Context, st *store.Store, changed *changed, ve
 		maps.Copy(units, reported)
 		next.reported = units
 	}
-	if changed.edge {
-		settings, probes, certificates, err := readEdge(ctx, tx)
+	if changed.tunnel {
+		tunnel, err := sealedTunnelToken(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
-		next.edge = settings
-		next.probes = probes
-		next.certificates = certificates
+		next.sealedTunnel = tunnel
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err

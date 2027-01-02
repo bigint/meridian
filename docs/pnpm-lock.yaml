@@ -198,17 +198,17 @@ importers:
         specifier: 1.1.3
         version: 1.1.3
       fumadocs-core:
-        specifier: 17.0.8
-        version: 17.0.8(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.1.1(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.97.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7)
+        specifier: 17.0.9
+        version: 17.0.9(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.2.0(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.98.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7)
       fumadocs-mdx:
         specifier: 16.1.7
-        version: 16.1.7(@oxc-project/types@0.164.0)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.3.4)(fumadocs-core@17.0.8(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.1.1(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.97.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7))(react@19.3.1)(rolldown@1.6.0)(supports-color@10.2.2)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 16.1.7(@oxc-project/types@0.164.0)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.3.4)(fumadocs-core@17.0.9(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.2.0(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.98.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7))(react@19.3.1)(rolldown@1.6.0)(supports-color@10.2.2)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       fumadocs-ui:
-        specifier: 17.0.8
-        version: 17.0.8(@types/mdx@2.0.14)(@types/react@19.3.4)(fumadocs-core@17.0.8(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.1.1(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.97.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)(takumi-js@2.24.2(csstype@3.2.4)(react@19.3.1))
+        specifier: 17.0.9
+        version: 17.0.9(@types/mdx@2.0.14)(@types/react@19.3.4)(fumadocs-core@17.0.9(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.2.0(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.98.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)(takumi-js@2.26.3(csstype@3.2.4)(react@19.3.1))
       lucide-react:
-        specifier: ^1.97.0
-        version: 1.97.0(@types/react@19.3.4)(react@19.3.1)
+        specifier: ^1.98.0
+        version: 1.98.0(@types/react@19.3.4)(react@19.3.1)
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -216,8 +216,8 @@ importers:
         specifier: 19.3.1
         version: 19.3.1(react@19.3.1)
       takumi-js:
-        specifier: ^2.24.2
-        version: 2.24.2(csstype@3.2.4)(react@19.3.1)
+        specifier: ^2.26.3
+        version: 2.26.3(csstype@3.2.4)(react@19.3.1)
     devDependencies:
       '@biomejs/biome':
         specifier: ^2.6.12
@@ -241,8 +241,8 @@ importers:
         specifier: ^6.4.0
         version: 6.4.0(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       nitro:
-        specifier: 3.0.26122300
-        version: 3.0.26122300
+        specifier: 3.0.26123000
+        version: 3.0.26123000
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
@@ -870,8 +870,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.9':
     resolution: {integrity: sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ==}
 
-  '@mdx-js/mdx@3.1.1':
-    resolution: {integrity: sha512-f6ZO2ifpwAQIpzGWaBQT2TXxPv6z3RBzQKpVftEWN78Vl/YweF1uwussDx8ECAXVtr3Rs89fKyG9YlzUs9DyGQ==}
+  '@mdx-js/mdx@3.2.0':
+    resolution: {integrity: sha512-9YUO9LrgMSvsroVtfJJdwCe0j9Ol15g6G9JHn4tQMkanl1Vz3+EtfUTQNnIb1uZi4O+TX9KXJPGaj3YAuQafGg==}
 
   '@oozcitak/dom@3.0.1':
     resolution: {integrity: sha512-ycdCiL6+/vHdf8RD1JuWuPdIVzOiWXsWL/KUiBsadfxURZZAa3iIplYc4AXryDnzl3WCRm1z+ulfJ+PgdTcOXQ==}
@@ -1118,60 +1118,60 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
 
-  '@takumi-rs/core-darwin-arm64@2.24.2':
-    resolution: {integrity: sha512-MmDWAOqKAlLWkkyB03mmA8/woM3Dalu5kQAXKxyAyvPdepLyMjYm7OKUt6pjtD3JLKHw1eEQ4WdcguZPxxyTag==}
+  '@takumi-rs/core-darwin-arm64@2.26.3':
+    resolution: {integrity: sha512-Td9GExrkPFK2vXi6IJ/WtU0jA0ma+qleWjob2QQ2pCYf16NNVpxwuy2vFgENIsGW8cqDJ3m14XzFIsWoH31GVg==}
     engines: {node: '>=18'}
     cpu: [arm64]
     os: [darwin]
 
-  '@takumi-rs/core-darwin-x64@2.24.2':
-    resolution: {integrity: sha512-Q4fS5hrdK3omDO+iNt/uCS/pRkicjNUAi+jItMGb/xfGHESDwnGHcXQJW4/2zdWwQ4DYtAX/BlIYD8eeUQqiSw==}
+  '@takumi-rs/core-darwin-x64@2.26.3':
+    resolution: {integrity: sha512-m7DbqhnoZ36qaJzesfhmsre79qAq3nuCkocqdbiJwvpBLq8Qqoil+wzSNNM13nJ8jt9xxKqWCpLq4F3DrNsLbA==}
     engines: {node: '>=18'}
     cpu: [x64]
     os: [darwin]
 
-  '@takumi-rs/core-linux-arm64-gnu@2.24.2':
-    resolution: {integrity: sha512-AurpZ3NlhENC+CgZxR4vujL+OhW+xGKxNbR/V/CSIJIrmL4weNTYmWpQUavhAXctFpr0prk/3xcW+/keYhbHWA==}
+  '@takumi-rs/core-linux-arm64-gnu@2.26.3':
+    resolution: {integrity: sha512-1i0sTFWYglPFxT8y+LTneNc3BOaKy9V6pix0OePwuVLFuIL3tGhCoqgl694SL9Iuxq4PDBo97rOhSg3emiiOAg==}
     engines: {node: '>=18'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@takumi-rs/core-linux-arm64-musl@2.24.2':
-    resolution: {integrity: sha512-FvKg5SMj3jfoH7iU+PJnwtGAt1+BemLJIV9KVI9Pdgy7/sic4xHPU6xWR/w3bHpHlafiRKtplUtcVs77JhhLnA==}
+  '@takumi-rs/core-linux-arm64-musl@2.26.3':
+    resolution: {integrity: sha512-a98XHo53dV+8hMZEbvRYe5402QC9GYDVjKMULRX29yJMwWK3cPHrCXL0wQXwV5UNLMC6EX0sr80gNcmY+dJiWQ==}
     engines: {node: '>=18'}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@takumi-rs/core-linux-x64-gnu@2.24.2':
-    resolution: {integrity: sha512-+fIassFObLjnO3aoypamS2qJXNbyktRKOone6CTsQzSAttpXqmq2r4TgGkNA5bd0g2Cet9DhdO/+wcbUAyIU6A==}
+  '@takumi-rs/core-linux-x64-gnu@2.26.3':
+    resolution: {integrity: sha512-sG8ubLH2sbIffSxGRppSwno7eG0KES99AspjSWGotzGA1t2nzygKcI8rSbhngpPRSqlgHdh7IdnrDUGQcJyD6g==}
     engines: {node: '>=18'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@takumi-rs/core-linux-x64-musl@2.24.2':
-    resolution: {integrity: sha512-y6rpTA++0C9OqjMTMCVT7uMyb+g8M9u8dDeN5A6HytLzK4RJcYzBPaBaUPjKohLFYF9OUd4OtSIYv0iFWaAMUw==}
+  '@takumi-rs/core-linux-x64-musl@2.26.3':
+    resolution: {integrity: sha512-IbqTaScNvxH0kWGYbS7846trghKp1LaO9p4Qpf9TuhqtSHthAuDodesWxRmMinnlwPvR8xvFPKReoCIqLNHeFA==}
     engines: {node: '>=18'}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@takumi-rs/core-win32-arm64-msvc@2.24.2':
-    resolution: {integrity: sha512-9hKvUo4Qv9U3JSdGHS8tzH3nhfgVVitxfFeq0W6W99TfEMtnzRAx61wN8Asc5KywVMJAWNYpS2VSuMozUSlM6w==}
+  '@takumi-rs/core-win32-arm64-msvc@2.26.3':
+    resolution: {integrity: sha512-zDsVj8MO/JXTJhKKHDo8K3Nl8K8ZR3s3I5P3Iqf1rvkvNG1TFUv/ORHB2cj6Olqkkd4Wavt5A3TI6/C2hfmMkQ==}
     engines: {node: '>=18'}
     cpu: [arm64]
     os: [win32]
 
-  '@takumi-rs/core-win32-x64-msvc@2.24.2':
-    resolution: {integrity: sha512-Ls0cyLaYVE2npuQw4UaYl/GJIJ42J7VdANKNYNGM0/jbeZteds/qOzFaGc+sD5AU1YLXZai+OJ1mItyhU6CEXg==}
+  '@takumi-rs/core-win32-x64-msvc@2.26.3':
+    resolution: {integrity: sha512-yLEe7uCN9mSWP+6gOdZUI/yooYbX0ycLrS/2J/FSen6onoftxOPwHIgI1HKjmuIGgoAydpJAEArCA3oPnhadcA==}
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
 
-  '@takumi-rs/core@2.24.2':
-    resolution: {integrity: sha512-OYXfZKskp1FfFiBZUiNuyoRWPQsWNzz93T9Auw+kMtSGSlXuOGkbdVgLUzghiA3CJbaiNCXGthVije1OzQi0sQ==}
+  '@takumi-rs/core@2.26.3':
+    resolution: {integrity: sha512-2nctZZXmI87xE3m1V+RnRWHCInA/pOHvDrTKOE+Kmp2hsk6vZBJ94J4V2KpN7g9SzLP/NBYJtrzdt4n9JZ3pZg==}
     engines: {node: '>=18'}
     peerDependencies:
       csstype: '*'
@@ -1179,8 +1179,8 @@ packages:
       csstype:
         optional: true
 
-  '@takumi-rs/helpers@2.24.2':
-    resolution: {integrity: sha512-iJHKaRRQC17xQNJPP0h5v4s67rC2thoToIpT/75JbarPetc1GVVOdInbUWz9yO0LNtIra7DRNPctHQMIO2bnkQ==}
+  '@takumi-rs/helpers@2.26.3':
+    resolution: {integrity: sha512-HPNU4t0aq+v27w78DYRf//RMoToaaxYX5q9ZM1mPkZuocQsDE9iMpFH+r7IfdVvUJQoj8jsvw/ZUKBrFMfj7eg==}
     engines: {node: '>=18'}
     peerDependencies:
       preact: ^10.0.0 || ^11.0.0
@@ -1191,8 +1191,8 @@ packages:
       react:
         optional: true
 
-  '@takumi-rs/wasm@2.24.2':
-    resolution: {integrity: sha512-wzq7KGJ265xA4H8wN8o+oY6BCmqemwpNe3x/CigHNN+vhNHWjwGE1OHveGRC2ked+hyeUyI8Z52KsPJknk8HsQ==}
+  '@takumi-rs/wasm@2.26.3':
+    resolution: {integrity: sha512-AmBaWxVf+zNezuCDnHG+z1SBXHQSZr3daQ80W+T/DGQUYnk44ZlAA2nVGg8hvHb8xO2qKYi0vo19iH8BZLwHhQ==}
     engines: {node: '>=20.19'}
     peerDependencies:
       csstype: '*'
@@ -1674,8 +1674,8 @@ packages:
     resolution: {integrity: sha512-IPzF4w4/Rd94bA9imS68tZBaYyBWSCE47V1RGuMrB94iyTOIEwRmVL2x/4An+6mETpLrKJ5hQkB8W4kFAadeIQ==}
     engines: {node: '>=12'}
 
-  electron-to-chromium@1.5.516:
-    resolution: {integrity: sha512-qcVQGedSRCTGwKH73iaJeqt8zolKv69/exvw/V3bQrXvsMdlHtN39bQyXd9VbiqnItnpdrpB4Bod6+YSJHIRXg==}
+  electron-to-chromium@1.5.518:
+    resolution: {integrity: sha512-cxFDu0L6zmUM+dcVmAk9AbxsRN6rMIoL93bldEG6dgoSWl1SCV/VfZP0eNT49pR0me3F5VsCMak6Ilwd33FlOg==}
 
   elkjs@0.11.1:
     resolution: {integrity: sha512-zxxR9k+rx5ktMwT/FwyLdPCrq7xN6e4VGGHH8hA01vVYKjTFik7nHOxBnAYtrgYUB1RpAiLvA1/U2YraWxyKKg==}
@@ -1761,8 +1761,8 @@ packages:
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
 
-  fumadocs-core@17.0.8:
-    resolution: {integrity: sha512-CnoVs7b2TyNtEBeHcyTY/6FKAExEfU/kJ4LzwGOmGlIfqEjSMTDv5eeY1MSJRcw9vJwB2PHDcsvmUmFcHQ+ZtQ==}
+  fumadocs-core@17.0.9:
+    resolution: {integrity: sha512-GOTLQLzE49CtS44+Eoxl//XQGxvywhYgQsij5nvhhhFxlH20Cq9rFbzry1w8/9PlCo3cHD9lMYjIzh8GOBIN1g==}
     peerDependencies:
       '@fumari/oxc-wasm': 0.x.x
       '@mdx-js/mdx': '*'
@@ -1872,12 +1872,12 @@ packages:
       vite:
         optional: true
 
-  fumadocs-ui@17.0.8:
-    resolution: {integrity: sha512-xNjIU7o788Du9N3wUQo+zx0guAoVVHH65Y1P/VKwhiSNvo9NtngyxAGgy9i+uQ6iiy1asVGDGh/u0e6t+GU1jA==}
+  fumadocs-ui@17.0.9:
+    resolution: {integrity: sha512-cxRBtIKRR3nHKPYTZW+5hnNdZSx8Ntvby5S8buc1OKLaXbXp3zRRqvgazLhK0Fgk+E1HTAtfR7t87oPtnU0kvQ==}
     peerDependencies:
       '@types/mdx': '*'
       '@types/react': '*'
-      fumadocs-core: 17.0.8
+      fumadocs-core: 17.0.9
       next: 16.x.x
       react: ^19.2.0
       react-dom: ^19.2.0
@@ -2065,8 +2065,8 @@ packages:
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
-  lucide-react@1.97.0:
-    resolution: {integrity: sha512-2rQUrjTLA4C1kz0u7cG1TqnO01Ys80NhLFv0USPCGLTRc3O4gUkkYuePkyoxC1dxNpx05OiWggv76Wzm1GG5Pw==}
+  lucide-react@1.98.0:
+    resolution: {integrity: sha512-jqgXiyPvRkzU3rubWiLkUdxKnpbqINIL7CEFJVgky/uXlGtWDwKNkWsDgFF06ZrLmOSSDoQoxDkt/VtMtnk1xQ==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -2272,13 +2272,13 @@ packages:
       react: ^16.8 || ^17 || ^18 || ^19 || ^19.0.0-rc
       react-dom: ^16.8 || ^17 || ^18 || ^19 || ^19.0.0-rc
 
-  nitro@3.0.26122300:
-    resolution: {integrity: sha512-VSoemesx9g+tH+/HjroMywLaBc8XEBoQf3GKKf4r/ihlxM2OfBnIhVXl9Yj3LpTj2qvgufd3DLDB/OOEJ2oavQ==}
+  nitro@3.0.26123000:
+    resolution: {integrity: sha512-1Y83TpkCleMoT+ol9HLqJizjnjcdW6Ppa9ijjEOzle/hN2SRrbM6fT/fOiFKur5RbDbj47N4EqHKBUyyRLP7Wg==}
     engines: {node: '>=22.22.0'}
     hasBin: true
 
-  node-releases@2.0.71:
-    resolution: {integrity: sha512-cStaBkGexA4a3nKGgUOEwSMTmRkRtj6KQGFAPpa/erYWTA72Hkc63mAP1pAC+TA96cdXdGbX5mKDojzdqRR1Kg==}
+  node-releases@2.0.72:
+    resolution: {integrity: sha512-DfKVDIpTT6idibqkOHHrgDpjY30KNm2NDr1i4pTFwDxkhS4C+9ydkx0IAV9WVMYc5kBtCsNTgTc2BXPcdRELDw==}
     engines: {node: '>=18'}
 
   npm-to-yarn@3.2.0:
@@ -2379,8 +2379,8 @@ packages:
   remark-gfm@4.0.1:
     resolution: {integrity: sha512-1quofZ2RQ9EWdeN34S79+KExV1764+wCUGop5CPL1WGdD0ocPpu91lzPGbwWMECpEpd42kJGQwzRfyov9j4yNg==}
 
-  remark-mdx@3.1.1:
-    resolution: {integrity: sha512-Pjj2IYlUY3+D8x00UJsIOg5BEvfMyeI+2uLPn9VO9Wg4MEtN/VTIq2NEJQfde9PnX15KgtHyl9S0BcTnWrIuWg==}
+  remark-mdx@3.2.0:
+    resolution: {integrity: sha512-FVeitgO1LXuJEzBS5gTloAaXCV4kXAbQbAa4W5jRrP/m1dMBoe9b2WP6NGqT6XGoreFI48/xsfPAaWtCrBYfwA==}
 
   remark-parse@11.0.0:
     resolution: {integrity: sha512-FCxlKLNGknS5ba/1lmpYijMUzX2esxW5xQqjWxw2eHFfS2MSdaHVINFmhjo+qN1WhZhNimq0dZATN9pH0IDrpA==}
@@ -2427,8 +2427,8 @@ packages:
     peerDependencies:
       seroval: ^1.8.0
 
-  seroval@1.9.12:
-    resolution: {integrity: sha512-sJu8ZdqN4hyo0IDIezc+1/Gi570hcNTfg1fD+sLKiAd2pX/Ap4jcYonlY0D0SBtBoS5lioor/cGyHZZXJtM+vA==}
+  seroval@1.9.13:
+    resolution: {integrity: sha512-ofc/9hivE0yv0cHSzapzvNUP+Ec/lzMzmeaUhagCtIAEbi2bLcOiEK4E7Zj3IBLVpuk3tLIZl5qc5BcB6yyjRw==}
     engines: {node: '>=20'}
 
   sharp@0.35.5:
@@ -2446,6 +2446,10 @@ packages:
 
   source-map@0.7.6:
     resolution: {integrity: sha512-i5uvt8C3ikiWeNZSVZNWcfZPItFQOsYTUAOkcUPGd8DqDy1uOUikjt5dG+uRlwyvR108Fb9DOd4GvXfT0N2/uQ==}
+    engines: {node: '>= 12'}
+
+  source-map@0.8.0:
+    resolution: {integrity: sha512-d8EqvL+k/SOXCreS/SUzg2ciyHqBBLcN/yuRjFsbvVhHTE2pgei7oAhmPM7kWFbkX6OSMQfUq4KbkF3au9lhYQ==}
     engines: {node: '>= 12'}
 
   space-separated-tokens@2.0.2:
@@ -2469,8 +2473,8 @@ packages:
   tailwindcss@4.3.5:
     resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
 
-  takumi-js@2.24.2:
-    resolution: {integrity: sha512-wJIxh4wSNEOC8sscvyI+p+L8UmpVyuDxqd1KhkS8/LYUc7o6SZs7uOxgaBw8iRon8hkWA751V1Nb1a/2D4rBvA==}
+  takumi-js@2.26.3:
+    resolution: {integrity: sha512-QcYb6rmENHUPhWOUW6KdvBYrTA7VtXujNOuhr3VTD0GkW/sLjmrWBTIoLhr76O4slKyieIeiLHvXi6MCY35GBQ==}
     engines: {node: '>=20.19'}
 
   tapable@2.3.6:
@@ -2512,11 +2516,11 @@ packages:
   unenv@2.0.0-rc.24:
     resolution: {integrity: sha512-i7qRCmY42zmCwnYlh9H2SvLEypEFGye5iRmEMKjcGi7zk9UquigRjFtTLz0TYqr0ZGLZhaMHl/foy1bZR+Cwlw==}
 
-  unified@11.0.5:
-    resolution: {integrity: sha512-xKvGhPWw3k84Qjh8bI3ZeJjqnyadK+GEFtazSfZv/rKeTkTjOJho6mFqh2SM96iIcZokxiOpg78GazTSg8+KHA==}
+  unified@11.0.6:
+    resolution: {integrity: sha512-lOd0yuWW8+Z9XBZBARv6Oy2ShiE6vno8aGMpDHZpoaTaaWlX1DvtkaE8y3bgxmeZQ4RBPMpN5vLNFvyO60MaaQ==}
 
-  unist-util-is@6.0.1:
-    resolution: {integrity: sha512-LsiILbtBETkDz8I9p1dQ0uyRUWuaQzd/cuEeS1hoRSyW5E5XGmTzlwY1OrNzzakGowI9Dr/I8HVaw4hTtnxy8g==}
+  unist-util-is@6.0.2:
+    resolution: {integrity: sha512-HVCAXUlyOkFxf2ep5B0ynE6lrmMpC0KJnlmc2tbmFnDyVRJF27n9LObAN+7IBI9ku+7vgiYwBOnp0666gH5RnA==}
 
   unist-util-position-from-estree@2.0.0:
     resolution: {integrity: sha512-KaFVRjoqLyF6YXCbVLNad/eS4+OfPQQn2yOd7zF/h5T/CSL2v8NpN6a5TPvtbXthAGw5nG+PuTtq+DdIZr+cRQ==}
@@ -2603,8 +2607,8 @@ packages:
   vfile-message@4.0.4:
     resolution: {integrity: sha512-66ycRswIkNmHH9PHku7ADtv5RVwgIrOcuv3J8Svz6h4qgGRrKVa+9/neuKyJZUXyOpYwLTvS+whZ4R2urHHgQg==}
 
-  vfile@6.0.3:
-    resolution: {integrity: sha512-KzIbH/9tXat2u30jf+smMwFCsno4wHVdNmzFyL+T/L3UGqqk6JKfVqOFOZEpZSHADH1k40ab6NUIXZq422ov3Q==}
+  vfile@6.0.4:
+    resolution: {integrity: sha512-bNnhcuoou15B37zccgE6qQcJBYx2mD0MRz7znHDXF7OjBMwPN3Gk5O2o3l8qMDK+7ZzjqbUme53dwhNIUklcBw==}
 
   vite@8.4.6:
     resolution: {integrity: sha512-b1z0zEJbkB03Zew5iB1JBhEDjfukt/W8pSMyfe+nkXt6H5Etws8QMNrupnu2+sbvy8zwHmW7He47DrYXSgpdAw==}
@@ -3175,12 +3179,14 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@mdx-js/mdx@3.1.1(supports-color@10.2.2)':
+  '@mdx-js/mdx@3.2.0(supports-color@10.2.2)':
     dependencies:
       '@types/estree': 1.0.11
       '@types/estree-jsx': 1.0.5
       '@types/hast': 3.0.5
+      '@types/mdast': 4.0.4
       '@types/mdx': 2.0.14
+      '@types/unist': 3.0.3
       acorn: 8.19.2
       collapse-white-space: 2.1.0
       devlop: 1.1.0
@@ -3193,15 +3199,15 @@ snapshots:
       recma-jsx: 1.0.1(acorn@8.19.2)
       recma-stringify: 1.0.0
       rehype-recma: 1.0.0(supports-color@10.2.2)
-      remark-mdx: 3.1.1(supports-color@10.2.2)
+      remark-mdx: 3.2.0(supports-color@10.2.2)
       remark-parse: 11.0.0(supports-color@10.2.2)
       remark-rehype: 11.1.2
-      source-map: 0.7.6
-      unified: 11.0.5
+      source-map: 0.8.0
+      unified: 11.0.6
       unist-util-position-from-estree: 2.0.0
       unist-util-stringify-position: 4.0.0
       unist-util-visit: 5.2.0
-      vfile: 6.0.3
+      vfile: 6.0.4
     transitivePeerDependencies:
       - supports-color
 
@@ -3371,54 +3377,54 @@ snapshots:
       tailwindcss: 4.3.5
       vite: 8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
 
-  '@takumi-rs/core-darwin-arm64@2.24.2':
+  '@takumi-rs/core-darwin-arm64@2.26.3':
     optional: true
 
-  '@takumi-rs/core-darwin-x64@2.24.2':
+  '@takumi-rs/core-darwin-x64@2.26.3':
     optional: true
 
-  '@takumi-rs/core-linux-arm64-gnu@2.24.2':
+  '@takumi-rs/core-linux-arm64-gnu@2.26.3':
     optional: true
 
-  '@takumi-rs/core-linux-arm64-musl@2.24.2':
+  '@takumi-rs/core-linux-arm64-musl@2.26.3':
     optional: true
 
-  '@takumi-rs/core-linux-x64-gnu@2.24.2':
+  '@takumi-rs/core-linux-x64-gnu@2.26.3':
     optional: true
 
-  '@takumi-rs/core-linux-x64-musl@2.24.2':
+  '@takumi-rs/core-linux-x64-musl@2.26.3':
     optional: true
 
-  '@takumi-rs/core-win32-arm64-msvc@2.24.2':
+  '@takumi-rs/core-win32-arm64-msvc@2.26.3':
     optional: true
 
-  '@takumi-rs/core-win32-x64-msvc@2.24.2':
+  '@takumi-rs/core-win32-x64-msvc@2.26.3':
     optional: true
 
-  '@takumi-rs/core@2.24.2(csstype@3.2.4)(react@19.3.1)':
+  '@takumi-rs/core@2.26.3(csstype@3.2.4)(react@19.3.1)':
     dependencies:
-      '@takumi-rs/helpers': 2.24.2(react@19.3.1)
+      '@takumi-rs/helpers': 2.26.3(react@19.3.1)
     optionalDependencies:
-      '@takumi-rs/core-darwin-arm64': 2.24.2
-      '@takumi-rs/core-darwin-x64': 2.24.2
-      '@takumi-rs/core-linux-arm64-gnu': 2.24.2
-      '@takumi-rs/core-linux-arm64-musl': 2.24.2
-      '@takumi-rs/core-linux-x64-gnu': 2.24.2
-      '@takumi-rs/core-linux-x64-musl': 2.24.2
-      '@takumi-rs/core-win32-arm64-msvc': 2.24.2
-      '@takumi-rs/core-win32-x64-msvc': 2.24.2
+      '@takumi-rs/core-darwin-arm64': 2.26.3
+      '@takumi-rs/core-darwin-x64': 2.26.3
+      '@takumi-rs/core-linux-arm64-gnu': 2.26.3
+      '@takumi-rs/core-linux-arm64-musl': 2.26.3
+      '@takumi-rs/core-linux-x64-gnu': 2.26.3
+      '@takumi-rs/core-linux-x64-musl': 2.26.3
+      '@takumi-rs/core-win32-arm64-msvc': 2.26.3
+      '@takumi-rs/core-win32-x64-msvc': 2.26.3
       csstype: 3.2.4
     transitivePeerDependencies:
       - preact
       - react
 
-  '@takumi-rs/helpers@2.24.2(react@19.3.1)':
+  '@takumi-rs/helpers@2.26.3(react@19.3.1)':
     optionalDependencies:
       react: 19.3.1
 
-  '@takumi-rs/wasm@2.24.2(csstype@3.2.4)(react@19.3.1)':
+  '@takumi-rs/wasm@2.26.3(csstype@3.2.4)(react@19.3.1)':
     dependencies:
-      '@takumi-rs/helpers': 2.24.2(react@19.3.1)
+      '@takumi-rs/helpers': 2.26.3(react@19.3.1)
     optionalDependencies:
       csstype: 3.2.4
     transitivePeerDependencies:
@@ -3526,8 +3532,8 @@ snapshots:
       '@tanstack/history': 1.162.6
       cookie-es: 3.1.1
       isbot: 5.2.11
-      seroval: 1.9.12
-      seroval-plugins: 1.9.4(seroval@1.9.12)
+      seroval: 1.9.13
+      seroval-plugins: 1.9.4(seroval@1.9.13)
 
   '@tanstack/router-generator@1.169.3(supports-color@10.2.2)':
     dependencies:
@@ -3584,7 +3590,7 @@ snapshots:
       '@tanstack/router-core': 1.173.1
       '@tanstack/start-fn-stubs': 1.162.1
       '@tanstack/start-storage-context': 1.167.44
-      seroval: 1.9.12
+      seroval: 1.9.13
 
   '@tanstack/start-fn-stubs@1.162.1': {}
 
@@ -3603,7 +3609,7 @@ snapshots:
       lightningcss: 1.33.0
       pathe: 2.0.3
       picomatch: 4.0.7
-      seroval: 1.9.12
+      seroval: 1.9.13
       source-map: 0.7.6
       srvx: 1.0.11
       tinyglobby: 0.2.17
@@ -3634,7 +3640,7 @@ snapshots:
       '@tanstack/start-storage-context': 1.167.44
       cookie-es: 3.1.1
       fetchdts: 0.2.2
-      seroval: 1.9.12
+      seroval: 1.9.13
 
   '@tanstack/start-storage-context@1.167.44':
     dependencies:
@@ -3796,8 +3802,8 @@ snapshots:
     dependencies:
       baseline-browser-mapping: 2.11.46
       caniuse-lite: 1.0.30001835
-      electron-to-chromium: 1.5.516
-      node-releases: 2.0.71
+      electron-to-chromium: 1.5.518
+      node-releases: 2.0.72
       update-browserslist-db: 1.4.1(browserslist@4.30.0)
 
   caniuse-lite@1.0.30001835: {}
@@ -3870,7 +3876,7 @@ snapshots:
 
   dotenv@16.3.1: {}
 
-  electron-to-chromium@1.5.516: {}
+  electron-to-chromium@1.5.518: {}
 
   elkjs@0.11.1: {}
 
@@ -3985,7 +3991,7 @@ snapshots:
   fsevents@2.3.3:
     optional: true
 
-  fumadocs-core@17.0.8(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.1.1(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.97.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7):
+  fumadocs-core@17.0.9(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.2.0(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.98.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7):
     dependencies:
       '@fumari/image-size': 0.1.4
       '@pierre/highlights': 0.7.0
@@ -4005,40 +4011,40 @@ snapshots:
       remark-rehype: 11.1.2
       scroll-into-view-if-needed: 3.2.1
       tinyglobby: 0.2.17
-      unified: 11.0.5
-      vfile: 6.0.3
+      unified: 11.0.6
+      vfile: 6.0.4
       yaml: 2.9.1
       zbsearch: 4.0.6
     optionalDependencies:
       '@fumari/oxc-wasm': 0.1.0(@oxc-project/types@0.164.0)
-      '@mdx-js/mdx': 3.1.1(supports-color@10.2.2)
+      '@mdx-js/mdx': 3.2.0(supports-color@10.2.2)
       '@tanstack/react-router': 1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/estree-jsx': 1.0.5
       '@types/hast': 3.0.5
       '@types/mdast': 4.0.4
       '@types/react': 19.3.4
-      lucide-react: 1.97.0(@types/react@19.3.4)(react@19.3.1)
+      lucide-react: 1.98.0(@types/react@19.3.4)(react@19.3.1)
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
       zod: 4.6.7
     transitivePeerDependencies:
       - supports-color
 
-  fumadocs-mdx@16.1.7(@oxc-project/types@0.164.0)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.3.4)(fumadocs-core@17.0.8(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.1.1(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.97.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7))(react@19.3.1)(rolldown@1.6.0)(supports-color@10.2.2)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
+  fumadocs-mdx@16.1.7(@oxc-project/types@0.164.0)(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.3.4)(fumadocs-core@17.0.9(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.2.0(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.98.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7))(react@19.3.1)(rolldown@1.6.0)(supports-color@10.2.2)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
       '@fumari/oxc-wasm': 0.1.0(@oxc-project/types@0.164.0)
-      '@mdx-js/mdx': 3.1.1(supports-color@10.2.2)
+      '@mdx-js/mdx': 3.2.0(supports-color@10.2.2)
       '@standard-schema/spec': 1.1.0
       estree-util-build-jsx: 3.0.1
       estree-util-to-js: 2.0.0
       estree-util-value-to-estree: 3.5.0
-      fumadocs-core: 17.0.8(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.1.1(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.97.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7)
+      fumadocs-core: 17.0.9(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.2.0(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.98.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7)
       magic-string: 1.5.4
       picomatch: 4.0.7
       tinyexec: 1.6.0
       tinyglobby: 0.2.17
-      unified: 11.0.5
-      vfile: 6.0.3
+      unified: 11.0.6
+      vfile: 6.0.4
       yaml: 2.9.1
       zod: 4.6.7
     optionalDependencies:
@@ -4052,14 +4058,14 @@ snapshots:
       - '@oxc-project/types'
       - supports-color
 
-  fumadocs-ui@17.0.8(@types/mdx@2.0.14)(@types/react@19.3.4)(fumadocs-core@17.0.8(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.1.1(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.97.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)(takumi-js@2.24.2(csstype@3.2.4)(react@19.3.1)):
+  fumadocs-ui@17.0.9(@types/mdx@2.0.14)(@types/react@19.3.4)(fumadocs-core@17.0.9(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.2.0(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.98.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)(takumi-js@2.26.3(csstype@3.2.4)(react@19.3.1)):
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@fuma-translate/react': 1.0.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@fumadocs/tailwind': 0.1.5(tailwindcss@4.3.5)
       class-variance-authority: 0.7.1
       cn: 0.5.2
-      fumadocs-core: 17.0.8(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.1.1(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.97.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7)
+      fumadocs-core: 17.0.9(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.2.0(supports-color@10.2.2))(@tanstack/react-router@1.172.1(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.3.4)(lucide-react@1.98.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@10.2.2)(zod@4.6.7)
       next-themes: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
@@ -4068,7 +4074,7 @@ snapshots:
     optionalDependencies:
       '@types/mdx': 2.0.14
       '@types/react': 19.3.4
-      takumi-js: 2.24.2(csstype@3.2.4)(react@19.3.1)
+      takumi-js: 2.26.3(csstype@3.2.4)(react@19.3.1)
     transitivePeerDependencies:
       - '@date-fns/tz'
       - date-fns
@@ -4239,7 +4245,7 @@ snapshots:
     dependencies:
       yallist: 3.1.1
 
-  lucide-react@1.97.0(@types/react@19.3.4)(react@19.3.1):
+  lucide-react@1.98.0(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:
@@ -4261,7 +4267,7 @@ snapshots:
     dependencies:
       '@types/mdast': 4.0.4
       escape-string-regexp: 5.0.0
-      unist-util-is: 6.0.1
+      unist-util-is: 6.0.2
       unist-util-visit-parents: 6.1.0
 
   mdast-util-from-markdown@2.1.0(supports-color@10.2.2):
@@ -4392,7 +4398,7 @@ snapshots:
   mdast-util-phrasing@4.1.0:
     dependencies:
       '@types/mdast': 4.0.4
-      unist-util-is: 6.0.1
+      unist-util-is: 6.0.2
 
   mdast-util-to-hast@13.2.2:
     dependencies:
@@ -4404,7 +4410,7 @@ snapshots:
       trim-lines: 3.0.1
       unist-util-position: 5.0.0
       unist-util-visit: 5.2.0
-      vfile: 6.0.3
+      vfile: 6.0.4
 
   mdast-util-to-markdown@2.2.6:
     dependencies:
@@ -4722,7 +4728,7 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  nitro@3.0.26122300:
+  nitro@3.0.26123000:
     dependencies:
       crossws: 0.4.17(srvx@1.0.11)
       env-runner: 0.3.15
@@ -4731,7 +4737,7 @@ snapshots:
       rou3: 1.0.0
       srvx: 1.0.11
 
-  node-releases@2.0.71: {}
+  node-releases@2.0.72: {}
 
   npm-to-yarn@3.2.0: {}
 
@@ -4805,7 +4811,7 @@ snapshots:
     dependencies:
       '@types/estree': 1.0.11
       estree-util-build-jsx: 3.0.1
-      vfile: 6.0.3
+      vfile: 6.0.4
 
   recma-jsx@1.0.1(acorn@8.19.2):
     dependencies:
@@ -4814,21 +4820,21 @@ snapshots:
       estree-util-to-js: 2.0.0
       recma-parse: 1.0.0
       recma-stringify: 1.0.0
-      unified: 11.0.5
+      unified: 11.0.6
 
   recma-parse@1.0.0:
     dependencies:
       '@types/estree': 1.0.11
       esast-util-from-js: 2.0.1
-      unified: 11.0.5
-      vfile: 6.0.3
+      unified: 11.0.6
+      vfile: 6.0.4
 
   recma-stringify@1.0.0:
     dependencies:
       '@types/estree': 1.0.11
       estree-util-to-js: 2.0.0
-      unified: 11.0.5
-      vfile: 6.0.3
+      unified: 11.0.6
+      vfile: 6.0.4
 
   rehype-recma@1.0.0(supports-color@10.2.2):
     dependencies:
@@ -4845,11 +4851,11 @@ snapshots:
       micromark-extension-gfm: 3.0.0
       remark-parse: 11.0.0(supports-color@10.2.2)
       remark-stringify: 11.0.0
-      unified: 11.0.5
+      unified: 11.0.6
     transitivePeerDependencies:
       - supports-color
 
-  remark-mdx@3.1.1(supports-color@10.2.2):
+  remark-mdx@3.2.0(supports-color@10.2.2):
     dependencies:
       mdast-util-mdx: 3.0.0(supports-color@10.2.2)
       micromark-extension-mdxjs: 3.0.0
@@ -4861,7 +4867,7 @@ snapshots:
       '@types/mdast': 4.0.4
       mdast-util-from-markdown: 2.1.0(supports-color@10.2.2)
       micromark-util-types: 2.0.3
-      unified: 11.0.5
+      unified: 11.0.6
     transitivePeerDependencies:
       - supports-color
 
@@ -4870,21 +4876,21 @@ snapshots:
       '@types/hast': 3.0.5
       '@types/mdast': 4.0.4
       mdast-util-to-hast: 13.2.2
-      unified: 11.0.5
-      vfile: 6.0.3
+      unified: 11.0.6
+      vfile: 6.0.4
 
   remark-stringify@11.0.0:
     dependencies:
       '@types/mdast': 4.0.4
       mdast-util-to-markdown: 2.2.6
-      unified: 11.0.5
+      unified: 11.0.6
 
   remark@15.0.1(supports-color@10.2.2):
     dependencies:
       '@types/mdast': 4.0.4
       remark-parse: 11.0.0(supports-color@10.2.2)
       remark-stringify: 11.0.0
-      unified: 11.0.5
+      unified: 11.0.6
     transitivePeerDependencies:
       - supports-color
 
@@ -4924,11 +4930,11 @@ snapshots:
 
   semver@7.8.6: {}
 
-  seroval-plugins@1.9.4(seroval@1.9.12):
+  seroval-plugins@1.9.4(seroval@1.9.13):
     dependencies:
-      seroval: 1.9.12
+      seroval: 1.9.13
 
-  seroval@1.9.12: {}
+  seroval@1.9.13: {}
 
   sharp@0.35.5(@types/node@24.19.5):
     dependencies:
@@ -4967,6 +4973,8 @@ snapshots:
 
   source-map@0.7.6: {}
 
+  source-map@0.8.0: {}
+
   space-separated-tokens@2.0.2: {}
 
   srvx@1.0.11: {}
@@ -4984,11 +4992,11 @@ snapshots:
 
   tailwindcss@4.3.5: {}
 
-  takumi-js@2.24.2(csstype@3.2.4)(react@19.3.1):
+  takumi-js@2.26.3(csstype@3.2.4)(react@19.3.1):
     dependencies:
-      '@takumi-rs/core': 2.24.2(csstype@3.2.4)(react@19.3.1)
-      '@takumi-rs/helpers': 2.24.2(react@19.3.1)
-      '@takumi-rs/wasm': 2.24.2(csstype@3.2.4)(react@19.3.1)
+      '@takumi-rs/core': 2.26.3(csstype@3.2.4)(react@19.3.1)
+      '@takumi-rs/helpers': 2.26.3(react@19.3.1)
+      '@takumi-rs/wasm': 2.26.3(csstype@3.2.4)(react@19.3.1)
     transitivePeerDependencies:
       - csstype
       - preact
@@ -5043,7 +5051,7 @@ snapshots:
     dependencies:
       pathe: 2.0.3
 
-  unified@11.0.5:
+  unified@11.0.6:
     dependencies:
       '@types/unist': 3.0.3
       bail: 2.0.2
@@ -5051,9 +5059,9 @@ snapshots:
       extend: 3.0.2
       is-plain-obj: 4.1.0
       trough: 2.2.0
-      vfile: 6.0.3
+      vfile: 6.0.4
 
-  unist-util-is@6.0.1:
+  unist-util-is@6.0.2:
     dependencies:
       '@types/unist': 3.0.3
 
@@ -5072,12 +5080,12 @@ snapshots:
   unist-util-visit-parents@6.1.0:
     dependencies:
       '@types/unist': 3.0.3
-      unist-util-is: 6.0.1
+      unist-util-is: 6.0.2
 
   unist-util-visit@5.2.0:
     dependencies:
       '@types/unist': 3.0.3
-      unist-util-is: 6.0.1
+      unist-util-is: 6.0.2
       unist-util-visit-parents: 6.1.0
 
   unplugin@3.8.0(esbuild@0.28.2)(rolldown@1.6.0)(vite@8.4.6(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
@@ -5121,7 +5129,7 @@ snapshots:
       '@types/unist': 3.0.3
       unist-util-stringify-position: 4.0.0
 
-  vfile@6.0.3:
+  vfile@6.0.4:
     dependencies:
       '@types/unist': 3.0.3
       vfile-message: 4.0.4

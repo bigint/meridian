@@ -24,8 +24,8 @@ RUN mkdir /owned
 # DB-IP's IP to Country Lite, which GeoDNS places visitors by. Pinned by
 # checksum: bump the month and the sum together (DB-IP keeps only recent
 # months). Licensed CC BY 4.0, credited in THIRD_PARTY_LICENSES below.
-ADD --checksum=sha256:377db6bea7629904eace4bfc84291d1bf9008bc05c71a1b24af2ffa37b10c521 \
-    https://download.db-ip.com/free/dbip-country-lite-2026-12.mmdb.gz /geoip.mmdb.gz
+ADD --checksum=sha256:450922c77ec0a503ef08e2c08eedfc475ce7f82f4021bd7941a8b32cdd1d33b5 \
+    https://download.db-ip.com/free/dbip-country-lite-2027-01.mmdb.gz /geoip.mmdb.gz
 RUN gunzip /geoip.mmdb.gz && chmod 0644 /geoip.mmdb
 # The version is not compiled in: the image sets it below, so a release
 # reuses this build from main's cache. The licences of the modules the binary

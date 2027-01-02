@@ -44,7 +44,28 @@ step "Pins: one version of each" '
 step "Go: format" 'unformatted="$(gofmt -l proto server node proxy builder)" && { [ -z "$unformatted" ] || { echo "not gofmt-ed: $unformatted" >&2; exit 1; }; }'
 step "Go: modules tidy" "go mod tidy -diff"
 step "Go: vet" "GOOS=linux go vet ./... && GOOS=darwin go vet ./..."
-step "Go: test" "go test ./..."
+# The database tests skip without a Postgres, so this runs one for them, the
+# release the installer pins, and removes it after. Set
+# MERIDIAN_TEST_DATABASE_URL to use a Postgres of your own instead.
+# shellcheck disable=SC2016 # expanded where step runs it
+step "Go: test" '
+  if [ -z "${MERIDIAN_TEST_DATABASE_URL:-}" ]; then
+    docker info >/dev/null 2>&1 ||
+      { echo "the database tests need Postgres: start Docker, or set MERIDIAN_TEST_DATABASE_URL" >&2; exit 1; }
+    postgres="$(docker run -d --rm -p 127.0.0.1::5432 -e POSTGRES_PASSWORD=test --tmpfs /var/lib/postgresql \
+      "$(sed -n "s/^POSTGRES_IMAGE=//p" install/control.sh)" -c fsync=off)"
+    trap "docker stop -t 0 $postgres >/dev/null" EXIT
+    # Over TCP: while it sets itself up, it answers only on its socket.
+    for _ in $(seq 60); do
+      ! docker exec "$postgres" pg_isready -q -h 127.0.0.1 -U postgres || break
+      sleep 1
+    done
+    docker exec "$postgres" pg_isready -h 127.0.0.1 -U postgres
+    MERIDIAN_TEST_DATABASE_URL="postgres://postgres:test@$(docker port "$postgres" 5432/tcp)/postgres"
+    export MERIDIAN_TEST_DATABASE_URL
+  fi
+  go test ./...
+'
 step "Go: vulnerabilities" "go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./..."
 
 # Into a scratch file first: a build that fails mustn't empty the types.

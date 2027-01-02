@@ -14,7 +14,7 @@ need node "Node 24 or later: brew install node, or see https://nodejs.org"
 need shellcheck "brew install shellcheck, or apt-get install shellcheck"
 node_major="$(node -p 'process.versions.node.split(".")[0]')"
 [ "$node_major" -ge 24 ] || { echo "bin/setup: Node $node_major is too old: use Node 24 or later" >&2; exit 1; }
-command -v docker >/dev/null 2>&1 || echo "bin/setup: docker is missing: bin/dev runs Postgres and ClickHouse in Docker" >&2
+command -v docker >/dev/null 2>&1 || echo "bin/setup: docker is missing: bin/dev runs Postgres and ClickHouse in Docker, and bin/ci tests against a Postgres there" >&2
 
 echo "== Go: modules"
 # go.mod pins Go's version; a newer Go builds it too.

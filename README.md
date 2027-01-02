@@ -47,7 +47,7 @@ Open the URL it prints, create your account and add a service. The [Quickstart](
 ```bash
 bin/setup        # installs the Go modules and the web app's packages
 bin/dev          # the app on :3000
-bin/ci           # everything CI runs: format, vet, lint, types and security
+bin/ci           # everything CI runs: format, vet, tests, lint, types and security; needs Docker
 ```
 
 The docs site lives in [`docs/`](docs).
